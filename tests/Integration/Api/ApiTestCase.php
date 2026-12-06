@@ -324,7 +324,12 @@ abstract class ApiTestCase extends TestCase {
 				$this->account($as);
 			}
 			$session->setUser(Server::get(IUserManager::class)->get(self::PREFIX . $as));
-			$server['HTTP_REQUESTTOKEN'] = Server::get(CsrfTokenManager::class)->getToken()->getEncryptedValue();
+			// setUser() clears the session when the user changes, which drops the
+			// stored requesttoken while CsrfTokenManager keeps its cached copy —
+			// a fresh token has to be minted for the cleared session
+			$csrf = Server::get(CsrfTokenManager::class);
+			$csrf->refreshToken();
+			$server['HTTP_REQUESTTOKEN'] = $csrf->getToken()->getEncryptedValue();
 		} elseif ($appPassword && $as !== null) {
 			if (!isset($this->withoutAccount[$as])) {
 				$this->account($as);
