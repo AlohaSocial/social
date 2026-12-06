@@ -118,6 +118,9 @@
 			"webpack-cli": "$webpack-cli"
 		},
 		"@babel/core": "^8.0.6",
-		"launch-editor": "2.14.2"
+		"launch-editor": "2.14.2",
+		"webdav": {
+			"minimatch": "^11.0.10"
+		}
 	}
 }
