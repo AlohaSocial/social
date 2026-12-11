@@ -1298,6 +1298,20 @@ blocking or unblocking an instance each emit
 enabled they land in the audit log beside "user X was added to group Y", naming
 the moderator who acted. Without that app nothing listens and nothing is
 written.
+On Nextcloud 36 and later each entry carries an operation id:
+
+| Operation | Logged when |
+| --- | --- |
+| `social.account.silenced` | An account is silenced |
+| `social.account.suspended` | An account is suspended |
+| `social.account.forced_sensitive` | Posts an account makes from now on are marked sensitive; earlier posts keep their own flag |
+| `social.account.forced_sensitive_lifted` | That marking is lifted |
+| `social.account.lifted` | A silence or suspension is lifted |
+| `social.post.taken_down` | A moderator takes a post down |
+| `social.instance.blocked` | An instance is added to the block list |
+| `social.instance.unblocked` | An instance is removed from the block list |
+| `social.instance.allowed` | An instance is added to the allow list |
+| `social.instance.disallowed` | An instance is removed from the allow list |
 
 **Before anybody sees it.** Two rules hold a post back instead of publishing
 it. The spam rules are on by default; first-post review is off until an

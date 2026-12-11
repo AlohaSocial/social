@@ -54,4 +54,12 @@ class AnonymousUserSession implements IUserSession {
 	public function setImpersonatingUserID(bool $useCurrentUser = true): void {
 		throw new LogicException('setImpersonatingUserID() is not part of this double');
 	}
+
+	public function isIncognitoMode(): bool {
+		return false;
+	}
+
+	public function setIncognitoMode(bool $mode): void {
+		throw new LogicException('setIncognitoMode() is not part of this double');
+	}
 }
