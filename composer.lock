@@ -3921,12 +3921,12 @@
             "source": {
                 "type": "git",
                 "url": "https://github.com/nextcloud-deps/ocp.git",
-                "reference": "fc252bc09f4589e19dd8ad62334d13ef8a2058cd"
+                "reference": "bf6a369cfa2df25a7c7f688ed84211a85d39034a"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/nextcloud-deps/ocp/zipball/fc252bc09f4589e19dd8ad62334d13ef8a2058cd",
-                "reference": "fc252bc09f4589e19dd8ad62334d13ef8a2058cd",
+                "url": "https://api.github.com/repos/nextcloud-deps/ocp/zipball/bf6a369cfa2df25a7c7f688ed84211a85d39034a",
+                "reference": "bf6a369cfa2df25a7c7f688ed84211a85d39034a",
                 "shasum": ""
             },
             "require": {
@@ -3967,7 +3967,7 @@
                 "issues": "https://github.com/nextcloud-deps/ocp/issues",
                 "source": "https://github.com/nextcloud-deps/ocp/tree/master"
             },
-            "time": "2026-09-18T02:03:12+00:00"
+            "time": "2026-12-11T12:42:20+00:00"
         },
         {
             "name": "nikic/php-parser",

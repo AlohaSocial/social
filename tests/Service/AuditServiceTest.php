@@ -9,8 +9,10 @@ declare(strict_types=1);
 
 namespace OCA\Social\Tests\Service;
 
+use OCA\Social\AuditLog\Operation;
 use OCA\Social\Model\Moderation;
 use OCA\Social\Service\AuditService;
+use OCA\Social\Tests\AuditLog\OperationTest;
 use OCP\EventDispatcher\Event;
 use OCP\EventDispatcher\IEventDispatcher;
 use OCP\IUser;
@@ -51,9 +53,12 @@ class AuditServiceTest extends TestCase {
 	}
 
 	/** The line `admin_audit` would write. */
-	private function line(): string {
+	private function line(?Operation $operation = null): string {
 		$this->assertCount(1, $this->events);
 		$event = $this->events[0];
+		if ($operation !== null) {
+			OperationTest::assertOperation($operation, $event);
+		}
 
 		return vsprintf($event->getLogMessage(), array_values($event->getParameters()));
 	}
@@ -63,14 +68,14 @@ class AuditServiceTest extends TestCase {
 
 		$this->assertSame(
 			'Social: the account "https://spam.example/users/spammer" was suspended by "carol"',
-			$this->line()
+			$this->line(Operation::AccountSuspended)
 		);
 	}
 
 	public function testASilenceSaysSilenceRatherThanNamingTheLevel(): void {
 		$this->service('carol')->accountDecided('https://spam.example/users/spammer', Moderation::SILENCE);
 
-		$this->assertStringContainsString('was silenced by "carol"', $this->line());
+		$this->assertStringContainsString('was silenced by "carol"', $this->line(Operation::AccountSilenced));
 	}
 
 	/**
@@ -82,7 +87,7 @@ class AuditServiceTest extends TestCase {
 
 		$this->assertSame(
 			'Social: what stood against the account "https://spam.example/users/spammer" was lifted by "carol"',
-			$this->line()
+			$this->line(Operation::AccountLifted)
 		);
 	}
 
@@ -91,7 +96,7 @@ class AuditServiceTest extends TestCase {
 
 		$this->assertSame(
 			'Social: the post "https://spam.example/p/1" was taken down by "carol"',
-			$this->line()
+			$this->line(Operation::PostTakenDown)
 		);
 	}
 
@@ -102,18 +107,29 @@ class AuditServiceTest extends TestCase {
 	 */
 	public function testTheAccessListReadsAsWhateverTheModeMakesIt(): void {
 		$this->service('carol')->accessListChanged('noisy.test', true, true);
-		$this->assertSame('Social: the instance "noisy.test" was blocked by "carol"', $this->line());
+		$this->assertSame('Social: the instance "noisy.test" was blocked by "carol"', $this->line(Operation::InstanceBlocked));
 
 		$this->service('carol')->accessListChanged('noisy.test', false, true);
 		$this->assertSame(
-			'Social: the block on the instance "noisy.test" was lifted by "carol"', $this->line()
+			'Social: the block on the instance "noisy.test" was lifted by "carol"', $this->line(Operation::InstanceUnblocked)
 		);
 
 		$this->service('carol')->accessListChanged('friend.test', true, false);
-		$this->assertStringContainsString('added to the federation allow list', $this->line());
+		$this->assertStringContainsString('added to the federation allow list', $this->line(Operation::InstanceAllowed));
 
 		$this->service('carol')->accessListChanged('friend.test', false, false);
-		$this->assertStringContainsString('removed from the federation allow list', $this->line());
+		$this->assertStringContainsString('removed from the federation allow list', $this->line(Operation::InstanceDisallowed));
+	}
+
+	public function testForcingPostsSensitiveAndLiftingItHaveTheirOwnOperations(): void {
+		$this->service('carol')->accountDecided('https://spam.example/users/spammer', 'force_sensitive');
+		$this->assertSame(
+			'Social: the account "https://spam.example/users/spammer" had "force_sensitive" applied by "carol"',
+			$this->line(Operation::AccountForcedSensitive)
+		);
+
+		$this->service('carol')->accountDecided('https://spam.example/users/spammer', 'force_sensitive_lifted');
+		$this->assertStringContainsString('had "force_sensitive_lifted" applied', $this->line(Operation::AccountForcedSensitiveLifted));
 	}
 
 	/** An occ command has no session, and an empty pair of quotes reads like a lost name. */

@@ -9,10 +9,10 @@ declare(strict_types=1);
 
 namespace OCA\Social\Service;
 
+use OCA\Social\AuditLog\Operation;
 use OCA\Social\Model\Moderation;
 use OCP\EventDispatcher\IEventDispatcher;
 use OCP\IUserSession;
-use OCP\Log\Audit\CriticalActionPerformedEvent;
 
 /**
  * The moderator decisions that go into the server's audit log, through
@@ -29,11 +29,14 @@ class AuditService {
 
 	/** A decision that was applied to an account. */
 	public function accountDecided(string $actorId, string $level): void {
-		$this->log(match ($level) {
-			Moderation::SILENCE => 'Social: the account "%s" was silenced by "%s"',
-			Moderation::SUSPEND => 'Social: the account "%s" was suspended by "%s"',
-			default => 'Social: the account "%s" had "' . $level . '" applied by "%s"',
-		}, $actorId);
+		[$operation, $message] = match ($level) {
+			Moderation::SILENCE => [Operation::AccountSilenced, 'Social: the account "%s" was silenced by "%s"'],
+			Moderation::SUSPEND => [Operation::AccountSuspended, 'Social: the account "%s" was suspended by "%s"'],
+			'force_sensitive' => [Operation::AccountForcedSensitive, 'Social: the account "%s" had "force_sensitive" applied by "%s"'],
+			'force_sensitive_lifted' => [Operation::AccountForcedSensitiveLifted, 'Social: the account "%s" had "force_sensitive_lifted" applied by "%s"'],
+			default => [Operation::AccountModerated, 'Social: the account "%s" had "' . $level . '" applied by "%s"'],
+		};
+		$this->log($operation, $message, $actorId);
 	}
 
 	/**
@@ -41,12 +44,12 @@ class AuditService {
 	 * from one still in force.
 	 */
 	public function accountLifted(string $actorId): void {
-		$this->log('Social: what stood against the account "%s" was lifted by "%s"', $actorId);
+		$this->log(Operation::AccountLifted, 'Social: what stood against the account "%s" was lifted by "%s"', $actorId);
 	}
 
 	/** One post removed by a moderator rather than by whoever wrote it. */
 	public function postTakenDown(string $streamId): void {
-		$this->log('Social: the post "%s" was taken down by "%s"', $streamId);
+		$this->log(Operation::PostTakenDown, 'Social: the post "%s" was taken down by "%s"', $streamId);
 	}
 
 	/**
@@ -57,16 +60,17 @@ class AuditService {
 	 * @param bool $blockList whether the list names who is refused
 	 */
 	public function accessListChanged(string $domain, bool $added, bool $blockList): void {
-		$this->log(match (true) {
-			$added && $blockList => 'Social: the instance "%s" was blocked by "%s"',
-			!$added && $blockList => 'Social: the block on the instance "%s" was lifted by "%s"',
-			$added => 'Social: the instance "%s" was added to the federation allow list by "%s"',
-			default => 'Social: the instance "%s" was removed from the federation allow list by "%s"',
-		}, $domain);
+		[$operation, $message] = match (true) {
+			$added && $blockList => [Operation::InstanceBlocked, 'Social: the instance "%s" was blocked by "%s"'],
+			!$added && $blockList => [Operation::InstanceUnblocked, 'Social: the block on the instance "%s" was lifted by "%s"'],
+			$added => [Operation::InstanceAllowed, 'Social: the instance "%s" was added to the federation allow list by "%s"'],
+			default => [Operation::InstanceDisallowed, 'Social: the instance "%s" was removed from the federation allow list by "%s"'],
+		};
+		$this->log($operation, $message, $domain);
 	}
 
-	private function log(string $message, string $subject): void {
-		$this->eventDispatcher->dispatchTyped(new CriticalActionPerformedEvent(
+	private function log(Operation $operation, string $message, string $subject): void {
+		$this->eventDispatcher->dispatchTyped($operation->event(
 			$message, ['subject' => $subject, 'moderator' => $this->who()]
 		));
 	}

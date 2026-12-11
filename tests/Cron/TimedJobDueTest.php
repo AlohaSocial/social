@@ -26,9 +26,10 @@ use RuntimeException;
 /**
  * Every background job of the app, asked on a frozen clock whether it is due.
  *
- * A timed job is due once more than its interval has passed since it last
- * ran: on the second its interval ends it is still skipped, on the next it
- * runs. That rule is Nextcloud's own `TimedJob::start()`; what is pinned here
+ * A timed job is due once its interval has passed since it last ran: a
+ * second before the interval ends it is skipped, a second after it runs.
+ * Whether it already runs on the second the interval ends is Nextcloud's own
+ * `TimedJob::start()` and differs between versions; what is pinned here
  * is that each job hands it the clock it was built with, and the intervals
  * the two 12-minute jobs, the delivery queue and the cache maintenance,
  * are built with.
@@ -66,18 +67,18 @@ class TimedJobDueTest extends TestCase {
 
 	/** @param class-string<TimedJob> $class */
 	#[DataProvider('timedJobs')]
-	public function testAJobIsSkippedOnTheSecondItsIntervalEndsAndRunsOnTheNext(string $class): void {
+	public function testAJobIsSkippedBeforeItsIntervalEndsAndRunsAfter(string $class): void {
 		$clock = new FrozenClock(self::LAST_RUN);
 		$job = $this->build($class, $clock);
 		$job->setLastRun(self::LAST_RUN);
 		$interval = $job->getInterval();
 		$this->assertGreaterThan(0, $interval, $class . ' has an interval');
 
-		$clock->set(self::LAST_RUN + $interval);
-		$this->assertFalse($this->ran($job), 'ran on the second its interval ends');
+		$clock->set(self::LAST_RUN + $interval - 1);
+		$this->assertFalse($this->ran($job), 'ran a second before its interval ends');
 
-		$clock->advance(1);
-		$this->assertTrue($this->ran($job), 'did not run a second later');
+		$clock->advance(2);
+		$this->assertTrue($this->ran($job), 'did not run a second after its interval ends');
 	}
 
 	/** @return array<string, array{class-string<TimedJob>, int}> */
@@ -97,9 +98,9 @@ class TimedJobDueTest extends TestCase {
 		$this->assertSame($interval, $job->getInterval());
 		foreach ([1, 2, 5] as $runs) {
 			$job->setLastRun(self::LAST_RUN + ($runs - 1) * ($interval + 1));
-			$clock->set(self::LAST_RUN + $runs * ($interval + 1) - 1);
+			$clock->set(self::LAST_RUN + $runs * ($interval + 1) - 2);
 			$this->assertFalse($this->ran($job), 'run ' . $runs . ' started a second early');
-			$clock->advance(1);
+			$clock->advance(2);
 			$this->assertTrue($this->ran($job), 'run ' . $runs . ' did not start on time');
 		}
 	}
