@@ -3,7 +3,9 @@
 What an administrator has to set up, what they can change, and what tells them
 something is wrong. For the routes behind the settings page see
 [API.md](API.md), for the commands [OCC-Commands.md](OCC-Commands.md), and for
-how the pieces fit together [Architecture.md](Architecture.md).
+how the pieces fit together [Architecture.md](Architecture.md). Updating an
+existing installation, from Social 0.24 or an older Nextcloud Social, is in
+[Upgrading.md](Upgrading.md).
 
 ---
 
