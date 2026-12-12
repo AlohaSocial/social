@@ -51,7 +51,7 @@ composer run test:mutation                                  # Infection, needs p
 
 ## Translations
 
-Translations are managed on Transifex at `alohasocial/social-3` (`.tx/config`). `l10n.yml` extracts the strings and pushes the source; `l10n-pull.yml` pulls translations back weekly as a PR. Never edit `l10n/` by hand: the next sync overwrites it. The extractor (Nextcloud's translationtool, i.e. xgettext) only sees strings written in a particular shape:
+Translations are managed on Transifex at `alohasocial/social-3` (`.tx/config`). `l10n.yml` extracts the strings and pushes the source; `l10n-pull.yml` pulls translations back weekly as a PR. Never edit `l10n/` by hand: the next sync overwrites it. The exceptions are German entries (`de`, `de_DE`) for strings Transifex has no translation for, which `tests/TranslatableStringsTest.php` requires for the high-traffic views: `l10n-pull.yml` keeps them while the string is in the source, until Transifex has a translation of its own. The extractor (Nextcloud's translationtool, i.e. xgettext) only sees strings written in a particular shape:
 
 - Call `t('social', '…')` and `n('social', '…', '…', count)`. Import them as `import { translate as t, translatePlural as n } from '@nextcloud/l10n'`. Calls named `translate()` or `translatePlural()` are never extracted.
 - In Vue templates, keep each `t()` / `n()` call on a single line. A multi-line template call is not extracted: move it into a computed property.
