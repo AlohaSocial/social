@@ -1466,7 +1466,7 @@ and make the command exit `1`; the rest of the index is still rebuilt.
 
 ### `social:reset`
 
-Delete all Aloha Social data, or uninstall the app's database footprint.
+Delete all Aloha Social data, or remove everything the app stored and disable it.
 
 ```
 php occ social:reset [--uninstall] [--uri ADDRESS] [--allow-unsafe-uri] [-f|--force]
@@ -1474,7 +1474,7 @@ php occ social:reset [--uninstall] [--uri ADDRESS] [--allow-unsafe-uri] [-f|--fo
 
 | Option | Value | Description |
 |--------|-------|-------------|
-| `--uninstall` | none | Full removal instead of a data flush |
+| `--uninstall` | none | Full removal and disabling of the app instead of a data flush |
 | `--uri` | address | The cloud base address to rebuild every id from, instead of being asked for it. This is the option `social:check:install` names when the configured address no longer matches the server. After the flush `social_url`, the base ids are minted from, is derived from the cloud address again, with or without this option |
 | `--allow-unsafe-uri` | none | Accept an address the setup screen refuses: `http://`, `localhost` or another loopback name, a bare IP address, or one with `/index.php` in it. Only for a test instance; an address that is not an absolute `http(s)` URL is refused either way |
 | `-f`, `--force` | none | Skip both confirmations (required with `--no-interaction`) |
@@ -1508,14 +1508,41 @@ Without `--uninstall`:
   value leaves it unchanged. Non-interactively and without `--uri` the address is
   left as it was.
 
-With `--uninstall`:
+With `--uninstall`, before asking, it says how many Bluesky identities hosted
+here it will tombstone. Then it:
 
-- drops the Aloha Social tables,
-- removes the app's rows from the migrations table,
-- removes the app's background jobs,
-- unsets the app configuration.
+- tombstones at the PLC directory every Bluesky identity this server still
+  controls (active or switched off; not one that moved to another server or
+  whose genesis the directory never took), as deleting the account does. The
+  directory is asked once and nothing retries afterwards: the DIDs it did not
+  confirm are printed, and stay registered, pointing at this server, unless
+  their owner holds a recovery key,
+- removes every background job of the app, whatever its argument (every job
+  class under `OCA\Social\`, including the ones queued at runtime),
+- drops every table of the app (`CoreRequestBuilder::$tables`, which
+  `tests/Migration/ResetTablesTest.php` keeps equal to the tables the
+  migrations create) and removes the app's rows from the migrations table,
+- deletes the app's files in app data (`appdata_<instanceid>/social`:
+  media posted here and cached from other servers, custom emoji, GIFs,
+  import archives),
+- deletes the app's Nextcloud notifications, every user preference of app
+  `social` and the app configuration,
+- disables the app.
 
-The app files themselves are not removed, and the app is not disabled.
+The app's files stay in `apps/`: `occ app:remove social` removes them, and
+`occ app:enable social` installs the app again from scratch. The command
+prints both.
+
+What stays:
+
+- copies of posts, follows and profiles on other servers. Nothing is sent to
+  the fediverse: the accounts stop resolving, but no `Delete` goes out. To
+  announce that the accounts are gone, delete them first with
+  `social:account:delete` and let cron deliver the deletions,
+- entries the app wrote to the Activity stream, which the Activity app expires
+  on its own schedule,
+- files in users' own Files that they attached to posts or shared,
+- entries in Nextcloud's memory cache, which expire.
 
 ---
 

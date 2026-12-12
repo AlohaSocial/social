@@ -18,12 +18,6 @@ use OCA\Social\Tools\Traits\TArrayTools;
 class FiltersRequestBuilder extends CoreRequestBuilder {
 	use TArrayTools;
 
-	/**
-	 * The filter tables are not `TABLE_*` constants of `CoreRequestBuilder`,
-	 * so `CoreRequestBuilder::$tables` and `occ social:reset` do not know
-	 * them, and a reset leaves them behind.
-	 */
-
 	protected function getFiltersInsertSql(): SocialQueryBuilder {
 		$qb = $this->getQueryBuilder();
 		$qb->insert(self::TABLE_FILTERS);
