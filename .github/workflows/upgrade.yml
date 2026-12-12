@@ -9,13 +9,17 @@
 # and the integration suite has to pass on the upgraded instance.
 #
 # Two starting points. "Latest" is whatever GitHub marks as the latest release
-# when the job runs, so a new release moves it without an edit here. 0.10.0 is
+# when the job runs, so a new release moves it without an edit here; it runs on
+# every database the app supports, because the migrations since that release
+# are the ones an administrator's `occ upgrade` runs next. 0.10.0 is
 # the oldest release the squashed schema has to bring up to date: its tables
 # predate every step the squash replaced. It runs on Nextcloud up to 34, so
 # the app is upgraded there and Nextcloud to 35 after it, the order an
 # administrator on 34 takes, and the checks run on 35 like the other legs'.
 #
-# Nightly, by hand, and on a pull request labelled `full-ci` (labelled-ci.yml).
+# Nightly, by hand, on a pull request that changes the schema or the upgrade
+# (upgrade-pr.yml lists the paths), and on a pull request labelled `full-ci`
+# (labelled-ci.yml).
 
 name: Upgrade from a release
 
@@ -42,6 +46,8 @@ jobs:
         include:
           - { from: latest, server: stable35, database: sqlite }
           - { from: latest, server: stable35, database: pgsql }
+          - { from: latest, server: stable35, database: mysql }
+          - { from: latest, server: stable35, database: mariadb }
           - { from: v0.10.0, server: stable34, database: sqlite }
           - { from: v0.10.0, server: stable34, database: pgsql }
           # the squash adds an autoincrement key to two tables of 0.10.0,
@@ -61,13 +67,14 @@ jobs:
           POSTGRES_PASSWORD: rootpassword
           POSTGRES_DB: nextcloud
         options: --health-cmd pg_isready --health-interval 5s --health-timeout 2s --health-retries 5
+      # MySQL 8.4, or MariaDB 10.11 on the MariaDB leg
       mysql:
-        image: ghcr.io/nextcloud/continuous-integration-mysql-8.4:latest
+        image: ghcr.io/nextcloud/continuous-integration-${{ matrix.database == 'mariadb' && 'mariadb-10.11' || 'mysql-8.4' }}:latest
         ports:
           - 4445:3306/tcp
         env:
           MYSQL_ROOT_PASSWORD: rootpassword
-        options: --health-cmd="mysqladmin ping" --health-interval 5s --health-timeout 2s --health-retries 10
+        options: --health-cmd="${{ matrix.database == 'mariadb' && 'mariadb-admin' || 'mysqladmin' }} ping" --health-interval 5s --health-timeout 2s --health-retries 10
 
     env:
       APP_NAME: social
@@ -137,7 +144,7 @@ jobs:
           if [ '${{ matrix.database }}' = 'pgsql' ]; then
             ./occ maintenance:install --verbose --database=pgsql --database-name=nextcloud --database-host=127.0.0.1 \
               --database-port=4444 --database-user=root --database-pass=rootpassword --admin-user admin --admin-pass admin
-          elif [ '${{ matrix.database }}' = 'mysql' ]; then
+          elif [ '${{ matrix.database }}' = 'mysql' ] || [ '${{ matrix.database }}' = 'mariadb' ]; then
             ./occ maintenance:install --verbose --database=mysql --database-name=nextcloud --database-host=127.0.0.1 \
               --database-port=4445 --database-user=root --database-pass=rootpassword --admin-user admin --admin-pass admin
           else
