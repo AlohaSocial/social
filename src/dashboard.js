@@ -4,7 +4,6 @@
  */
 
 import { createApp } from 'vue'
-import pinia from './store/index.js'
 import Dashboard from './views/Dashboard.vue'
 import './styles/motion.css'
 
@@ -22,7 +21,6 @@ document.addEventListener('DOMContentLoaded', function() {
 		app.config.globalProperties.n = n
 		app.config.globalProperties.OC = window.OC
 		app.config.globalProperties.OCA = window.OCA
-		app.use(pinia)
 		app.mount(el)
 	})
 })

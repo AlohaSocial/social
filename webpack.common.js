@@ -37,15 +37,18 @@ webpackConfig.entry = {
 	recovery: path.join(__dirname, 'src', 'recovery.js'),
 }
 
-// The one entry that stays self-contained. It registers "Share to Social" in
-// the Files app and is loaded on every Files page, most of which will never
-// post anything: a few KB of @nextcloud/files and l10n it can carry itself,
-// the megabyte of framework it must not ask for. Excluded from the shared
-// chunk below, so `FilesScriptsListener` loads it alone — on purpose, and
-// `tests/js/bundles.test.js` pins that it works alone. The offline recovery
-// page is the other: `RecoveryToolPage` inlines it into one HTML file that has
-// to run with this server gone.
-const SELF_CONTAINED = ['filesAction', 'recovery']
+// The entries that stay self-contained: excluded from the shared chunk below
+// and loaded alone, on purpose, and `tests/js/bundles.test.js` pins that each
+// works alone. The Files action registers "Share to Social" and is loaded on
+// every Files page, most of which will never post anything: a few KB of
+// @nextcloud/files and l10n it can carry itself, the megabyte of framework it
+// must not ask for. The Dashboard widget and the section on Nextcloud's
+// profile pages are the same case: both are drawn for people who may never
+// open Social, so each carries the part of Vue and @nextcloud/vue it draws
+// with rather than the framework every page of the app shares. The offline
+// recovery page is the last: `RecoveryToolPage` inlines it into one HTML file
+// that has to run with this server gone.
+const SELF_CONTAINED = ['filesAction', 'dashboard', 'profilePage', 'recovery']
 
 // Vue's build-time flags. Without them the bundle carries the devtools
 // bridge into production — `@vue/devtools-api` pulls in `@vue/devtools-kit`,
@@ -88,17 +91,17 @@ webpackConfig.optimization.splitChunks = {
 	cacheGroups: {
 		...(webpackConfig.optimization.splitChunks?.cacheGroups ?? {}),
 		// Vue, @nextcloud/vue, pinia and the rest of the framework were built
-		// into each of the five entry points separately, so somebody who opened
-		// the Dashboard and then the app downloaded all of it twice — 1,116 KB
-		// and then 1,460 KB, most of it the same bytes. `chunks: 'initial'`
-		// takes third-party code out of the entries and leaves it in one file
-		// they share, which the browser then has cached. Async chunks keep the
-		// splitting they already had, and the emoji group below still wins for
-		// the picker because it has the higher priority.
+		// into each entry point separately, so somebody who opened the
+		// administration page and then the app downloaded all of it twice,
+		// most of it the same bytes. `chunks: 'initial'` takes third-party
+		// code out of the entries and leaves it in one file they share, which
+		// the browser then has cached. Async chunks keep the splitting they
+		// already had, and the emoji group below still wins for the picker
+		// because it has the higher priority.
 		//
 		// An entry is no longer self-contained, so every `Util::addScript()`
-		// for this app loads `social-framework` first — see `templates/`,
-		// `AdminSettings`, `SocialWidget` and `ProfileSectionListener`.
+		// for this app loads `social-framework` first — see `templates/` and
+		// `AdminSettings` — except for the SELF_CONTAINED entries above.
 		framework: {
 			test: /[\\/]node_modules[\\/]/,
 			name: 'framework',
