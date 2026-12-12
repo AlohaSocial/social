@@ -9,14 +9,18 @@ declare(strict_types=1);
 
 namespace OCA\Social\Tests\Migration;
 
+use OCA\Social\Cron\BackfillPollVotes;
 use OCA\Social\Migration\Version1000Date20221118000002;
 use OCA\Social\Migration\Version1000Date20261008000500;
+use OCP\AppFramework\Utility\ITimeFactory;
+use OCP\BackgroundJob\IJobList;
 use OCP\DB\IResult;
 use OCP\DB\Types;
 use OCP\IAppConfig;
 use OCP\Migration\IOutput;
 use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
 use PHPUnit\Framework\TestCase;
+use Psr\Log\LoggerInterface;
 
 /**
  * `social_action.poll_prim`: the column, its index, and the votes that
@@ -30,12 +34,15 @@ class ActionPollPrimTest extends TestCase {
 
 	/** @return array<string, object> */
 	private function stand(): array {
-		return [IAppConfig::class => $this->createStub(IAppConfig::class)];
+		return [
+			IAppConfig::class => $this->createStub(IAppConfig::class),
+			IJobList::class => $this->createStub(IJobList::class),
+		];
 	}
 
 	public function testTheColumnIsAnIndexedPrim(): void {
 		$schema = MigrationReplay::run([Version1000Date20221118000002::class], $this->stand());
-		MigrationReplay::run([Version1000Date20261008000500::class], [], $schema);
+		MigrationReplay::run([Version1000Date20261008000500::class], $this->stand(), $schema);
 
 		$table = $schema->getTable('social_action');
 		[$type, $options] = $table->addedColumn('poll_prim');
@@ -46,10 +53,10 @@ class ActionPollPrimTest extends TestCase {
 
 	public function testRunTwiceItAsksForNothingTheSecondTime(): void {
 		$schema = MigrationReplay::run([Version1000Date20221118000002::class], $this->stand());
-		MigrationReplay::run([Version1000Date20261008000500::class], [], $schema);
+		MigrationReplay::run([Version1000Date20261008000500::class], $this->stand(), $schema);
 		$once = $schema->shape();
 
-		MigrationReplay::run([Version1000Date20261008000500::class], [], $schema);
+		MigrationReplay::run([Version1000Date20261008000500::class], $this->stand(), $schema);
 
 		$this->assertSame($once, $schema->shape());
 	}
@@ -107,8 +114,23 @@ class ActionPollPrimTest extends TestCase {
 			}
 		};
 
-		(new Version1000Date20261008000500($connection))
-			->postSchemaChange($this->createStub(IOutput::class), fn () => null, []);
+		$job = new BackfillPollVotes(
+			$this->createStub(ITimeFactory::class), $this->createStub(IJobList::class),
+			$this->createStub(LoggerInterface::class), $connection,
+		);
+		$after = BackfillPollVotes::START;
+		while (($after = $job->page($after)) !== null) {
+		}
+	}
+
+	/** The votes are keyed in the background, not in maintenance mode. */
+	public function testTheBackfillIsQueuedRatherThanRun(): void {
+		$jobList = $this->createMock(IJobList::class);
+		$jobList->method('has')->willReturn(false);
+		$jobList->expects($this->once())->method('add')->with(BackfillPollVotes::class, ['after' => '']);
+
+		(new Version1000Date20261008000500($jobList))
+			->postSchemaChange($this->createStub(IOutput::class), static fn () => null, []);
 	}
 
 	public function testEveryExistingVoteGetsItsPollAndNothingElseIsTouched(): void {

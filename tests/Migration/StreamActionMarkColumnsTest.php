@@ -11,9 +11,9 @@ namespace OCA\Social\Tests\Migration;
 
 use OCA\Social\Migration\Version1000Date20221118000002;
 use OCA\Social\Migration\Version1000Date20261013100200;
+use OCP\BackgroundJob\IJobList;
 use OCP\DB\Types;
 use OCP\IAppConfig;
-use OCP\IDBConnection;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -27,7 +27,7 @@ class StreamActionMarkColumnsTest extends TestCase {
 			[Version1000Date20221118000002::class, Version1000Date20261013100200::class],
 			[
 				IAppConfig::class => $this->createStub(IAppConfig::class),
-				IDBConnection::class => $this->createStub(IDBConnection::class),
+				IJobList::class => $this->createStub(IJobList::class),
 			]
 		)->shape();
 

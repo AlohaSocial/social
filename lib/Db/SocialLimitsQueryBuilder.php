@@ -661,7 +661,7 @@ class SocialLimitsQueryBuilder extends SocialCrossQueryBuilder {
 	 * Limit to posts that are news: an article, or a post linking to one. One
 	 * indexed column with no fallback, since "is there a non-mention link"
 	 * cannot be asked of a database; an unclassified row is not news until the
-	 * backfill (`Version1000Date20260917000005`) reaches it. `IN` rather than
+	 * backfill (`Cron\BackfillNewsKinds`) reaches it. `IN` rather than
 	 * `!= ''` so that `NULL` does not match.
 	 */
 	public function limitToNews(): self {

@@ -349,7 +349,7 @@ Two of those deserve a warning.
 
 There is no downgrade path, and none is possible: `Version1000Date20260611000001` drops tables outright.
 
-`Version1000Date20260925000001` brings `social_stream_tag.hashtag` into that normalised form for the rows written before posts' tags were stored in it: they used to be kept as their author wrote them, compared through `LOWER(st.hashtag)`, and no index answers a comparison over a function of the column. It pages on the primary key, reads only the rows whose tag is not lowercase where the database's `LOWER()` folds Unicode (every row on SQLite, whose does not), and where two tags of one post become the same one deletes the second rather than letting the unique `(stream_id, hashtag)` index refuse the rewrite.
+`Version1000Date20260925000001` brings `social_stream_tag.hashtag` into that normalised form for the rows written before posts' tags were stored in it: they used to be kept as their author wrote them, compared through `LOWER(st.hashtag)`, and no index answers a comparison over a function of the column. It queues `Cron\BackfillHashtags` rather than rewriting the table in maintenance mode; until the job reaches a row, that post is missing from the timeline of a tag it spelled another way. The job pages on the primary key, reads only the rows whose tag is not lowercase where the database's `LOWER()` folds Unicode (every row on SQLite, whose does not), and where two tags of one post become the same one deletes the second rather than letting the unique `(stream_id, hashtag)` index refuse the rewrite. When it is done it drops the trends' bucket mark, so the next trends pass counts its window again from the rewritten rows.
 
 `Version1000Date20260925000002` adds that `account_lower` column and fills it in for the rows already cached, paged on the primary key. The account search behind the mention picker, `/api/v2/search`, `/api/v1/accounts/search` and the unified search used to match a prefix of `account` under `COLLATE utf8mb4_general_ci` on MySQL, and the lookup by handle compared `LOWER(account)`: an unindexed column either way, so every keystroke read every cached actor. They compare the lowercased copy as it stands now (`CacheActorsRequest::searchAccounts()`), which MySQL and MariaDB answer as an index range; PostgreSQL and SQLite plan a prefix `LIKE` as a range only under a C collation or `case_sensitive_like`, so there the search is still a scan, of one short column, while the lookup by handle is an index lookup everywhere.
 
@@ -1451,7 +1451,8 @@ Photos and Videos timelines ask instead of searching the attachment JSON with
 question — is this an `Article`, or does its text link to one — is not one a
 database can be asked of stored markup **at all**, so there is no slow-but-correct
 query to fall back to. It is decided once on the write by `Stream::newsKindOf()`
-and read through `(news_kind, nid)`; a row the backfill has not reached is simply
+and read through `(news_kind, nid)`; a row the backfill (`Cron\BackfillNewsKinds`,
+queued by the upgrade) has not reached is simply
 not news yet, which is the one place this differs from `media_kind` and is a
 deliberate trade — every new post is classified from the moment the column
 exists, so the top of the page, which is the end a reader looks at, is right
@@ -2411,7 +2412,9 @@ Quotes are a fifth counter beside the four: `count_quotes`, recounted
 saved, synced or deleted — from the posts held here that quote it, found by
 `quote_prim`, the indexed hash of what a post quotes (`quote` is TEXT, which
 no index covers); `remote_quotes` is the origin's half, which Bluesky's
-`quoteCount` fills. The status entity carries it as Mastodon 4.5's
+`quoteCount` fills. For the posts stored before, the upgrade queues
+`Cron\BackfillQuotePrims`, which hashes every stored quote and then queues
+`Cron\BackfillQuoteCounts` to recount each post held here that is quoted. The status entity carries it as Mastodon 4.5's
 `quotes_count`, hidden with the other numbers for a reader who hides them.
 
 A page that queued a refresh says so: `GET /api/v1/statuses/{nid}` with
@@ -3884,7 +3887,11 @@ the columns over the `details` keys, so every reader — the client and Mastodon
 APIs, the ActivityPub collections, statistics, the annual report — is unchanged;
 a column at zero adds no key the blob did not have. The JSON keys are no longer
 written by the counter writers and go stale; nothing reads them past the overlay.
-The upgrade fills the columns from the JSON in pages of `nid`.
+For the posts stored before the columns, `Cron\BackfillCounters`, queued by the
+upgrade, copies the JSON into the columns in pages of `nid`; until it reaches a
+post, the post shows zeros. It writes only a column still at zero, so a counter
+recounted in the meantime keeps the newer number and the post's others are
+still copied.
 
 Everything else in the blob — an edit's `mentions`, the origin's halves of the
 counts, a quote's or a reply's state, the hidden replies of a thread, the
@@ -4491,6 +4498,7 @@ $context->registerEventListener(PostPublishedEvent::class, MyListener::class);
 | Background Jobs | `Cron\DomainPurge` | queued by `FediverseService::addAddress()` | Queued with a domain when one is added to the deny list, never registered in `appinfo/info.xml` — a job listed there is added once at install time with no argument, and this one is meaningless without a domain. Runs 10 batches of `DomainPurgeService` per pass and re-queues itself while anything of the domain is left |
 | Background Jobs | `Cron\SearchIndex` | queued by `Version1000Date20261008000401` | Adds the posts stored before `social_search_term` existed to it, 500 at a time in nid order for up to a minute per run, from the cursor in the `search_index_cursor` app setting; re-queues itself until a chunk comes back short, then sets `search_index_ready` and the search stops scanning. A chunk that fails twice at the same cursor (`search_index_failing`) is indexed one post at a time, and the post a chunk of one fails on is logged by nid, counted in `search_index_skipped` (shown by the "index repairs" setup check) and passed over, so no post holds the index back for good. Not in `appinfo/info.xml`: it is a one-off |
 | Background Jobs | `Cron\ThreadRoots` | queued by `Version1000Date20261016100400` | Gives the direct messages stored before `social_stream.root_prim` existed the root of their thread, reading `social_stream` 2000 posts at a time in nid order for up to a minute per run from the cursor in the `thread_roots_cursor` app setting; a message that already has a root is passed over and one that fails is logged and passed over, so a repeated run changes nothing it already did; re-queues itself until a chunk comes back short. Not in `appinfo/info.xml`: it is a one-off |
+| Background Jobs | `Cron\BackfillNewsKinds`, `BackfillHashtags`, `BackfillCounters`, `BackfillQuotePrims` (then `BackfillQuoteCounts`), `BackfillMarkNids`, `BackfillPollVotes` | queued by `Version1000Date20260917000005`, `…20260925000001`, `…20261008000600`, `…20261009004200`, `…20261013100200`, `…20261008000500` | Fill in, for the rows stored before a column existed, what the upgrade used to fill in maintenance mode: `news_kind`, the normalised `social_stream_tag.hashtag`, the counter columns, `quote_prim` and `count_quotes`, `liked_nid` and `bookmarked_nid`, `poll_prim`. Each is a `Cron\RowBackfill`: a keyset walk of its table from the cursor in its argument, a page at a time for up to a minute per run, re-queued with the cursor it reached until a page comes back short; a failed run is logged and queued again from the last page it finished. Each skips what is already filled in, so a page read twice is written the same way. Until a job reaches a row the app reads it degraded, never wrongly: a post is not news yet, misses a tag timeline, shows zero counts, a mark sorts last, a voter is not told a poll closed. Not in `appinfo/info.xml`: one-offs |
 | Background Jobs | `Cron\CompactStoredCopies` | queued by `Version1000Date20261012000100` | Takes out of the rows stored before it the copies nothing reads back: the decoded `object` beside each `cache` item's `content`, and the whole post or actor in a notification's `details`. One walk of `social_stream` by nid, 500 rows a page and 40 pages a run, re-queued with the nid it reached until a page comes back short. Not in `appinfo/info.xml`: it is a one-off |
 | Background Jobs | `Cron\InterestHides` | `appinfo/info.xml` | Daily: forgets the "less like this" hides older than twice the For you window (the reach of a photo or video ranking), which can no longer keep anything out of the feed |
 | Background Jobs | `Cron\MediaSweep` | `appinfo/info.xml` | Daily: removes the cached documents (rows and files) whose post, cached actor or story is gone, once they are 30 days old, page after page of 500 in nid order — each page read after the last row of the one before, so a row that would not go is not read again — for up to `SECONDS` (120) per run; one page a day fell behind any prune or purge that orphaned more. Then, the same way, the uploads no post, Bluesky record or scheduled post names, once they are `UNATTACHED_DAYS` (8) old. Then records the type of up to 500 documents stored before the type was. Last, the media cache purge (`MediaPurgeService::purgeCacheAsConfigured()`, up to `PURGE_SECONDS`, 900, a run): the cached copies of other servers' media older than `media_cache_days` (default 30) and, oldest first, over `media_cache_mb` (default 5120) go, files only — the rows stay to be fetched again on demand. Each of the three steps runs whatever the one before it did |

@@ -7,25 +7,31 @@ declare(strict_types=1);
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 
-namespace OCA\Social\Tests\Migration;
+namespace OCA\Social\Tests\Cron;
 
-use OCA\Social\Migration\Version1000Date20260925000001;
+use OCA\Social\AppInfo\Application;
+use OCA\Social\Cron\BackfillHashtags;
+use OCA\Social\Db\StreamRequest;
+use OCP\AppFramework\Utility\ITimeFactory;
+use OCP\BackgroundJob\IJobList;
 use OCP\DB\IResult;
+use OCP\IAppConfig;
 use OCP\IDBConnection;
-use OCP\Migration\IOutput;
 use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use Psr\Log\LoggerInterface;
 
 /**
- * The step that brings `social_stream_tag.hashtag` into its normalised form.
+ * The background pass that brings `social_stream_tag.hashtag` into its
+ * normalised form.
  *
  * The statements run against a table held here: what matters is which rows end
  * up holding which tag, that the unique (stream_id, hashtag) index is never
  * asked to hold two equal tags of one post, and that the walk ends.
  */
 #[AllowMockObjectsWithoutExpectations]
-class StreamTagNormaliseTest extends TestCase {
+class BackfillHashtagsTest extends TestCase {
 	/** @var array<int, array{id: int, stream_id: string, hashtag: string}> the table, by id */
 	private array $table = [];
 
@@ -101,9 +107,21 @@ class StreamTagNormaliseTest extends TestCase {
 		$this->assertSame(count($keys), count(array_unique($keys)), 'two rows of one post hold the same tag');
 	}
 
+	private function job(string $platform, ?IAppConfig $appConfig = null): BackfillHashtags {
+		return new BackfillHashtags(
+			$this->createStub(ITimeFactory::class),
+			$this->createStub(IJobList::class),
+			$this->createStub(LoggerInterface::class),
+			$this->connection($platform),
+			$appConfig ?? $this->createStub(IAppConfig::class),
+		);
+	}
+
 	private function migrate(string $platform = IDBConnection::PLATFORM_MYSQL): void {
-		(new Version1000Date20260925000001($this->connection($platform)))
-			->postSchemaChange($this->createStub(IOutput::class), static fn () => null, []);
+		$job = $this->job($platform);
+		$after = BackfillHashtags::START;
+		while (($after = $job->page($after)) !== null) {
+		}
 	}
 
 	/** @return array<string, list<string>> stream => its tags, sorted */
@@ -160,10 +178,10 @@ class StreamTagNormaliseTest extends TestCase {
 	/** The collision may sit in a later page than the row it collides with. */
 	public function testACollisionAcrossPagesIsCaughtToo(): void {
 		$this->tag(1, 'a', 'NextCloud');
-		for ($id = 2; $id <= Version1000Date20260925000001::BATCH + 5; $id++) {
+		for ($id = 2; $id <= BackfillHashtags::BATCH + 5; $id++) {
 			$this->tag($id, 'x' . $id, 'Tag' . $id);
 		}
-		$this->tag(Version1000Date20260925000001::BATCH + 10, 'a', 'NEXTCLOUD');
+		$this->tag(BackfillHashtags::BATCH + 10, 'a', 'NEXTCLOUD');
 
 		$this->migrate();
 
@@ -201,5 +219,26 @@ class StreamTagNormaliseTest extends TestCase {
 		$this->migrate(IDBConnection::PLATFORM_SQLITE);
 
 		$this->assertSame(['a' => ['kept']], $this->tags());
+	}
+
+	/**
+	 * The trends are counted from these rows: once every row is rewritten,
+	 * the next trends pass counts its window again rather than going on from
+	 * buckets of the old spellings.
+	 */
+	public function testTheTrendBucketsAreRecountedOnceItIsDone(): void {
+		$appConfig = $this->createMock(IAppConfig::class);
+		$appConfig->expects($this->once())->method('deleteKey')->with(Application::APP_ID, StreamRequest::TREND_BUCKETS_MARK);
+		$jobList = $this->createMock(IJobList::class);
+		$jobList->expects($this->never())->method('add');
+		$job = new BackfillHashtags(
+			$this->createStub(ITimeFactory::class), $jobList, $this->createStub(LoggerInterface::class),
+			$this->connection(IDBConnection::PLATFORM_MYSQL), $appConfig,
+		);
+		$this->tag(1, 'a', 'NextCloud');
+
+		(new \ReflectionMethod($job, 'run'))->invoke($job, ['after' => BackfillHashtags::START]);
+
+		$this->assertSame(['a' => ['nextcloud']], $this->tags());
 	}
 }
