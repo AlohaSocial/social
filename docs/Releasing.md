@@ -89,9 +89,9 @@ number without the `v`.
 ## What the release changes elsewhere
 
 - **The upgrade workflow.** `upgrade.yml`'s "latest" legs (`Upgrade on
-  sqlite`, `Upgrade on pgsql`) install whatever GitHub marks as the latest
-  release — the attached tarball, or the tag's source when a release has
-  none — seed it with data, replace it with the checkout and run `occ
+  sqlite`, `pgsql`, `mysql` and `mariadb`) install whatever GitHub marks as
+  the latest release — the attached tarball, or the tag's source when a
+  release has none — seed it with data, replace it with the checkout and run `occ
   upgrade`, then compare the schema with a fresh install's and run the
   integration suite. From the night after the release, the migrations are
   tested against that version's schema; the `v0.10.0` legs keep covering the
