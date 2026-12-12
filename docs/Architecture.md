@@ -3950,7 +3950,10 @@ counts and fetched posts.
 
 **Account previews.** `AccountHoverCard.vue` is the card that opens when the
 pointer rests on an avatar or a mention, fetched once per handle and cached in
-the account store. It answers "who is this?" without opening the profile, so it
+the account store. Keyboard focus on the link opens it too, and the link carries
+the popover's `aria-expanded` and `aria-haspopup`: the default slot hands them
+over as `triggerAttrs`, because the span that wraps the link may not have them.
+It answers "who is this?" without opening the profile, so it
 carries what the profile header does: display name and handle, when the account
 joined, the bio, up to four of its metadata fields (`src/utils/profileFields.js`
 parses those out of the HTML Mastodon sends them as, and the profile page uses

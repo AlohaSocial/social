@@ -524,6 +524,28 @@ describe('AccountHoverCard', () => {
 			expect(card()).toBeNull()
 		})
 
+		it('hands the popup state to the link in its slot, which takes the focus', async () => {
+			// a span may not carry aria-expanded or aria-haspopup
+			const wrapper = mount(AccountHoverCard, {
+				props: { handle: bob.acct },
+				slots: { default: '<template #default="{ triggerAttrs }"><a class="mention" href="#" v-bind="triggerAttrs">@bob</a></template>' },
+				global: { plugins: [pinia] },
+				attachTo: document.body,
+			})
+			wrappers.push(wrapper)
+			const link = wrapper.find('a.mention')
+
+			expect(trigger(wrapper).attributes('aria-expanded')).toBeUndefined()
+			expect(trigger(wrapper).attributes('aria-haspopup')).toBeUndefined()
+			expect(link.attributes('aria-haspopup')).toBe('dialog')
+			expect(link.attributes('aria-expanded')).toBe('false')
+
+			await link.trigger('focusin')
+			await frame()
+
+			expect(link.attributes('aria-expanded')).toBe('true')
+		})
+
 		it('listens for Escape only while it is open', async () => {
 			const wrapper = mountCard()
 			const listeners = vi.spyOn(document, 'addEventListener')

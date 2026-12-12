@@ -58,6 +58,23 @@ export async function login(page, user = USER, password = PASSWORD) {
 }
 
 /**
+ * Nextcloud's own first-run wizard is an overlay that covers the page on an
+ * account nobody has opened yet, and it is drawn after the page's own shell.
+ * This hands it to Playwright, so any action that meets it removes it.
+ *
+ * @param {import('@playwright/test').Page} page
+ */
+export async function dismissFirstRunWizard(page) {
+	if (wizardHandled.has(page)) {
+		return
+	}
+	wizardHandled.add(page)
+	await page.addLocatorHandler(page.locator('#firstrunwizard[role="dialog"]'), async () => {
+		await page.evaluate(() => document.querySelectorAll('#firstrunwizard').forEach((element) => element.remove()))
+	})
+}
+
+/**
  * Opens the app and waits for its sidebar, answering the setup screen and
  * closing the first-run introduction if this account has never been here
  * before.
@@ -72,15 +89,7 @@ export async function login(page, user = USER, password = PASSWORD) {
  * @param {string} path inside the app, e.g. '/discover'
  */
 export async function openApp(page, path = '/') {
-	// Nextcloud's own first-run wizard is an overlay that covers the page on
-	// an account nobody has opened yet, and it is drawn after the app's own
-	// shell. Hand it to Playwright so any action that meets it removes it.
-	if (!wizardHandled.has(page)) {
-		wizardHandled.add(page)
-		await page.addLocatorHandler(page.locator('#firstrunwizard[role="dialog"]'), async () => {
-			await page.evaluate(() => document.querySelectorAll('#firstrunwizard').forEach((element) => element.remove()))
-		})
-	}
+	await dismissFirstRunWizard(page)
 	await page.goto(APP + path)
 
 	const create = page.getByRole('button', { name: 'Create account', exact: true })

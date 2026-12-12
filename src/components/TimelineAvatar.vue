@@ -22,29 +22,31 @@
 			     page has no router, where a `router-link` would render nothing.
 			     `disableMenu` keeps NcAvatar's own profile card from opening over
 			     this one (see ActorAvatar). -->
-			<component :is="linkTag" v-bind="linkProps">
-				<NcAvatar
-					v-if="pattern !== ''"
-					:url="pattern"
-					:size="size ?? undefined"
-					:disableMenu="true"
-					:disableTooltip="true" />
-				<NcAvatar
-					v-else-if="nextcloudUserOf(item.account) !== ''"
-					class="messages__avatar__icon"
-					:hideStatus="true"
-					:user="nextcloudUserOf(item.account)"
-					:displayName="item.account.display_name"
-					:size="size ?? undefined"
-					:disableMenu="true"
-					:disableTooltip="true" />
-				<NcAvatar
-					v-else
-					:url="accountAvatarUrl(item.account, size) || undefined"
-					:size="size ?? undefined"
-					:disableMenu="true"
-					:disableTooltip="true" />
-			</component>
+			<template #default="{ triggerAttrs }">
+				<component :is="linkTag" v-bind="linkTag === 'span' ? linkProps : { ...linkProps, ...triggerAttrs }">
+					<NcAvatar
+						v-if="pattern !== ''"
+						:url="pattern"
+						:size="size ?? undefined"
+						:disableMenu="true"
+						:disableTooltip="true" />
+					<NcAvatar
+						v-else-if="nextcloudUserOf(item.account) !== ''"
+						class="messages__avatar__icon"
+						:hideStatus="true"
+						:user="nextcloudUserOf(item.account)"
+						:displayName="item.account.display_name"
+						:size="size ?? undefined"
+						:disableMenu="true"
+						:disableTooltip="true" />
+					<NcAvatar
+						v-else
+						:url="accountAvatarUrl(item.account, size) || undefined"
+						:size="size ?? undefined"
+						:disableMenu="true"
+						:disableTooltip="true" />
+				</component>
+			</template>
 		</AccountHoverCard>
 	</div>
 </template>

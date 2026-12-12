@@ -221,6 +221,20 @@ describe('MessageContent', () => {
 			expect(card.find('a').attributes('href')).toBe('https://remote.example/@bob')
 		})
 
+		it('puts the popup state of the preview on the mention link, not on its wrapper', () => {
+			const wrapper = mountContent(
+				'<p>cc @carol@other.example and <a href="https://remote.example/@bob" class="u-url mention">@bob</a></p>',
+				{ mentions: [{ id: '9', username: 'bob', acct: 'bob@remote.example', url: 'https://remote.example/@bob' }] },
+			)
+
+			for (const card of wrapper.findAllComponents(AccountHoverCard)) {
+				const link = card.find('a')
+				expect(link.attributes('aria-haspopup')).toBe('dialog')
+				expect(link.attributes('aria-expanded')).toBe('false')
+				expect(card.find('.account-hover__trigger').attributes('aria-expanded')).toBeUndefined()
+			}
+		})
+
 		it('leaves hashtags, ordinary links and mentions the status does not list alone', () => {
 			const wrapper = mountContent('<p><a href="https://mastodon.example/tags/x" class="mention hashtag">#x</a>'
 				+ ' <a href="https://example.org/x">link</a>'

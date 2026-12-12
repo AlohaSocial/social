@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 
-import { h, resolveComponent } from 'vue'
+import { cloneVNode, h, resolveComponent } from 'vue'
 import AccountHoverCard from './AccountHoverCard.vue'
 import Emoji from './Emoji.vue'
 import { isAllowedUrl } from '../utils/sanitizeHtml.js'
@@ -200,15 +200,16 @@ export function emojifyPlain(hFn, text, emojis) {
 }
 
 /**
- * Hangs an account preview off a mention, leaving the link itself untouched.
+ * Hangs an account preview off a mention. The link gets only the preview's
+ * aria-expanded and aria-haspopup.
  *
  * @param {typeof import('vue').h} hFn - the render function
  * @param {string} handle - the account handle, without the leading @
- * @param {object} link - the rendered mention link
+ * @param {import('vue').VNode} link - the rendered mention link
  * @return {object} the link, wrapped
  */
 function withHoverCard(hFn, handle, link) {
-	return hFn(AccountHoverCard, { handle }, { default: () => [link] })
+	return hFn(AccountHoverCard, { handle }, { default: ({ triggerAttrs }) => [cloneVNode(link, triggerAttrs)] })
 }
 
 /**
