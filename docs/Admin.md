@@ -1431,6 +1431,8 @@ the moderation routes accept.
 | `cache_cron_start` | `0` | Which of `Cron\Cache`'s steps the next pass begins with. Written by the job when it runs out of its five-minute budget, so the steps at the end of its list are not the ones that never run on a busy instance; a pass that finishes starts from the top again. Bookkeeping, not a setting. |
 | `poster_backfill_cursor` | `0` | The nid of the last stored video `Cron\VideoPosters` looked at for a poster frame. Written by the job, five videos every fifteen minutes; a video it could not take a frame from is behind it and is not tried again by the job — `occ social:media:posters` tries every video that still has none. Bookkeeping, not a setting: delete it to have the job go through every video again. |
 | `avatar_thumb_cursor` | `0` | The nid of the last cached remote avatar `Cron\Cache` gave the small thumbnail the web app draws, or `done` once it has been through them all. Written by the job, 100 avatars a pass; avatars cached since are stored with their thumbnail. Bookkeeping, not a setting: delete it to have the job look at every cached avatar again. |
+| `orphaned_accounts_cursor` | *(empty)* | The `id_prim` of the last account `Cron\OrphanedAccounts` looked at for a deleted Nextcloud user; empty to start from the first. Bookkeeping. |
+| `orphaned_accounts_seen` | *(empty)* | The accounts of deleted Nextcloud users `Cron\OrphanedAccounts` found, as JSON from user id to when it first saw each; it deletes them a day later. Bookkeeping. |
 | `client_api_root` | *(unset)* | Whether the client API answered at the domain root the last time the *Mastodon apps cannot connect* setup check probed it: `1`, `0`, or unset where nothing has asked yet. Written down rather than only cached because the OAuth discovery document is built from it, and that is a route any client may call. |
 | `client_api_scheme` | *(unset)* | Whether that probe's answer carried addresses in the scheme it was asked over: `0` once a proxy that drops the scheme has been seen (every absolute URL says `http` on an `https` site), which the same setup check reports. |
 | `dest_nid_filled` | `0` | Set to `1` by `Version1000Date20260917000001` once every recipient row carries the post's numeric id, which is what lets the home timeline use its fast page query; a flag, because asking the table for a row with a zero nid is a full scan of the largest table the app has. Bookkeeping, not a setting. |
@@ -1631,6 +1633,24 @@ occ social:external list                                        # who, and how m
 OC_PASS=... occ social:external add <handle> --email EMAIL --password-from-env
 occ social:external promote <handle>                            # make one an ordinary account
 ```
+
+**Users deleted while the app was disabled**
+
+```bash
+occ social:account:orphans                  # accounts whose Nextcloud user is gone
+occ social:account:orphans --delete         # delete the ones Nextcloud deleted
+```
+
+Deleting a Nextcloud user deletes their Aloha Social account, but only while
+the app is enabled. An account whose user was deleted while it was disabled
+stays live: it still resolves, and no `Delete` reaches other servers. The
+`Cron\OrphanedAccounts` job finds such accounts every day and deletes them a
+day after it first sees them; `social:account:orphans` lists them now. An
+account counts as orphaned only when Nextcloud itself deleted the user: no
+user backend knows the id and Nextcloud holds no settings for it any more.
+While a user backend such as LDAP or SAML is switched off or unreachable its
+users still have their settings, so their accounts are listed as
+`unconfirmed` and never deleted automatically.
 
 **Delivery is behind**
 
