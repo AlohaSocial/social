@@ -4,8 +4,8 @@
 -->
 # Technical debt and current maintenance status
 
-**Reviewed against:** Aloha Social **0.26.300** (`appinfo/info.xml`) on **2026-10-27**; source
-branch `main` at `33935993`. Counts below were measured from
+**Reviewed against:** Aloha Social **0.26.300** (`appinfo/info.xml`) on **2026-12-13**; source
+branch `main` at `0b2c7cc6`. Counts below were measured from
 that checkout. They describe code size and maintenance boundaries; they are not
 a quality score, a claim that every test is green, or a production audit.
 
@@ -13,11 +13,11 @@ a quality score, a claim that every test is green, or a production audit.
 
 | Area | Current observation | What it means |
 |---|---:|---|
-| PHP under `lib/` | 1,097 files; 233,484 lines | Large backend surface spanning Nextcloud, ActivityPub and AT Protocol. |
-| Vue/JavaScript under `src/` | 338 files; 101,686 lines | The web client has become a substantial product in its own right. |
-| HTTP route attributes | 637 declarations | API documentation and route tests must stay synchronized; this is a declaration count, not a count of unique URLs. |
-| Migration classes | 67 | Upgrade paths are part of the supported product; schema edits need fresh-install and upgrade coverage. |
-| `TABLE_*` constants | 101 | The central table registry is a broad map of the schema, not a direct SQL table count. |
+| PHP under `lib/` | 1,172 files; 234,816 lines | Large backend surface spanning Nextcloud, ActivityPub and AT Protocol. |
+| Vue/JavaScript under `src/` | 367 files; 104,422 lines | The web client has become a substantial product in its own right. |
+| HTTP route attributes | 656 declarations | API documentation and route tests must stay synchronized; this is a declaration count, not a count of unique URLs. |
+| Migration classes | 82 | Upgrade paths are part of the supported product; schema edits need fresh-install and upgrade coverage. |
+| `TABLE_*` constants | 105 | The central table registry is a broad map of the schema, not a direct SQL table count. |
 | `@deprecated` markers in `lib/` | 11 | Some compatibility helpers remain. Remove a marker only after callers and supported integrations no longer need it. |
 | Explicit `TODO:` / `FIXME` comments in `lib/` and `src/` | 0 | This search does not rule out undocumented work or risks. |
 
@@ -125,7 +125,7 @@ than describing a successful local route as proof of federation.
 
 ### Schema history is an upgrade contract
 
-The 67 migration classes include paths for existing installations, not only
+The 82 migration classes include paths for existing installations, not only
 fresh installs. Do not squash or reorder migrations based solely on the current
 schema fixture: an older supported app version may have applied a different
 subset. Update the schema fixture and exercise upgrade paths when changing

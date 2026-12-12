@@ -799,7 +799,7 @@ account's daily limit — goes out as a link to the post here. Set
 **Keys and backups.** Each account's signing key and the instance's rotation and
 service keys are stored sealed with the instance secret, like actor keys. They
 are the identities: a DID whose keys are lost can no longer be updated, and the
-person's recovery phrase (Settings → Apps and account → Bluesky) is their own way back. Back
+person's recovery phrase (Settings → Bluesky → Your Bluesky account) is their own way back. Back
 up the database *and* `config.php`'s `secret` together. If the secret changes,
 no key opens any more and nothing can be signed; the Bluesky card and the
 setup check then say how many keys cannot be opened, and
@@ -823,10 +823,10 @@ administrator came to do, and one group is shown at a time:
 | Group | Sections |
 | --- | --- |
 | **Overview** | Needs attention, Activity here |
-| **Moderation** | Reports, Posts waiting for review, Accounts, Verified accounts, Refused pictures |
-| **Sign-ups** | Who may sign up, Waiting and invited, External accounts (only when the server sends them, see [External users](#external-users)) |
+| **Moderation** | Reports, Posts waiting for review, Accounts, Verified accounts, Refused photos |
+| **Sign-ups** | Who may sign up, Waiting and invited, External accounts, Aloha Directory (only when the server sends them, see [External users](#external-users)) |
 | **Discover and features** | Topics on Discover, What may trend, Custom emoji, GIF library, Announcements, Features, For you |
-| **Federation** | Allowed and blocked servers, Block lists, Relays, Deliveries |
+| **Federation** | Allowed and blocked servers, Block lists, Relays, Bluesky and Bluesky figures (while Bluesky is on, see [Bluesky](#bluesky)), Deliveries |
 | **Server** | About this server, Server settings, Retention, Storage, Background jobs |
 
 On a wide screen the groups are a list beside the page, each with a line saying
@@ -885,7 +885,7 @@ Federation health widget to `#federation`.
 - **Accounts** — every account this instance knows, whether or not anybody has
   complained. Search by username, by handle or by instance, filter by origin
   and by what stands against them, and act on any of them.
-- **Refused pictures** — files this instance will not store, named by their
+- **Refused photos** — files this instance will not store, named by their
   sha256. The one thing the account-level tools do not do is stop a *file*
   coming back; a refused one is turned away wherever it arrives, an upload here
   or an attachment fetched from another server. The list shows the newest 100;
@@ -1013,9 +1013,9 @@ sent. A delegate cannot act on a Nextcloud administrator's account, and
 nobody — administrator or delegate — can silence, suspend, lift or purge their
 own.
 
-### Ranked For You recommendations switch
+### For you recommendations switch
 
-**Administration → Aloha Social → For you** includes an independent **Ranked For You
+**Administration → Aloha Social → For you** includes an independent **Enable For you
 recommendations** switch. It is off by default. Enabling it makes the ranked
 timeline available; it does not automatically opt readers into behavioral
 learning. The feed can draw on learned signals, post content, freshness, follows
@@ -1027,7 +1027,7 @@ Turn the switch off to disable the ranked timeline. See
 
 Hashtag-interest learning, the part of For You that learns from what a user
 opens, likes, boosts, replies to, saves and watches, is **opt-in** as well:
-each user turns on **Learn from my browsing** in their own For You settings.
+each user turns on **Learn from my reading** in their own For you settings.
 The card's **Learn hashtag interests for users who have not chosen** switch
 (`interests_default`) is off by default; turning it on makes learning the
 default for every user who has not made a choice, which may need their consent
@@ -1332,7 +1332,7 @@ against — that account is being dealt with by the decision.
 Nothing is published, and nothing is deleted, without somebody pressing
 something. A held post is stored as the *request* the client sent, not as a
 post: it is in no timeline, no profile, no outbox and no search, not even its
-author's, and their own copy of it is in **Settings → Your posts → Waiting for review**,
+author's, and their own copy of it is in **your profile → Drafts → Waiting for review**,
 where they can take it back. Approving replays the request down the path an
 immediate post takes and dates it now. Refusing deletes it, tells the author,
 and records a takedown strike. One account may have twenty waiting; past that
@@ -1466,12 +1466,12 @@ both validate the ranges given here, and every one can be set with `occ`.
 | `profile_link_cursor` | `''` | Bookkeeping, not a setting: where the cron's walk over the local accounts whose profile fields carry a link got to, so the next pass checks the next ones. |
 | `video_quota` | `0` | How many megabytes of video **one account** may keep here; `0` is no quota, which is what every instance has in effect today. A different question from `max_video_size`, which is a ceiling on one file: that is about a single request, this about a year of them. Off by default because an instance that has been running without a quota and acquires one on upgrade would start refusing uploads from exactly the accounts that use it most. Checked once, where an upload is written, against the size recorded on each stored file — so a video uploaded before this app recorded sizes counts as nothing until the daily usage job has been past it, which fills the column in as it walks. The **ladders this server builds do not count against it**: they are made because an administrator asked for them, are several times the size of the upload, and would turn a quota somebody was told about into one several times smaller. They are counted in what an administrator is shown, because they are real disk. Who is holding what is under **Administration → Aloha Social → Storage**. |
 | `nsfw_policy` | `default` | What happens to media somebody marked sensitive, for readers who have not chosen for themselves. PeerTube's three NSFW policies under Mastodon's names for the same three states: `show_all` (PeerTube's *display*), `default` (its *blur* — covered, the blurhash showing, one press away, and what this app has always done) and `hide_all` (its *hide* — not drawn, and no button to draw it). Anybody can override it for themselves under **Settings** in the app, and "follow the instance" stays a state of its own, so changing this moves everybody who is following it and nobody who has chosen. A **content warning is a different thing** and always covers its post, whatever this says. |
-| `review_videos` | `0` | Whether every post with a video on it waits for a moderator. The third rule of the review queue, beside a new account's first post and the spam rules, and the one an instance that hosts video wants: a video is minutes of somebody's attention and a great deal of somebody else's disk. **Unlike the other two it is not about the account** — a trusted account with a thousand posts behind it is held by it too, every time, because what it is about is the video. A moderator's own video is not held, and neither is a direct message. Under **Administration → Aloha Social → Posts waiting to be looked at**. |
+| `review_videos` | `0` | Whether every post with a video on it waits for a moderator. The third rule of the review queue, beside a new account's first post and the spam rules, and the one an instance that hosts video wants: a video is minutes of somebody's attention and a great deal of somebody else's disk. **Unlike the other two it is not about the account** — a trusted account with a thousand posts behind it is held by it too, every time, because what it is about is the video. A moderator's own video is not held, and neither is a direct message. Under **Administration → Aloha Social → Moderation → Posts waiting for review**, as **Hold every post with a video on it**. |
 | `inbox_throttle` | `300` | Incoming inbox requests allowed per minute, per source address (an IPv6 address by its /64) before the signature is checked, and four times that per verified origin host. `0` accepts everything, which is what an instance behind its own rate limiter wants. |
 | `rate_limit_user` | `900` | How many client API requests one **signed-in account** may make per window, whether it comes with its Nextcloud session or with a Mastodon app's token. The routes that fan out — search, the directories, the follow graph — carry limits of their own and Nextcloud enforces those (for a token the app does, as Nextcloud does not know the token's account); this is the budget for everything else, which was some three hundred routes with no limit at all. Generous on purpose: it exists to stop a scraper reading the whole instance at machine speed, not to pace an app. One budget for the whole API, not one per route. `0` switches it off, which is what an instance behind its own limiter wants. Federation, the internal queue and the routes that serve bytes (attachments, avatars, emoji, GIFs) are never counted — one public page is forty requests for pictures, and deliveries arrive in bursts from a handful of addresses. |
 | `rate_limit_anon` | `300` | The same budget for a caller with **no account**, counted per address (an IPv6 address by its /64). |
 | `rate_limit_window` | `300` | How long that window is, in seconds. |
-| `token_max_days` | `365` | How many days an OAuth access token works from the moment it was issued, **however much it is used**, for an app that has never refreshed it. Almost every Mastodon app is one of those — Mastodon itself issues tokens that never expire and no refresh tokens, so the apps never learned to refresh — and for them this is how often they ask the person to sign in again; a year keeps that to once a year, as before. An app that refreshes is not affected: past this its access token is refused, it refreshes, and from then on `refreshed_token_hours` applies. Each person sees when an app signs out by itself under **Settings → Apps and account → Authorized apps**. `0` lets a token in use live for ever. |
+| `token_max_days` | `365` | How many days an OAuth access token works from the moment it was issued, **however much it is used**, for an app that has never refreshed it. Almost every Mastodon app is one of those — Mastodon itself issues tokens that never expire and no refresh tokens, so the apps never learned to refresh — and for them this is how often they ask the person to sign in again; a year keeps that to once a year, as before. An app that refreshes is not affected: past this its access token is refused, it refreshes, and from then on `refreshed_token_hours` applies. Each person sees when an app signs out by itself under **Settings → Apps → Authorized apps**. `0` lets a token in use live for ever. |
 | `token_idle_days` | `90` | How many days an app may go **unused** — no request with its access token, no refresh — before it is signed out and its push subscription removed. Every use moves the date on, so an app in daily use never meets it; a phone in a drawer does. At least `1`. |
 | `refreshed_token_hours` | `24` | How many hours an access token works when it was issued by a **refresh**. An app that has refreshed once has shown that it renews its token by itself, so its tokens can be short-lived: a token copied off the device stops working within this, and the app does not notice. The refresh token itself is rotated on every use, and one used twice signs the app out. `0` counts these tokens by `token_max_days` like any other. |
 | `follow_limit` | `100` | How many follows **one account** may send in an hour. A compromised account, or one running a script, can fan out follows to thousands of servers from this instance's address in a few minutes — every one a signed request this instance is answerable for. An hour rather than a day because what this catches is a burst, and high enough that importing a follow list from another server still goes through. Counted from the rows, so it holds on an instance with no memcache. `0` is no limit. |
@@ -1488,7 +1488,7 @@ both validate the ranges given here, and every one can be set with `occ`.
 | `section_videos` | `1` | The same for the Videos section. |
 | `group_lists` | `[]` | Which Nextcloud groups become lists for their members, as a JSON array of group ids; at most 100. Empty is no groups, which is the default: every group a person was in used to become a list, which tells everybody in a group who else is in it. A group that no longer exists is dropped when the setting is read, not written back. Set from the Sections card. |
 | `interests` | `1` | Legacy hashtag-interest timeline switch and fallback configuration. The ranked web For You feed is controlled separately by `rec_v4_enabled`; see [For-You.md](For-You.md). |
-| `interests_default` | `0` | Whether hashtag-interest learning is on for a user who never set **Learn from my browsing** themselves. **Off by default, so learning is opt-in**: each user turns it on under Settings → For You. `1` makes it the default for everyone who has not chosen; a user's own choice always wins. Switching it off does not delete anything learned, and For You keeps using it; learning resumes when it is on again. An upgrade removes a stored `1` once (`Version1000Date20261108400000`), because the For You card used to save it with every other value. It does not grant consent to the separate ranked-feed activity learning. |
+| `interests_default` | `0` | Whether hashtag-interest learning is on for a user who never set **Learn from my reading** themselves. **Off by default, so learning is opt-in**: each user turns it on under Settings → Reading → For you. `1` makes it the default for everyone who has not chosen; a user's own choice always wins. Switching it off does not delete anything learned, and For You keeps using it; learning resumes when it is on again. An upgrade removes a stored `1` once (`Version1000Date20261108400000`), because the For You card used to save it with every other value. It does not grant consent to the separate ranked-feed activity learning. |
 | `interests_half_life` | `30` | Legacy hashtag score decay, in days. Used only by the compatibility interest system. |
 | `interests_threshold` | `3` | Legacy threshold for listing learned hashtag interests. |
 | `interests_cap` | `30` | Legacy limit for the number of listed hashtag interests. |
@@ -1517,7 +1517,7 @@ both validate the ranges given here, and every one can be set with `occ`.
 | `review_first_post` | `0` | Hold the first post of an account that has published nothing here yet, for a moderator to see before it goes out. Off by default; turn it on where accounts are handed to strangers. An administrator's own posts are never held — a moderator waiting on themselves is a circle, and on a new instance the first post is theirs. |
 | `review_posts` | `1` | How many posts an account must have had published before its posts stop being held. `1` is first-post review as it has always meant. An account graduates by having that many posts approved — a person having looked at it that many times, which is the only measure of trust here that is not a guess. Capped at 20. |
 | `autospam` | `1` | Hold a post that trips one of the spam rules — more than five links in a short post, or more than five mentions from an account nobody follows and that follows nobody. Nothing is ever refused by the rules, only shown to a person. |
-| `ai_tags` | *(empty)* | Hashtags that label a post as **made with AI**, comma-separated, added to the built-in list (`#aigenerated`, `#aigeneratedart`, `#generatedbyai`, `#genai`, `#generativeai`, `#madewithai`, `#midjourney`, `#stablediffusion`, `#dalle`, `#dalle3`, `#sora`, `#fluxai`, `#comfyui`). Compared without the `#` and without regard to case; a built-in tag cannot be removed. The generic topic tag `#AI` is always ignored, even if listed here; tags such as `#aiart`, `#aiimage`, `#aiphoto` and `#aivideo` are not built in but an administrator can add them. A reader who turns on **Hide posts made with AI** under Settings → Blocking is shown no post carrying one of these tags, and no post whose picture states machine-generation provenance in its metadata (IPTC `DigitalSourceType` of `trainedAlgorithmicMedia` or `compositeWithTrainedAlgorithmicMedia`, in XMP or inside a C2PA manifest — read when the picture is stored, before the metadata is stripped). **What this can and cannot do:** it recognises *labels* — a hashtag the author or their tool added, a provenance mark a generator wrote into the file — and nothing else. A generated post that carries neither is not recognised; a real photograph tagged `#ai` by its author is not mistaken for generated. There is no classifier here and there should not be one. |
+| `ai_tags` | *(empty)* | Hashtags that label a post as **made with AI**, comma-separated, added to the built-in list (`#aigenerated`, `#aigeneratedart`, `#generatedbyai`, `#genai`, `#generativeai`, `#madewithai`, `#midjourney`, `#stablediffusion`, `#dalle`, `#dalle3`, `#sora`, `#fluxai`, `#comfyui`). Compared without the `#` and without regard to case; a built-in tag cannot be removed. The generic topic tag `#AI` is always ignored, even if listed here; tags such as `#aiart`, `#aiimage`, `#aiphoto` and `#aivideo` are not built in but an administrator can add them. A reader who turns on **Hide posts made with AI** under Settings → Blocked and muted is shown no post carrying one of these tags, and no post whose picture states machine-generation provenance in its metadata (IPTC `DigitalSourceType` of `trainedAlgorithmicMedia` or `compositeWithTrainedAlgorithmicMedia`, in XMP or inside a C2PA manifest — read when the picture is stored, before the metadata is stripped). **What this can and cannot do:** it recognises *labels* — a hashtag the author or their tool added, a provenance mark a generator wrote into the file — and nothing else. A generated post that carries neither is not recognised; a real photograph tagged `#ai` by its author is not mistaken for generated. There is no classifier here and there should not be one. |
 | `blocklist_sources` | `[]` | The published block lists this instance follows, as JSON: one object per source with its id, where it is fetched from, which format it is in, whether it is on, and what the last run did. Empty until an administrator turns one on under **Block lists**; `Cron\BlocklistSync` re-reads the sources that are on daily. See [following a published list](#commands-by-task). |
 
 ### External users
@@ -1564,7 +1564,7 @@ you learning switches a reader sets for themselves are listed in
 | `external_signup_notice_accepted` | *(unset)* | When they accepted it, as a Unix timestamp. |
 | `external_signup_notice_snapshot` | *(unset)* | The notice's text as it was when they accepted it. |
 | `handle_publish_failed` | *(unset)* | When Nextcloud last refused the account's fediverse handle on its profile, as a Unix timestamp. Publishing the handle is not tried again for a day after that, and the value is cleared once a publish succeeds. |
-| `keyboard_shortcuts` | *(unset)* | `0` once the account turned the web app's one-key shortcuts off in Settings → Help → Keyboard shortcuts; anything else leaves them on. |
+| `keyboard_shortcuts` | *(unset)* | `0` once the account turned the web app's one-key shortcuts off with **Use keyboard shortcuts** in the Keyboard shortcuts list (`?`); anything else leaves them on. |
 
 ### System configuration
 

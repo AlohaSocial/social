@@ -2631,7 +2631,7 @@ a Bluesky app writes through `WriteService` becomes the setting here.
 
 A person's lists are one set with their Bluesky lists. A list is private
 unless its owner makes it public (`social_list.visibility`; `public` on
-`PUT /api/v1/lists/{id}`, a switch in **Settings → Lists**). Outward,
+`PUT /api/v1/lists/{id}`, a switch in **Manage lists** in the sidebar's Explore menu). Outward,
 `ListController` hands every change to `Atproto\Publisher\BlueskyLists`:
 `sync()` publishes a public list as a curate list with its members that
 have a Bluesky identity, renames the record when the list is renamed, and
@@ -2677,7 +2677,7 @@ lexicographically in either direction, including numeric-looking keys such as
 ### Switching off Bluesky
 
 A person may switch their own presence on Bluesky off (D23 of the Bluesky
-specification, §4.6; **Settings → Apps and account → Bluesky**, `POST
+specification, §4.6; **Settings → Bluesky → Your Bluesky account**, `POST
 /api/v1/social/bluesky/state`). `Atproto\Identity\PresenceService` does it
 with what a move away already uses: `IdentityService::deactivate()` sets the
 identity `deactivated` and puts `#account active: false` on the firehose, so
@@ -4959,7 +4959,7 @@ The administration section (`AlohaDirectoryController`, `AlohaDirectorySection.v
 - **Admin scopes take the password** — `ClientService::needsPasswordConfirmation()` names the scopes whose consent goes through Nextcloud's password confirmation: `write:migration` and every `admin` scope (`admin`, `admin:read`, `admin:write` and their sub-scopes). `OAuthController::authorizing()` refuses them (HTTP 400 naming the password), and only `authorizingConfirmed()` (`POST /oauth/authorize/confirmed`, `#[PasswordConfirmationRequired]`) grants them; `OAuth2Authorize.vue` says why the password is asked, asks for it and posts there. The device flow refuses them outright (`invalid_scope`), since its consent has no password step. A scope never makes anybody an administrator — the admin API checks the Nextcloud group on every call (`AdminApiControllerBase::initAdmin()`) — but a session left open in a browser was enough to hand an application an administrator's moderation powers with one click
 - **"Hide my followers and following"** — Mastodon's `hide_collections`, a per-user setting (`HiddenCollectionsService`, user value `hide_collections`) set through `update_credentials` and the web app's account settings and reported in `source`, and as `hide_collections` on a local account's entity. For anybody but the account itself, `/api/v1/accounts/{account}/followers` and `/following` answer an empty list, `familiar_followers` answers nothing for the account and never names somebody who hides whom they follow, and the ActivityPub collections carry `totalItems` and no `first` (`OrderedCollection::counted()`), with a page refused 403 — Mastodon's answers, so other servers and the follow-graph walk (`FollowGraphService`, which fetches the collections) honour it as they honour Mastodon's. The counts stay public, as in Mastodon; the reader's own count-hiding setting still applies on the profile page. Not covered: the local friends-of-friends suggestions (`DiscoveryRequest::friendsOfFriendsPrims()`) still count a hiding account's follows, without naming it; and on Bluesky the follow graph is public records by protocol
 - **Self-signed certificates** — TLS peer verification is skipped only when the `allow_self_signed` app config value is `1`
-- **For you learns only from what the reader may read, and shows it to nobody else.** A signal names a post by id and nothing else; the hashtags are read from the stored post through the same visibility, block and mute filter the timelines use (`StreamRequest::getVisibleByNids()`), because the interests it produces are shown back on the reader's settings page — a signal naming a stranger's followers-only post would otherwise put that post's hashtags there. No raw signal is kept, nothing is federated, and every route is the viewer's own. Learning is **off by default** for a reader who has not chosen (`interests_default` is `0`, and `Version1000Date20261108400000` removes a stored `1` that the For you card used to save with its other values), so it is opted into under Settings → For You; a reader who turns it on is shown a one-time notice in the web interface (on the first page of a browser session it applies to, not again above every other feed until the next session — `claimNoticeForPage()`), and turning it off keeps the learned rows, which the feed goes on ranking with. An administrator may make learning the default for readers who have not chosen
+- **For you learns only from what the reader may read, and shows it to nobody else.** A signal names a post by id and nothing else; the hashtags are read from the stored post through the same visibility, block and mute filter the timelines use (`StreamRequest::getVisibleByNids()`), because the interests it produces are shown back on the reader's settings page — a signal naming a stranger's followers-only post would otherwise put that post's hashtags there. No raw signal is kept, nothing is federated, and every route is the viewer's own. Learning is **off by default** for a reader who has not chosen (`interests_default` is `0`, and `Version1000Date20261108400000` removes a stored `1` that the For you card used to save with its other values), so it is opted into under Settings → Reading → For you; a reader who turns it on is shown a one-time notice in the web interface (on the first page of a browser session it applies to, not again above every other feed until the next session — `claimNoticeForPage()`), and turning it off keeps the learned rows, which the feed goes on ranking with. An administrator may make learning the default for readers who have not chosen
 
 - **The registration form cannot be used to flood an inbox** — every mail the public form sends to the address typed into it is counted against that recipient, not only against the sender's IP address, which somebody with many addresses could rotate: one notice per address every 6 hours and 3 form mails per address a day (`SignupMailLimiter`, keyed by an HMAC of the normalised address and kept in the `DurableCache` table). The answer to the form is the same whether a mail went or not, so the limit tells nobody whether an address is registered. See [External users](#external-users).
 - **Open registration costs a proof of work** — unless an administrator switches it off, a registration without an invitation carries the answer to a signed, single-use hashcash challenge that the browser solves in a Web Worker (`SignupChallengeService`, about a million SHA-256 hashes at the default 20 bits). No captcha service or other third party is involved, and checking an answer costs the server one HMAC and one hash. It raises the price of mass registration; it does not stop an attacker with enough computers. See [External users](#external-users).
@@ -4974,10 +4974,10 @@ The administration section (`AlohaDirectoryController`, `AlohaDirectorySection.v
 
 ---
 
-## Supporting two Nextcloud versions
+## Supporting several Nextcloud versions
 
-`appinfo/info.xml` claims 35 and 36, and both are meant, so a change has to
-hold on either.
+`appinfo/info.xml` claims 34 to 36, and all three are meant, so a change has to
+hold on each.
 
 - **Analysis runs against the newer one.** `nextcloud/ocp` is a dev dependency
   pinned to `dev-master`, which tracks the unreleased server — 36 until it
@@ -4985,15 +4985,15 @@ hold on either.
   next, not the one it met last.
 - **The unit suite runs against whichever OCP is installed.** It is standalone:
   `tests/bootstrap.php` loads the interfaces from that package rather than
-  booting a server. Where the two versions differ in a way a test can see, the
+  booting a server. Where the versions differ in a way a test can see, the
   test asks rather than assumes — `ApiControllerTest::userFolderMock()` is the
   example, because 36 narrowed `IRootFolder::getUserFolder()` from `Folder` to
   `IUserFolder` and PHPUnit checks a stubbed return value against the declared
   type.
-- **CI runs both servers.** The version matrix is derived from `info.xml`, so
+- **CI runs every supported server.** The version matrix is derived from `info.xml`, so
   the nightly PHPUnit run installs the app on each supported server and runs
   the integration suite there (a pull request runs the newest stable server
-  and, for coverage, master), and the nightly browser tests run on both.
+  and, for coverage, master), and the nightly browser tests run on each.
 - **Deprecations are treated as breakage.** 36 logs
   `Calling IQueryBuilder::orX without parameters is deprecated and will throw
   soon`; the conditions that are assembled in a loop (`limitToQueueDue()`,
@@ -5088,10 +5088,10 @@ leaves out a reply draft that is only handles. A restored reply draft keeps its
 audience (`resumedAudienceFor`) instead of taking the parent's. A re-draft
 stores `inReplyToId` and `quoteId` with its `redraft.*` draft and
 `restoreRedraftTargets()` puts the reply target and quote back, fetching a post
-not in the store; when one cannot be found, the re-draft goes out on its own. `DraftsButton` sits under the compact composer on Home-type feeds and the
-own profile, and on Photos. With `inline` it draws the same list on the page
-without the button and the dialog: that is the `#drafts` section of Settings
-(Your posts), bound to `composerDisplayStatus` as `disabled` like the other
+not in the store; when one cannot be found, the re-draft goes out on its own. `DraftsButton` sits in the header of the full composer (`Navigation.vue`).
+With `inline` it draws the same list on the page without the button and the
+dialog: that is the `#drafts` section of the own profile's Drafts tab
+(`ProfileDrafts.vue`), bound to `composerDisplayStatus` as `disabled` like the other
 places, so it reads the drafts again when the composer closes. Resuming there
 keeps the list on the page and hands the clicked row to the composer as its
 opener. `listDrafts()` only lists new posts, replies, quotes and re-drafts, so

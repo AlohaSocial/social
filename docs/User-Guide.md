@@ -88,8 +88,8 @@ server**. It shows only what works on this server:
   Mastodon apps; until then the card says that Mastodon apps cannot sign in
   yet.
 - **In a Bluesky app**, where Bluesky is switched on, the hosting provider
-  address, and a link to the app passwords in **Settings → Apps →
-  Bluesky** (see [Bluesky apps](#bluesky)).
+  address, and a link to the app passwords in **Settings → Bluesky**
+  (see [Bluesky apps](#bluesky)).
 - **Apps known to work**: Aloha Social for iPhone, iPad and Mac, Aloha Social
   for Android, and Elk and Phanpy in a browser, all of them Mastodon apps, and
   the Bluesky app. The card has no QR code.
@@ -121,8 +121,8 @@ can. **Settings → Apps → Your storage** shows how much of the space the serv
 each such account your pictures and videos take up. Deleting your Aloha Social
 account deletes the whole account.
 
-Where the administrators let everybody invite people, **Settings → Apps → Invite
-people** makes an invitation link: it works once and for a week. Such an
+Where the administrators let everybody invite people, **Invite people** on
+the People tab of **Discover** makes an invitation link: it works once and for a week. Such an
 account for Aloha Social only cannot invite people.
 
 ## Finding and following people
@@ -186,7 +186,7 @@ account for Aloha Social only cannot invite people.
 - **Coming from another server?** Every Mastodon-like server exports the
   people you follow as `following_accounts.csv`, and Pixelfed as
   `pixelfed-following.json`. Upload it in the first-run
-  introduction or in **Settings → Account and privacy → Moving your account** and each account is followed
+  introduction or in **Settings → Moving your account** and each account is followed
   again from here.
 
 ## Writing a post
@@ -211,9 +211,8 @@ kept for a week, for your account only. A reply keeps its own draft, under the
 post it answers, and so does a quote, so starting one does not take the place
 of a post you were still writing. A resumed reply keeps the audience you chose
 for it. Opening a post is not a draft: a reply that holds only the names it is
-addressed to is not kept. **Drafts (N)** under the compact post field on your
-home feed and your own profile (and beside **Share photos or a video** on
-Photos) lists every kept draft — new posts, replies, quotes and re-drafts —
+addressed to is not kept. **Drafts (N)** at the top of the full composer
+lists every kept draft — new posts, replies, quotes and re-drafts —
 newest first; pick one to continue it, or delete it there. The same list is
 always at hand under **your profile → Drafts**, whatever page you are
 on; drafts of direct messages stay in their conversations and are not listed
@@ -441,8 +440,9 @@ in the sidebar.
   received. **Photos** and **Videos** carry the same switcher over posts that
   are pictures, or videos — including videos from PeerTube channels anyone
   here follows — with **For you** in it as well (see below). A thin line
-  across My Feed — *Up to date since 14:02* — marks where you had got to last
-  time, and the posts below it are drawn a shade quieter. It is the position
+  across My Feed — *You're all caught up*, with *Your last visit was 2 hours
+  ago* beside it — marks where you had got to last time, and the posts below
+  it are drawn a shade quieter. It is the position
   Mastodon apps keep too: read your feed on your phone and the line here has
   moved, and the other way round.
 - **Videos** looks like a video site's front page: large cards, four to a
@@ -641,10 +641,10 @@ do not follow, mute or block anyone. The feed may show a short explanation for a
 post while it is in For You. The explanation is tied to that feed and does not
 appear in ordinary timelines.
 
-#### Learning from your browsing
+#### Learning from your reading
 
-**Learning is off until you turn it on**, under **Settings → For You → Learn
-from my browsing** (an administrator can make it the default for everyone who
+**Learning is off until you turn it on**, under **Settings → Reading → For you
+→ Learn from my reading** (an administrator can make it the default for everyone who
 has not chosen). Without it, For You ranks posts by the hashtags you follow,
 the people you follow, freshness and local discovery.
 
@@ -658,10 +658,9 @@ With it on, For You learns which **hashtags** interest you from:
 
 Simply leaving a post on screen does not count. It learns only from posts you
 are allowed to see, and what it learns stays on this server: it is not
-federated and nobody else sees it. You cannot choose its topics. **Pause
-learning** stops it for a while; turning learning off stops it until you turn
-it on again and **keeps** what was already learned, which For You goes on
-using; **Reset automatic interests** forgets it.
+federated and nobody else sees it. You cannot choose its topics. **Paused**
+stops it for a while; **Off** stops it until you turn it on again and **keeps** what was already learned, which
+For You goes on using; **Clear what was learned** forgets it.
 
 When learning is on, a one-time note above the timeline says what it learns
 from, with a way to turn it off.
@@ -837,9 +836,9 @@ under the post takes your name off, and needs nobody's permission.
 ### Who may reach you, and requests
 
 **Settings → Account and privacy → Who can contact you** is one place for
-everything about being interrupted: the digests and quiet hours first, then
-who may reach you at all. Five rows, each answered **Allow** or **Hold for
-review**:
+who may reach you at all: **Approve who follows you**, who may send you
+**Direct messages**, and under **Mentions, likes and follows** five rows, each
+answered **Allow** or **Hold for review**:
 
 - People you don't follow
 - People who don't follow you
@@ -881,7 +880,7 @@ first words of their most recent post. The count is part of the Activities
 badge in the sidebar; a request never rings the bell. If a digest is due while
 somebody waits, it ends with *2 people are waiting to reach you*; nobody
 waiting never raises a digest of its own. (**Filtered activities** under
-**Settings → Account and privacy → Blocked and muted** links to the same list.)
+**Settings → Blocked and muted** links to the same list.)
 
 You decide about the **person**, not about each notification. **Show these**
 accepts them: what they sent moves into Activities — counted as unread, without
@@ -896,10 +895,10 @@ until you accept somebody.
 **Digests and quiet hours.** Who may reach you is about *whether* you are
 told; **Settings → Activities → When to tell you** is about *when* the Nextcloud
 bell — and with it the mobile app and the notification mail — rings for what
-happens in Aloha Social. Left at **instant**, it rings the moment somebody
-mentions, favorites, boosts or follows you, as it always did. Set to
-**digest**, it stays quiet and rings once at each time of day you choose, up
-to four, with a count of what came in since the last one: "14 new
+happens in Aloha Social. Left at **As they arrive**, it rings the moment
+somebody mentions, favorites, boosts or follows you, as it always did. Set to
+**Once a day, in a summary**, it stays quiet and rings once at each time of
+day you choose, up to four, with a count of what came in since the last one: "14 new
 notifications in Aloha Social — 3 mentions, 6 favorites, 4 boosts, 1 new
 follower". Two kinds of news can still reach you at once, each on its own
 switch: a direct message, and a mention from somebody you follow. **Quiet
@@ -925,7 +924,7 @@ or on a public page.
 
 ### Hiding a whole server
 
-**Settings → Blocking** now has a third list: the servers you
+**Settings → Blocked and muted** has a third list: the servers you
 have hidden. Hiding one hides every account on it and everything they post, and
 takes your follows in both directions with it. It is the answer to being
 bothered by a server rather than by one person — the alternative was blocking
@@ -933,12 +932,12 @@ accounts one at a time as they appeared.
 
 ### Posts made with AI
 
-**Settings → Blocking** has a switch, **Hide posts made with AI**, off until
+**Settings → Blocked and muted** has a switch, **Hide posts made with AI**, off until
 you turn it on. On, a post that says it was made with AI is kept out of
 everything you read — your feed, the public timelines, hashtags, threads,
 profiles, lists and your notifications alike — the same way a filtered word
 takes a post out, and nothing of it reaches this app. Off, such a post arrives
-as usual and carries a quiet **AI** mark, so you can tell without being told.
+as usual and carries a quiet **Made with AI** mark, so you can tell without being told.
 
 "Says it was made with AI" is meant literally. A post counts when it carries
 one of the specific hashtags people and tools use for it. Built-in labels include
@@ -961,7 +960,7 @@ changed rather than being told only that something did.
 
 ## Filtering out words
 
-Some words are not worth reading. **Blocking → Filtered words** is where you say
+Some words are not worth reading. **Settings → Blocked and muted → Filtered words** is where you say
 so — with the accounts you have blocked and muted and the servers you have hidden,
 because it is the same decision aimed at a word rather than at a person. It is the
 same list a Mastodon app on your phone writes to: a filter you made there has been
@@ -983,12 +982,13 @@ A filter is four things:
   nowhere. Two exceptions worth knowing: **list timelines are never filtered**, even
   with My Feed ticked, and in **Activities** only taking a post out has an effect —
   a notification is never folded.
-- **What happens to a matching post.** Either it is **folded away** — the post keeps
+- **What happens to a matching post.** Either it is folded away (**Fold it away,
+  with a way to read it anyway**) — the post keeps
   its place in the timeline, with the name of the filter where its text would be and
   a **Show anyway** button; nothing of the post is on the page until you press it, so
   the words you filtered cannot be read on the way past. In the Photos and Videos
-  grids the same post shows a covered tile with no picture. Or it is **taken out of
-  the timeline**, and never reaches this app at all. Either way nothing is deleted
+  grids the same post shows a covered tile with no picture. Or it is taken out
+  (**Take it out of the timeline**), and never reaches this app at all. Either way nothing is deleted
   and nobody is told; lift the filter and the post is back as it was.
 
   A post that carries a content warning of its own is still warned about after you
@@ -1008,9 +1008,10 @@ for anybody else reading the same post.
 
 ## Managing your account
 
-**Settings** (in the account menu at the foot of the sidebar) has six groups:
-**Profile and privacy**, **Reading**, **Notifications**, **Your posts**, **Apps
-and account** and **Help**. Pick a group on the left (at the top on a phone) to
+**Settings** (in the account menu at the foot of the sidebar) has these groups:
+**Account and privacy**, **Blocked and muted**, **Reading**, **Activities**,
+**Apps**, **Bluesky** (where the server offers it) and **Moving your
+account**. Pick a group on the left (at the top on a phone) to
 see its settings, or type into **Find a setting** to search all of them at once.
 Every change is saved as you make it; there is no Save button to forget, except
 in a form you fill in, such as a word filter.
@@ -1102,8 +1103,8 @@ hand, it is picked up as one.
   **Block** severs the relationship in both directions, hides the account
   everywhere, and tells the other server (unless the administrator turned
   that off). **Mute** hides the account from your timelines and notifications
-  without it ever knowing. **Blocked and muted**, in **Settings → Account and privacy**,
-  in the sidebar, lists both with unblock and unmute inline.
+  without it ever knowing. **Settings → Blocked and muted** lists both with
+  unblock and unmute inline.
 - **Follow requests.** When your account is locked, people asking to follow
   you appear at the top of **Activities** — **Accept** or
   **Reject** — and on the Nextcloud bell. Locking the account itself is the
@@ -1161,7 +1162,7 @@ hand, it is picked up as one.
   only after you enter your password on the sign-in page, which says so
   before you agree.
 - **Export and migration.** The whole move, in order, is one page:
-  [Moving.md](Moving.md). **Moving your account**, in **Settings → Account and privacy**, opens with three choices, and each shows
+  [Moving.md](Moving.md). **Settings → Moving your account** opens with three choices, and each shows
   only its own steps: **Bring an account here**, **Keep a copy** and **Leave
   this server**. The longer explanations of each step are behind **How this
   works**. A link can open one choice directly: `…/apps/social/migration#bring`,
@@ -1200,7 +1201,7 @@ hand, it is picked up as one.
   already have is filled rather than made a second time, and a list that
   follows a Nextcloud group is left alone — its members are the group's.
 - **Moving in from another server.** The quickest way in is under **Bring an
-  account here** in **Settings → Account and privacy → Moving your account**: type the handle of your old account
+  account here** in **Settings → Moving your account**: type the handle of your old account
   (`@you@mastodon.example`) and press **Look it up**. You are shown who that
   is, how many accounts it follows and how many posts it has, and whether its
   server lets those be read — Mastodon hides them if you turned on *Hide your
@@ -1229,7 +1230,7 @@ hand, it is picked up as one.
   handle (`@you@pixelfed.social`) and press Add. Nothing is sent to anybody — it is a note this server keeps about an
   account it owns — and you can take it off again whenever you like. The
   wizard above sets it for you.
-- **Moving away.** **Leave this server** in **Settings → Account and privacy → Moving your account** moves this
+- **Moving away.** **Leave this server** in **Settings → Moving your account** moves this
   account to another server. First, on the new account, name this one as an
   account you also answer to — on Mastodon, *Preferences → Account → Moving
   from a different account* — then type the new account's handle here, type
@@ -1260,16 +1261,16 @@ hand, it is picked up as one.
   captions and the hashtags you wrote in them. Two things are worth knowing
   before you press it. An Instagram post does not record who could see it, so
   every one of them is posted here with **your own default visibility** — set
-  that first, in **Settings → Account and privacy**, if you would rather they were not
-  public. And **what Instagram showed for only a day, your archived posts and
+  that first, with **Who sees new posts** in **Settings → Account and privacy →
+  Who can find you**, if you would rather they were not public. And **what Instagram showed for only a day, your archived posts and
   anything you deleted are not imported**: you put those away on purpose.
-- **Leaving.** **Settings → Apps → Delete your Aloha Social account** deletes your fediverse
+- **Leaving.** **Settings → Account and privacy → Delete your Aloha Social account** deletes your fediverse
   account and keeps your Nextcloud one. Everything you posted goes, your
   followers and the people you follow are let go, and every server that knew
   the account is told it is gone — a post already on somebody else's server is
   deleted by asking that server to delete it, which almost all of them do and
   none of them can be made to. You are asked to type your handle first, because
-  it cannot be undone; take an archive from **Migration → Keep a copy → Export**
+  it cannot be undone; take an archive from **Settings → Moving your account → Keep a copy → Export**
   first if you might want one. Afterwards you are back at the setup screen and
   can make a new account straight away, under a different handle: the old one
   is held for an hour so that nobody can take it the moment you let it go.
@@ -1335,7 +1336,7 @@ files after your password: your repository (every post, like, follow and the
 profile, in the CAR format other Bluesky servers import), the pictures and videos,
 the history of your identifier from the PLC directory, and a README with the
 steps to move the account with your recovery phrase, even when this server is gone;
-it carries the recovery tool too. The archive from **Settings → Account and privacy → Moving your account** holds the same files
+it carries the recovery tool too. The archive from **Settings → Moving your account** holds the same files
 under `social/bluesky/`.
 
 *Details → Delivery status* in the menu of your own post shows whether a post is on Bluesky and opens
@@ -1361,7 +1362,7 @@ shows in Activities like anything else, under your notification policy.
 
 **Labels and reports.** Bluesky's moderation service labels posts, and its
 labels always apply here: a post it hides never arrives, and adult or
-upsetting pictures come with a warning. Under *Settings → Account and privacy → Blocked and muted → Bluesky
+upsetting pictures come with a warning. Under *Settings → Blocked and muted → Bluesky
 labelers* you can add other labelers by their handle and choose, label by
 label, whether it does nothing, shows a warning, or hides the post. When you
 report a Bluesky account or post, *Also send to the moderators of their server*
@@ -1369,8 +1370,8 @@ passes the report on to Bluesky's moderation service — sent by this server, no
 in your name.
 
 **Bluesky apps.** You can use the Bluesky app, or any other Bluesky client,
-with this account. *Sign in to the Bluesky app*, at the top of *Settings → Apps
-and account → Bluesky*, shows the address to enter, with the app passwords
+with this account. *Sign in to the Bluesky app*, at the top of *Settings → Bluesky
+→ Your Bluesky account*, shows the address to enter, with the app passwords
 under it. There, make an
 **app password** and copy it — it is shown once. In the app, choose to sign in with
 a different hosting provider, give this server's address, then your Bluesky
@@ -1391,7 +1392,7 @@ off never reaches Bluesky.
 Press `?` anywhere, or open the command palette's **Keyboard shortcuts**, for the list.
 Shortcuts are off while you are typing in a field or the composer, while a
 modifier key is held, and while a dialog such as the picture viewer is open.
-The switch **Use keyboard shortcuts** on the same Settings page turns them off
+The switch **Use keyboard shortcuts** at the top of that list turns them off
 altogether; the choice is kept with your account. Turning keyboard shortcuts
 off in Nextcloud's own **Personal settings → Accessibility** turns them off here
 too.
