@@ -23,11 +23,13 @@ class DirectoryListsTest extends TestCase {
 	private FakeCurl $curl;
 	private int $now;
 	private DirectoryLists $lists;
+	private string $rootKeys;
 
 	protected function setUp(): void {
 		$meta = json_decode((string)file_get_contents(__DIR__ . '/fixtures/meta.json'), true);
 		$this->store = new AppConfigStore();
-		$this->store->values[DirectoryConfig::ROOT_KEYS] = (string)json_encode(['test-root' => $meta['root_public']]);
+		$this->rootKeys = (string)json_encode(['test-root' => $meta['root_public']]);
+		$this->store->values[DirectoryConfig::ROOT_KEYS] = $this->rootKeys;
 		$this->curl = new FakeCurl();
 		foreach (['keys', 'servers', 'search'] as $list) {
 			$this->curl->answer('GET', 'https://directory.aloha.social/lists/v1/' . $list . '.json', 200, (string)file_get_contents(__DIR__ . '/fixtures/' . $list . '.json'));
@@ -77,6 +79,19 @@ class DirectoryListsTest extends TestCase {
 		$this->assertFalse($result['ok']);
 		$this->assertSame([], $this->curl->sent);
 		$this->assertFalse($this->lists->summary()['rootKeyConfigured']);
+	}
+
+	public function testTheCuratedSearchIsOnByDefaultAndAsksNobodyWithoutARootKey(): void {
+		unset($this->store->values[DirectoryConfig::ROOT_KEYS]);
+		$this->lists->refresh();
+
+		$this->assertSame([], $this->lists->curatedSearchProviders('cloud.example.com'));
+		$this->assertSame([], $this->curl->sent);
+
+		$this->store->values[DirectoryConfig::ROOT_KEYS] = $this->rootKeys;
+		$this->now += 86400;
+		$this->lists->refresh();
+		$this->assertNotSame([], $this->lists->curatedSearchProviders('cloud.example.com'));
 	}
 
 	public function testAMirrorIsReadInstead(): void {

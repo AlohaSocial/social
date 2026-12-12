@@ -10,12 +10,14 @@ declare(strict_types=1);
 namespace OCA\Social\Command;
 
 use Exception;
+use OCA\Social\Atproto\Model\Identity;
 use OCA\Social\Db\CoreRequestBuilder;
 use OCA\Social\Db\ExternalUsersRequest;
 use OCA\Social\Service\CheckService;
 use OCA\Social\Service\CloudAddressRules;
 use OCA\Social\Service\ConfigService;
 use OCA\Social\Service\MiscService;
+use OCA\Social\Service\UninstallService;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Console\Output\OutputInterface;
@@ -33,6 +35,7 @@ class Reset extends SocialCommand {
 		ConfigService $configService,
 		private MiscService $miscService,
 		private ExternalUsersRequest $externalUsersRequest,
+		private UninstallService $uninstallService,
 	) {
 		parent::__construct();
 		$this->checkService = $checkService;
@@ -46,7 +49,10 @@ class Reset extends SocialCommand {
 	protected function configure() {
 		parent::configure();
 		$this->setName('social:reset')
-			->addOption('uninstall', '', InputOption::VALUE_NONE, 'full removing of the app')
+			->addOption(
+				'uninstall', '', InputOption::VALUE_NONE,
+				'remove everything the app stored, tombstone its Bluesky identities and disable it'
+			)
 			->addOption(
 				'uri', '', InputOption::VALUE_REQUIRED,
 				'the base address of your cloud to rebuild every id from, instead of being asked for it',
@@ -60,7 +66,7 @@ class Reset extends SocialCommand {
 				'force', 'f', InputOption::VALUE_NONE,
 				'skip the confirmation prompts (required with --no-interaction)'
 			)
-			->setDescription('Delete all Aloha Social data and start again, or remove the app\'s tables with --uninstall');
+			->setDescription('Delete all Aloha Social data and start again, or remove all of it and disable the app with --uninstall');
 	}
 
 	/**
@@ -105,6 +111,18 @@ class Reset extends SocialCommand {
 			return 1;
 		}
 
+		$identities = [];
+		if ($input->getOption('uninstall')) {
+			$identities = $this->uninstallService->hostedIdentities();
+			if ($identities !== []) {
+				$output->writeln(
+					'<error>' . count($identities) . ' Bluesky identit' . (count($identities) === 1 ? 'y' : 'ies')
+					. ' hosted here will be tombstoned at the PLC directory, as deleting the account does.</error>'
+				);
+				$output->writeln('');
+			}
+		}
+
 		if (!$this->confirm($input, $output)) {
 			$output->writeln('cancelled, nothing was deleted.');
 
@@ -112,18 +130,7 @@ class Reset extends SocialCommand {
 		}
 
 		if ($input->getOption('uninstall')) {
-			try {
-				$output->writeln('');
-				$output->write('Uninstalling Aloha Social App...');
-				$this->fullUninstall();
-				$output->writeln('<info>uninstalled</info>');
-			} catch (Exception $e) {
-				$output->writeln('<error>' . $e->getMessage() . '</error>');
-
-				return 1;
-			}
-
-			return 0;
+			return $this->uninstall($identities, $output);
 		}
 
 		$output->writeln('');
@@ -239,12 +246,39 @@ class Reset extends SocialCommand {
 	}
 
 	/**
-	 * @param OutputInterface $output
+	 * @param Identity[] $identities the Bluesky identities to tombstone first
 	 */
-	private function fullUninstall(): void {
-		$this->coreRequestBuilder->uninstallSocialTables();
-		$this->coreRequestBuilder->uninstallFromMigrations();
-		$this->coreRequestBuilder->uninstallFromJobs();
-		$this->configService->unsetAppConfig();
+	private function uninstall(array $identities, OutputInterface $output): int {
+		$output->writeln('');
+		if ($identities !== []) {
+			$output->write('Tombstoning Bluesky identities... ');
+			$failed = $this->uninstallService->tombstone($identities);
+			$output->writeln('<info>done</info>');
+			if ($failed !== []) {
+				$output->writeln(
+					'<error>The PLC directory did not confirm the tombstone of ' . count($failed)
+					. ' identit' . (count($failed) === 1 ? 'y' : 'ies') . '. Nothing retries after the uninstall: these DIDs stay registered, pointing at this server,'
+					. ' and only an owner holding a recovery key can change them.</error>'
+				);
+				foreach ($failed as $did) {
+					$output->writeln('  ' . $did);
+				}
+			}
+		}
+
+		$output->write('Uninstalling Aloha Social App... ');
+		try {
+			$this->uninstallService->uninstall();
+		} catch (Exception $e) {
+			$output->writeln('<error>' . $e->getMessage() . '</error>');
+
+			return 1;
+		}
+		$output->writeln('<info>uninstalled</info>');
+		$output->writeln('');
+		$output->writeln('The app is disabled. Remove its files with <info>occ app:remove social</info>,');
+		$output->writeln('or install it again from scratch with <info>occ app:enable social</info>.');
+
+		return 0;
 	}
 }

@@ -15,7 +15,7 @@ use OCP\DB\QueryBuilder\IQueryBuilder;
 
 /** Stores the bounded, owner-scoped history needed to apply and undo feedback. */
 class RecommendationFeedbackRequest extends CoreRequestBuilder {
-	public const TABLE = 'social_rec_feedback';
+	public const TABLE = CoreRequestBuilder::TABLE_RECOMMENDATION_FEEDBACK;
 	private const MAX_ACTIVE_SCOPES = 50;
 	private const UNDO_SECONDS = 600;
 	private const MAX_RECENT_ROWS = 500;

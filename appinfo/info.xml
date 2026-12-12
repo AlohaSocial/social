@@ -13,7 +13,7 @@
 - **On the fediverse:** follow and be followed by people on Mastodon, PeerTube, Pixelfed, Misskey and every other ActivityPub server, and they can follow you back.
 - **A Bluesky host of its own:** the administrator can make this server a Bluesky host, so every account here can also be on Bluesky, with a handle under your own domain.
 - **Works with your apps:** Mastodon apps on phones and desktops sign in to it once the web server forwards the API at the domain root (the rules ship in contrib/webserver), and so do Bluesky apps when Bluesky is on.
-- **Timelines:** your home feed, this server, the wider network, photos, videos, lists, hashtags you follow and bookmarks.
+- **Timelines:** your home feed, this server, the wider network, photos, videos, lists and hashtags you follow, with your likes and bookmarks kept under Saved on your profile.
 - **Posting:** replies, polls, content warnings, up to ten pictures, videos or sound files with alt text, a language, a time to publish later, and edits with their history.
 - **Quote posts:** you decide who may quote each of your posts, and can take a quote back.
 - **Reactions:** likes, boosts and emoji reactions, with counts hidden until you choose to see them.
@@ -81,6 +81,7 @@ Aloha Social implements ActivityPub, a large part of the Mastodon client API and
 		<job>OCA\Social\Cron\Resanitize</job>
 		<job>OCA\Social\Cron\AlohaDirectory</job>
 		<job>OCA\Social\Cron\SourceDigests</job>
+		<job>OCA\Social\Cron\OrphanedAccounts</job>
 	</background-jobs>
 
 	<repair-steps>
@@ -102,6 +103,7 @@ Aloha Social implements ActivityPub, a large part of the Mastodon client API and
 	<commands>
 		<command>OCA\Social\Command\AccountCreate</command>
 		<command>OCA\Social\Command\AccountDelete</command>
+		<command>OCA\Social\Command\AccountOrphans</command>
 		<command>OCA\Social\Command\AccountFollowing</command>
 		<command>OCA\Social\Command\AccountAlias</command>
 		<command>OCA\Social\Command\AccountMove</command>
