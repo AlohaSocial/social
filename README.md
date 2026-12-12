@@ -42,6 +42,7 @@ For You feed. See the [user guide](docs/User-Guide.md) for the web experience.
 | [Integration support matrix](docs/Integrations.md) | Supported networks, data flows, dependencies and known limits |
 | [User guide](docs/User-Guide.md) | Posting, reading, accounts, settings and everyday use |
 | [Administration](docs/Admin.md) | Setup checks, federation, Bluesky, media, moderation and configuration |
+| [Upgrading](docs/Upgrading.md) | Updating from Social 0.24 or an older Nextcloud Social |
 | [API reference](docs/API.md) | Mastodon-compatible, local and Bluesky/XRPC endpoints |
 | [ActivityPub compatibility](docs/Federation-Compatibility.md) | Remote profile import behavior and known federation boundaries |
 | [Mastodon compatibility](docs/Mastodon-Compatibility.md) | Client API coverage and intentional differences |
@@ -68,7 +69,8 @@ For federation, configure a stable public URL, HTTPS, `.well-known` redirects,
 outbound HTTPS access and system cron. For Mastodon clients, configure the
 [shipped root API/OAuth web-server rules](contrib/webserver/). Bluesky hosting
 is optional and has additional requirements. Follow [Admin.md](docs/Admin.md) before exposing a
-new instance publicly.
+new instance publicly. To update an existing installation, follow
+[Upgrading.md](docs/Upgrading.md).
 
 ## Develop
 
