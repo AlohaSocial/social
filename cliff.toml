@@ -33,6 +33,60 @@ body = """
 {% endfor %}
 """
 footer = """
+## 0.24.1 (2026-09-17)
+
+- posts that mention you appear on your Home timeline again
+- conditional polling keeps the cache headers it depends on, and timeline cache tags respect what the reader hides and filters
+- an empty filtered Home timeline recovers instead of staying blank
+- the inbox refuses activities that no local object could require
+- a filled composer, and its poll, content warning, preview and place panels, close cleanly
+- files picked as attachments can be confirmed reliably
+- the settings shortcuts sit with the account actions
+- counters read and update the same columns the recount writes
+- migration backfills run in batches, so they work on the smallest supported database
+- the Mastodon compatibility notes explain the deliberate difference in document uploads
+
+
+## 0.23.0 (2026-09-16)
+
+Supports Nextcloud 35 to 36 and PHP 8.3 to 8.5.
+
+- federation: signatures that name their actor and have a bounded replay window, Move checked against alsoKnownAs, actor private keys encrypted at rest, remote HTML cleaned with an allowlist, incoming deliveries rate-limited per server, replies to local posts forwarded, edits and threads that resolve
+- Mastodon client API: OAuth with scopes, CSRF and brute-force protection, hashed client secrets and per-user tokens; follow and unfollow, v2 search, filters, preferences, familiar followers, peers, activity, and media upload with alt text
+- Pixelfed (routes, account import, stories, collections) and PeerTube (channels, videos both ways) interoperability, and relays
+- posting: edits with their history, content warnings, polls to create and vote in, quote posts with quote permissions, scheduled posts, a post language, link preview cards, custom emoji and pinned posts
+- people: blocks, mutes, timed mutes, domain blocks, locked accounts with follow requests, lists, keyword filters, Nextcloud groups as lists, notes and endorsements
+- media: WebP, video and audio; camera metadata such as GPS removed from uploads; focal points; a Videos timeline with transcoding, poster frames and video quotas; files from the Files app as attachments and "Share to Social"
+- discovery: a Discover page with suggestions and starter packs, trending and followed hashtags, bookmarks, full-text search in unified search, and a My Feed, Local and Global switcher
+- profiles: Posts, Photos and Videos tabs, metadata fields, verified links, statistics, import and export, authorized apps, account deletion that federates, and a fediverse account only when a person asks for one, with a handle they choose
+- moderation and administration: reports with a moderation panel, announcements, an admin API, retention for remote content, the federation queue status, and setup checks for WebFinger, the instance address, cron and outbound deliveries
+- notifications on a page of their own, an unread badge, follow requests answered from the bell, the Activity app, more dashboard widgets, link previews in Talk, Text and Deck, and new posts pushed to web clients through notify_push
+- a layout for phones, keyboard and screen-reader reading, a first-run introduction and translated error messages
+- faster timelines: timeline indexes, reads in two queries instead of one, lighter pages
+
+
+## 0.10.0 (2026-06-10)
+
+Supports Nextcloud 28 to 34 and PHP 8.1 to 8.5.
+
+- new web interface
+- editing posts, and a profile banner uploaded or picked from Files
+- federation fixes: the Content-Type of ActivityPub requests, the like and boost counts of remote posts, the follow state of pending requests
+- endless scrolling in follower and following lists
+- Nextcloud 34 and PHP 8.4 compatibility
+- npm security advisories fixed
+
+
+## 0.7.0 (2024-10-28)
+
+Supports Nextcloud 29 to 30.
+
+- compatibility with Nextcloud 29 and 30
+- stop using a deprecated Nextcloud event
+- icons updated to Material Symbols
+- fix the Markdown of the app description
+
+
 ## 0.6.1
 
 - fix missing avatar on notifications
