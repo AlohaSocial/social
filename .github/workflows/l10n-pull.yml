@@ -87,9 +87,19 @@ jobs:
         env:
           TX_TOKEN: ${{ secrets.TRANSIFEX_API_TOKEN }}
         run: |
+          php translationtool.phar create-pot-files
           # tx writes translationfiles/<lang>/social.po, per .tx/config
           ./tx pull --all --minimum-perc 25
           php translationtool.phar convert-po-files
+
+      # The German catalogs carry translations added in the repository for
+      # strings Transifex has no translation for (TranslatableStringsTest wants
+      # them for the high-traffic views). A pull alone would drop them; keep
+      # every one whose string is still in the source. Where Transifex has a
+      # translation, it wins.
+      - name: Keep German translations Transifex lacks
+        if: steps.token.outputs.configured == 'true'
+        run: python3 .github/scripts/l10n-keep-repo-translations.py translationfiles/templates/social.pot HEAD de de_DE
 
       - name: Open a pull request when anything changed
         if: steps.token.outputs.configured == 'true'
