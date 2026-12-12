@@ -52,7 +52,10 @@ use Throwable;
  *
  * What travels is what the account is and chose: profile and flags, follows
  * and followers, blocks and mutes, lists and blocked servers, its own posts
- * with their media and banner, bookmarks and favourites. Lists of accounts
+ * with their media and banner, bookmarks and favourites, and what
+ * `PersonalDataArchive` writes: the direct messages it received, filters,
+ * scheduled posts, account notes, hashtags, emoji reactions, albums and the
+ * For You preferences. Lists of accounts
  * use Mastodon's CSV shapes and media Mastodon's archive layout, so the
  * archive is useful outside Nextcloud too. The Bluesky account travels under
  * `bluesky/` (export only, see exportBluesky()).
@@ -158,6 +161,7 @@ class SocialMigrator implements IMigrator, ISizeEstimationMigrator {
 		private ITempManager $tempManager,
 		private IURLGenerator $urlGenerator,
 		private LoggerInterface $logger,
+		private PersonalDataArchive $personalData,
 	) {
 	}
 
@@ -184,8 +188,9 @@ class SocialMigrator implements IMigrator, ISizeEstimationMigrator {
 	public function getDescription(): string {
 		return $this->l10n->t(
 			'Your Fediverse profile, the accounts you follow, block and mute, your own posts'
-			. ' with the pictures and videos in them, your bookmarks and your favourites,'
-			. ' and your Bluesky account where you have one. Your private keys stay behind.'
+			. ' with the pictures and videos in them, the direct messages you received, your'
+			. ' bookmarks, favourites, reactions, filters, notes, hashtags, albums and scheduled'
+			. ' posts, and your Bluesky account where you have one. Your private keys stay behind.'
 		);
 	}
 
@@ -263,6 +268,7 @@ class SocialMigrator implements IMigrator, ISizeEstimationMigrator {
 		$this->exportMarks($actor, $exportDestination, $output);
 		$this->exportInterests($actor, $exportDestination, $output);
 		$this->exportOutbox($actor, $exportDestination, $output);
+		$this->personalData->export($actor, $exportDestination, $output);
 		$this->exportBluesky($actor, $exportDestination, $output);
 	}
 
@@ -880,6 +886,9 @@ class SocialMigrator implements IMigrator, ISizeEstimationMigrator {
 		$this->importLists($userId, $importSource, $output);
 		$this->importMarks($actor, $importSource, $output);
 		$this->importInterests($actor, $importSource, $output);
+		$this->personalData->import(
+			$actor, fn (string $path): ?string => $this->optionalFile($importSource, $path, $output), $output
+		);
 		$this->importOutbox($actor, $importSource, $output);
 	}
 
@@ -1607,6 +1616,7 @@ class SocialMigrator implements IMigrator, ISizeEstimationMigrator {
 			self::PATH_BOOKMARKS,
 			self::PATH_LIKES,
 			self::PATH_OUTBOX,
+			...PersonalDataArchive::PATHS,
 		] as $path) {
 			if ($this->pathExists($importSource, $path)) {
 				return true;

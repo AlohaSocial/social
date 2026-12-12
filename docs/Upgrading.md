@@ -21,7 +21,7 @@ Accounts, followers and posts are kept.
 | 0.23.0 or 0.24.1 | 35–36 | Update the app. |
 | 0.10.0 | 28–34 | Upgrade Nextcloud to 34 first (0.10.0 runs on it), update the app there, then upgrade Nextcloud further if you want to. |
 | 0.6.x or 0.7.0 | 26–30 | Upgrade Nextcloud to 34 or later. Nextcloud disables the old app on the way because it is not compatible; its tables stay in the database. Then update the app and enable it again (see [During the upgrade](#during-the-upgrade)). |
-| before 0.6 | | Not supported. Those releases kept their data in `social_3_*` tables, which nothing after them reads. |
+| before 0.6 | | Not supported. Those releases kept their data in `social_3_*` tables, which nothing after them reads; the upgrade drops those tables without carrying their data over. |
 
 Aloha Social needs Nextcloud 34 to 36 and PHP 8.3 to 8.5.
 

@@ -9,6 +9,8 @@ declare(strict_types=1);
 
 namespace OCA\Social\Db;
 
+use OCP\DB\QueryBuilder\IQueryBuilder;
+
 /**
  * Message identifiers retained for the lifetime of their local direct
  * message, readable both ways: the Bluesky message of a local one, and the
@@ -34,6 +36,41 @@ class AtprotoChatMessageRequest extends CoreRequestBuilder {
 		$result->closeCursor();
 
 		return $row === false ? null : ['convoId' => (string)$row['convo_id'], 'messageId' => (string)$row['message_id']];
+	}
+
+	/**
+	 * `location()` for many local messages in one query.
+	 *
+	 * @param string[] $noteIds
+	 *
+	 * @return array<string, array{convoId: string, messageId: string}> by note id, for those that have one
+	 */
+	public function locations(string $did, array $noteIds): array {
+		if ($noteIds === []) {
+			return [];
+		}
+
+		$byPrim = [];
+		foreach ($noteIds as $noteId) {
+			$byPrim[md5($noteId)] = $noteId;
+		}
+
+		$qb = $this->getQueryBuilder();
+		$qb->select('stream_id_prim', 'convo_id', 'message_id')->from(self::TABLE_ATPROTO_CHAT_MESSAGE)
+			->where($qb->expr()->in('stream_id_prim', $qb->createNamedParameter(array_keys($byPrim), IQueryBuilder::PARAM_STR_ARRAY)))
+			->andWhere($qb->expr()->eq('did', $qb->createNamedParameter($did)));
+
+		$locations = [];
+		$result = $qb->executeQuery();
+		while ($row = $result->fetch()) {
+			$noteId = $byPrim[(string)$row['stream_id_prim']] ?? null;
+			if ($noteId !== null) {
+				$locations[$noteId] = ['convoId' => (string)$row['convo_id'], 'messageId' => (string)$row['message_id']];
+			}
+		}
+		$result->closeCursor();
+
+		return $locations;
 	}
 
 	/**

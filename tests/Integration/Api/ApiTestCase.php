@@ -323,13 +323,7 @@ abstract class ApiTestCase extends TestCase {
 			if (!isset($this->withoutAccount[$as])) {
 				$this->account($as);
 			}
-			$session->setUser(Server::get(IUserManager::class)->get(self::PREFIX . $as));
-			// setUser() clears the session when the user changes, which drops the
-			// stored requesttoken while CsrfTokenManager keeps its cached copy —
-			// a fresh token has to be minted for the cleared session
-			$csrf = Server::get(CsrfTokenManager::class);
-			$csrf->refreshToken();
-			$server['HTTP_REQUESTTOKEN'] = $csrf->getToken()->getEncryptedValue();
+			$server['HTTP_REQUESTTOKEN'] = $this->signIn($as);
 		} elseif ($appPassword && $as !== null) {
 			if (!isset($this->withoutAccount[$as])) {
 				$this->account($as);
@@ -402,6 +396,21 @@ abstract class ApiTestCase extends TestCase {
 		$this->assertInstanceOf(Response::class, $response);
 
 		return new ApiResponse($response);
+	}
+
+	/**
+	 * Signs the user in to the web session and returns the CSRF token the web
+	 * app sends along with it.
+	 */
+	protected function signIn(string $name): string {
+		Server::get(IUserSession::class)->setUser(Server::get(IUserManager::class)->get(self::PREFIX . $name));
+		// setUser() clears the session when the user changes, which drops the
+		// stored requesttoken while CsrfTokenManager keeps its cached copy —
+		// a fresh token has to be minted for the cleared session
+		$csrf = Server::get(CsrfTokenManager::class);
+		$csrf->refreshToken();
+
+		return $csrf->getToken()->getEncryptedValue();
 	}
 
 	/** A Nextcloud app password of the account's, as Login Flow v2 hands a client one. */

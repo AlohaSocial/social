@@ -15,6 +15,7 @@ use OCA\Social\Db\ExternalUsersRequest;
 use OCA\Social\Service\CheckService;
 use OCA\Social\Service\ConfigService;
 use OCA\Social\Service\MiscService;
+use OCA\Social\Service\UninstallService;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Console\Tester\CommandTester;
 
@@ -26,16 +27,24 @@ class ResetExternalUsersTest extends TestCase {
 		$builder->expects($this->never())->method('uninstallSocialTables');
 		$externals = $this->createStub(ExternalUsersRequest::class);
 		$externals->method('count')->willReturn(2);
+		$uninstall = $this->createMock(UninstallService::class);
+		$uninstall->expects($this->never())->method('tombstone');
+		$uninstall->expects($this->never())->method('uninstall');
 
-		$tester = new CommandTester(new Reset(
+		$command = new Reset(
 			$builder,
 			$this->createStub(CheckService::class),
 			$this->createStub(ConfigService::class),
 			$this->createStub(MiscService::class),
 			$externals,
-		));
+			$uninstall,
+		);
 
+		$tester = new CommandTester($command);
 		$this->assertSame(1, $tester->execute(['--force' => true]));
 		$this->assertStringContainsString('2 self-registered external user(s)', $tester->getDisplay());
+
+		$tester = new CommandTester($command);
+		$this->assertSame(1, $tester->execute(['--force' => true, '--uninstall' => true]));
 	}
 }

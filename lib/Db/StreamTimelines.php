@@ -840,6 +840,26 @@ trait StreamTimelines {
 	}
 
 	/**
+	 * A page of the direct messages other accounts addressed to this one,
+	 * newest first and paged on `maxId` as `getTimeline()` is, for the
+	 * account's export: archived ones included, and none hidden by a mute or
+	 * a block, since the export is a copy of what is kept here.
+	 *
+	 * @return Stream[]
+	 */
+	public function getDirectMessagesReceived(string $actorId, ProbeOptions $options): array {
+		$page = $this->getStreamNidsSelectSql(false, true);
+		$page->paginate($options);
+		$page->selectDestFollowing('sd', '');
+		$page->limitToDest($actorId, 'dm', '', 'sd');
+		$page->andWhere($page->expr()->neq('s.attributed_to_prim', $page->createNamedParameter($page->prim($actorId))));
+
+		$nids = $this->getNidsFromRequest($page);
+
+		return ($nids === []) ? [] : $this->streamsByNids($nids, $options);
+	}
+
+	/**
 	 * Should returns:
 	 *  - public message from actorId.
 	 *  - followers-only if logged and follower.

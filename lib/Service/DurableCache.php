@@ -63,6 +63,14 @@ class DurableCache {
 		return $this->cacheFactory->isAvailable();
 	}
 
+	/**
+	 * Whether that memcache is one every PHP process and web server shares
+	 * (Redis, Memcached), rather than APCu or none.
+	 */
+	public function isSharedMemcache(): bool {
+		return $this->sharedMemcache('social') !== null;
+	}
+
 	public function get(string $namespace, string $key): mixed {
 		if ($this->isMemcache()) {
 			return $this->cache($namespace)->get($key);
@@ -191,8 +199,11 @@ class DurableCache {
 	/**
 	 * Adds `$step` to a counter and answers what it is now; a missing or
 	 * expired counter starts from zero and lives for `$ttl`.
+	 *
+	 * @param int|null $cap in the table, a counter already at or above this
+	 *                      is answered as if `$step` were added, without a write
 	 */
-	public function inc(string $namespace, string $key, int $ttl, int $step = 1): int {
+	public function inc(string $namespace, string $key, int $ttl, int $step = 1, ?int $cap = null): int {
 		$ttl = $this->ttl($ttl);
 		if ($this->isMemcache()) {
 			return $this->incMemcache($this->cache($namespace), $key, $ttl, $step);
@@ -203,6 +214,9 @@ class DurableCache {
 		$current = $this->durableCacheRequest->read($rowKey, $now);
 		if ($current !== null) {
 			$count = (int)json_decode($current, true) + $step;
+			if ($cap !== null && $count - $step >= $cap) {
+				return $count;
+			}
 			if ($this->durableCacheRequest->replaceValue($rowKey, (string)$count, $now)) {
 				return $count;
 			}
