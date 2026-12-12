@@ -1171,10 +1171,23 @@ hand, it is picked up as one.
   alone. Anything about Bluesky is only on the page when this server has
   Bluesky switched on.
   Under **Keep a copy**, **Export** downloads a zip of your profile, follows, followers, blocks,
-  mutes, lists, blocked domains, bookmarks, likes and every post you wrote — your private key is
-  deliberately not in it. **Import an archive** reads such an archive (or a Nextcloud
-  account export) back in without deleting anything; posts in it are listed,
-  not published again. Under **Bring an account here**, **Bring your follows
+  mutes, lists, blocked domains, bookmarks, likes and every post you wrote, the direct
+  messages you received (Bluesky chat messages included), your filters, scheduled posts,
+  notes about accounts, followed and featured hashtags, emoji reactions, albums and For You
+  preferences — your private key is deliberately not in it. **Import an archive** reads such
+  an archive (or a Nextcloud account export) back in without deleting anything; posts in it
+  are listed, not published again. Filters, notes about accounts and hashtags come back;
+  the messages you received, scheduled posts, reactions, albums and For You feedback stay in
+  the archive as your copy, since they were other people's posts or name posts on the old
+  server.
+- **What the export leaves out, and why.** Your private key and every sign-in
+  (app tokens, Bluesky sessions and app passwords): a copy of them would be a
+  way in nobody could revoke. Moderation records and reports: they are the
+  server's, and its administrators answer for them. Other people's posts and
+  pictures, beyond the messages they sent you. And what only means something
+  on this server: which conversations and announcements you have read, which
+  posts, stories and videos you saw and how far, the posts you hid from For
+  You, and delivery and import bookkeeping. Under **Bring an account here**, **Bring your follows
   with you** imports the follows from another network's export — a
   `following_accounts.csv`, or Pixelfed's `pixelfed-following.json` — and
   **Where to find that file** says where each network keeps it.

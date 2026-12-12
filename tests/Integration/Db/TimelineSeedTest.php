@@ -46,7 +46,7 @@ class TimelineSeedTest extends TestCase {
 	/** every note id the tests may create, so cleanup also catches aborted runs */
 	private const SUFFIXES = [
 		'home-followed', 'home-unrelated', 'home-pending', 'dm', 'liked', 'bookmarked',
-		'tagged', 'untagged', 'page-1', 'page-2', 'page-3', 'acct-public', 'acct-dm',
+		'tagged', 'untagged', 'page-1', 'page-2', 'page-3', 'acct-public', 'acct-dm', 'dm-sent',
 	];
 
 	private StreamRequest $streamRequest;
@@ -196,6 +196,40 @@ class TimelineSeedTest extends TestCase {
 
 		$this->assertContains($dm->getId(), $this->timeline($viewer, ProbeOptions::DIRECT));
 		$this->assertNotContains($dm->getId(), $this->timeline($other, ProbeOptions::DIRECT));
+	}
+
+	/**
+	 * The account's export reads the messages others sent it, in pages, and
+	 * not the ones it sent (those are in its outbox) or anybody else's.
+	 */
+	public function testTheExportReadsTheDirectMessagesReceivedAndOnlyThose(): void {
+		$this->cachedPerson(self::VIEWER, 'tlseed-viewer', true);
+		$this->cachedPerson(self::OTHER, 'tlseed-other', true);
+		$this->cachedPerson(self::AUTHOR, 'tlseed-author');
+
+		$base = (time() - 1000) * 1000;
+		$first = $this->note('dm', self::AUTHOR, self::VIEWER, [], $base + 1);
+		$second = $this->note('page-1', self::OTHER, self::VIEWER, [], $base + 2);
+		$sent = $this->note('dm-sent', self::VIEWER, self::OTHER);
+		$elsewhere = $this->note('acct-dm', self::AUTHOR, self::OTHER);
+
+		$read = function (int $maxId): array {
+			$options = new ProbeOptions();
+			$options->setLimit(1);
+			if ($maxId > 0) {
+				$options->setMaxId($maxId);
+			}
+
+			return $this->streamRequest->getDirectMessagesReceived(self::VIEWER, $options);
+		};
+
+		$page = $read(0);
+		$this->assertSame([$second->getId()], array_map(static fn ($s): string => $s->getId(), $page));
+		$this->assertSame([$first->getId()], array_map(static fn ($s): string => $s->getId(), $read((int)$page[0]->getNid())));
+
+		$all = array_map(static fn ($s): string => $s->getId(), $this->streamRequest->getDirectMessagesReceived(self::VIEWER, (new ProbeOptions())->setLimit(40)));
+		$this->assertNotContains($sent->getId(), $all);
+		$this->assertNotContains($elsewhere->getId(), $all);
 	}
 
 	public function testFavouritesAndBookmarksAreDistinctPerViewerLists(): void {

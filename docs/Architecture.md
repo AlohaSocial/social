@@ -4561,6 +4561,20 @@ writes lives under `social/` in the archive:
 | `social/outbox.json` | The user's own posts as an ActivityPub `OrderedCollection`, written a page at a time through a temporary file so that an account with years of posts never has to fit in memory |
 | `social/media_attachments/files/<id>/original.<ext>` | The file of one attachment of one of those posts, in the layout Mastodon's own export uses. `<id>` is the attachment id the post carries |
 | `social/media_attachments/header.<ext>`, `avatar.<ext>` | The profile banner, and a profile picture where this app has one of its own. Named in `actor.json` as `headerFile` and `avatarFile` |
+| `social/direct_messages.json` | The direct messages other accounts sent this one, as an `OrderedCollection` streamed through a temporary file like the outbox (`StreamRequest::getDirectMessagesReceived()`, paged on `nid`, archived ones included and none hidden by a mute or block). A message that came over Bluesky's chat carries `blueskyChat` (`convoId`, `messageId`, from `social_atp_chat_message`). The messages the account wrote, Bluesky chat ones included, are in `outbox.json` |
+| `social/filters.json` | The filters in Mastodon's v2 shape (`title`, `context`, `filter_action`, `expires_at`, `keywords`), the posts a filter names as their URLs |
+| `social/scheduled_statuses.json` | The posts waiting to be published, as `GET /api/v1/scheduled_statuses` answers them; one read, as `ScheduledStatusService::MAX_PENDING` caps them |
+| `social/account_notes.json` | The private notes the account wrote about other accounts: `account` (the handle, where this server knows it), `id` (the actor id) and `note` |
+| `social/followed_tags.csv`, `social/featured_tags.csv` | The hashtags followed, and the ones featured on the profile, one per line |
+| `social/emoji_reactions.csv` | The emoji reactions the account made, `Post URL,Emoji,Created at` |
+| `social/collections.json` | The albums the account made: title, description, visibility, creation and the URLs of its posts in order |
+| `social/recommendations.json` | For You's recommendation consent and feedback, as `GET /api/v1/recommendations/export` answers them |
+
+The files from `direct_messages.json` on are written by
+`UserMigration\PersonalDataArchive`, which `SocialMigrator` calls for both
+halves. Adding them did not change the format version: an older server reads
+the files it knows and passes over the rest, and an archive without them
+imports as before.
 
 Reads are paged everywhere (`SocialMigrator::PAGE`, 50 rows); the block and mute
 lists come from one capped query (`RELATIONS_LIMIT`, 5000), and reaching the cap
@@ -4602,8 +4616,19 @@ for any account with a video on it.
 - **Moderation decisions taken against the account**, and reports. A suspension
   deliberately outlives even the deletion of an actor (`PersonInterface::delete()`),
   so it must not be something a user can shed by exporting and re-importing.
-- **Tokens, OAuth clients and client secrets**, and the outbound request queue.
+- **Tokens, OAuth clients and client secrets**, device authorizations, Bluesky
+  sessions and app passwords, and the outbound request queue.
   A credential that survived a move would be one nobody can revoke.
+- **What only means something on this server**: conversation read markers,
+  dismissed announcements, which posts and stories were seen or watched and
+  how far, the posts hidden from For You, the quote approvals other accounts
+  gave, the photo tags in other people's posts, delivery and import
+  bookkeeping, and the Bluesky chat and notification cursors. Each names
+  posts or state of this instance and carries nothing the person wrote.
+- **The pictures of direct messages received and of scheduled posts.** The
+  messages keep the address of each attachment; the files of a message
+  belong to its sender, and a scheduled post's are copied once it is
+  published, with the post.
 - **Other people's media.** Only the files of the user's own posts are copied,
   and only where this instance stored them. A streamed video is deliberately
   never mirrored here (`Document::COPY_STREAMED`) and there is nothing to put in
@@ -4640,6 +4665,21 @@ no account either: a Fediverse identity is something a user asks for.
   and the account may read (looked up as the account). A post nobody here has
   seen is skipped rather than fetched from its origin, and a favourite is not
   re-federated as a `Like`.
+- the **filters** come back with their keywords, each one whose title the
+  account has no filter by yet, so a second import adds nothing; the posts a
+  filter names are not (they are addresses, and an import does not fetch
+  posts). **Account notes** come back for accounts that resolve here and the
+  account has no note about yet, and the **followed** and **featured
+  hashtags** come back, the featured ones up to `MAX_FEATURED_TAGS`. At most
+  `PersonalDataArchive::IMPORT_LIMIT` rows of each are read.
+- the **direct messages received**, the **scheduled posts**, the **emoji
+  reactions**, the **albums** and the **For You feedback** are a record and
+  are not read back. A message somebody else sent is their post: a copy
+  made here could not be verified by anyone, and the sender's server still
+  has it. A scheduled post would be published here without the person being
+  asked again, and its pictures were on the old server. Reactions and albums
+  name posts by addresses this server may never have seen, and the feedback
+  names posts and accounts by the old server's ids.
 - the posts in `outbox.json` are **not** replayed into the timeline. Their ids
   belong to the server they were written on, the threads around them are not
   here, and minting new ids would either publish years of posts to the Fediverse

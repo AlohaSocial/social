@@ -14,6 +14,7 @@ use OCA\Social\Controller\FilterController;
 use OCA\Social\Controller\ListController;
 use OCA\Social\Controller\MediaApiController;
 use OCA\Social\Controller\RelationController;
+use OCA\Social\Controller\TagController;
 use OCA\Social\Db\FollowsRequest;
 use OCA\Social\Db\StreamRequest;
 use OCA\Social\Model\ActivityPub\ACore;
@@ -57,9 +58,8 @@ use ZipArchive;
  * the OAuth tokens are in no file of the archive, the avatar is the
  * Nextcloud account's (core's migrator carries it), the followers are a
  * record, the account import writes no post, the posts import writes a poll
- * as its text. Two things nothing promised are pinned as they are: filters,
- * and a list's replies policy and exclusivity (Mastodon's `lists.csv` carries
- * neither).
+ * as its text. One thing nothing promised is pinned as it is: a list's
+ * replies policy and exclusivity (Mastodon's `lists.csv` carries neither).
  */
 class AccountRoundTripTest extends RoundTripTestCase {
 	public const ENV_TARGET = 'SOCIAL_ROUNDTRIP_TARGET_ROOT';
@@ -186,6 +186,9 @@ class AccountRoundTripTest extends RoundTripTestCase {
 			'keywords_attributes' => [['keyword' => 'finale', 'whole_word' => 'true'], ['keyword' => 'season three', 'whole_word' => 'false']],
 		], $alice, 'POST'));
 
+		$this->ok($this->call(RelationController::class, 'note', ['id' => (string)$remote['fern']->getNid()], ['comment' => 'met at the meetup'], $alice, 'POST'));
+		$this->ok($this->call(TagController::class, 'follow', ['hashtag' => 'roundtrip'], [], $alice, 'POST'));
+
 		foreach ([$bread->id, $fernPost] as $nid) {
 			$this->act($alice, (string)$nid, 'bookmark');
 		}
@@ -286,6 +289,8 @@ class AccountRoundTripTest extends RoundTripTestCase {
 		$this->assertCount(2, $views['bookmarks']);
 		$this->assertCount(2, $views['favourites']);
 		$this->assertSame(['Spoilers'], array_keys($views['filters']));
+		$this->assertSame(['roundtrip'], $views['followed_tags']);
+		$this->assertSame('met at the meetup', $views['relationships']['fern@' . self::HOST]['note']);
 		$this->assertCount(3, $views['statuses']);
 		$this->assertTrue($views['relationships']['ivy@' . self::HOST]['muting_notifications']);
 		$this->assertNotNull($views['relationships']['ivy@' . self::HOST]['mute_expires_at']);
