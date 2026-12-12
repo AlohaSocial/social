@@ -46,6 +46,16 @@ jobs:
       - name: Audit composer.lock
         run: composer audit --locked
 
+      - name: Audit the development tools' lock files
+        run: |
+          status=0
+          for dir in vendor-bin/*/; do
+            echo "::group::$dir"
+            composer audit --locked --working-dir="$dir" || status=1
+            echo "::endgroup::"
+          done
+          exit "$status"
+
   npm:
     runs-on: ubuntu-latest
     name: npm audit

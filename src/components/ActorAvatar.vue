@@ -9,9 +9,11 @@
 		:handle="actor.acct"
 		:fallback="actor"
 		variant="block">
-		<component :is="linkTag" v-bind="linkProps">
-			<NcAvatar v-bind="avatarProps" />
-		</component>
+		<template #default="{ triggerAttrs }">
+			<component :is="linkTag" v-bind="linkTag === 'span' ? linkProps : { ...linkProps, ...triggerAttrs }">
+				<NcAvatar v-bind="avatarProps" />
+			</component>
+		</template>
 	</AccountHoverCard>
 	<component :is="linkTag" v-else v-bind="linkProps">
 		<NcAvatar v-bind="avatarProps" />

@@ -28,13 +28,20 @@ class BackgroundJobsRegisteredTest extends TestCase {
 	/**
 	 * Jobs that are added on demand with an argument and must not be in
 	 * info.xml, which would add them once, at install, with none — and
-	 * `SearchIndex` and `ThreadRoots`, one-offs queued by the migrations that
-	 * add what they fill.
+	 * `SearchIndex`, `ThreadRoots` and the `Backfill*` passes, one-offs queued
+	 * by the migrations that add what they fill.
 	 */
 	private const QUEUED_ONLY = [
 		'OCA\\Social\\Cron\\ActorCleanup',
 		'OCA\\Social\\Cron\\AtprotoMove',
 		'OCA\\Social\\Cron\\AtprotoPublish',
+		'OCA\\Social\\Cron\\BackfillCounters',
+		'OCA\\Social\\Cron\\BackfillHashtags',
+		'OCA\\Social\\Cron\\BackfillMarkNids',
+		'OCA\\Social\\Cron\\BackfillNewsKinds',
+		'OCA\\Social\\Cron\\BackfillPollVotes',
+		'OCA\\Social\\Cron\\BackfillQuoteCounts',
+		'OCA\\Social\\Cron\\BackfillQuotePrims',
 		'OCA\\Social\\Cron\\CompactStoredCopies',
 		'OCA\\Social\\Cron\\DomainPurge',
 		'OCA\\Social\\Cron\\ExternalPromoted',
@@ -67,12 +74,15 @@ class BackgroundJobsRegisteredTest extends TestCase {
 		return $jobs;
 	}
 
-	/** @return array<string, class-string> every class in lib/Cron by name */
+	/** @return array<string, class-string> every job class in lib/Cron by name, not the abstract ones */
 	private function cronClasses(): array {
 		$classes = [];
 		foreach (glob(__DIR__ . '/../../lib/Cron/*.php') ?: [] as $file) {
 			$class = 'OCA\\Social\\Cron\\' . basename($file, '.php');
 			$this->assertTrue(class_exists($class), $class . ' does not load');
+			if ((new ReflectionClass($class))->isAbstract()) {
+				continue;
+			}
 			$classes[$class] = $class;
 		}
 

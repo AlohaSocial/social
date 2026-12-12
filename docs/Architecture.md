@@ -356,7 +356,7 @@ Two of those deserve a warning.
 
 There is no downgrade path, and none is possible: `Version1000Date20260611000001` drops tables outright.
 
-`Version1000Date20260925000001` brings `social_stream_tag.hashtag` into that normalised form for the rows written before posts' tags were stored in it: they used to be kept as their author wrote them, compared through `LOWER(st.hashtag)`, and no index answers a comparison over a function of the column. It pages on the primary key, reads only the rows whose tag is not lowercase where the database's `LOWER()` folds Unicode (every row on SQLite, whose does not), and where two tags of one post become the same one deletes the second rather than letting the unique `(stream_id, hashtag)` index refuse the rewrite.
+`Version1000Date20260925000001` brings `social_stream_tag.hashtag` into that normalised form for the rows written before posts' tags were stored in it: they used to be kept as their author wrote them, compared through `LOWER(st.hashtag)`, and no index answers a comparison over a function of the column. It queues `Cron\BackfillHashtags` rather than rewriting the table in maintenance mode; until the job reaches a row, that post is missing from the timeline of a tag it spelled another way. The job pages on the primary key, reads only the rows whose tag is not lowercase where the database's `LOWER()` folds Unicode (every row on SQLite, whose does not), and where two tags of one post become the same one deletes the second rather than letting the unique `(stream_id, hashtag)` index refuse the rewrite. When it is done it drops the trends' bucket mark, so the next trends pass counts its window again from the rewritten rows.
 
 `Version1000Date20260925000002` adds that `account_lower` column and fills it in for the rows already cached, paged on the primary key. The account search behind the mention picker, `/api/v2/search`, `/api/v1/accounts/search` and the unified search used to match a prefix of `account` under `COLLATE utf8mb4_general_ci` on MySQL, and the lookup by handle compared `LOWER(account)`: an unindexed column either way, so every keystroke read every cached actor. They compare the lowercased copy as it stands now (`CacheActorsRequest::searchAccounts()`), which MySQL and MariaDB answer as an index range; PostgreSQL and SQLite plan a prefix `LIKE` as a range only under a C collation or `case_sensitive_like`, so there the search is still a scan, of one short column, while the lookup by handle is an index lookup everywhere.
 
@@ -1458,7 +1458,8 @@ Photos and Videos timelines ask instead of searching the attachment JSON with
 question — is this an `Article`, or does its text link to one — is not one a
 database can be asked of stored markup **at all**, so there is no slow-but-correct
 query to fall back to. It is decided once on the write by `Stream::newsKindOf()`
-and read through `(news_kind, nid)`; a row the backfill has not reached is simply
+and read through `(news_kind, nid)`; a row the backfill (`Cron\BackfillNewsKinds`,
+queued by the upgrade) has not reached is simply
 not news yet, which is the one place this differs from `media_kind` and is a
 deliberate trade — every new post is classified from the moment the column
 exists, so the top of the page, which is the end a reader looks at, is right
@@ -2418,7 +2419,9 @@ Quotes are a fifth counter beside the four: `count_quotes`, recounted
 saved, synced or deleted — from the posts held here that quote it, found by
 `quote_prim`, the indexed hash of what a post quotes (`quote` is TEXT, which
 no index covers); `remote_quotes` is the origin's half, which Bluesky's
-`quoteCount` fills. The status entity carries it as Mastodon 4.5's
+`quoteCount` fills. For the posts stored before, the upgrade queues
+`Cron\BackfillQuotePrims`, which hashes every stored quote and then queues
+`Cron\BackfillQuoteCounts` to recount each post held here that is quoted. The status entity carries it as Mastodon 4.5's
 `quotes_count`, hidden with the other numbers for a reader who hides them.
 
 A page that queued a refresh says so: `GET /api/v1/statuses/{nid}` with
@@ -2833,20 +2836,20 @@ Standalone pages use `src/components/PageHeader.vue` for their title, optional d
 | Bundle | Source | Loaded by |
 |--------|--------|-----------|
 | `social-social.js` | `src/main.js` | `templates/main.php` — the main SPA |
-| `social-dashboard.js` | `src/dashboard.js` | `SocialWidget::load()` |
+| `social-dashboard.js` | `src/dashboard.js` | `SocialWidget::load()` — **alone**, see below |
 | `social-oauth.js` | `src/oauth.js` | `templates/oauth2.php` |
-| `social-profilePage.js` | `src/profile.js` | `ProfileSectionListener` |
+| `social-profilePage.js` | `src/profile.js` | `ProfileSectionListener` — **alone**, see below |
 | `social-ostatus.js` | `src/ostatus.js` | nothing — no `addScript()` call references it |
 | `social-filesAction.js` | `src/filesAction.js` | `FilesScriptsListener`, on the Files app's `LoadAdditionalScriptsEvent` — **alone**, see below |
 | `social-adminSettings.js` | `src/adminSettings.js` | `AdminSettings::getForm()` — Administration → Aloha Social |
 
 The OStatus bundle and `src/views/OStatus.vue` are therefore dead code today: `OStatusController::subscribe()` and `followRemote()` both render the `main` template, so remote-follow lands in the main SPA on its `/ostatus/follow` route.
 
-None of those entries is self-contained. Vue, `@nextcloud/vue` and pinia used to be compiled into each of them, so opening the Dashboard and then the app downloaded the framework twice — 276 KB and then 347 KB gzipped, most of it the same bytes. The `framework` cache group in `webpack.common.js` puts what more than one entry needs into `social-framework.js`, which they share; `minChunks: 2` leaves a library only one entry uses inside that entry, so the single-page reader pays a few KB rather than the union. Gzipped: the app alone goes 347 KB → 354 KB, the Dashboard alone 276 KB → 306 KB, the Dashboard and then the app 623 KB → 368 KB, and adding a profile page after that 949 KB → 429 KB.
+The entries of the app's own pages are not self-contained. Vue, `@nextcloud/vue` and pinia used to be compiled into each of them, so opening one page and then another downloaded the framework twice, most of it the same bytes. The `framework` cache group in `webpack.common.js` puts what more than one entry needs into `social-framework.js`, which they share; `minChunks: 2` leaves a library only one entry uses inside that entry, so the single-page reader pays a few KB rather than the union.
 
-**Every `Util::addScript()` for this app therefore loads `social-framework` before the entry** — with one deliberate exception: `social-filesAction.js` registers "Share to Aloha Social" in the Files app and is loaded on every Files page, most of which will never post anything, so it is excluded from the `framework` cache group (`SELF_CONTAINED` in `webpack.common.js`), carries its few KB of `@nextcloud/files` and l10n itself, and is loaded by `FilesScriptsListener` with `addInitScript()` and nothing before it. It hands the picked paths to the app as `?attach=` query parameters; `Navigation.vue` opens the New post dialog with them and takes them off the address, and the composer attaches them through the same `attachPaths()` its own picker uses. The `overrides` entry for `@nextcloud/vue` in `package.json` exists for this dependency: `@nextcloud/vue` 9.12 optionally peers on a `@nextcloud/files` pre-release, and without the override `npm ci` refuses the 4.0.0 the server itself ships. Getting that wrong fails silently rather than loudly: webpack's runtime queues the startup module waiting for a chunk that never arrives, so the script runs to completion, nothing is thrown, nothing reaches the console, and the page simply stays empty. `tests/js/bundles.test.js` boots the built bundles in a jsdom window to pin it — an entry served alone injects no stylesheets and does nothing, and served after the framework it starts — and checks each of the five `addScript()` sites for the order. The same file pins the size budget `webpack.common.js` sets under `performance`: a warning (never a failed build) when a chunk passes 1 MiB or an entry with the framework chunk passes 1.4 MiB — sized just above the bundle as committed, and the test keeps it within a third of it, so growth is what warns rather than nothing.
+**Every `Util::addScript()` for this app therefore loads `social-framework` before the entry** — with deliberate exceptions, the entries in `SELF_CONTAINED` in `webpack.common.js`, which the `framework` cache group leaves alone and which are loaded with nothing before them. The Dashboard widget and the section on Nextcloud's profile pages (`/u/<user>`) are drawn for everybody who opens those pages, most of whom may never open Social, and the framework is the whole of Vue, pinia and every `@nextcloud/vue` component any page of the app uses: 896 KB, 222 KB gzipped, to parse on every Dashboard load. So each carries the part of it it draws with. Measured in a browser, raw and gzipped, the Dashboard's Social scripts went from 1,026 KB / 255 KB to 557 KB / 152 KB and a profile page's from 1,136 KB / 281 KB to 783 KB / 211 KB (plus, where there are posts, the same lazy `TimelineEntry` chunks as before, 418 KB / 95 KB). The cost falls on a reader who opens both the Dashboard and the app: Vue and the `@nextcloud/vue` components the widget uses are downloaded twice, once each, and cached. The widget installs no pinia: nothing it draws reads a store. The third exception: `social-filesAction.js` registers "Share to Aloha Social" in the Files app and is loaded on every Files page, most of which will never post anything, so it is excluded from the `framework` cache group (`SELF_CONTAINED` in `webpack.common.js`), carries its few KB of `@nextcloud/files` and l10n itself, and is loaded by `FilesScriptsListener` with `addInitScript()` and nothing before it. It hands the picked paths to the app as `?attach=` query parameters; `Navigation.vue` opens the New post dialog with them and takes them off the address, and the composer attaches them through the same `attachPaths()` its own picker uses. The `overrides` entry for `@nextcloud/vue` in `package.json` exists for this dependency: `@nextcloud/vue` 9.12 optionally peers on a `@nextcloud/files` pre-release, and without the override `npm ci` refuses the 4.0.0 the server itself ships. Getting that wrong fails silently rather than loudly: webpack's runtime queues the startup module waiting for a chunk that never arrives, so the script runs to completion, nothing is thrown, nothing reaches the console, and the page simply stays empty. `tests/js/bundles.test.js` boots the built bundles in a jsdom window to pin it — an entry served alone injects no stylesheets and does nothing, served after the framework it starts, and the Dashboard widget and the profile section register themselves served alone — and checks each `addScript()` site for the order, or for the framework's absence. The same file pins the size budget `webpack.common.js` sets under `performance`: a warning (never a failed build) when a chunk passes 1 MiB or an entry with the framework chunk passes 1.4 MiB — sized just above the bundle as committed, and the test keeps it within a third of it, so growth is what warns rather than nothing.
 
-`social-profilePage.js` is loaded on Nextcloud's profile page for every user, whether or not they have posted, so it carries the section, the timeline switcher and `ProfileStatusCard` but not the post renderer: the card loads `TimelineEntry` with `defineAsyncComponent`, which fetches the same chunk the app uses for it once there is a post to draw.
+`social-profilePage.js` is loaded on Nextcloud's profile page for every user, whether or not they have posted, so besides leaving the framework out it carries the section, the timeline switcher and `ProfileStatusCard` but not the post renderer: the card loads `TimelineEntry` with `defineAsyncComponent`, which fetches the same chunk the app uses for it once there is a post to draw.
 
 `optimization.concatenateModules` stays `false`. Scope hoisting is worth about a kilobyte and makes the build irreproducible: two runs over identical source emit alternating Terser manglings, and CI compares the committed bundle against a fresh build.
 
@@ -3891,7 +3894,11 @@ the columns over the `details` keys, so every reader — the client and Mastodon
 APIs, the ActivityPub collections, statistics, the annual report — is unchanged;
 a column at zero adds no key the blob did not have. The JSON keys are no longer
 written by the counter writers and go stale; nothing reads them past the overlay.
-The upgrade fills the columns from the JSON in pages of `nid`.
+For the posts stored before the columns, `Cron\BackfillCounters`, queued by the
+upgrade, copies the JSON into the columns in pages of `nid`; until it reaches a
+post, the post shows zeros. It writes only a column still at zero, so a counter
+recounted in the meantime keeps the newer number and the post's others are
+still copied.
 
 Everything else in the blob — an edit's `mentions`, the origin's halves of the
 counts, a quote's or a reply's state, the hidden replies of a thread, the
@@ -3950,7 +3957,10 @@ counts and fetched posts.
 
 **Account previews.** `AccountHoverCard.vue` is the card that opens when the
 pointer rests on an avatar or a mention, fetched once per handle and cached in
-the account store. It answers "who is this?" without opening the profile, so it
+the account store. Keyboard focus on the link opens it too, and the link carries
+the popover's `aria-expanded` and `aria-haspopup`: the default slot hands them
+over as `triggerAttrs`, because the span that wraps the link may not have them.
+It answers "who is this?" without opening the profile, so it
 carries what the profile header does: display name and handle, when the account
 joined, the bio, up to four of its metadata fields (`src/utils/profileFields.js`
 parses those out of the HTML Mastodon sends them as, and the profile page uses
@@ -4293,7 +4303,7 @@ rather than as one of them. Both used to carry the same max-width independently
 while only one of them had a gutter, which is how they came to disagree.
 
 **One motion scale.** `src/styles/motion.css`, imported by every entry point
-but the self-contained Files action and recovery page, defines three durations
+but the Files action and the recovery page, defines three durations
 (`--social-motion-fast` 150ms for a colour or a hover, `--social-motion-base`
 200ms for something that appears or slides, `--social-motion-slow` 400ms for
 something that travels or settles), one curve (`--social-ease`) and one spring
@@ -4498,6 +4508,7 @@ $context->registerEventListener(PostPublishedEvent::class, MyListener::class);
 | Background Jobs | `Cron\DomainPurge` | queued by `FediverseService::addAddress()` | Queued with a domain when one is added to the deny list, never registered in `appinfo/info.xml` — a job listed there is added once at install time with no argument, and this one is meaningless without a domain. Runs 10 batches of `DomainPurgeService` per pass and re-queues itself while anything of the domain is left |
 | Background Jobs | `Cron\SearchIndex` | queued by `Version1000Date20261008000401` | Adds the posts stored before `social_search_term` existed to it, 500 at a time in nid order for up to a minute per run, from the cursor in the `search_index_cursor` app setting; re-queues itself until a chunk comes back short, then sets `search_index_ready` and the search stops scanning. A chunk that fails twice at the same cursor (`search_index_failing`) is indexed one post at a time, and the post a chunk of one fails on is logged by nid, counted in `search_index_skipped` (shown by the "index repairs" setup check) and passed over, so no post holds the index back for good. Not in `appinfo/info.xml`: it is a one-off |
 | Background Jobs | `Cron\ThreadRoots` | queued by `Version1000Date20261016100400` | Gives the direct messages stored before `social_stream.root_prim` existed the root of their thread, reading `social_stream` 2000 posts at a time in nid order for up to a minute per run from the cursor in the `thread_roots_cursor` app setting; a message that already has a root is passed over and one that fails is logged and passed over, so a repeated run changes nothing it already did; re-queues itself until a chunk comes back short. Not in `appinfo/info.xml`: it is a one-off |
+| Background Jobs | `Cron\BackfillNewsKinds`, `BackfillHashtags`, `BackfillCounters`, `BackfillQuotePrims` (then `BackfillQuoteCounts`), `BackfillMarkNids`, `BackfillPollVotes` | queued by `Version1000Date20260917000005`, `…20260925000001`, `…20261008000600`, `…20261009004200`, `…20261013100200`, `…20261008000500` | Fill in, for the rows stored before a column existed, what the upgrade used to fill in maintenance mode: `news_kind`, the normalised `social_stream_tag.hashtag`, the counter columns, `quote_prim` and `count_quotes`, `liked_nid` and `bookmarked_nid`, `poll_prim`. Each is a `Cron\RowBackfill`: a keyset walk of its table from the cursor in its argument, a page at a time for up to a minute per run, re-queued with the cursor it reached until a page comes back short; a failed run is logged and queued again from the last page it finished. Each skips what is already filled in, so a page read twice is written the same way. Until a job reaches a row the app reads it degraded, never wrongly: a post is not news yet, misses a tag timeline, shows zero counts, a mark sorts last, a voter is not told a poll closed. Not in `appinfo/info.xml`: one-offs |
 | Background Jobs | `Cron\CompactStoredCopies` | queued by `Version1000Date20261012000100` | Takes out of the rows stored before it the copies nothing reads back: the decoded `object` beside each `cache` item's `content`, and the whole post or actor in a notification's `details`. One walk of `social_stream` by nid, 500 rows a page and 40 pages a run, re-queued with the nid it reached until a page comes back short. Not in `appinfo/info.xml`: it is a one-off |
 | Background Jobs | `Cron\InterestHides` | `appinfo/info.xml` | Daily: forgets the "less like this" hides older than twice the For you window (the reach of a photo or video ranking), which can no longer keep anything out of the feed |
 | Background Jobs | `Cron\MediaSweep` | `appinfo/info.xml` | Daily: removes the cached documents (rows and files) whose post, cached actor or story is gone, once they are 30 days old, page after page of 500 in nid order — each page read after the last row of the one before, so a row that would not go is not read again — for up to `SECONDS` (120) per run; one page a day fell behind any prune or purge that orphaned more. Then, the same way, the uploads no post, Bluesky record or scheduled post names, once they are `UNATTACHED_DAYS` (8) old. Then records the type of up to 500 documents stored before the type was. Last, the media cache purge (`MediaPurgeService::purgeCacheAsConfigured()`, up to `PURGE_SECONDS`, 900, a run): the cached copies of other servers' media older than `media_cache_days` (default 30) and, oldest first, over `media_cache_mb` (default 5120) go, files only — the rows stay to be fetched again on demand. Each of the three steps runs whatever the one before it did |

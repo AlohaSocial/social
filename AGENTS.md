@@ -28,8 +28,10 @@ npx vitest run -t 'follows a whole starter pack'            # one test by name
 composer run cs:check | composer run cs:fix | composer run psalm
 composer run test:unit                                      # PHPUnit, no server needed
 composer run test:unit -- --filter TranslatableStringsTest  # one test class or method
+composer run test:mutation                                  # Infection, needs pcov or Xdebug
 ```
 
+- `composer install` also installs the development tools that bring their own dependency tree, Psalm (as `psalm/phar`) and Infection, into `vendor-bin/<tool>/` through `bamarni/composer-bin-plugin`, and links their commands into `vendor/bin`. Their packages stay out of `vendor/autoload.php`, which Nextcloud loads at runtime: Psalm's Amp 3 there redeclares `Amp\delay()` next to Mail's Amp 2 and takes the whole instance down. Add such a tool with `composer bin <tool> require <package>`, never to the root `require-dev`.
 - The unit suite (`tests/phpunit.xml`) runs standalone: OCP comes from the `nextcloud/ocp` dev dependency and anything needing a booted server is mocked.
 - `composer run test:integration` boots a real Nextcloud. The app must live at `apps/social` inside an installed server checkout, which is what the `phpunit-*` workflows set up.
 - `composer run test:interop` and the `interop-*` workflows run against real peers (Mastodon, PeerTube, Pixelfed, Loops, Bluesky) in containers. `npm run test:e2e` runs Playwright against a running instance.
@@ -39,7 +41,7 @@ composer run test:unit -- --filter TranslatableStringsTest  # one test class or 
 - **Backend layering:** `lib/Controller` → `lib/Service` (all business logic) → `lib/Db`. Database access goes through hand-written `*Request` / `*RequestBuilder` query classes, not QBMapper entities. ActivityPub objects are `lib/Model`, parsed by `ImportService` (`AP::getItemFromData()`) and handled per activity type in `lib/Interfaces`.
 - **Federation:** outgoing activities are signed (`HttpSignatureService`, `SignatureService`) and queued for delivery; `lib/Cron` drains the delivery and inbound queues. Read "Delivering at scale" in the architecture doc before touching delivery.
 - **AT Protocol:** `lib/Atproto` is a self-contained stack (Identity, Repository, Firehose, AppView, Xrpc, OAuth, Lexicon). Its primitives are pinned by the vectors in `tests/Atproto/fixtures`.
-- **Frontend:** Vue 3 with `@nextcloud/vue` 9 and six Pinia stores in `src/store/`. Server state reaches the page as initial state (`serverData`, `currentAccount`) through composables in `src/composables/`. `webpack.common.js` defines several entry bundles that share `js/social-framework.js`; every `Util::addScript()` must load the framework first, except the self-contained `social-filesAction.js`. `tests/js/bundles.test.js` pins this.
+- **Frontend:** Vue 3 with `@nextcloud/vue` 9 and six Pinia stores in `src/store/`. Server state reaches the page as initial state (`serverData`, `currentAccount`) through composables in `src/composables/`. `webpack.common.js` defines several entry bundles that share `js/social-framework.js`; every `Util::addScript()` must load the framework first, except for the self-contained entries (`SELF_CONTAINED`): `social-filesAction.js`, and `social-dashboard.js` and `social-profilePage.js`, which pages outside the app load for people who may never open it. `tests/js/bundles.test.js` pins this.
 
 ## Conventions
 

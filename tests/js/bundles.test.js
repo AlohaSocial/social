@@ -101,8 +101,45 @@ describe('the built bundles', () => {
 })
 
 /**
+ * Evaluates scripts in order in one window; answers what booting produced.
+ *
+ * @param {string[]} names the files in js/, in the order a page loads them
+ * @param {(w: Window) => void} [prepare] sets up what the page offers them
+ * @return {Promise<number|null>} the stylesheets they injected, null for a partial build
+ */
+async function boot(names, prepare = () => {}) {
+	const { JSDOM } = await import('jsdom')
+	const dom = new JSDOM(
+		'<!doctype html><html><head></head><body><div id="content"></div></body></html>',
+		{ runScripts: 'outside-only', url: 'http://localhost/index.php/apps/social/' },
+	)
+	const w = dom.window
+	w.structuredClone = structuredClone
+	w.OC = { requestToken: 'x', config: {}, getCurrentUser: () => ({ uid: 'alice' }) }
+	w.OCA = {}
+	w.OCP = {}
+	prepare(w)
+
+	for (const name of names) {
+		const content = bundle(name)
+		if (content === null) {
+			return null
+		}
+		try {
+			w.eval(content)
+		} catch {
+			// the bundles expect a whole Nextcloud page around them and will
+			// stop somewhere inside it; how far they got is the question, and
+			// the stylesheets below answer it
+		}
+	}
+
+	return w.document.querySelectorAll('style').length
+}
+
+/**
  * The framework — Vue, @nextcloud/vue, pinia — used to be compiled into each of
- * the five entry points separately, so opening the Dashboard and then the app
+ * the entry points separately, so opening one page of the app and then another
  * downloaded all of it twice. It is now one chunk they share.
  *
  * That makes an entry no longer self-contained, and the way it fails is silent:
@@ -114,41 +151,9 @@ describe('the built bundles', () => {
 describe('the shared framework chunk', () => {
 	const ENTRIES = [
 		'social-social.js',
-		'social-dashboard.js',
-		'social-profilePage.js',
 		'social-oauth.js',
 		'social-ostatus.js',
 	]
-
-	/** Evaluates scripts in order in one window; answers what booting produced. */
-	async function boot(names) {
-		const { JSDOM } = await import('jsdom')
-		const dom = new JSDOM(
-			'<!doctype html><html><head></head><body><div id="content"></div></body></html>',
-			{ runScripts: 'outside-only', url: 'http://localhost/index.php/apps/social/' },
-		)
-		const w = dom.window
-		w.structuredClone = structuredClone
-		w.OC = { requestToken: 'x', config: {}, getCurrentUser: () => ({ uid: 'alice' }) }
-		w.OCA = {}
-		w.OCP = {}
-
-		for (const name of names) {
-			const content = bundle(name)
-			if (content === null) {
-				return null
-			}
-			try {
-				w.eval(content)
-			} catch {
-				// the bundles expect a whole Nextcloud page around them and will
-				// stop somewhere inside it; how far they got is the question, and
-				// the stylesheets below answer it
-			}
-		}
-
-		return w.document.querySelectorAll('style').length
-	}
 
 	it('is a chunk the entries share, not an entry of its own', () => {
 		const framework = bundle('social-framework.js')
@@ -192,9 +197,58 @@ describe('the shared framework chunk', () => {
 	it('boots the app when it is served first', async () => {
 		expect(await boot(['social-framework.js', 'social-social.js'])).toBeGreaterThan(0)
 	})
+})
 
-	it('boots the dashboard widget when it is served first', async () => {
-		expect(await boot(['social-framework.js', 'social-dashboard.js'])).toBeGreaterThan(0)
+/**
+ * The Dashboard widget and the section on Nextcloud's profile pages are drawn
+ * for everybody who opens those pages, most of whom may never open Social, so
+ * they do not ask for the framework: each carries the part of Vue and
+ * @nextcloud/vue it draws with, and works served alone.
+ */
+describe('the entries drawn outside the app', () => {
+	it('registers the dashboard widget when served alone', async () => {
+		const registered = []
+		let page
+		const styles = await boot(['social-dashboard.js'], (w) => {
+			page = w
+			w.OC.linkTo = (app, file) => `/apps/${app}/${file}`
+			w.OCA.Dashboard = { register: (id) => registered.push(id) }
+		})
+		if (styles === null) {
+			return
+		}
+		// the entry registers once the page has loaded, which in this window
+		// happened before the script ran
+		page.document.dispatchEvent(new page.Event('DOMContentLoaded'))
+
+		expect(styles).toBeGreaterThan(0)
+		expect(registered).toEqual(['social_notifications'])
+	})
+
+	it('registers the profile section when served alone', async () => {
+		const sections = []
+		let page
+		const styles = await boot(['social-profilePage.js'], (w) => {
+			page = w
+			w.OCA.Profile = { ProfileSections: { registerSection: (section) => sections.push(section.id) } }
+		})
+		if (styles === null) {
+			return
+		}
+
+		expect(styles).toBeGreaterThan(0)
+		expect(sections).toEqual(['social-profile-section'])
+		expect(page.customElements.get('social-profile-section')).toBeDefined()
+	})
+
+	it.each([
+		['lib/Dashboard/SocialWidget.php', 'social-dashboard'],
+		['lib/Listeners/ProfileSectionListener.php', 'social-profilePage'],
+	])('%s loads %s without the framework', (file, entry) => {
+		const source = readFileSync(resolve(process.cwd(), file), 'utf8')
+
+		expect(source.indexOf(`'${entry}'`), `${file} no longer loads ${entry}`).toBeGreaterThan(-1)
+		expect(source.indexOf("'social-framework'")).toBe(-1)
 	})
 })
 
@@ -228,6 +282,11 @@ describe('the compressed size of what a page downloads', () => {
 		['social-settings.js', 82 * KB],
 		// 130 KB, loaded when the composer's emoji button is pressed
 		['social-emoji-picker.js', 144 * KB],
+		// 149 KB, everything the Dashboard widget loads
+		['social-dashboard.js', 164 * KB],
+		// 206 KB, everything the section on a profile page loads before it has
+		// a post to draw
+		['social-profilePage.js', 227 * KB],
 	]
 
 	function gzipped(name) {
@@ -242,13 +301,14 @@ describe('the compressed size of what a page downloads', () => {
 	})
 
 	it('all of js/ together stays under its ceiling', () => {
-		// 2,204 KB across every entry and lazy chunk, including the signup
-		// proof-of-work worker
+		// 2,498 KB across every entry and lazy chunk, including the signup
+		// proof-of-work worker and the copies of Vue and @nextcloud/vue the
+		// Dashboard widget and the profile section carry
 		const total = readdirSync(JS)
 			.filter((entry) => entry.endsWith('.js'))
 			.reduce((sum, entry) => sum + gzipped(entry), 0)
 
-		expect(total, `js/ is ${Math.round(total / KB)} KB gzipped`).toBeLessThan(2250 * KB)
+		expect(total, `js/ is ${Math.round(total / KB)} KB gzipped`).toBeLessThan(2560 * KB)
 	})
 })
 
@@ -294,7 +354,8 @@ describe('the Files action entry', () => {
 })
 
 /**
- * Every page that loads one of those entries has to load the framework first.
+ * Every page that loads one of the app's entries has to load the framework
+ * first.
  * These are PHP files, but the contract they carry is this bundle's, so it is
  * pinned next to it rather than somewhere the build is not in view.
  */
@@ -303,8 +364,6 @@ describe('the pages that load the bundles', () => {
 		['templates/main.php', 'social-social'],
 		['templates/oauth2.php', 'social-oauth'],
 		['templates/signup.php', 'social-signup'],
-		['lib/Dashboard/SocialWidget.php', 'social-dashboard'],
-		['lib/Listeners/ProfileSectionListener.php', 'social-profilePage'],
 		['lib/Settings/AdminSettings.php', 'social-adminSettings'],
 	]
 
@@ -356,8 +415,8 @@ describe('the size budget', () => {
 		const entries = Object.keys(config.entry).filter((name) => existsSync(join(JS, `social-${name}.js`))).map((name) => {
 			const own = size(`social-${name}.js`)
 
-			// the two self-contained entries load no framework chunk
-			return ['filesAction', 'recovery'].includes(name) ? own : own + size('social-framework.js')
+			// the self-contained entries load no framework chunk
+			return ['filesAction', 'dashboard', 'profilePage', 'recovery'].includes(name) ? own : own + size('social-framework.js')
 		})
 		const largest = Math.max(...entries)
 

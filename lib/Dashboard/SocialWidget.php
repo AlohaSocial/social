@@ -52,8 +52,8 @@ class SocialWidget implements IWidget {
 
 	#[\Override]
 	public function load(): void {
-		// the framework this entry was built without; see webpack.common.js
-		\OCP\Util::addScript(Application::APP_ID, 'social-framework');
+		// self-contained: the dashboard loads it for people who may never open
+		// Social, so it does not ask for the framework; see webpack.common.js
 		\OCP\Util::addScript(Application::APP_ID, 'social-dashboard');
 		\OCP\Util::addStyle(Application::APP_ID, 'dashboard');
 	}

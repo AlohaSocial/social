@@ -89,6 +89,16 @@ describe('TimelineAvatar', () => {
 		expect(card.vm.shown).toBe(false)
 	})
 
+	it('puts the popup state of the preview on the profile link, which takes the focus', () => {
+		const linked = mountAvatar(localStatus).findComponent(AccountHoverCard)
+		expect(linked.find('a').attributes('aria-expanded')).toBe('false')
+		expect(linked.find('.account-hover__trigger').attributes('aria-expanded')).toBeUndefined()
+
+		// with nowhere to link to there is nothing to focus, and a span may not carry it
+		const unlinked = mountAvatar(remoteStatus).findComponent(AccountHoverCard)
+		expect(unlinked.find('[aria-expanded]').exists()).toBe(false)
+	})
+
 	it('renders nothing when the status has no account', () => {
 		const wrapper = mountAvatar({ id: '4' })
 		expect(wrapper.find('.post-avatar').exists()).toBe(false)
