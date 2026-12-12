@@ -1784,33 +1784,62 @@ downloads failed is not asked again in the same run. Run `social:worker` if
 pictures from busy accounts appear late: without it the queue is drained every
 twelve minutes.
 
-**Plan the upgrade window on a large instance.** Three upgrade steps rewrite
-`social_stream` row by row, and they run inside `occ upgrade`, while the server
-is in maintenance mode — there is no way to defer them:
+**Plan the upgrade window on a large instance.** `occ upgrade` holds the
+server in maintenance mode while the app's migrations run. Upgrading from
+0.24.1, what takes that time is:
 
-- `Version1000Date20260917000001` copies each post's sort key onto every one of
-  its recipient rows in `social_stream_dest`;
-- `Version1000Date20260917000003` reads every post's attachments to record what
-  kind of media it carries;
-- `Version1000Date20260917000005` reads every post's content to record whether
-  it is a news item.
+- **Schema changes to `social_stream`**, the largest table:
+  `Version1000Date20221118000002` (the squashed schema, which adds what 0.24
+  lacked), `Version1000Date20261004000001`, `…20261008000400`,
+  `…20261008000501`, `…20261008000503`, `…20261009004200`, `…20261012500100`
+  and `…20261016100400`. On SQLite each of them copies the whole table, 15 to
+  40 seconds per million posts apiece; PostgreSQL and MySQL/MariaDB add a
+  column without rewriting the table and build an index in one pass over it.
+- **Three row passes that stay in the upgrade**, because the app cannot work
+  without them: `Version1000Date20260920000002` (the server of every cached
+  account) and `…20260925000002` (its lowercased handle, which every lookup
+  of an account by handle reads), in proportion to the cached accounts, and
+  `…20261110000001` (the key `/media` finds a stored copy by, and which tells
+  the media cache what is already downloaded), in proportion to the media
+  documents. `…20261012500100` also reads the video posts, through an index.
+- **Two one-time repair steps** on an instance that never ran them (one
+  installed fresh on a 0.2x release): `BackfillStreamPostFields` and
+  `BackfillRemoteVisibility` each read every post once.
+- **A fixed cost per step**: Nextcloud reads the database schema for each of
+  the 78 steps since 0.24.1, a fraction of a second each — about 15 seconds on
+  PostgreSQL and 30 on MariaDB in all, whatever the amount of data.
 
-Each walks the table 5,000 posts to a statement, after a `COUNT(*)` over it, and
-prints its progress every 50,000. The time is proportional to the number of
-posts — for the first step to the number of recipient rows, which is several per
-post — and to how fast the database rewrites rows; none of it has been measured
-on a large instance, so time it on a copy of the database first. As a rough
-rule of thumb rather than a measurement, expect minutes per million posts for
-each of the three, and so hours of maintenance mode for ten million. The media
-and news steps only touch rows that still carry no value, so an upgrade
-interrupted during them picks up where it stopped; the first starts again from
-the beginning.
+The other row passes run after the upgrade, as background jobs
+(`Cron\Backfill*`): which posts are news, the one spelling of each hashtag,
+the counters, the quote counts, when favourites and bookmarks were set, and
+the poll of each vote. Each works for up to a minute per cron run and queues
+itself again until it is done. Until a job reaches a row the app shows it
+degraded rather than wrong: an older post is not in the News timeline yet,
+misses the timeline of a tag it spelled differently, shows zero likes,
+boosts and replies, an older favourite or bookmark sorts last in its list,
+and a voter in an older poll is not told the poll closed. Keep cron running
+after the upgrade; `occ background-job:worker` works through them faster.
 
-A fourth, `Version1000Date20261012500100`, records whether each video post is a
-short (for the `only_short` timeline filter). It reads only the posts whose
-media kind is `video`, through an index, 2,000 to a statement, so it costs time
-in proportion to the videos an instance holds rather than to all its posts; run
-again, it finds nothing left to do.
+Measured on an Apple Silicon Mac with a local SSD, PHP 8.3, SQLite 3.55,
+PostgreSQL 17 and MariaDB 13.1, upgrading 0.24.1 to 1.0. The data: 100,000
+posts by 2,000 accounts (0.24.1's `social:benchmark`), three in five with
+like, boost and reply counts, three in a hundred quoting another, 150,000
+hashtag rows of which a third are not lowercase, 30,000 favourites and
+bookmarks, 30,000 media documents, 100,000 likes, boosts and poll votes and
+22,000 cached accounts; and the same ten times over on SQLite.
+
+| Database | Posts | `occ upgrade` | of which row passes | background jobs after |
+|---|---|---|---|---|
+| SQLite | 100,000 | 26 s (35 s before 1.0 moved them) | 2 s (9 s) | 6 s |
+| PostgreSQL | 100,000 | 23 s (31 s) | 3 s (13 s) | 16 s |
+| MariaDB | 100,000 | 44 s (49 s) | 4 s (16 s) | 13 s |
+| SQLite | 1,000,000 | 5.6 min (6.5 min) | 47 s (144 s) | 110 s |
+
+Runs vary by about a tenth. Time grows with the posts, the cached accounts
+and the media documents roughly in proportion, so on SQLite expect around six
+minutes of maintenance mode per million posts, most of it the schema changes;
+on PostgreSQL and MySQL/MariaDB the schema changes cost far less. Time it on
+a copy of the database first.
 
 **From a release before 0.23** (0.10.0 and earlier) the upgrade also removes a
 follow that is recorded twice — once pending and once accepted, which those
