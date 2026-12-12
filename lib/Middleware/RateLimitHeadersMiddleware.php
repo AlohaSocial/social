@@ -25,8 +25,8 @@ use Throwable;
  * `ApiRateLimitMiddleware` for `AnonymousRateLimit`, and that middleware
  * counts a bearer token's `UserRateLimit` itself) and this never touches the
  * refusal. Routes without a rate-limit attribute
- * get no headers, and without a memcache only the limit is sent, as an
- * unmeasured remainder is worse than none.
+ * get no headers, and without a memcache a limit Nextcloud enforces is sent
+ * without a remainder, as an unmeasured remainder is worse than none.
  */
 class RateLimitHeadersMiddleware extends Middleware {
 	public function __construct(
@@ -50,14 +50,14 @@ class RateLimitHeadersMiddleware extends Middleware {
 			[$bucket, $limit, $period] = $route;
 			$response->addHeader('X-RateLimit-Limit', (string)$limit);
 
-			// Without a memcache `createDistributed()` stores nothing and the
-			// count would stay at 1, so `Remaining` is left out (see the class
-			// comment). A bucket the app enforces reads the enforcing
-			// middleware's own count, so the header never disagrees with it.
+			// A bucket the app enforces reads the enforcing middleware's own
+			// count, so the header never disagrees with it. One Nextcloud
+			// enforces is counted here only where that is free, in a memcache;
+			// without one `Remaining` is left out (see the class comment).
 			$used = ($bucket === RateLimitService::BUCKET_API
 				|| $this->rateLimitService->tokenRouteBudget($controller, $methodName) !== null)
 				? $this->rateLimitService->used($bucket, $period)
-				: $this->rateLimitService->count($bucket, $period);
+				: $this->rateLimitService->countInMemory($bucket, $period);
 			if ($used === null) {
 				return $response;
 			}

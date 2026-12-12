@@ -15,15 +15,19 @@ use OCA\Social\Exceptions\ClientNotFoundException;
 use OCA\Social\Middleware\AnonymousRateLimit;
 use OCA\Social\Middleware\ApiRateLimitMiddleware;
 use OCA\Social\Middleware\RateLimitedException;
+use OCA\Social\Middleware\RateLimitHeadersMiddleware;
 use OCA\Social\Model\Client\SocialClient;
 use OCA\Social\Service\ClientService;
 use OCA\Social\Service\ConfigService;
+use OCA\Social\Service\DurableCache;
 use OCA\Social\Service\RateLimitService;
+use OCA\Social\Tests\Helper\InMemoryDurableCacheRequest;
 use OCP\AppFramework\Controller;
 use OCP\AppFramework\Http;
 use OCP\AppFramework\Http\Attribute\UserRateLimit;
 use OCP\AppFramework\Http\DataResponse;
 use OCP\AppFramework\Http\JSONResponse;
+use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\ICache;
 use OCP\ICacheFactory;
 use OCP\IRequest;
@@ -130,7 +134,7 @@ class ApiRateLimitMiddlewareTest extends TestCase {
 		return new ApiRateLimitMiddleware($service, $limiter, $this->request);
 	}
 
-	private function service(ICacheFactory|MockObject $cacheFactory): RateLimitService {
+	private function service(ICacheFactory|MockObject $cacheFactory, ?DurableCache $durableCache = null, ?ITimeFactory $time = null): RateLimitService {
 		$configService = $this->createStub(ConfigService::class);
 		$configService->method('getAppValue')
 			->willReturnCallback(fn (string $key): string => $this->appValues[$key] ?? '');
@@ -144,7 +148,7 @@ class ApiRateLimitMiddlewareTest extends TestCase {
 			return (new SocialClient())->setAuthUserId(substr($token, 2));
 		});
 
-		return new RateLimitService($this->request, $this->userSession, $cacheFactory, $configService, null, $clients);
+		return new RateLimitService($this->request, $this->userSession, $cacheFactory, $configService, $time, $clients, $durableCache);
 	}
 
 	private function signedInAs(string $uid): void {
@@ -341,22 +345,127 @@ class ApiRateLimitMiddlewareTest extends TestCase {
 		$this->assertSame([], $this->store);
 	}
 
-	/**
-	 * A limiter that cannot count must not guess: refusing on a guess would
-	 * take the app away from the instances least able to debug it.
-	 */
-	public function testAnInstanceWithNoCacheRefusesNobody(): void {
+	private function noMemcache(): ICacheFactory {
 		$cacheFactory = $this->createStub(ICacheFactory::class);
 		$cacheFactory->method('isAvailable')->willReturn(false);
 		$cacheFactory->method('isLocalCacheAvailable')->willReturn(false);
-		$middleware = $this->middleware($this->service($cacheFactory));
+
+		return $cacheFactory;
+	}
+
+	private function clock(int &$now): ITimeFactory {
+		$time = $this->createStub(ITimeFactory::class);
+		$time->method('getTime')->willReturnCallback(static function () use (&$now): int {
+			return $now;
+		});
+
+		return $time;
+	}
+
+	/**
+	 * An instance with no memcache used to count nothing and refuse nobody,
+	 * so the budget did not exist there at all. It is kept in the database.
+	 */
+	public function testWithoutAMemcacheTheBudgetIsCountedInTheDatabase(): void {
+		$now = 1_800_000_000;
+		$table = new InMemoryDurableCacheRequest();
+		$time = $this->clock($now);
+		$middleware = $this->middleware(
+			$this->service($this->noMemcache(), new DurableCache($this->noMemcache(), $table, $time), $time)
+		);
 		$this->signedInAs('alice');
 
-		for ($i = 0; $i < 50; $i++) {
+		for ($i = 0; $i < 5; $i++) {
 			$middleware->beforeController($this->controller, 'unlimited');
 		}
+		$this->assertCount(1, $table->rows, 'one row per caller, budget and window');
 
-		$this->expectNotToPerformAssertions();
+		$this->expectException(RateLimitedException::class);
+		$middleware->beforeController($this->controller, 'unlimited');
+	}
+
+	/**
+	 * A refusal is answered from the read: a client hammering past its
+	 * budget does not cost a write per request.
+	 */
+	public function testARefusedRequestIsNotWrittenToTheDatabase(): void {
+		$now = 1_800_000_000;
+		$table = new InMemoryDurableCacheRequest();
+		$time = $this->clock($now);
+		$middleware = $this->middleware(
+			$this->service($this->noMemcache(), new DurableCache($this->noMemcache(), $table, $time), $time)
+		);
+		$this->signedInAs('alice');
+
+		$refused = 0;
+		for ($i = 0; $i < 20; $i++) {
+			try {
+				$middleware->beforeController($this->controller, 'unlimited');
+			} catch (RateLimitedException) {
+				$refused++;
+			}
+		}
+
+		$this->assertSame(15, $refused);
+		$this->assertSame('5', array_values($table->rows)[0]['value']);
+	}
+
+	/** The next window starts from nothing, in the database as in a memcache. */
+	public function testTheNextWindowStartsAfreshInTheDatabase(): void {
+		$now = 1_800_000_000;
+		$table = new InMemoryDurableCacheRequest();
+		$time = $this->clock($now);
+		$middleware = $this->middleware(
+			$this->service($this->noMemcache(), new DurableCache($this->noMemcache(), $table, $time), $time)
+		);
+		$this->signedInAs('alice');
+
+		for ($i = 0; $i < 5; $i++) {
+			$middleware->beforeController($this->controller, 'unlimited');
+		}
+		$now += 60;
+		$middleware->beforeController($this->controller, 'unlimited');
+
+		$this->assertCount(2, $table->rows);
+	}
+
+	/**
+	 * The headers read the count the refusal was decided by, so the database
+	 * is not asked twice and `Remaining` is what was measured.
+	 */
+	public function testWithoutAMemcacheTheHeadersReportTheDatabaseCount(): void {
+		$now = 1_800_000_000;
+		$table = new InMemoryDurableCacheRequest();
+		$time = $this->clock($now);
+		$service = $this->service($this->noMemcache(), new DurableCache($this->noMemcache(), $table, $time), $time);
+		$middleware = $this->middleware($service);
+		$headers = new RateLimitHeadersMiddleware($service);
+		$this->signedInAs('alice');
+
+		$middleware->beforeController($this->controller, 'unlimited');
+		$middleware->beforeController($this->controller, 'unlimited');
+		$response = $headers->afterController($this->controller, 'unlimited', new DataResponse([]));
+
+		$this->assertSame('3', $response->getHeaders()['X-RateLimit-Remaining']);
+	}
+
+	/**
+	 * A route Nextcloud enforces is counted for its headers only where that
+	 * costs no query; the database is not written for a header.
+	 */
+	public function testWithoutAMemcacheARouteNextcloudLimitsWritesNothingForItsHeaders(): void {
+		$now = 1_800_000_000;
+		$table = new InMemoryDurableCacheRequest();
+		$time = $this->clock($now);
+		$service = $this->service($this->noMemcache(), new DurableCache($this->noMemcache(), $table, $time), $time);
+		$headers = new RateLimitHeadersMiddleware($service);
+		$this->signedInAs('alice');
+
+		$response = $headers->afterController($this->controller, 'limited', new DataResponse([]));
+
+		$this->assertArrayHasKey('X-RateLimit-Limit', $response->getHeaders());
+		$this->assertArrayNotHasKey('X-RateLimit-Remaining', $response->getHeaders());
+		$this->assertSame([], $table->rows);
 	}
 
 	/** What a client reads to decide when to come back. */

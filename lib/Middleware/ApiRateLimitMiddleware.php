@@ -77,7 +77,7 @@ class ApiRateLimitMiddleware extends Middleware {
 
 	/** @throws RateLimitedException */
 	private function spend(string $bucket, int $limit, int $period): void {
-		$used = $this->rateLimitService->count($bucket, $period);
+		$used = $this->rateLimitService->count($bucket, $period, $limit);
 		if ($used !== null && $used > $limit) {
 			throw new RateLimitedException($limit, $period, $this->rateLimitService->windowEnd($period));
 		}
