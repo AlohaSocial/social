@@ -14,6 +14,7 @@ use OCA\Social\Controller\AccountApiController;
 use OCA\Social\Controller\FilterController;
 use OCA\Social\Controller\ListController;
 use OCA\Social\Controller\RelationController;
+use OCA\Social\Controller\TagController;
 use OCA\Social\Controller\TimelineApiController;
 use OCA\Social\Db\CacheActorsRequest;
 use OCA\Social\Db\StreamRequest;
@@ -196,6 +197,12 @@ abstract class RoundTripTestCase extends ApiTestCase {
 			];
 		}
 
+		$followedTags = array_map(
+			static fn (\stdClass $tag): string => $tag->name,
+			$this->ok($this->call(TagController::class, 'followedTags', [], ['limit' => 80], $name))
+		);
+		sort($followedTags);
+
 		$domains = $this->ok($this->call(RelationController::class, 'domainBlocks', [], [], $name));
 		sort($domains);
 
@@ -218,6 +225,7 @@ abstract class RoundTripTestCase extends ApiTestCase {
 			'blocks' => $this->handles($this->ok($this->call(AccountApiController::class, 'blocks', [], [], $name)), $name),
 			'lists' => $lists,
 			'filters' => $filters,
+			'followed_tags' => $followedTags,
 			'domain_blocks' => $domains,
 			'bookmarks' => $this->uris($this->ok($this->call(TimelineApiController::class, 'bookmarks', [], ['limit' => 40], $name))),
 			'favourites' => $this->uris($this->ok($this->call(TimelineApiController::class, 'favourites', [], ['limit' => 40], $name))),
@@ -288,6 +296,7 @@ abstract class RoundTripTestCase extends ApiTestCase {
 				'muting_notifications' => $relationship->muting_notifications,
 				'mute_expires_at' => $relationship->mute_expires_at,
 				'domain_blocking' => $relationship->domain_blocking,
+				'note' => (string)($relationship->note ?? ''),
 			];
 		}
 		ksort($relationships);
@@ -391,7 +400,7 @@ abstract class RoundTripTestCase extends ApiTestCase {
 		$this->assertNotSame([], $expected['followers']);
 		$this->assertSame([], $imported['followers'], 'the followers do not travel' . $why);
 
-		foreach (['mutes', 'blocks', 'domain_blocks', 'bookmarks', 'favourites'] as $view) {
+		foreach (['mutes', 'blocks', 'domain_blocks', 'bookmarks', 'favourites', 'filters', 'followed_tags'] as $view) {
 			$this->assertNotSame([], $expected[$view], 'the exported account has ' . $view);
 			$this->assertSame($expected[$view], $imported[$view], $view . $why);
 		}
@@ -404,10 +413,6 @@ abstract class RoundTripTestCase extends ApiTestCase {
 			$this->assertSame(MastodonList::DEFAULT_REPLIES_POLICY, $imported['lists'][$title]['replies_policy']);
 			$this->assertFalse($imported['lists'][$title]['exclusive']);
 		}
-
-		// filters are not in the archive
-		$this->assertNotSame([], $expected['filters']);
-		$this->assertSame([], $imported['filters'], 'the filters do not travel' . $why);
 
 		// the account import does not write posts: their ids belong to the old server
 		$this->assertSame([], $imported['statuses'], 'the account import re-creates no post' . $why);

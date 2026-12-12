@@ -10,15 +10,20 @@ declare(strict_types=1);
 namespace OCA\Social\Tests\Listeners;
 
 use OCA\Social\Db\ActorsRequest;
+use OCA\Social\Db\ExternalUsersRequest;
 use OCA\Social\Db\RecommendationPreferenceRequest;
 use OCA\Social\Exceptions\ActorDoesNotExistException;
 use OCA\Social\Listeners\UserDeletedListener;
 use OCA\Social\Model\ActivityPub\Actor\Person;
 use OCA\Social\Service\AccountService;
 use OCA\Social\Service\ConfigService;
+use OCA\Social\Service\DeletedUserService;
+use OCP\AppFramework\Utility\ITimeFactory;
+use OCP\Config\IUserConfig;
 use OCP\EventDispatcher\Event;
 use OCP\IConfig;
 use OCP\IUser;
+use OCP\IUserManager;
 use OCP\User\Events\UserDeletedEvent;
 use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
 use PHPUnit\Framework\MockObject\MockObject;
@@ -46,9 +51,18 @@ class UserDeletedListenerTest extends TestCase {
 		$this->logger = $this->createMock(LoggerInterface::class);
 		$this->recommendationPreferences = $this->createMock(RecommendationPreferenceRequest::class);
 
-		$this->listener = new UserDeletedListener(
-			$this->actorsRequest, $this->accountService, $this->config, $this->logger, $this->recommendationPreferences
-		);
+		$this->listener = new UserDeletedListener(new DeletedUserService(
+			$this->actorsRequest,
+			$this->accountService,
+			$this->config,
+			$this->logger,
+			$this->recommendationPreferences,
+			$this->createStub(IUserManager::class),
+			$this->createStub(IUserConfig::class),
+			$this->createStub(ExternalUsersRequest::class),
+			$this->createStub(ConfigService::class),
+			$this->createStub(ITimeFactory::class),
+		));
 	}
 
 	private function deletionOf(string $uid): UserDeletedEvent {

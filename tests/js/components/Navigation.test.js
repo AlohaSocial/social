@@ -1206,6 +1206,7 @@ describe('Navigation', () => {
 
 		expect(wrapper.find('.navigation__compose').exists()).toBe(false)
 		expect(wrapper.find('.navigation__moved').text()).toContain('@alice@new.example')
+		expect(wrapper.find('.navigation__moved').element.parentElement.tagName).toBe('LI')
 	})
 
 	it('offers no profile until there is an account with one', () => {
@@ -1447,6 +1448,8 @@ describe('Navigation', () => {
 		expect(button.element.tagName).toBe('BUTTON')
 		expect(button.text()).toContain('New post')
 		expect(itemNames(wrapper)).not.toContain('New post')
+		// the list slot is drawn into a <ul>, which may hold list items only
+		expect(button.element.parentElement.tagName).toBe('LI')
 	})
 
 	/** It is what the app is for, so it comes before the places to go. */

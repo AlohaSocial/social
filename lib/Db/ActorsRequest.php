@@ -300,6 +300,39 @@ class ActorsRequest extends ActorsRequestBuilder {
 	}
 
 	/**
+	 * One page of the live local accounts that belong to a Nextcloud user, in
+	 * `id_prim` order. Team and channel accounts are left out: their user id
+	 * holds a slash, which a Nextcloud user id cannot.
+	 *
+	 * @return array<string, array{userId: string, handle: string}> by `id_prim`
+	 */
+	public function getUserAccountsPage(int $limit, string $afterPrim = ''): array {
+		$qb = $this->getQueryBuilder();
+		$qb->select('a.id_prim', 'a.user_id', 'a.preferred_username')
+			->from(self::TABLE_ACTORS, 'a')
+			->where($qb->expr()->isNull('a.deleted'))
+			->andWhere($qb->expr()->neq('a.user_id', $qb->createNamedParameter('')))
+			->andWhere($qb->expr()->notLike('a.user_id', $qb->createNamedParameter('%/%')));
+		if ($afterPrim !== '') {
+			$qb->andWhere($qb->expr()->gt('a.id_prim', $qb->createNamedParameter($afterPrim)));
+		}
+		$qb->orderBy('a.id_prim', 'asc');
+		$qb->setMaxResults($limit);
+
+		$accounts = [];
+		$cursor = $qb->executeQuery();
+		while ($row = $cursor->fetch()) {
+			$accounts[(string)$row['id_prim']] = [
+				'userId' => (string)$row['user_id'],
+				'handle' => (string)$row['preferred_username'],
+			];
+		}
+		$cursor->closeCursor();
+
+		return $accounts;
+	}
+
+	/**
 	 * Local accounts marked deleted before `$before`, oldest first, at most
 	 * `$limit`, for the cron to remove. The lower bound keeps out the zero
 	 * date some MySQL installations hold for "not deleted".

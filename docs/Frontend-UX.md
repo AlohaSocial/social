@@ -85,10 +85,11 @@ and document-only posts are excluded by the database **before pagination**. The
 ordinary timeline remains unrestricted. For You uses its existing combined visual
 media filter; legacy candidate and trend fallback queries follow the same rule.
 
-## Continuing drafts from Photos
+## Continuing drafts
 
-Photos shows Drafts (with a count) beside its media picker when this account has
-valid saved composer drafts in this browser. The existing account-scoped storage
+The full composer shows Drafts (with a count) in its header when this account
+has valid saved composer drafts in this browser, and the reader's own profile
+lists them under its Drafts tab. The existing account-scoped storage
 is enumerated without adopting unscoped legacy drafts or other readers' entries.
 The list includes new-post, reply, quote and re-draft contexts, sorted by save time;
 existing validation and seven-day expiry still apply. This is not server-side or

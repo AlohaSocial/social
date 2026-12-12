@@ -28,7 +28,6 @@ use OCP\Diagnostics\IEventLogger;
 use OCP\IConfig;
 use OCP\IRequest;
 use OCP\IRequestId;
-use OCP\IUserManager;
 use OCP\IUserSession;
 use OCP\Server;
 use Psr\Log\LoggerInterface;
@@ -146,8 +145,7 @@ class ClientApiCorsTest extends ApiTestCase {
 	 */
 	public function testASessionCookieFromAnotherOriginIsStillRefused(): void {
 		$this->account('corsalice');
-		$session = Server::get(IUserSession::class);
-		$session->setUser(Server::get(IUserManager::class)->get(self::PREFIX . 'corsalice'));
+		$requestToken = $this->signIn('corsalice');
 		try {
 			$crossSite = $this->dispatch(AccountApiController::class, 'verifyCredentials', 'GET', '/apps/social/api/v1/accounts/verify_credentials', [], [
 				session_name() => 'the-session',
@@ -156,12 +154,12 @@ class ClientApiCorsTest extends ApiTestCase {
 			$this->assertArrayNotHasKey('Access-Control-Allow-Credentials', $crossSite->getHeaders());
 
 			$webApp = $this->dispatch(AccountApiController::class, 'verifyCredentials', 'GET', '/apps/social/api/v1/accounts/verify_credentials', [
-				'HTTP_REQUESTTOKEN' => Server::get(CsrfTokenManager::class)->getToken()->getEncryptedValue(),
+				'HTTP_REQUESTTOKEN' => $requestToken,
 				'HTTP_ORIGIN' => '',
 			]);
 			$this->assertSame(Http::STATUS_OK, $webApp->getStatus(), 'the web app\'s own call still signs in');
 		} finally {
-			$session->setUser(null);
+			Server::get(IUserSession::class)->setUser(null);
 		}
 	}
 

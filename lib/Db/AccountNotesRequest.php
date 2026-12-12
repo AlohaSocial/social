@@ -99,6 +99,33 @@ class AccountNotesRequest extends AccountNotesRequestBuilder {
 	}
 
 	/**
+	 * A page of the notes an account wrote, in the order they were written,
+	 * after the row `$afterId`; for the account's export.
+	 *
+	 * @return list<array{id: int, objectId: string, note: string}>
+	 */
+	public function getByActor(string $actorId, int $afterId, int $limit): array {
+		$qb = $this->getAccountNotesSelectSql();
+		$qb->andWhere($qb->expr()->eq('an.actor_id_prim', $qb->createNamedParameter($qb->prim($actorId))))
+			->andWhere($qb->expr()->gt('an.id', $qb->createNamedParameter($afterId, IQueryBuilder::PARAM_INT)))
+			->orderBy('an.id', 'asc')
+			->setMaxResults(max(1, $limit));
+
+		$notes = [];
+		$cursor = $qb->executeQuery();
+		while ($data = $cursor->fetch()) {
+			$notes[] = [
+				'id' => (int)$data['id'],
+				'objectId' => (string)($data['object_id'] ?? ''),
+				'note' => (string)($data['note'] ?? ''),
+			];
+		}
+		$cursor->closeCursor();
+
+		return $notes;
+	}
+
+	/**
 	 * Everything an account leaves behind here when it is deleted: the notes it
 	 * wrote, and the notes about it, since its actor id may later be reused.
 	 */

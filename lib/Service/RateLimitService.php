@@ -67,6 +67,9 @@ class RateLimitService {
 	/** The account a bearer token on this request acts for: '' for none, null before it is looked up. */
 	private ?string $tokenUser = null;
 
+	/** @var array<string, int> what `count()` answered on this request, by counter key */
+	private array $counted = [];
+
 	public function __construct(
 		private IRequest $request,
 		private IUserSession $userSession,
@@ -74,6 +77,7 @@ class RateLimitService {
 		private ConfigService $configService,
 		private ?ITimeFactory $timeFactory = null,
 		private ?ClientService $clientService = null,
+		private ?DurableCache $durableCache = null,
 	) {
 	}
 
@@ -102,19 +106,43 @@ class RateLimitService {
 	 * window, keyed by the window's start so the counter and the `Reset`
 	 * header agree about where the window ends.
 	 *
+	 * Without a memcache the count is kept in `DurableCache`'s table: one row
+	 * per caller, budget and window, read and updated once per request. A
+	 * request past `$limit` is answered from the read alone, so a caller who
+	 * keeps going after the refusal costs no further writes.
+	 *
 	 * @param string $bucket what the budget is for: a route, or the whole API
+	 * @param int|null $limit the budget, past which the table is not written
 	 */
-	public function count(string $bucket, int $period): ?int {
+	public function count(string $bucket, int $period, ?int $limit = null): ?int {
+		$key = $this->key($bucket, $period);
 		$cache = $this->counter();
-		if ($cache === null) {
+		if ($cache !== null) {
+			return $this->countIn($cache, $key, $period);
+		}
+
+		if ($this->durableCache === null) {
 			return null;
 		}
 
-		$key = implode('/', [$this->identity(), $bucket, (string)intdiv($this->now(), max(1, $period))]);
+		return $this->counted[$key] = $this->durableCache->inc(self::CACHE_PREFIX, $key, max(1, $period), 1, $limit);
+	}
+
+	/**
+	 * `count()` where counting costs no query, for a budget the app only
+	 * reports and Nextcloud enforces; null without a memcache.
+	 */
+	public function countInMemory(string $bucket, int $period): ?int {
+		$cache = $this->counter();
+
+		return ($cache === null) ? null : $this->countIn($cache, $this->key($bucket, $period), $period);
+	}
+
+	private function countIn(ICache $cache, string $key, int $period): int {
 		$used = (int)$cache->get($key) + 1;
 		$cache->set($key, $used, $period);
 
-		return $used;
+		return $this->counted[$key] = $used;
 	}
 
 	/**
@@ -241,16 +269,28 @@ class RateLimitService {
 			|| $method->getAttributes(AnonymousRateLimit::class) !== [];
 	}
 
-	/** What the count of a bucket stands at, without adding to it. */
+	/**
+	 * What the count of a bucket stands at, without adding to it: what
+	 * `count()` answered on this request, else what is stored.
+	 */
 	public function used(string $bucket, int $period): ?int {
-		$cache = $this->counter();
-		if ($cache === null) {
-			return null;
+		$key = $this->key($bucket, $period);
+		if (isset($this->counted[$key])) {
+			return $this->counted[$key];
 		}
 
-		return (int)$cache->get(
-			implode('/', [$this->identity(), $bucket, (string)intdiv($this->now(), max(1, $period))])
-		);
+		$cache = $this->counter();
+		if ($cache !== null) {
+			return (int)$cache->get($key);
+		}
+
+		return ($this->durableCache === null)
+			? null : (int)($this->durableCache->get(self::CACHE_PREFIX, $key) ?? 0);
+	}
+
+	/** The counter of a bucket for this caller and this window. */
+	private function key(string $bucket, int $period): string {
+		return implode('/', [$this->identity(), $bucket, (string)intdiv($this->now(), max(1, $period))]);
 	}
 
 	/** The moment the window this request fell in runs out. */
@@ -293,8 +333,9 @@ class RateLimitService {
 	/**
 	 * Somewhere to keep the count: the distributed cache, as a budget spans web
 	 * servers, else the local one (per server, so a budget looks larger behind
-	 * a load balancer). Null without any memcache, and then nothing is counted
-	 * or refused, as a limiter that cannot count must not guess.
+	 * a load balancer). APCu is shared by the PHP workers of one web server,
+	 * which is all a request counter needs. Null without any memcache, and
+	 * then `count()` falls back to `DurableCache`'s table.
 	 */
 	private function counter(): ?ICache {
 		if ($this->cacheFactory->isAvailable()) {

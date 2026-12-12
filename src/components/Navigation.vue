@@ -21,24 +21,27 @@
 				:class="{ 'navigation__indicator--settled': indicator.settled }"
 				:style="{ transform: `translateY(${indicator.top}px)`, height: `${indicator.height}px` }"
 				aria-hidden="true" />
-			<!-- NcButton rather than a bare <button>: the server's button rules
-			     all exclude `.button-vue`, and a hand-rolled one loses to them. -->
-			<NcButton
-				v-if="!currentAccount?.moved"
-				class="navigation__compose"
-				variant="primary"
-				wide
-				alignment="start"
-				@click="openComposer()">
-				<template #icon>
-					<IconPlus :size="20" />
-				</template>
-				{{ t('social', 'New post') }}
-			</NcButton>
-			<!-- a moved account cannot post: the server refuses it -->
-			<p v-else class="navigation__moved">
-				{{ t('social', 'This account has moved to {acct}.', { acct: '@' + currentAccount.moved.acct }) }}
-			</p>
+			<!-- in an <li> of its own: the slot is drawn into a <ul> -->
+			<li>
+				<!-- NcButton rather than a bare <button>: the server's button rules
+				     all exclude `.button-vue`, and a hand-rolled one loses to them. -->
+				<NcButton
+					v-if="!currentAccount?.moved"
+					class="navigation__compose"
+					variant="primary"
+					wide
+					alignment="start"
+					@click="openComposer()">
+					<template #icon>
+						<IconPlus :size="20" />
+					</template>
+					{{ t('social', 'New post') }}
+				</NcButton>
+				<!-- a moved account cannot post: the server refuses it -->
+				<p v-else class="navigation__moved">
+					{{ t('social', 'This account has moved to {acct}.', { acct: '@' + currentAccount.moved.acct }) }}
+				</p>
+			</li>
 
 			<NcAppNavigationItem
 				v-if="hasErrors"

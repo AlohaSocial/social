@@ -1,0 +1,34 @@
+# SPDX-FileCopyrightText: 2026 Aloha Social contributors
+# SPDX-License-Identifier: MIT
+#
+# The upgrade from a release (upgrade.yml) on a pull request that can change
+# what `occ upgrade` does to an existing instance: a migration, a repair step
+# or install backfill, the table names the migrations use, the app's version
+# and registered jobs in info.xml, or the upgrade test and its workflows. Every
+# night it runs regardless, and the `full-ci` label runs it on any pull
+# request (labelled-ci.yml).
+
+name: Upgrade on schema changes
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/upgrade*.yml'
+      - 'appinfo/info.xml'
+      - 'lib/Db/CoreRequestBuilder.php'
+      - 'lib/Migration/**'
+      - 'tests/Upgrade/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: upgrade-pr-${{ github.head_ref }}
+  cancel-in-progress: true
+
+jobs:
+  # A pull request with the `full-ci` label runs it from labelled-ci.yml
+  # instead, so it does not run twice.
+  upgrade:
+    if: ${{ !contains(github.event.pull_request.labels.*.name, 'full-ci') }}
+    uses: ./.github/workflows/upgrade.yml
