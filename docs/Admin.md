@@ -1734,7 +1734,7 @@ occ social:domain:purge <instance>  # remove what a now-blocked instance sent
 
 ```bash
 occ social:reset                    # empties every Social table; asks twice
-occ social:reset --uninstall        # and drops the tables, jobs and app config
+occ social:reset --uninstall        # removes everything the app stored and disables it
 ```
 
 ---

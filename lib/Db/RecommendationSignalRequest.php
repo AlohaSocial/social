@@ -16,9 +16,9 @@ use OCP\DB\QueryBuilder\IQueryBuilder;
 
 /** Owner-scoped, bounded storage for behavioural aggregates and HMAC exposure keys. */
 class RecommendationSignalRequest extends CoreRequestBuilder {
-	public const TABLE_SIGNAL = 'social_rec_signal';
-	public const TABLE_EVENT = 'social_rec_event';
-	public const TABLE_SEEN = 'social_rec_seen';
+	public const TABLE_SIGNAL = CoreRequestBuilder::TABLE_RECOMMENDATION_SIGNALS;
+	public const TABLE_EVENT = CoreRequestBuilder::TABLE_RECOMMENDATION_EVENTS;
+	public const TABLE_SEEN = CoreRequestBuilder::TABLE_RECOMMENDATION_SEEN;
 	private const MAX_TOPICS = 300;
 	private const MAX_AUTHORS = 400;
 	private const MAX_FORMATS = 20;
