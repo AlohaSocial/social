@@ -14,17 +14,19 @@
 		popoverBaseClass="account-hover__popover"
 		popupRole="dialog"
 		@update:shown="onPopoverShown">
+		<!-- The wrapper is a plain span, which may not carry the popover's
+		     aria-expanded and aria-haspopup: they go to the link in the slot,
+		     the element that takes the focus that opens the card. -->
 		<template #trigger="{ attrs }">
 			<span
 				class="account-hover__trigger"
-				v-bind="attrs"
 				@pointerenter="onPointerEnter"
 				@pointerleave="onPointerLeave"
 				@pointerdown="onPointerDown"
 				@touchstart="onTouchStart"
 				@focusin="onFocusIn"
 				@focusout="onFocusOut">
-				<slot />
+				<slot :triggerAttrs="attrs" />
 			</span>
 		</template>
 		<div
