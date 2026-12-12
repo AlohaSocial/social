@@ -51,8 +51,9 @@ class ProfileSectionListener implements IEventListener {
 
 		$this->initialState->provideInitialState('profileAccount', $username);
 
-		// the framework this entry was built without; see webpack.common.js
-		\OCP\Util::addScript('social', 'social-framework');
+		// self-contained: every profile page loads it, whether or not the
+		// visitor uses Social, so it does not ask for the framework; see
+		// webpack.common.js
 		\OCP\Util::addScript('social', 'social-profilePage');
 	}
 }
