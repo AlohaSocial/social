@@ -82,7 +82,7 @@
 		"jsdom": "^31.0.1",
 		"node-polyfill-webpack-plugin": "file:packages/node-polyfill-webpack-plugin",
 		"sass": "^1.108.2",
-		"sass-loader": "^17.1.0",
+		"sass-loader": "^17.1.1",
 		"style-loader": "^4.0.0",
 		"stylelint": "^18.0.0",
 		"stylelint-config-recommended-scss": "^18.0.0",
