@@ -15,6 +15,7 @@ use OCA\Social\Db\ExternalUsersRequest;
 use OCA\Social\Service\CheckService;
 use OCA\Social\Service\ConfigService;
 use OCA\Social\Service\MiscService;
+use OCA\Social\Service\UninstallService;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Console\Tester\CommandTester;
@@ -37,6 +38,7 @@ class ResetUriTest extends TestCase {
 			$this->configService,
 			$this->createStub(MiscService::class),
 			$this->createStub(ExternalUsersRequest::class),
+			$this->createStub(UninstallService::class),
 		));
 	}
 

@@ -12,8 +12,14 @@ namespace OCA\Social\Tests\UserMigration;
 use OCA\Social\Atproto\Identity\IdentityService;
 use OCA\Social\Atproto\Model\Identity;
 use OCA\Social\Atproto\Service\BlueskyArchiveService;
+use OCA\Social\Db\AccountNotesRequest;
 use OCA\Social\Db\ActorRelationRequest;
+use OCA\Social\Db\AtprotoChatMessageRequest;
+use OCA\Social\Db\CollectionsRequest;
+use OCA\Social\Db\FiltersRequest;
+use OCA\Social\Db\FollowedTagsRequest;
 use OCA\Social\Db\FollowsRequest;
+use OCA\Social\Db\ReactionsRequest;
 use OCA\Social\Db\StreamRequest;
 use OCA\Social\Exceptions\ActorDoesNotExistException;
 use OCA\Social\Exceptions\CacheActorDoesNotExistException;
@@ -34,10 +40,15 @@ use OCA\Social\Service\BannerService;
 use OCA\Social\Service\CacheActorService;
 use OCA\Social\Service\CacheDocumentService;
 use OCA\Social\Service\DocumentService;
+use OCA\Social\Service\FeaturedTagService;
 use OCA\Social\Service\MigrationService;
+use OCA\Social\Service\RecommendationFeedbackService;
+use OCA\Social\Service\RecommendationPreferenceService;
+use OCA\Social\Service\ScheduledStatusService;
 use OCA\Social\Service\StreamActionService;
 use OCA\Social\Tests\Helper\MigrationArchive;
 use OCA\Social\Tests\Helper\RecordingOutput;
+use OCA\Social\UserMigration\PersonalDataArchive;
 use OCA\Social\UserMigration\SocialMigrator;
 use OCP\Files\NotFoundException;
 use OCP\Files\SimpleFS\ISimpleFile;
@@ -142,6 +153,23 @@ class SocialMigratorTest extends TestCase {
 			$tempManager,
 			$urlGenerator,
 			new NullLogger(),
+			new PersonalDataArchive(
+				$this->createStub(StreamRequest::class),
+				$this->createStub(IdentityService::class),
+				$this->createStub(AtprotoChatMessageRequest::class),
+				$this->createStub(FiltersRequest::class),
+				$this->createStub(ScheduledStatusService::class),
+				$this->createStub(AccountNotesRequest::class),
+				$this->createStub(FollowedTagsRequest::class),
+				$this->createStub(FeaturedTagService::class),
+				$this->createStub(ReactionsRequest::class),
+				$this->createStub(CollectionsRequest::class),
+				$this->createStub(RecommendationPreferenceService::class),
+				$this->createStub(RecommendationFeedbackService::class),
+				$this->cacheActorService,
+				$tempManager,
+				new NullLogger(),
+			),
 		);
 		$this->output = new RecordingOutput();
 	}
@@ -313,10 +341,17 @@ class SocialMigratorTest extends TestCase {
 		$this->anAccountWithNothingInIt();
 
 		$this->assertSame([
+			'social/account_notes.json',
 			'social/actor.json',
 			'social/blocked_accounts.csv',
 			'social/blocked_domains.csv',
 			'social/bookmarks.csv',
+			'social/collections.json',
+			'social/direct_messages.json',
+			'social/emoji_reactions.csv',
+			'social/featured_tags.csv',
+			'social/filters.json',
+			'social/followed_tags.csv',
 			'social/followers.csv',
 			'social/following_accounts.csv',
 			'social/interests.json',
@@ -324,6 +359,8 @@ class SocialMigratorTest extends TestCase {
 			'social/lists.csv',
 			'social/muted_accounts.csv',
 			'social/outbox.json',
+			'social/recommendations.json',
+			'social/scheduled_statuses.json',
 		], $this->export()->paths());
 	}
 

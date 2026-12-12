@@ -14,9 +14,9 @@ use OCP\DB\QueryBuilder\IQueryBuilder;
 
 /** Owner-scoped activity-learning consent and reset generation storage. */
 class RecommendationPreferenceRequest extends CoreRequestBuilder {
-	public const TABLE_PROFILE = 'social_rec_profile';
-	public const TABLE_PREFERENCE = 'social_rec_pref';
-	public const TABLE_EPOCH = 'social_rec_epoch';
+	public const TABLE_PROFILE = CoreRequestBuilder::TABLE_RECOMMENDATION_PROFILES;
+	public const TABLE_PREFERENCE = CoreRequestBuilder::TABLE_RECOMMENDATION_PREFERENCES;
+	public const TABLE_EPOCH = CoreRequestBuilder::TABLE_RECOMMENDATION_EPOCH;
 	public const GENERATION_EPOCH_STRIDE = 67_108_864;
 	private const MAX_GENERATION_PART = self::GENERATION_EPOCH_STRIDE - 1;
 

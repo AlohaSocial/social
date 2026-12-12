@@ -29,6 +29,9 @@ use Psr\Log\LoggerInterface;
  * @package OCA\Social\Db
  */
 class CoreRequestBuilder {
+	/** The namespace every background job of the app lives in. */
+	public const JOB_CLASS_PREFIX = 'OCA\\Social\\';
+
 	public const TABLE_ACTIONS = 'social_action';
 	public const TABLE_ACTORS = 'social_actor';
 	public const TABLE_ACTOR_RELATION = 'social_actor_relation';
@@ -77,6 +80,12 @@ class CoreRequestBuilder {
 	public const TABLE_POST_HOLD = 'social_post_hold';
 	public const TABLE_RECOMMENDATION_DISCOVERY = 'social_rec_discovery';
 	public const TABLE_RECOMMENDATION_EPOCH = 'social_rec_epoch';
+	public const TABLE_RECOMMENDATION_EVENTS = 'social_rec_event';
+	public const TABLE_RECOMMENDATION_FEEDBACK = 'social_rec_feedback';
+	public const TABLE_RECOMMENDATION_PREFERENCES = 'social_rec_pref';
+	public const TABLE_RECOMMENDATION_PROFILES = 'social_rec_profile';
+	public const TABLE_RECOMMENDATION_SEEN = 'social_rec_seen';
+	public const TABLE_RECOMMENDATION_SIGNALS = 'social_rec_signal';
 	public const TABLE_SCHEDULED = 'social_scheduled';
 	public const TABLE_PLACES = 'social_place';
 	public const TABLE_STARTER_PACKS = 'social_starter_pack';
@@ -808,6 +817,41 @@ class CoreRequestBuilder {
 			'last_success'
 		],
 		self::TABLE_RECOMMENDATION_EPOCH => ['id', 'epoch'],
+		self::TABLE_RECOMMENDATION_EVENTS => ['actor_key', 'event_id', 'generation', 'kind', 'created_at'],
+		self::TABLE_RECOMMENDATION_FEEDBACK => [
+			'feedback_id',
+			'actor_key',
+			'event_id',
+			'scope',
+			'scope_key',
+			'operation',
+			'revision',
+			'created_at',
+			'undo_until',
+			'active'
+		],
+		self::TABLE_RECOMMENDATION_PREFERENCES => ['actor_key', 'topic_id', 'mode', 'updated_at', 'generation'],
+		self::TABLE_RECOMMENDATION_PROFILES => [
+			'actor_key',
+			'profile_ver',
+			'generation',
+			'learning_mode',
+			'updated_at',
+			'content_balance',
+			'onboarding_step',
+			'onboarding_complete',
+			'feedback_ver'
+		],
+		self::TABLE_RECOMMENDATION_SEEN => ['actor_key', 'post_key', 'session_key', 'generation', 'impressions', 'updated_at'],
+		self::TABLE_RECOMMENDATION_SIGNALS => [
+			'actor_key',
+			'dimension',
+			'entity_key',
+			'fast_score',
+			'slow_score',
+			'updated_at',
+			'evidence_count'
+		],
 		self::TABLE_STREAM => [
 			'nid',
 			'id',
@@ -1603,7 +1647,7 @@ class CoreRequestBuilder {
 	}
 
 	/**
-	 * this just empty all tables from the app.
+	 * Drops every table of the app.
 	 */
 	public function uninstallSocialTables(): void {
 		foreach (array_keys(self::$tables) as $table) {
@@ -1613,10 +1657,7 @@ class CoreRequestBuilder {
 		}
 	}
 
-	/**
-	 *
-	 */
-	public function uninstallFromMigrations() {
+	public function uninstallFromMigrations(): void {
 		$qb = $this->getQueryBuilder();
 		$qb->delete('migrations');
 		$qb->where($qb->exprLimitToDBField('app', 'social', true, true));
@@ -1625,17 +1666,18 @@ class CoreRequestBuilder {
 	}
 
 	/**
-	 *
+	 * Removes every background job of the app, whatever its argument: the
+	 * ones info.xml registers and the ones added at runtime.
 	 */
-	public function uninstallFromJobs() {
+	public function uninstallFromJobs(): void {
 		$qb = $this->getQueryBuilder();
 		$qb->delete('jobs');
-		$qb->where($qb->exprLimitToDBField('class', 'OCA\Social\Cron\Cache', true, true));
-		$qb->executeStatement();
-
-		$qb = $this->getQueryBuilder();
-		$qb->delete('jobs');
-		$qb->where($qb->exprLimitToDBField('class', 'OCA\Social\Cron\Queue', true, true));
+		$qb->where(
+			$qb->expr()->like(
+				'class',
+				$qb->createNamedParameter($this->dbConnection->escapeLikeParameter(self::JOB_CLASS_PREFIX) . '%')
+			)
+		);
 		$qb->executeStatement();
 	}
 }

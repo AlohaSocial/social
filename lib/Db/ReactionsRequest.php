@@ -71,6 +71,36 @@ class ReactionsRequest extends ReactionsRequestBuilder {
 	}
 
 	/**
+	 * A page of the emoji reactions an account made, ordered by their id's
+	 * prim and after `$afterPrim`; for the account's export.
+	 *
+	 * @return list<array{prim: string, objectId: string, emoji: string, creation: string}>
+	 */
+	public function getByActor(string $actorId, string $afterPrim, int $limit): array {
+		$qb = $this->getQueryBuilder();
+		$qb->select('id_prim', 'object_id', 'emoji', 'creation')
+			->from(self::TABLE_REACTIONS)
+			->where($qb->expr()->eq('actor_id_prim', $qb->createNamedParameter($qb->prim($actorId))))
+			->andWhere($qb->expr()->gt('id_prim', $qb->createNamedParameter($afterPrim)))
+			->orderBy('id_prim', 'asc')
+			->setMaxResults(max(1, $limit));
+
+		$reactions = [];
+		$cursor = $qb->executeQuery();
+		while ($data = $cursor->fetch()) {
+			$reactions[] = [
+				'prim' => (string)$data['id_prim'],
+				'objectId' => (string)($data['object_id'] ?? ''),
+				'emoji' => (string)($data['emoji'] ?? ''),
+				'creation' => (string)($data['creation'] ?? ''),
+			];
+		}
+		$cursor->closeCursor();
+
+		return $reactions;
+	}
+
+	/**
 	 * How many accounts reacted to each of these posts with each emoji,
 	 * counted in the database. Left out: reactions by `$hiddenActorIds`, by
 	 * accounts on `$hiddenHosts` (subdomains included) and, for a viewer, by

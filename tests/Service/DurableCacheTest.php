@@ -142,6 +142,29 @@ class DurableCacheTest extends TestCase {
 		$this->assertSame(1, $cache->inc('social.test', 'bucket', 120));
 	}
 
+	/** Past its cap a counter in the table is answered from the read, not written. */
+	public function testACappedCounterIsNotWrittenPastItsCap(): void {
+		$cache = $this->cache(false);
+
+		$this->assertSame(1, $cache->inc('social.test', 'bucket', 120, 1, 2));
+		$this->assertSame(2, $cache->inc('social.test', 'bucket', 120, 1, 2));
+		$this->assertSame(3, $cache->inc('social.test', 'bucket', 120, 1, 2));
+		$this->assertSame(3, $cache->inc('social.test', 'bucket', 120, 1, 2));
+		$this->assertSame(2, $cache->get('social.test', 'bucket'));
+	}
+
+	public static function sharedMemcaches(): iterable {
+		yield 'Redis' => [true, '\\OC\\Memcache\\Redis', true];
+		yield 'APCu' => [true, '\\OC\\Memcache\\APCu', false];
+		yield 'local only' => [true, '', false];
+		yield 'none' => [false, '', false];
+	}
+
+	#[DataProvider('sharedMemcaches')]
+	public function testOnlyAMemcacheEveryProcessSharesIsShared(bool $memcache, string $distributed, bool $shared): void {
+		$this->assertSame($shared, $this->cache($memcache, $distributed)->isSharedMemcache());
+	}
+
 	#[DataProvider('backends')]
 	public function testNamespacesDoNotShareKeys(bool $memcache): void {
 		$cache = $this->cache($memcache);
