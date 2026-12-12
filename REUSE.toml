@@ -6,7 +6,7 @@ SPDX-PackageSupplier = "Nextcloud <https://nextcloud.com/contact/>"
 SPDX-PackageDownloadLocation = "https://github.com/alohasocial/social"
 
 [[annotations]]
-path = ["package-lock.json", "package.json", "composer.json", "composer.lock", "jsconfig.json", "jsconfig.vue.json", ".tx/config", "tests/Interop/atproto/package.json", "tests/Interop/atproto/package-lock.json"]
+path = ["package-lock.json", "package.json", "composer.json", "composer.lock", "vendor-bin/*/composer.json", "vendor-bin/*/composer.lock", "jsconfig.json", "jsconfig.vue.json", ".tx/config", "tests/Interop/atproto/package.json", "tests/Interop/atproto/package-lock.json"]
 precedence = "aggregate"
 SPDX-FileCopyrightText = "none"
 SPDX-License-Identifier = "CC0-1.0"

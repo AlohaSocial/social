@@ -4,6 +4,7 @@
 node_modules/
 build/
 vendor/
+vendor-bin/*/vendor/
 img/twemoji/
 
 cypress/screenshots
