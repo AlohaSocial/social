@@ -75,7 +75,7 @@ Choose one of these:
   `occ app:enable social`. Enabling runs the same migrations.
 
 How long it takes depends on how many posts the instance stores: seconds on a
-small instance, possibly hours on a very large one. Run it in a terminal that
+small instance, a few minutes per million posts on a large one. Run it in a terminal that
 stays open (for example in `screen` or `tmux`). If it is interrupted, run
 `occ upgrade`; the steps check what is already done. Coming from 0.10.0
 or earlier, the upgrade also removes follows that were stored twice and, on

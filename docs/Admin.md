@@ -1824,7 +1824,9 @@ pictures from busy accounts appear late: without it the queue is drained every
 twelve minutes.
 
 **Plan the upgrade window on a large instance.** `occ upgrade` holds the
-server in maintenance mode while the app's migrations run. Upgrading from
+server in maintenance mode while the app's migrations run; `occ app:update
+social` runs them at once without it, so turn maintenance mode on yourself
+first (see [Upgrading](Upgrading.md#during-the-upgrade)). Upgrading from
 0.24.1, what takes that time is:
 
 - **Schema changes to `social_stream`**, the largest table:
