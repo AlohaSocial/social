@@ -199,6 +199,24 @@ jobs:
           PHP_CLI_SERVER_WORKERS=4 php -S localhost:8080 > /dev/null 2>&1 &
           sleep 2
 
+      - name: Run the backfills the upgrade queued
+        # what an upgrade leaves to cron: rows stored before a column existed
+        # are filled in by queued jobs (Cron\RowBackfill), each queueing the
+        # next run of itself, which the read-back below expects done
+        run: |
+          set -euo pipefail
+          for _ in $(seq 1 200); do
+            queued=$(./occ background-job:list --output=json)
+            grep -q 'Social\\\\Cron\\\\Backfill' <<< "$queued" || exit 0
+            ./occ background-job:worker --once \
+              'OCA\Social\Cron\BackfillNewsKinds' 'OCA\Social\Cron\BackfillHashtags' \
+              'OCA\Social\Cron\BackfillCounters' 'OCA\Social\Cron\BackfillQuotePrims' \
+              'OCA\Social\Cron\BackfillQuoteCounts' 'OCA\Social\Cron\BackfillMarkNids' \
+              'OCA\Social\Cron\BackfillPollVotes'
+          done
+          echo 'the backfills are still queued after 200 runs'
+          exit 1
+
       - name: The schema matches a fresh install's
         # the server's own tables are its business; only this app's are checked
         run: |

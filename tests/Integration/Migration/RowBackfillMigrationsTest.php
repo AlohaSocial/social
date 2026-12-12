@@ -16,7 +16,6 @@ use OCA\Social\Migration\InstallBackfills;
 use OCA\Social\Migration\Version1000Date20260912000010;
 use OCA\Social\Migration\Version1000Date20260917000001;
 use OCA\Social\Migration\Version1000Date20260917000003;
-use OCA\Social\Migration\Version1000Date20260917000005;
 use OCA\Social\Migration\Version1000Date20261013100500;
 use OCA\Social\Model\ActivityPub\Stream;
 use OCA\Social\Service\ConfigService;
@@ -265,23 +264,6 @@ class RowBackfillMigrationsTest extends TestCase {
 			$this->assertSame('video', $this->value(CoreRequestBuilder::TABLE_STREAM, 'media_kind', 'id_prim', $video));
 			$this->assertSame(Stream::MEDIA_KIND_NONE, (string)$this->value(CoreRequestBuilder::TABLE_STREAM, 'media_kind', 'id_prim', $none));
 			$this->assertSame('audio', $this->value(CoreRequestBuilder::TABLE_STREAM, 'media_kind', 'id_prim', $known));
-		}
-	}
-
-	public function testThePostsWithNoNewsKindAreGivenOne(): void {
-		$link = '<p>Read <a href="https://news.example/article">this</a></p>';
-		$news = $this->stream(['news_kind' => null, 'content' => $link, 'subtype' => '']);
-		$plain = $this->stream(['news_kind' => null, 'content' => '<p>just words</p>', 'subtype' => '']);
-		$known = $this->stream(['news_kind' => 'kept', 'content' => $link, 'subtype' => '']);
-
-		for ($run = 0; $run < 2; $run++) {
-			$this->runStep(Version1000Date20260917000005::class);
-
-			$this->assertSame(Stream::newsKindOf($link, ''), $this->value(CoreRequestBuilder::TABLE_STREAM, 'news_kind', 'id_prim', $news));
-			$this->assertNotSame('', Stream::newsKindOf($link, ''), 'a link is news');
-			$this->assertSame('', (string)$this->value(CoreRequestBuilder::TABLE_STREAM, 'news_kind', 'id_prim', $plain));
-			$this->assertNotNull($this->value(CoreRequestBuilder::TABLE_STREAM, 'news_kind', 'id_prim', $plain), 'worked out, not left NULL');
-			$this->assertSame('kept', $this->value(CoreRequestBuilder::TABLE_STREAM, 'news_kind', 'id_prim', $known));
 		}
 	}
 
