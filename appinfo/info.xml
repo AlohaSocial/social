@@ -81,6 +81,7 @@ Aloha Social implements ActivityPub, a large part of the Mastodon client API and
 		<job>OCA\Social\Cron\Resanitize</job>
 		<job>OCA\Social\Cron\AlohaDirectory</job>
 		<job>OCA\Social\Cron\SourceDigests</job>
+		<job>OCA\Social\Cron\OrphanedAccounts</job>
 	</background-jobs>
 
 	<repair-steps>
@@ -102,6 +103,7 @@ Aloha Social implements ActivityPub, a large part of the Mastodon client API and
 	<commands>
 		<command>OCA\Social\Command\AccountCreate</command>
 		<command>OCA\Social\Command\AccountDelete</command>
+		<command>OCA\Social\Command\AccountOrphans</command>
 		<command>OCA\Social\Command\AccountFollowing</command>
 		<command>OCA\Social\Command\AccountAlias</command>
 		<command>OCA\Social\Command\AccountMove</command>

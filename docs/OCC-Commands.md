@@ -56,6 +56,46 @@ is deleted. A handle with no local account is an error (exit code 1).
 
 ---
 
+### `social:account:orphans`
+
+List the accounts whose Nextcloud user is gone, or delete them.
+
+```
+php occ social:account:orphans [--delete] [-f|--force] [--output FORMAT]
+```
+
+| Option | Value | Description |
+|--------|-------|-------------|
+| `--delete` | none | Delete the accounts listed as `orphaned` instead of listing them |
+| `-f`, `--force` | none | With `--delete`, delete without asking. Required with `--no-interaction`, which otherwise refuses with exit code 1 |
+
+A user deleted while Aloha Social was disabled keeps a live account: the app
+did not hear of the deletion, so the account still resolves and no `Delete`
+was federated. Without options the command reads every live account of a
+person (team and channel accounts are not) and prints, as a table or with
+`--output json`, the user id, the handle and one of two states:
+
+- `orphaned`: no user backend knows the user, and Nextcloud holds no settings
+  for it any more, or holds the `core/deleted` flag of a deletion it has not
+  finished. Nextcloud deleted the user.
+- `unconfirmed`: no user backend knows the user, but Nextcloud still holds its
+  settings. Its user backend (LDAP, SAML, OpenID Connect) may only be switched
+  off or unreachable, so the account is never deleted by this command or by the
+  background job. If the user really is gone, delete the account with
+  `social:account:delete`.
+
+Self-registered [external users](Admin.md#external-users) are Nextcloud users
+of this app's own backend and are never listed.
+
+With `--delete` it asks once, then deletes each `orphaned` account the way
+deleting its Nextcloud user would have: the account and what it posted, its
+For You data, its Bluesky identity (tombstoned at the PLC directory) and a
+`Delete` sent to every server that knows it. It prints each handle it deleted.
+The `OrphanedAccounts` background job does the same on its own, see
+[Background Jobs](#background-jobs).
+
+---
+
 ### `social:account:following`
 
 Follow or unfollow an account on behalf of a local user.
@@ -1794,6 +1834,7 @@ the last four are queued on demand instead:
 | Scheduled posts | `OCA\Social\Cron\ScheduledPosts` | Every 5 minutes. Publishes the posts whose `scheduled_at` has passed, at most 50 per run. Shorter than the other two on purpose: a scheduled post may be published up to one cron period late, and a longer period would promise a precision the five-minute minimum on `scheduled_at` implies but the app could not keep. |
 | Block lists | `OCA\Social\Cron\BlocklistSync` | Daily. Re-reads the block lists an administrator follows and applies what they say; does nothing while no source is on. |
 | External registrations | `OCA\Social\Cron\ExternalSignups` | Hourly. Forgets registrations of external users whose email was not confirmed within a day, and invitations that expired or were used up. A registration waiting for an administrator is kept until somebody decides on it. |
+| Accounts of deleted users | `OCA\Social\Cron\OrphanedAccounts` | Daily, time-insensitive. Looks at up to 5000 accounts a run, from where the last run stopped, for accounts whose Nextcloud user was deleted while the app was disabled (`orphaned` in `social:account:orphans`), and deletes the ones it found at least a day earlier that are still orphaned, at most 100 a run. `unconfirmed` accounts are kept and logged as a warning. |
 | Bluesky sync | `OCA\Social\Cron\AtprotoSync` | Every 2 minutes, only while Bluesky is on. Reads the feeds of the Bluesky authors somebody here follows — the newest page of each due watch from the public AppView, what is new stored, the next read soon after a page with posts and doubling up to six hours after empty ones — then the AppView's notifications of each due local account, asked for as that account; both passes stop at the instance's request ceiling (`atproto_sync_ceiling`). |
 | Bluesky maintenance | `OCA\Social\Cron\AtprotoMaintenance` | Every 5 minutes, only while Bluesky is on. Requests the initial relay crawl and recrawls after a firehose outage exceeds the 72-hour replay window. It also retries every six hours when relay/AppView checks still cannot find an active repository after an hour; failed initial requests retry after 15 minutes. Reconciles the last day's public posts with their Bluesky records — a post the listener missed is published, an edit within the grace period replaced, a deleted post's record removed; each run looks at the newest 100 and the next 100 of the rest of the day, so a busy day is covered over a few runs — resends directory operations the PLC refused, prunes the firehose past its replay window, drops retired instance keys, checks a page of 25 Bluesky posts read here in the last week against the AppView, deleting the ones it no longer has, checks custom handles once a day (dropping one that failed a week in a row), and picks up account moves whose job stopped (queued again once after an hour without progress, then failed with `move-interrupted`). |
 | Bluesky video | `OCA\Social\Cron\AtprotoVideo` | Every minute, only while Bluesky is on and `atproto_video_service` is set. Sends up to three queued videos of posts published here to Bluesky's video service, asks after the jobs it is making, and publishes each post whose video has ended: with the video when the service stored it here, otherwise as text and a link to the post here. |

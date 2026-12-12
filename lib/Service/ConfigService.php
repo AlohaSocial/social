@@ -131,6 +131,18 @@ class ConfigService {
 	public const SOCIAL_AVATAR_THUMB_CURSOR = 'avatar_thumb_cursor';
 
 	/**
+	 * The `id_prim` of the last account `Cron\OrphanedAccounts` looked at
+	 * (bookkeeping); empty to start from the first.
+	 */
+	public const ORPHANED_ACCOUNTS_CURSOR = 'orphaned_accounts_cursor';
+
+	/**
+	 * The user ids of accounts whose Nextcloud user was deleted, as JSON with
+	 * when `Cron\OrphanedAccounts` first saw each (bookkeeping).
+	 */
+	public const ORPHANED_ACCOUNTS_SEEN = 'orphaned_accounts_seen';
+
+	/**
 	 * Instances whose accounts are silenced rather than blocked: out of the
 	 * public and global timelines, still readable by whoever follows them.
 	 */
