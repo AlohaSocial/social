@@ -119,12 +119,26 @@ describe('the Aloha Directory section', () => {
 		expect(wrapper.text()).toContain('Some fields are invalid.')
 	})
 
-	it('says when no root key is configured, so no list is read', async () => {
-		get.mockResolvedValue({ data: section({ lists: { ...section().lists, rootKeyConfigured: false } }) })
+	function curatedSwitch(wrapper) {
+		return wrapper.findAll('input[type="checkbox"]').find((input) => input.element.closest('.checkbox-radio-switch')?.textContent.includes('Search the servers the curators recommend'))
+	}
+
+	it('says once when no root key is configured, so no list is read', async () => {
+		get.mockResolvedValue({ data: section({ lists: { ...section().lists, rootKeyConfigured: false, error: 'No root key of the Aloha Directory is configured' } }) })
 		const wrapper = mount(AlohaDirectorySection)
 		await flushPromises()
 
 		expect(wrapper.text()).toContain('No root key of the Aloha Directory is configured yet')
+		expect(wrapper.text().match(/No root key/g)).toHaveLength(1)
+		expect(curatedSwitch(wrapper).attributes('disabled')).toBeUndefined()
 		expect(buttonByText(wrapper, 'Read the lists now').attributes('disabled')).toBeDefined()
+	})
+
+	it('drops the hint once a root key is configured', async () => {
+		const wrapper = mount(AlohaDirectorySection)
+		await flushPromises()
+
+		expect(wrapper.text()).not.toContain('No root key of the Aloha Directory')
+		expect(curatedSwitch(wrapper).attributes('disabled')).toBeUndefined()
 	})
 })
