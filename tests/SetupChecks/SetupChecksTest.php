@@ -17,6 +17,7 @@ use OCA\Social\Model\ActivityPub\Actor\Person;
 use OCA\Social\Service\AboutService;
 use OCA\Social\Service\CheckService;
 use OCA\Social\Service\ConfigService;
+use OCA\Social\Service\DurableCache;
 use OCA\Social\Service\FederationHealthService;
 use OCA\Social\Service\IndexService;
 use OCA\Social\Service\VideoTranscodeService;
@@ -297,14 +298,16 @@ class SetupChecksTest extends TestCase {
 		$this->assertSame(SetupResult::ERROR, $result->getSeverity());
 	}
 
-	private function memcache(bool $available): MemcacheConfigured {
+	private function memcache(bool $available, bool $shared = true): MemcacheConfigured {
 		$cacheFactory = $this->createStub(ICacheFactory::class);
 		$cacheFactory->method('isAvailable')->willReturn($available);
+		$durableCache = $this->createStub(DurableCache::class);
+		$durableCache->method('isSharedMemcache')->willReturn($available && $shared);
 
-		return new MemcacheConfigured($this->l10n, $cacheFactory);
+		return new MemcacheConfigured($this->l10n, $cacheFactory, $durableCache);
 	}
 
-	public function testAnInstanceWithAMemcacheIsQuiet(): void {
+	public function testAnInstanceWithASharedMemcacheIsQuiet(): void {
 		$this->assertSame(SetupResult::SUCCESS, $this->memcache(true)->run()->getSeverity());
 	}
 
@@ -319,11 +322,23 @@ class SetupChecksTest extends TestCase {
 
 		$this->assertSame(SetupResult::WARNING, $result->getSeverity());
 		$this->assertStringContainsString('memcache.local', $description);
+		$this->assertStringContainsString('API rate limits', $description);
 		$this->assertStringContainsString('inbox throttle', $description);
 		$this->assertStringContainsString('duplicate-post protection', $description);
 		// the breaker is in the database whether or not there is a memcache,
 		// so the warning must not say it is off
 		$this->assertStringNotContainsString('delivery breaker', $description);
+	}
+
+	/** APCu alone is per web server: fine for one, a budget per server for several. */
+	public function testALocalMemcacheSaysWhatIsKeptPerServer(): void {
+		$result = $this->memcache(true, false)->run();
+		$description = (string)$result->getDescription();
+
+		$this->assertSame(SetupResult::INFO, $result->getSeverity());
+		$this->assertStringContainsString('single web server', $description);
+		$this->assertStringContainsString('API rate limits', $description);
+		$this->assertStringContainsString('memcache.distributed', $description);
 	}
 
 	private function queue(int $abandoned, int $stale): OutboundQueueNotStuck {

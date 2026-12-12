@@ -10,9 +10,12 @@ refused. The refusal itself is Nextcloud's and is a **429**; the count in the
 header is this app's own and is advisory. A bearer token is counted as its
 account, not its address: it is held to the route's per-account limit, which
 the app enforces for it, and never to the anonymous per-address one. A route with no limit carries no
-headers, and an instance with **no memcache configured** carries `Limit`
-without `Remaining` or `Reset` — there is nowhere to keep a counter, and a
-number that was never measured is worse than no number.
+headers. On an instance with **no memcache configured** the limits the app
+enforces (its default budget, and a route's limit for a bearer token) are
+counted in the database and carry all three; a limit Nextcloud enforces
+carries `Limit` without `Remaining` or `Reset`, as counting it there would
+cost a write per request for a header, and a number that was never measured
+is worse than no number.
 
 ## Contents
 

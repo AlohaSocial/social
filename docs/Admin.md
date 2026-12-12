@@ -529,7 +529,10 @@ already says a memcache would be faster; this one is there because, for this
 app, some of what is lost is protection:
 
 - **Kept in the database instead** (`social_durable_cache`, expired rows
-  deleted by `Cron\Cache`): the inbox throttle (`inbox_throttle`), the
+  deleted by `Cron\Cache`): the client API's rate limits (`rate_limit_user`,
+  `rate_limit_anon`, one row per caller and window, read and updated on each
+  API request; a request already refused is not written), the inbox
+  throttle (`inbox_throttle`), the
   records of Linked Data signatures and of signed requests already accepted,
   which are what refuse a replayed activity, the `Idempotency-Key` record that
   keeps a client's retried post from being published twice, and the
@@ -541,7 +544,11 @@ app, some of what is lost is protection:
   and follow suggestions.
 
 APCu (`memcache.local = \OC\Memcache\APCu`) is enough for all of it on a
-single web server; Redis is what several need.
+single web server; Redis is what several need. With APCu alone each web
+server keeps its own copy: behind a load balancer a client gets the API
+budget and the inbox throttle once per server, and a replayed activity or a
+retried post that reaches another server is not recognised. The check then
+says so as information rather than a warning.
 
 ### Videos do not play elsewhere
 
