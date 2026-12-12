@@ -7,10 +7,12 @@ import AxeBuilder from '@axe-core/playwright'
 import { expect, test } from '@playwright/test'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { OTHER_PASSWORD, OTHER_USER, apiAs, appPages, ensureAccount, login, openAppPage, postStatus } from './helpers.mjs'
+import { APP, OTHER_PASSWORD, OTHER_USER, apiAs, appPages, dismissFirstRunWizard, ensureAccount, login, openAppPage, postStatus } from './helpers.mjs'
 
 /**
- * Every page of the app, scanned with axe-core for the WCAG 2.x A and AA
+ * Every page of the app, and the pages it draws outside it (the
+ * administration settings, the registration form, the consent screen of a
+ * client signing in), scanned with axe-core for the WCAG 2.x A and AA
  * rules, failing on a `serious` or `critical` violation that is not already
  * known.
  *
@@ -132,6 +134,79 @@ async function scan(page, name, findings, known) {
 	return fresh
 }
 
+/**
+ * Waits for the page's own motion to end, as `scan` does, once `marker` is
+ * drawn and the requests it made have been answered.
+ *
+ * @param {import('@playwright/test').Page} page
+ * @param {import('@playwright/test').Locator} marker
+ */
+async function settle(page, marker) {
+	await expect(marker).toBeVisible({ timeout: 30_000 })
+	await page.waitForLoadState('networkidle', { timeout: 10_000 }).catch(() => {})
+}
+
+/**
+ * The pages this app draws outside its own shell, each opened in a session
+ * of its own and scanned like the app's pages: the administration settings
+ * as the administrator, the registration form with nobody signed in and
+ * registration open, and the consent screen a Mastodon client sends a
+ * signed-in reader to.
+ *
+ * @param {import('@playwright/test').Browser} browser
+ * @param {import('@playwright/test').Page} page signed in as the reader
+ * @param {(page: import('@playwright/test').Page, name: string) => Promise<void>} check scans one page
+ */
+async function scanOutsideTheApp(browser, page, check) {
+	const admin = await browser.newContext()
+	try {
+		const adminPage = await admin.newPage()
+		await dismissFirstRunWizard(adminPage)
+		await login(adminPage, OTHER_USER, OTHER_PASSWORD)
+		await adminPage.goto('index.php/settings/admin/social')
+		await settle(adminPage, adminPage.locator('#social-admin-settings > *').first())
+		await check(adminPage, 'admin-settings')
+	} finally {
+		await admin.close()
+	}
+
+	// registration of external users, open to anyone, for as long as the
+	// form is looked at
+	const api = await apiAs(OTHER_USER, OTHER_PASSWORD)
+	const anonymous = await browser.newContext()
+	const before = (await (await api.get(`${APP}/admin/external`)).json()).settings
+	try {
+		const opened = await api.post(`${APP}/admin/external`, { data: { ...before, enabled: true, mode: 'open' } })
+		expect(opened.ok(), `registration could be opened: ${await opened.text()}`).toBe(true)
+		const signupPage = await anonymous.newPage()
+		await signupPage.goto(`${APP}/signup`)
+		await settle(signupPage, signupPage.locator('.signup__landing'))
+		await check(signupPage, 'signup')
+		await signupPage.getByRole('button', { name: 'Continue to registration' }).click()
+		await settle(signupPage, signupPage.locator('form.signup__form'))
+		await check(signupPage, 'signup-form')
+	} finally {
+		await anonymous.close()
+		await api.post(`${APP}/admin/external`, { data: before })
+		await api.dispose()
+	}
+
+	// a client registered the way signing-in.spec.mjs registers one; the
+	// screen is looked at, not answered
+	const redirectUri = new URL(`${APP}/`, page.url()).toString()
+	const registered = await page.request.post(`${APP}/api/v1/apps`, {
+		form: { client_name: 'Accessibility probe', redirect_uris: redirectUri, scopes: 'read write follow' },
+	})
+	expect(registered.ok(), 'the client could register').toBe(true)
+	const client = await registered.json()
+	await page.goto(`${APP}/oauth/authorize`
+		+ `?client_id=${encodeURIComponent(client.client_id)}`
+		+ `&redirect_uri=${encodeURIComponent(redirectUri)}`
+		+ `&response_type=code&scope=${encodeURIComponent('read write follow')}`)
+	await settle(page, page.getByRole('button', { name: 'Authorize' }))
+	await check(page, 'oauth-consent')
+}
+
 test.describe('accessibility', () => {
 	/** @type {string} */
 	let postPath
@@ -147,23 +222,32 @@ test.describe('accessibility', () => {
 		}
 	})
 
-	test('no page has a serious or critical violation the baseline does not know', async ({ page }) => {
+	test('no page has a serious or critical violation the baseline does not know', async ({ browser, page }) => {
 		const pages = [...appPages(), { name: 'post', path: postPath, marker: 'article' }]
-		test.setTimeout(pages.length * 30_000)
+		test.setTimeout((pages.length + 4) * 30_000)
 		const known = readBaseline()
 		/** @type {Findings} */
 		const findings = {}
+
+		/**
+		 * @param {import('@playwright/test').Page} scanned
+		 * @param {string} name
+		 */
+		const check = async (scanned, name) => {
+			const fresh = await scan(scanned, name, findings, known)
+			if (!UPDATE) {
+				expect.soft(fresh, `${name}: serious or critical violations not in a11y-baseline.json`).toEqual([])
+			}
+		}
 
 		await login(page)
 		for (const target of pages) {
 			await test.step(target.name, async () => {
 				await openAppPage(page, target)
-				const fresh = await scan(page, target.name, findings, known)
-				if (!UPDATE) {
-					expect.soft(fresh, `${target.name}: serious or critical violations not in a11y-baseline.json`).toEqual([])
-				}
+				await check(page, target.name)
 			})
 		}
+		await test.step('outside the app', () => scanOutsideTheApp(browser, page, check))
 
 		if (UPDATE) {
 			writeBaseline(findings)

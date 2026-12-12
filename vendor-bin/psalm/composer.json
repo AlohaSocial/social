@@ -1,0 +1,10 @@
+{
+	"require": {
+		"psalm/phar": "^6.17"
+	},
+	"config": {
+		"platform": {
+			"php": "8.3.16"
+		}
+	}
+}

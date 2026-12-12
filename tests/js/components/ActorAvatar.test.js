@@ -176,6 +176,9 @@ describe('ActorAvatar', () => {
 		expect(card.props('fallback')).toStrictEqual(remote)
 		expect(card.vm.shown).toBe(false)
 		expect(card.findComponent(NcAvatarStub).props('url')).toBe(remote.avatar)
+		// on the link that takes the focus, not on the preview's wrapper
+		expect(card.find('a').attributes('aria-expanded')).toBe('false')
+		expect(card.find('.account-hover__trigger').attributes('aria-expanded')).toBeUndefined()
 	})
 
 	it('can be asked for a plain avatar with no preview', () => {
