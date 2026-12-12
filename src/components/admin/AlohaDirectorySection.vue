@@ -199,6 +199,9 @@
 			<NcCheckboxRadioSwitch v-model="alohaList" type="switch" :disabled="busy">
 				{{ t('social', 'Search the servers the curators recommend when people look for somebody to follow') }}
 			</NcCheckboxRadioSwitch>
+			<p v-if="!view.lists.rootKeyConfigured" class="social-admin__hint">
+				{{ t('social', 'No root key of the Aloha Directory is configured yet, so its lists are not read.') }}
+			</p>
 			<NcTextField
 				v-model="listMirror"
 				:label="t('social', 'Read the lists from a mirror (optional)')"
@@ -211,10 +214,7 @@
 			<h4 class="aloha-directory__heading">
 				{{ t('social', 'Signed lists') }}
 			</h4>
-			<NcNoteCard v-if="!view.lists.rootKeyConfigured" type="info">
-				{{ t('social', 'No root key of the Aloha Directory is configured yet, so its lists are not read.') }}
-			</NcNoteCard>
-			<NcNoteCard v-else-if="view.lists.error !== ''" type="warning">
+			<NcNoteCard v-if="view.lists.rootKeyConfigured && view.lists.error !== ''" type="warning">
 				{{ view.lists.error }}
 			</NcNoteCard>
 			<ul class="aloha-directory__lists">
