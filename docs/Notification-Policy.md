@@ -11,7 +11,8 @@ underlying post from a timeline the reader is allowed to view.
 
 ## Reader controls
 
-Under **Settings → Notifications**, readers can choose **Allow** or **Hold for
+Under **Settings → Account and privacy → Who can contact you → Mentions, likes
+and follows**, readers can choose **Allow** or **Hold for
 review** for five cases:
 
 - accounts they do not follow;

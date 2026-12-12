@@ -13,7 +13,7 @@ chronological feed.
 ## What readers see
 
 - For You is available beside My Feed and the local/federated timelines when
-  the administrator enables Ranked For You.
+  the administrator turns on **Enable For you recommendations**.
 - Photos, Videos and Shorts can use the same personalized ranking with their
   media constraints. When eligible personalized candidates are sparse, the
   feed may use bounded discovery or popular cached media to fill a page.
@@ -59,13 +59,15 @@ screen is neutral; a dwell timer is not treated as evidence of interest.
 Existing legacy aggregates may still contain older dwell-based signals and
 decay over time.
 
-Hashtag-interest learning (Settings → For You → **Learn from my browsing**) is
-off until the reader turns it on, unless the administrator made it the default
-for readers who have not chosen (`interests_default`). Turning it off keeps the
-learned hashtags, which the feed goes on using, until the reader resets them.
+Hashtag-interest learning (Settings → Reading → For you → **Learn from my
+reading**) is off until the reader turns it on, unless the administrator made it
+the default for readers who have not chosen (`interests_default`). Turning it
+off keeps the learned hashtags, which the feed goes on using, until the reader
+clears them with **Clear what was learned**.
 
-Behavioral learning has its own user consent and can be paused or reset. The
-administrator's Ranked For You switch is separate: it controls availability of
+Behavioral learning has its own user consent (**Also learn from likes, saves
+and the videos I watch**) and can be paused or cleared. The administrator's
+**Enable For you recommendations** switch is separate: it controls availability of
 the ranked endpoint and does not silently opt a person into behavioral
 learning. Learned data is private to the account and is not federated. Export,
 reset and account deletion are owner-scoped.
@@ -99,7 +101,7 @@ The exact request and response schemas are in
 Nextcloud memory cache for page snapshots; a supported shared backend such as
 Redis is recommended for multi-worker installations. Run `occ upgrade` after
 updating a release that adds a recommendation migration. See
-[Admin.md](Admin.md#ranked-for-you-recommendations-switch).
+[Admin.md](Admin.md#for-you-recommendations-switch).
 
 ## Evaluation and known limits
 
