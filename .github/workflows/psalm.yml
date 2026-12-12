@@ -54,4 +54,4 @@ jobs:
       # Accepting a new baseline is a deliberate act: run
       # `composer run psalm:update-baseline` locally and commit the result.
       - name: Run Psalm static analysis
-        run: php vendor/bin/psalm --threads=1
+        run: php vendor/bin/psalm.phar --threads=1

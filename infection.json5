@@ -11,7 +11,7 @@
 // Stream, SocialLimitsQueryBuilder and CurlService is in global-ignore. A
 // method added to one of them is mutated until it is listed there.
 {
-	"$schema": "vendor/infection/infection/resources/schema.json",
+	"$schema": "vendor-bin/infection/vendor/infection/infection/resources/schema.json",
 	"source": {
 		"directories": ["lib"],
 	},

@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace OCA\Social\Tests;
 
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -26,15 +27,70 @@ class ComposerLockTest extends TestCase {
 		'provide', 'minimum-stability', 'prefer-stable', 'repositories', 'extra',
 	];
 
-	public function testTheLockFileMatchesComposerJson(): void {
+	/**
+	 * The packages in composer.lock whose `autoload.files` Nextcloud loads
+	 * with the app. Each of these files declares its functions only when
+	 * they do not exist yet, so another app shipping the same package in a
+	 * different version cannot make them collide.
+	 */
+	private const GUARDED_AUTOLOAD_FILES = [
+		'friendica/json-ld',
+		'myclabs/deep-copy',
+		'phpunit/phpunit',
+		'ralouphie/getallheaders',
+		'symfony/deprecation-contracts',
+		'symfony/polyfill-ctype',
+		'symfony/polyfill-intl-grapheme',
+		'symfony/polyfill-intl-normalizer',
+		'symfony/polyfill-mbstring',
+		'symfony/polyfill-php80',
+		'symfony/polyfill-php83',
+		'symfony/polyfill-php84',
+		'symfony/polyfill-php85',
+		'symfony/polyfill-php86',
+		'symfony/string',
+	];
+
+	public static function composerFiles(): array {
 		$root = dirname(__DIR__);
-		$composer = json_decode((string)file_get_contents($root . '/composer.json'), true, 512, JSON_THROW_ON_ERROR);
-		$lock = json_decode((string)file_get_contents($root . '/composer.lock'), true, 512, JSON_THROW_ON_ERROR);
+		$dirs = ['.' => $root];
+		foreach (glob($root . '/vendor-bin/*', GLOB_ONLYDIR) ?: [] as $dir) {
+			$dirs['vendor-bin/' . basename($dir)] = $dir;
+		}
+		return array_map(static fn (string $dir): array => [$dir], $dirs);
+	}
+
+	#[DataProvider('composerFiles')]
+	public function testTheLockFileMatchesComposerJson(string $dir): void {
+		$composer = json_decode((string)file_get_contents($dir . '/composer.json'), true, 512, JSON_THROW_ON_ERROR);
+		$lock = json_decode((string)file_get_contents($dir . '/composer.lock'), true, 512, JSON_THROW_ON_ERROR);
 
 		$this->assertSame(
 			self::contentHash($composer),
 			$lock['content-hash'] ?? null,
 			'composer.lock is stale: run `composer update --lock` and commit composer.lock with the version bump'
+		);
+	}
+
+	/**
+	 * A development tool that brings its own function files (Psalm's Amp 3
+	 * declares `Amp\delay()`, which Mail's Amp 2 declares too) belongs in
+	 * vendor-bin/, where `vendor/autoload.php` never loads it.
+	 */
+	public function testOnlyGuardedFunctionFilesReachTheAutoloader(): void {
+		$lock = json_decode((string)file_get_contents(dirname(__DIR__) . '/composer.lock'), true, 512, JSON_THROW_ON_ERROR);
+
+		$withFiles = [];
+		foreach (array_merge($lock['packages'] ?? [], $lock['packages-dev'] ?? []) as $package) {
+			if (!empty($package['autoload']['files'])) {
+				$withFiles[] = $package['name'];
+			}
+		}
+
+		$this->assertSame(
+			[],
+			array_values(array_diff($withFiles, self::GUARDED_AUTOLOAD_FILES)),
+			'these packages load function files with the app: install a development tool with `composer bin <tool> require <package>` instead'
 		);
 	}
 

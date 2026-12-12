@@ -78,24 +78,12 @@ npm ci
 npm run build
 ```
 
-Enable the app in a development Nextcloud instance. If that instance also
-runs apps such as Mail, keep Social's development Composer autoloader out of
-the live app runtime: Psalm's development dependencies include Amp 3, which
-can collide with the Amp version used by Mail and make all of Nextcloud return
-HTTP 500. After installing development dependencies, rebuild Social's runtime
-autoloader with:
-
-```sh
-composer dump-autoload --no-dev --no-scripts
-```
-
-That leaves the installed packages in place but excludes development packages
-from Nextcloud's autoload. Run PHP tests in a separate development checkout, or
-restore the development autoloader there with `composer dump-autoload --dev`;
-do not leave that autoloader active in the shared Nextcloud instance. A
-typical symptom is `Cannot redeclare function Amp\delay()`, even from
-`status.php`. A production installation from source installs only the runtime
-dependencies, `composer install --no-dev --prefer-dist --no-interaction`.
+Enable the app in a development Nextcloud instance. `composer install` puts
+Psalm and Infection into `vendor-bin/`, each with its own dependencies, so
+the development install can run next to apps such as Mail: their packages
+never reach `vendor/autoload.php`, which Nextcloud loads. A production
+installation from source installs only the runtime dependencies,
+`composer install --no-dev --prefer-dist --no-interaction`.
 Afterwards check `/status.php`, `occ status` and the app in a browser: a
 successful webpack build does not exercise Nextcloud's bootstrap. Frontend
 watch mode is `npm run watch`. Useful checks are:

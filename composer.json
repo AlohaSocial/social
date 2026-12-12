@@ -19,7 +19,7 @@
 		"classmap-authoritative": true,
 		"autoloader-suffix": "Social",
 		"allow-plugins": {
-			"infection/extension-installer": true
+			"bamarni/composer-bin-plugin": true
 		}
 	},
 	"autoload": {
@@ -47,18 +47,24 @@
 		"phpunit/phpunit": "^12.5",
 		"nextcloud/coding-standard": "^1.0.0",
 		"nextcloud/ocp": "dev-master",
-		"vimeo/psalm": "^6.17",
 		"symfony/console": "^6.4 || ^7.4",
-		"infection/infection": "^0.35"
+		"bamarni/composer-bin-plugin": "^1.9"
+	},
+	"extra": {
+		"bamarni-bin": {
+			"bin-links": true,
+			"forward-command": true,
+			"target-directory": "vendor-bin"
+		}
 	},
 	"scripts": {
-		"lint": "find . -name \\*.php -not -path './vendor/*' -not -path './build/*' -print0 | xargs -0 -n1 php -l",
+		"lint": "find . -name \\*.php -not -path './vendor/*' -not -path './vendor-bin/*' -not -path './build/*' -print0 | xargs -0 -n1 php -l",
 		"cs:check": "php-cs-fixer fix --dry-run --diff",
 		"cs:fix": "php-cs-fixer fix",
-		"psalm": "psalm --threads=1",
-		"psalm:update-baseline": "psalm --threads=1 --update-baseline",
-		"psalm:clear": "psalm --clear-cache && psalm --clear-global-cache",
-		"psalm:fix": "psalm --alter --issues=InvalidReturnType,InvalidNullableReturnType,MissingParamType,InvalidFalsableReturnType",
+		"psalm": "psalm.phar --threads=1",
+		"psalm:update-baseline": "psalm.phar --threads=1 --update-baseline",
+		"psalm:clear": "psalm.phar --clear-cache && psalm.phar --clear-global-cache",
+		"psalm:fix": "psalm.phar --alter --issues=InvalidReturnType,InvalidNullableReturnType,MissingParamType,InvalidFalsableReturnType",
 		"recommendations:evaluate": "@php tools/recommendations/evaluate.php",
 		"test:unit": "@php -d memory_limit=512M vendor/bin/phpunit -c tests/phpunit.xml",
 		"test:integration": "vendor/bin/phpunit -c tests/Integration/phpunit.xml",
