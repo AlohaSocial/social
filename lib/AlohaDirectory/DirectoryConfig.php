@@ -77,11 +77,19 @@ class DirectoryConfig {
 		return rtrim($this->appConfig->getValueString(Application::APP_ID, self::URL, self::DEFAULT_URL), '/') ?: self::DEFAULT_URL;
 	}
 
-	/** The host the directory signs as and every request is signed for. */
+	/**
+	 * The `@authority` every request is signed for: the directory's host, with
+	 * the port when its address names one, as the directory derives it from
+	 * its own address.
+	 */
 	public function authority(): string {
-		$host = parse_url($this->directoryUrl(), PHP_URL_HOST);
+		$parts = parse_url($this->directoryUrl());
+		$host = is_array($parts) && is_string($parts['host'] ?? null) ? strtolower($parts['host']) : '';
+		if ($host === '') {
+			return '';
+		}
 
-		return is_string($host) ? strtolower($host) : '';
+		return isset($parts['port']) ? $host . ':' . $parts['port'] : $host;
 	}
 
 	/** Where the lists are read from: the mirror, or the directory. */
