@@ -74,9 +74,17 @@ class DirectoryParticipation {
 	}
 
 	/**
+	 * The address the directory writes to about this server's listing: the
+	 * contact address of "About this server", empty while there is none.
+	 */
+	public function contactEmail(): string {
+		return trim($this->instanceService->getLocal()->getEmail());
+	}
+
+	/**
 	 * Enrols this server and asks the directory to verify the domain.
 	 *
-	 * @throws InvalidArgumentException when the profile is not complete or the server is enrolled
+	 * @throws InvalidArgumentException when the profile is not complete, there is no contact address, or the server is enrolled
 	 * @throws DirectoryApiException
 	 */
 	public function enrol(): array {
@@ -87,10 +95,15 @@ class DirectoryParticipation {
 		if ($missing !== []) {
 			throw new InvalidArgumentException('The profile is not complete: ' . implode(', ', $missing));
 		}
+		// the curators' decisions and the warning when the key is replaced go there
+		$contact = $this->contactEmail();
+		if ($contact === '') {
+			throw new InvalidArgumentException('Set a contact address under "About this server" first: the directory writes to it about this server\'s listing');
+		}
 
 		$domain = $this->domain();
 		$key = DirectoryKey::generate();
-		$answer = $this->client->enrol($domain, $key, $this->instanceService->getLocal()->getEmail());
+		$answer = $this->client->enrol($domain, $key, $contact);
 		$challenge = is_string($answer['challenge'] ?? null) ? $answer['challenge'] : '';
 		if ($challenge === '') {
 			throw new DirectoryApiException(502, 'bad_answer', 'The directory answered the enrolment without a challenge');

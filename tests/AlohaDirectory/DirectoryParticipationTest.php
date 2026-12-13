@@ -36,6 +36,7 @@ class DirectoryParticipationTest extends TestCase {
 	/** @var list<string> */
 	private array $missing = [];
 	private int $now = 1794586000;
+	private string $contact = 'admin@example.com';
 	private DirectoryParticipation $participation;
 
 	protected function setUp(): void {
@@ -54,7 +55,7 @@ class DirectoryParticipationTest extends TestCase {
 		$configService = $this->createStub(ConfigService::class);
 		$configService->method('getCloudHost')->willReturn('cloud.example.com');
 		$instanceService = $this->createStub(InstanceService::class);
-		$instanceService->method('getLocal')->willReturn((new Instance())->setEmail('admin@example.com'));
+		$instanceService->method('getLocal')->willReturnCallback(fn (): Instance => (new Instance())->setEmail($this->contact));
 		$time = $this->createStub(ITimeFactory::class);
 		$time->method('getTime')->willReturnCallback(fn (): int => $this->now);
 
@@ -88,6 +89,15 @@ class DirectoryParticipationTest extends TestCase {
 		$this->client->expects($this->never())->method('enrol');
 
 		$this->expectException(InvalidArgumentException::class);
+		$this->participation->enrol();
+	}
+
+	public function testAServerWithoutAContactAddressCannotEnrol(): void {
+		$this->contact = ' ';
+		$this->client->expects($this->never())->method('enrol');
+
+		$this->expectException(InvalidArgumentException::class);
+		$this->expectExceptionMessage('contact address');
 		$this->participation->enrol();
 	}
 

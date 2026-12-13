@@ -31,6 +31,9 @@
 					<li :class="readyClass(missing.length === 0)">
 						{{ missingLine }}
 					</li>
+					<li :class="readyClass(hasContact)">
+						{{ contactLine }}
+					</li>
 				</ul>
 				<NcButton variant="primary" :disabled="busy || !canEnrol" @click="act('/enrol')">
 					{{ t('social', 'Ask to be listed') }}
@@ -296,7 +299,12 @@ export default {
 		},
 
 		canEnrol() {
-			return this.view.signup.open && this.missing.length === 0
+			return this.view.signup.open && this.missing.length === 0 && this.hasContact
+		},
+
+		/** @return {boolean} whether "About this server" names a contact address for the directory to write to */
+		hasContact() {
+			return this.view.contact === true
 		},
 
 		status() {
@@ -319,6 +327,12 @@ export default {
 			return this.view.signup.open
 				? n('social', 'Sign-ups are open, with %n free account.', 'Sign-ups are open, with %n free accounts.', this.view.signup.freeAccounts)
 				: t('social', 'Open sign-ups under "Who may sign up" first, with or without approval.')
+		},
+
+		contactLine() {
+			return this.hasContact
+				? t('social', 'The directory writes to the contact address of "About this server".')
+				: t('social', 'Set a contact address under "About this server" first. The curators write to it about your listing.')
 		},
 
 		missingLine() {

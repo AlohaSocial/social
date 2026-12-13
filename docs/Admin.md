@@ -1212,7 +1212,10 @@ Directory*:
 2. Fill in the profile: the operator, where the server is, the moderation
    commitments and the storage per account. Empty fields use what the server
    already says about itself; the rules come from *About this server*.
-3. Press *Ask to be listed*. The server creates a key used only for the
+3. Set the contact address under *About this server*. The directory sends the
+   curators' decisions there, and the warning when the server's directory key
+   is replaced; a server without one cannot ask to be listed.
+4. Press *Ask to be listed*. The server creates a key used only for the
    directory and serves a challenge at `/.well-known/aloha-directory`, which the
    directory fetches over HTTPS together with NodeInfo. The page shows the
    outcome within a minute.

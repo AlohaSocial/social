@@ -16,6 +16,7 @@ function section(overrides = {}) {
 		domain: 'cloud.example.com',
 		directoryUrl: 'https://directory.aloha.social',
 		participation: { phase: 'none' },
+		contact: true,
 		settings: { advertise: false, advertisedAccounts: null, alohaList: true, listMirror: '' },
 		signup: { enabled: true, open: true, mode: 'approval', freeAccounts: 40 },
 		profile: { form: {}, sent: { identity: { name: 'Cloud Social' } }, missing: [] },
@@ -81,6 +82,15 @@ describe('the Aloha Directory section', () => {
 		expect(post).toHaveBeenCalledWith(expect.stringContaining('/admin/aloha-directory/profile'), {
 			profile: expect.objectContaining({ search: { offer: true, index_policy_url: 'https://cloud.example.com/search-policy', log_retention_days: '3' } }),
 		})
+	})
+
+	it('asks for a contact address before enrolling', async () => {
+		get.mockResolvedValue({ data: section({ contact: false }) })
+		const wrapper = mount(AlohaDirectorySection)
+		await flushPromises()
+
+		expect(wrapper.text()).toContain('Set a contact address under "About this server" first.')
+		expect(buttonByText(wrapper, 'Ask to be listed').attributes('disabled')).toBeDefined()
 	})
 
 	it('shows a failed verification and lets it be retried', async () => {

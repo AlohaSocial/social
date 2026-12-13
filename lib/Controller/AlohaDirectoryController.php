@@ -174,6 +174,7 @@ class AlohaDirectoryController extends Controller {
 			'domain' => $domain,
 			'directoryUrl' => $this->config->directoryUrl(),
 			'participation' => $this->participation->state(),
+			'contact' => $this->participation->contactEmail() !== '',
 			'settings' => [
 				'advertise' => $this->config->advertises(),
 				'advertisedAccounts' => $this->config->advertisedAccounts(),
