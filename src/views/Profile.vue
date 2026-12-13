@@ -162,7 +162,7 @@ export default {
 				const visitedHandle = this.accountInfo?.acct || response.acct
 				const isOwnAccount = Boolean(this.currentAccount?.acct && visitedHandle === this.currentAccount.acct)
 				if (!this.serverData.public && !isOwnAccount
-					&& this.serverData.interests?.recommendationsEnabled === true
+					&& this.serverData.interests?.enabled === true
 					&& typeof profileId === 'string' && profileId !== this.profileVisitFor) {
 					this.profileVisitFor = profileId
 					recordRecommendationProfileVisit(profileId).catch((error) => logger.debug('Could not record a For You profile visit', { error }))

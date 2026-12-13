@@ -46,7 +46,6 @@ class InterestFeedServiceTest extends TestCase {
 	/** @var string[] posts that are gone by the time they are read */
 	private array $gone = [];
 	private array $cache = [];
-	private bool $memory = true;
 	private int $storyLookups = 0;
 	/** @var array[] the arguments of every candidate query */
 	private array $queries = [];
@@ -159,7 +158,7 @@ class InterestFeedServiceTest extends TestCase {
 		});
 
 		$cache = $this->createStub(ICache::class);
-		$cache->method('get')->willReturnCallback(fn (string $key) => $this->memory ? ($this->cache[$key] ?? null) : null);
+		$cache->method('get')->willReturnCallback(fn (string $key) => $this->cache[$key] ?? null);
 		$cache->method('set')->willReturnCallback(function (string $key, $value): bool {
 			$this->cache[$key] = $value;
 
@@ -440,7 +439,7 @@ class InterestFeedServiceTest extends TestCase {
 		self::assertSame($lookupsWithPreview, $this->storyLookups, 'the refreshed card terms are cached for later rankings');
 	}
 
-	public function testPagingByTheLastPostContinuesTheSameRanking(): void {
+	public function testThePageIsTheTopOfAFreshRankingAndSaysWhyEachPostIsThere(): void {
 		$this->weights(['cats' => 1.0]);
 		$nids = [];
 		foreach (range(1, 5) as $i) {
@@ -452,25 +451,9 @@ class InterestFeedServiceTest extends TestCase {
 		$this->assertSame(array_slice($nids, 0, 2), array_map(static fn (Note $p): string => (string)$p->getNid(), $first));
 		$this->assertSame(['tags' => ['cats'], 'reason' => 'interest'], $first[0]->getInterest());
 
-		// a newer post arrives; the ranking being paged through does not move
-		$this->given(1, ['cats'], 'late', 50);
-		$second = $service->page($this->viewer(), 2, (string)$first[1]->getNid());
-		$this->assertSame(array_slice($nids, 2, 2), array_map(static fn (Note $p): string => (string)$p->getNid(), $second));
-
-		$this->assertSame([], $service->page($this->viewer(), 2, '12345'), 'a cursor that is not in the ranking ends it');
-	}
-
-	public function testWithoutAMemoryCacheTheRankingIsMadeAgainAndStillPages(): void {
-		$this->memory = false;
-		$this->weights(['cats' => 1.0]);
-		$nids = [];
-		foreach (range(1, 4) as $i) {
-			$nids[] = $this->given($i * 60, ['cats'], 'a' . $i, $i);
-		}
-
-		$second = $this->service()->page($this->viewer(), 2, $nids[1]);
-
-		$this->assertSame(array_slice($nids, 2, 2), array_map(static fn (Note $p): string => (string)$p->getNid(), $second));
+		// a newer post arrives and leads the next ranking
+		$late = $this->given(1, ['cats'], 'late', 50);
+		$this->assertSame($late, (string)$service->page($this->viewer(), 2)[0]->getNid());
 	}
 
 	public function testAPostThatWentAwayIsLeftOutOfItsPage(): void {
@@ -494,46 +477,13 @@ class InterestFeedServiceTest extends TestCase {
 		$this->assertSame([$photo, $video], array_column($service->rank($this->viewer(), 'media'), 'nid'));
 	}
 
-	/**
-	 * Kept under three keys: a cursor from one ranking is not a place in
-	 * another, and a photo page must not overwrite the text one being paged.
-	 */
-	public function testTheRankingsAreKeptApartInTheCache(): void {
-		$this->weights(['cats' => 1.0]);
-		$texts = [];
-		foreach (range(1, 3) as $i) {
-			$texts[] = $this->given($i * 60, ['cats'], 't' . $i, $i);
-		}
-		$photos = [];
-		foreach (range(1, 3) as $i) {
-			$photos[] = $this->given(self::HOUR + $i * 60, ['cats'], 'p' . $i, 10 + $i, 'photos');
-		}
-		$service = $this->service();
-
-		$service->page($this->viewer(), 2);
-		$service->page($this->viewer(), 2, '0', 0, 'photos');
-
-		$viewerId = $this->viewer()->getId();
-		$this->assertArrayHasKey(InterestFeedService::snapshotKey($viewerId, ''), $this->cache);
-		$this->assertArrayHasKey(InterestFeedService::snapshotKey($viewerId, 'photos'), $this->cache);
-		$this->assertNotSame(InterestFeedService::snapshotKey($viewerId, ''), InterestFeedService::snapshotKey($viewerId, 'photos'));
-		$this->assertNotSame(InterestFeedService::snapshotKey($viewerId, 'photos'), InterestFeedService::snapshotKey($viewerId, 'videos'));
-
-		$ids = static fn (array $page): array => array_map(static fn (Note $p): string => (string)$p->getNid(), $page);
-		// the whole feed holds the photos too, after the newer texts
-		$this->assertSame([$texts[2], $photos[0]], $ids($service->page($this->viewer(), 2, $texts[1])));
-		$this->assertSame([$photos[2]], $ids($service->page($this->viewer(), 2, $photos[1], 0, 'photos')));
-		$this->assertSame([], $service->page($this->viewer(), 2, $texts[1], 0, 'photos'), 'a text cursor is not in the photos');
-	}
-
 	public function testAnUnknownKindIsTheWholeFeed(): void {
 		$this->weights(['cats' => 1.0]);
 		$text = $this->given(60, ['cats'], 'a', 1);
 
-		$this->service()->page($this->viewer(), 20, '0', 0, 'podcasts');
+		$this->service()->page($this->viewer(), 20, 'podcasts');
 
 		$this->assertSame('', $this->queries[0]['media']);
-		$this->assertArrayHasKey(InterestFeedService::snapshotKey($this->viewer()->getId(), ''), $this->cache);
 		$this->assertSame([$text], array_column($this->service()->rank($this->viewer(), 'podcasts'), 'nid'));
 	}
 

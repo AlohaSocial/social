@@ -11,7 +11,7 @@
 			{{ t('social', 'Loading …') }}
 		</p>
 		<template v-else>
-			<fieldset v-if="learningOffered" class="for-you-settings__group">
+			<fieldset class="for-you-settings__group">
 				<legend class="for-you-settings__legend">
 					{{ t('social', 'Learn from my reading') }}
 				</legend>
@@ -30,7 +30,6 @@
 					{{ modeHint }}
 				</p>
 				<NcCheckboxRadioSwitch
-					v-if="activityOffered"
 					type="switch"
 					:modelValue="activityLearning"
 					:disabled="saving || mode === 'off'"
@@ -75,7 +74,6 @@ import NcCheckboxRadioSwitch from '@nextcloud/vue/components/NcCheckboxRadioSwit
 import NcDialog from '@nextcloud/vue/components/NcDialog'
 import NcSelect from '@nextcloud/vue/components/NcSelect'
 import IconRestore from 'vue-material-design-icons/Restore.vue'
-import { useServerData } from '../composables/useServerData.js'
 import logger from '../services/logger.js'
 import { fetchInterests, resetInterests, saveInterestSettings } from '../services/interests.js'
 import { showError, showSuccess } from '../services/toast.js'
@@ -103,11 +101,6 @@ export default {
 		NcSelect,
 	},
 
-	setup() {
-		const { serverData } = useServerData()
-		return { serverData }
-	},
-
 	data() {
 		return {
 			loading: true,
@@ -122,14 +115,6 @@ export default {
 	},
 
 	computed: {
-		learningOffered() {
-			return this.serverData?.interests?.enabled === true
-		},
-
-		activityOffered() {
-			return this.serverData?.interests?.recommendationsEnabled === true
-		},
-
 		settings() {
 			return { learning: true, paused: false, languages: [], ...(this.interests?.settings ?? {}) }
 		},
@@ -192,7 +177,7 @@ export default {
 			try {
 				const [interests, preferences] = await Promise.all([
 					fetchInterests(),
-					this.activityOffered ? axios.get(preferencesUrl()).then(({ data }) => data) : Promise.resolve(null),
+					axios.get(preferencesUrl()).then(({ data }) => data),
 				])
 				this.interests = interests
 				this.applyPreferences(preferences)
@@ -242,7 +227,7 @@ export default {
 					this.interests = { ...(this.interests ?? {}), settings: { ...this.settings, ...settings } }
 					this.interests = await saveInterestSettings(settings)
 				}
-				if (this.activityOffered && activity !== null && activity !== this.activityMode) {
+				if (activity !== null && activity !== this.activityMode) {
 					const { data } = await axios.put(learningUrl(), { if_revision: this.revision, mode: activity })
 					this.applyPreferences(data)
 				}
@@ -264,10 +249,8 @@ export default {
 			this.saving = true
 			try {
 				this.interests = await resetInterests()
-				if (this.activityOffered) {
-					const { data } = await axios.post(resetUrl(), { if_revision: this.revision, scope: 'learning' })
-					this.applyPreferences(data)
-				}
+				const { data } = await axios.post(resetUrl(), { if_revision: this.revision, scope: 'learning' })
+				this.applyPreferences(data)
 				showSuccess(t('social', 'For you starts again'))
 			} catch (error) {
 				logger.error('Could not clear what For you learned', { error })

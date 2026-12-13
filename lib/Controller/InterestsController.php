@@ -13,15 +13,10 @@ use InvalidArgumentException;
 use OCA\Social\Exceptions\InvalidResourceException;
 use OCA\Social\Exceptions\ItemNotFoundException;
 use OCA\Social\Middleware\AnonymousRateLimit;
-use OCA\Social\Model\ActivityPub\ACore;
-use OCA\Social\Model\ActivityPub\Stream;
-use OCA\Social\Model\Client\Filter;
-use OCA\Social\Model\Client\Options\ProbeOptions;
 use OCA\Social\Service\AccountService;
 use OCA\Social\Service\ClientService;
-use OCA\Social\Service\FilterService;
-use OCA\Social\Service\InterestFeedService;
 use OCA\Social\Service\InterestService;
+use OCA\Social\Service\RecommendationTimelineService;
 use OCP\AppFramework\Http;
 use OCP\AppFramework\Http\Attribute\FrontpageRoute;
 use OCP\AppFramework\Http\Attribute\NoCSRFRequired;
@@ -35,7 +30,7 @@ use Throwable;
 
 /**
  * For you: the reader's hashtag interests, what teaches them, and the feed
- * made of them.
+ * for Mastodon clients.
  *
  * Every route acts on the viewer alone, and is a 404 when the administrator
  * switched the feature off. `#[PublicPage]` with `#[NoCSRFRequired]` as in
@@ -50,8 +45,7 @@ class InterestsController extends ClientApiController {
 		AccountService $accountService,
 		ClientService $clientService,
 		private InterestService $interestService,
-		private InterestFeedService $interestFeedService,
-		private FilterService $filterService,
+		private RecommendationTimelineService $timelineService,
 	) {
 		parent::__construct($request, $userSession, $logger, $accountService, $clientService);
 	}
@@ -149,17 +143,18 @@ class InterestsController extends ClientApiController {
 	}
 
 	/**
-	 * The feed.
+	 * The feed, as `/api/v1/recommendations/timeline` ranks it, for Mastodon
+	 * clients.
 	 *
 	 * A literal path rather than another name for
 	 * `TimelineApiController::timelines()`, whose route ends in a slash; the
-	 * router matches this path exactly first. Paged with `max_id` (a place in
-	 * the ranking) or `offset`.
+	 * router matches this path exactly first. Paged by `cursor`, which the
+	 * `Link` header's `next` carries. A `max_id` without a cursor names a place
+	 * in a ranking that is not kept, and answers an empty page.
 	 *
-	 * `media` narrows it to `photos` or `videos`, each a ranking of its own;
-	 * `only_media` is the two together; `only_short` (`Stream::shortKindOf()`)
-	 * wins over both. Anything else is ignored, as for the other media
-	 * parameters.
+	 * `media` narrows it to `photos` or `videos`; `only_media` is the two
+	 * together; `only_short` (`Stream::shortKindOf()`) wins over both.
+	 * Anything else is ignored, as for the other media parameters.
 	 */
 	#[NoCSRFRequired]
 	#[PublicPage]
@@ -168,8 +163,8 @@ class InterestsController extends ClientApiController {
 	#[FrontpageRoute(verb: 'GET', url: '/api/v1/timelines/interests')]
 	public function timeline(
 		int $limit = 20,
-		int|string $max_id = 0,
-		int $offset = 0,
+		string $cursor = '',
+		string $max_id = '',
 		string $media = '',
 		bool $only_media = false,
 		bool $only_short = false,
@@ -185,7 +180,11 @@ class InterestsController extends ClientApiController {
 				$media = 'media';
 			}
 
-			return $this->feedPage($limit, (string)$max_id, $offset, $media);
+			if ($cursor === '' && $max_id !== '' && $max_id !== '0') {
+				return new DataResponse([], Http::STATUS_OK);
+			}
+
+			return $this->feedPage($limit, $cursor, $media);
 		} catch (Throwable $e) {
 			return $this->error($this->translate($e));
 		}
@@ -193,29 +192,17 @@ class InterestsController extends ClientApiController {
 
 	/**
 	 * A page of the feed as a Mastodon client reads one: the statuses, and a
-	 * `Link` header whose `next` names the last of them.
+	 * `Link` header whose `next` carries the cursor of the page after it.
 	 */
-	private function feedPage(int $limit, string $maxId, int $offset = 0, string $media = ''): DataResponse {
-		$limit = max(1, min(ProbeOptions::MAX_LIMIT, $limit));
-		$maxId = ctype_digit($maxId) ? $maxId : '0';
-		$posts = $this->interestFeedService->page($this->viewer(), $limit, $maxId, max(0, $offset), $media);
-		foreach ($posts as $post) {
-			$post->setExportFormat(ACore::FORMAT_LOCAL);
-		}
+	private function feedPage(int $limit, string $cursor, string $media): DataResponse {
+		$page = $this->timelineService->filteredPage($this->viewer(), $limit, $cursor, $media);
 
-		$response = new DataResponse(
-			$this->filterService->apply($posts, Filter::CONTEXT_PUBLIC, $this->viewer()),
-			Http::STATUS_OK
-		);
-		if ($this->interestFeedService->lastPageCountsFilling()) {
+		$response = new DataResponse($page['items'], Http::STATUS_OK);
+		if ($page['coverage']['remote_refresh_queued'] || $page['coverage']['counts_filling']) {
 			$response->addHeader('X-Social-Filling', '1');
 		}
-
-		if (count($posts) >= $limit) {
-			$last = end($posts);
-			if ($last instanceof Stream) {
-				$response->addHeader('Link', '<' . $this->nextUrl((string)$last->getNid()) . '>; rel="next"');
-			}
+		if ($page['next_cursor'] !== null) {
+			$response->addHeader('Link', '<' . $this->nextUrl($page['next_cursor']) . '>; rel="next"');
 		}
 
 		return $response;
@@ -271,8 +258,8 @@ class InterestsController extends ClientApiController {
 		return $e;
 	}
 
-	/** This request's URL with `max_id` moved on, every other parameter kept. */
-	private function nextUrl(string $maxId): string {
+	/** This request's URL with `cursor` moved on, every other parameter kept. */
+	private function nextUrl(string $cursor): string {
 		$uri = $this->request->getRequestUri();
 		$path = $uri;
 		$query = [];
@@ -283,8 +270,8 @@ class InterestsController extends ClientApiController {
 			parse_str(substr($uri, $pos + 1), $query);
 		}
 
-		unset($query['max_id'], $query['min_id'], $query['since_id'], $query['offset'], $query['_route']);
+		unset($query['cursor'], $query['max_id'], $query['min_id'], $query['since_id'], $query['offset'], $query['_route']);
 
-		return $path . '?' . http_build_query(array_merge($query, ['max_id' => $maxId]));
+		return $path . '?' . http_build_query(array_merge($query, ['cursor' => $cursor]));
 	}
 }

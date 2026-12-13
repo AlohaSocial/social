@@ -4,16 +4,19 @@
 -->
 # For You recommendations
 
-This page describes the current ranked For You feed, not the earlier hashtag-
-only design. It is an optional web-app timeline built from content already
-available to the instance and bounded remote discovery. It does not promise
-that every remote post has been indexed or that the ranking is better than a
-chronological feed.
+This page describes the For You feed. It is one ranking, built from content
+already available to the instance and bounded remote discovery, and the web
+app and the mobile apps read the same one. The earlier hashtag-only feed is
+now one of its sources and signals. It does not promise that every remote
+post has been indexed or that the ranking is better than a chronological
+feed.
 
 ## What readers see
 
-- For You is available beside My Feed and the local/federated timelines when
-  the administrator turns on **Enable For you recommendations**.
+- For You is available beside My Feed and the local/federated timelines while
+  the administrator has **Show a For you feed** on, which is the default. A
+  reader who lets nothing be learned still has it, ranked from follows,
+  content, freshness and discovery.
 - Photos, Videos and Shorts can use the same personalized ranking with their
   media constraints. When eligible personalized candidates are sparse, the
   feed may use bounded discovery or popular cached media to fill a page.
@@ -67,9 +70,8 @@ clears them with **Clear what was learned**.
 
 Behavioral learning has its own user consent (**Also learn from likes, saves
 and the videos I watch**) and can be paused or cleared. The administrator's
-**Enable For you recommendations** switch is separate: it controls availability of
-the ranked endpoint and does not silently opt a person into behavioral
-learning. Learned data is private to the account and is not federated. Export,
+**Show a For you feed** switch controls whether the feed is offered at all and
+does not silently opt a person into behavioral learning. Learned data is private to the account and is not federated. Export,
 reset and account deletion are owner-scoped.
 
 Qualified exposure history is stored only with behavioral consent. It uses
@@ -80,9 +82,9 @@ separate from the shared status index.
 
 ## API and operations
 
-The web app uses the ranked endpoint when the administrator enables it. The
-Mastodon-compatible `/api/v1/timelines/interests` endpoint remains a separate
-legacy response for clients that use it.
+The web app reads the ranked endpoint's envelope. Mastodon clients read the
+same ranking from `/api/v1/timelines/interests` as a plain list of statuses,
+paged by the `cursor` its `Link` header carries.
 
 | Method | Route | Purpose |
 |---|---|---|
@@ -94,14 +96,14 @@ legacy response for clients that use it.
 | DELETE | `/api/v1/recommendations/feedback/{feedbackId}` | Undo the named feedback action within its window |
 | POST | `/api/v1/recommendations/reset` | Clear owner-scoped learned state with revision checking |
 | GET | `/api/v1/recommendations/export` | Export supported owner-scoped recommendation data |
-| GET/PUT | `/admin/recommendations` | Administrator rollout, learning and discovery switches |
+| POST | `/admin/interests` | Administrator switch for For you and the default for readers |
+| GET/PUT | `/admin/recommendations` | Administrator pauses for discovery and activity learning |
 
-The exact request and response schemas are in
-[API.md](API.md). The ranked feed uses a persistent
-Nextcloud memory cache for page snapshots; a supported shared backend such as
-Redis is recommended for multi-worker installations. Run `occ upgrade` after
-updating a release that adds a recommendation migration. See
-[Admin.md](Admin.md#for-you-recommendations-switch).
+The exact request and response schemas are in [API.md](API.md). Page
+snapshots are kept in a shared memory cache (Redis, Memcached) where there is
+one, and in the app's `social_durable_cache` table where there is not. Run
+`occ upgrade` after updating a release that adds a recommendation migration.
+See [Admin.md](Admin.md#for-you).
 
 ## Evaluation and known limits
 

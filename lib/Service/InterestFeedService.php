@@ -20,7 +20,9 @@ use OCP\ICacheFactory;
 use OCP\IConfig;
 
 /**
- * The For you feed: posts carrying the reader's hashtags, ranked.
+ * The hashtag ranking: posts carrying the reader's hashtags, ranked, which
+ * For you (`RecommendationTimelineService`) takes as one of its sources and
+ * signals.
  *
  * The candidates are recent posts carrying one of the reader's interests that
  * they may see (visibility, blocks, mutes and silences as on the hashtag
@@ -30,20 +32,16 @@ use OCP\IConfig;
  * than two fifths or ten posts per snapshot, no topic more than six while
  * alternatives remain. One post in ten comes from a related hashtag.
  *
- * A ranked feed cannot be paged by id, so the ranking is kept for an hour and
- * cut into pages; `max_id` gets the page after that post in the ranking, and
- * a request with no cursor ranks afresh.
- *
  * `photos`, `videos`, `shorts` and `media` (photos and videos) are rankings
  * of their own under their own keys, looking twice as far back since media
  * carries fewer hashtags. A ranking shorter than `POPULAR_FILL` is topped up
  * with what is trending in that kind, marked `popular`.
  */
 class InterestFeedService {
-	/** How long a ranking is kept to be paged through; every read extends it. */
-	public const SNAPSHOT_TTL = 3600;
-	/** The longest ranking kept. */
-	public const SNAPSHOT_MAX = 500;
+	/** How long a post's story terms are kept. */
+	public const STORY_TERMS_TTL = 3600;
+	/** The longest ranking made. */
+	public const RANKING_MAX = 500;
 	/** Rows read for the candidates: one per post and matching tag. */
 	public const CANDIDATE_ROWS = 1500;
 
@@ -67,9 +65,7 @@ class InterestFeedService {
 	/** What `TrendService` is asked for, by kind. */
 	private const TREND_KIND = ['photos' => 'image', 'videos' => 'video', 'shorts' => 'short', 'media' => 'visual'];
 
-	private ?ICache $cache = null;
 	private ?ICache $storyTermCache = null;
-	private bool $lastPageCountsFilling = false;
 
 	public function __construct(
 		private InterestService $interestService,
@@ -85,42 +81,16 @@ class InterestFeedService {
 	}
 
 	/**
-	 * One page of the feed.
+	 * The top of the reader's hashtag ranking, ranked afresh.
 	 *
-	 * @param string $maxId the last post of the previous page, or '0'
-	 * @param int $offset the rank to start at, for clients that page by it
 	 * @param string $media one of `MEDIA`; anything else is every post
 	 *
 	 * @return Stream[] in rank order, each carrying why it is there
 	 */
-	public function page(Person $viewer, int $limit, string $maxId = '0', int $offset = 0, string $media = ''): array {
-		$this->lastPageCountsFilling = false;
-		$media = self::media($media);
+	public function page(Person $viewer, int $limit, string $media = ''): array {
 		$this->streamService->setViewer($viewer);
-		$key = self::snapshotKey($viewer->getId(), $media);
-		$snapshot = null;
-		if ($maxId !== '0' || $offset > 0) {
-			$snapshot = $this->cache()->get($key);
-		}
-		if (!is_array($snapshot)) {
-			// no ranking kept (first page, expired, or no memory cache): rank
-			// again; if the cursor is no longer in it the page is empty
-			$snapshot = $this->rank($viewer, $media);
-		}
-		$this->cache()->set($key, $snapshot, self::SNAPSHOT_TTL);
-
-		$start = max(0, $offset);
-		if ($maxId !== '0') {
-			$position = array_search($maxId, array_column($snapshot, 'nid'), true);
-			if ($position === false) {
-				return [];
-			}
-			$start = $position + 1;
-		}
-
-		$entries = array_slice($snapshot, $start, max(1, $limit));
+		$entries = array_slice($this->rank($viewer, self::media($media)), 0, max(1, $limit));
 		$posts = $this->streamService->visiblePosts(array_column($entries, 'nid'));
-		$this->lastPageCountsFilling = $this->streamService->visiblePostsCountsFilling();
 
 		$page = [];
 		foreach ($entries as $entry) {
@@ -131,11 +101,6 @@ class InterestFeedService {
 		}
 
 		return $page;
-	}
-
-	/** Whether the last page has remote count refreshes still due. */
-	public function lastPageCountsFilling(): bool {
-		return $this->lastPageCountsFilling;
 	}
 
 	/**
@@ -174,14 +139,6 @@ class InterestFeedService {
 		return $signals;
 	}
 
-	/**
-	 * Where a reader's ranking of one kind is kept, so each kind has its own
-	 * snapshot.
-	 */
-	public static function snapshotKey(string $viewerId, string $media): string {
-		return 'feed/' . $media . '/' . md5($viewerId);
-	}
-
 	/** One of `MEDIA`: an unknown kind is every post, as the timelines read it. */
 	public static function media(string $media): string {
 		return in_array($media, self::MEDIA, true) ? $media : '';
@@ -212,7 +169,7 @@ class InterestFeedService {
 
 		return array_map(
 			static fn (array $entry): array => ['nid' => $entry['nid'], 'tags' => $entry['tags'], 'reason' => $entry['reason']],
-			array_slice($ranking, 0, self::SNAPSHOT_MAX)
+			array_slice($ranking, 0, self::RANKING_MAX)
 		);
 	}
 
@@ -284,7 +241,7 @@ class InterestFeedService {
 		$ranked = array_slice($withStoryTerms, 0, $rankedCount);
 		$related = array_slice($withStoryTerms, $rankedCount);
 
-		return array_slice($this->spread($ranked, $related), 0, self::SNAPSHOT_MAX);
+		return array_slice($this->spread($ranked, $related), 0, self::RANKING_MAX);
 	}
 
 	/**
@@ -497,7 +454,7 @@ class InterestFeedService {
 					$entries[$index] += $cachedFeatures;
 				}
 				if ($secret !== '' && isset($cacheKeys[$key])) {
-					$this->storyTermCache()->set($cacheKeys[$key], $cachedFeatures, self::SNAPSHOT_TTL);
+					$this->storyTermCache()->set($cacheKeys[$key], $cachedFeatures, self::STORY_TERMS_TTL);
 				}
 			}
 		}
@@ -743,7 +700,4 @@ class InterestFeedService {
 		return (strlen($nid) > $suffix) ? (int)substr($nid, 0, -$suffix) : 0;
 	}
 
-	private function cache(): ICache {
-		return $this->cache ??= $this->cacheFactory->createDistributed('social.interests.feed');
-	}
 }

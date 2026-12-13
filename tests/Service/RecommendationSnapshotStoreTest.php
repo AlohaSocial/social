@@ -9,9 +9,8 @@ declare(strict_types=1);
 
 namespace OCA\Social\Tests\Service;
 
+use OCA\Social\Service\DurableCache;
 use OCA\Social\Service\RecommendationSnapshotStore;
-use OCP\ICache;
-use OCP\ICacheFactory;
 use OCP\IConfig;
 use PHPUnit\Framework\TestCase;
 
@@ -19,15 +18,20 @@ class RecommendationSnapshotStoreTest extends TestCase {
 	private const SECRET = '0123456789abcdef0123456789abcdef';
 	private const NOW = 2_000_000_000;
 
+	/**
+	 * Stored as the `social_durable_cache` table stores it, as JSON, so the
+	 * snapshot has to come back whole from that.
+	 */
 	public function testPagesUseTheSameSnapshotAndRejectOtherViewerOrChangedProfile(): void {
 		$values = [];
-		$cache = $this->createMock(ICache::class);
-		$cache->expects($this->once())->method('set')->willReturnCallback(static function (string $key, mixed $value, int $ttl) use (&$values): bool {
-			$values[$key] = $value;
-			return $ttl === 3600;
+		$cache = $this->createMock(DurableCache::class);
+		$cache->expects($this->once())->method('setBuffer')->willReturnCallback(static function (string $namespace, string $key, mixed $value, int $ttl) use (&$values): void {
+			self::assertSame('social.recommendation.snapshots', $namespace);
+			self::assertSame(3600, $ttl);
+			$values[$key] = json_encode($value);
 		});
-		$cache->expects($this->exactly(2))->method('get')->willReturnCallback(static function (string $key) use (&$values): mixed {
-			return $values[$key] ?? null;
+		$cache->expects($this->exactly(2))->method('getBuffer')->willReturnCallback(static function (string $namespace, string $key) use (&$values): mixed {
+			return isset($values[$key]) ? json_decode($values[$key], true) : null;
 		});
 		$store = $this->store($cache);
 		$reasons = [
@@ -61,9 +65,9 @@ class RecommendationSnapshotStoreTest extends TestCase {
 	}
 
 	public function testMissingSnapshotAndInvalidCursorFailClosed(): void {
-		$cache = $this->createMock(ICache::class);
-		$cache->expects($this->once())->method('set')->willReturn(true);
-		$cache->expects($this->once())->method('get')->willReturn(null);
+		$cache = $this->createMock(DurableCache::class);
+		$cache->expects($this->once())->method('setBuffer');
+		$cache->expects($this->once())->method('getBuffer')->willReturn(null);
 		$store = $this->store($cache);
 		$first = $store->create('alice', 'for-you', 'all', 0, 0, self::NOW, ['1', '2'], 1);
 
@@ -72,12 +76,10 @@ class RecommendationSnapshotStoreTest extends TestCase {
 		$this->assertNull($store->nextPage('bad', 'alice', 'for-you', 'all', 0, 0, self::NOW + 1, 1));
 	}
 
-	private function store(ICache $cache): RecommendationSnapshotStore {
-		$cacheFactory = $this->createMock(ICacheFactory::class);
-		$cacheFactory->method('createDistributed')->with('social.recommendation.snapshots')->willReturn($cache);
+	private function store(DurableCache $cache): RecommendationSnapshotStore {
 		$config = $this->createMock(IConfig::class);
 		$config->method('getSystemValueString')->with('secret', '')->willReturn(self::SECRET);
 
-		return new RecommendationSnapshotStore($cacheFactory, $config);
+		return new RecommendationSnapshotStore($cache, $config);
 	}
 }

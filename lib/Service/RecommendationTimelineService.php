@@ -12,6 +12,8 @@ namespace OCA\Social\Service;
 use OCA\Social\Db\StreamRequest;
 use OCA\Social\Model\ActivityPub\Actor\Person;
 use OCA\Social\Model\ActivityPub\Stream;
+use OCA\Social\Model\Client\Filter;
+use OCA\Social\Service\Counts\CountService;
 use OCA\Social\Service\Discovery\PostDiscoveryService;
 use OCA\Social\Tools\Nid;
 use OCP\AppFramework\Utility\ITimeFactory;
@@ -30,7 +32,7 @@ class RecommendationTimelineService {
 		private RecommendationTimelineAssembler $assembler,
 		private StreamRequest $streams,
 		private InterestService $interests,
-		private InterestFeedService $legacyFeed,
+		private InterestFeedService $hashtagFeed,
 		private RecommendationRanker $ranker,
 		private RecommendationReRanker $reRanker,
 		private RecommendationSnapshotStore $snapshots,
@@ -42,41 +44,55 @@ class RecommendationTimelineService {
 		private RecommendationSavedFeedCandidates $savedFeedCandidates,
 		private RemoteFetchQueue $remoteFetchQueue,
 		private LinkPreviewService $linkPreviews,
+		private FilterService $filterService,
+		private PostDecorationService $decorations,
+		private CountService $counts,
 		private ITimeFactory $timeFactory,
 	) {
 	}
 
 	/**
+	 * A page as a client is answered with: `page()` with the viewer's filters
+	 * applied, reading on in the snapshot while filtered posts leave it short.
+	 *
+	 * @return array{items: list<array>, session_id: ?string, next_cursor: ?string, mode: string, algorithm_version: ?int, profile_version: int, cursor_expired: bool, coverage: array{state: string, known_eligible: ?int, returned: int, remote_refresh_queued: bool, counts_filling: bool}}
+	 */
+	public function filteredPage(Person $viewer, int $requested, string $cursor = '', string $media = ''): array {
+		$limit = max(1, min(self::MAX_PAGE_SIZE, $requested));
+		$page = $this->page($viewer, $limit, $cursor, $media);
+		$result = $page;
+		$items = [];
+		for ($scan = 0; $scan < 5; $scan++) {
+			$items = array_merge($items, $this->filterService->apply($page['items'], Filter::CONTEXT_PUBLIC, $viewer));
+			if (count($items) >= $limit || $page['next_cursor'] === null) {
+				break;
+			}
+			$page = $this->page($viewer, $limit - count($items), $page['next_cursor'], $media);
+			$result['next_cursor'] = $page['next_cursor'];
+			$result['cursor_expired'] = $result['cursor_expired'] || $page['cursor_expired'];
+			$result['coverage']['remote_refresh_queued'] = $result['coverage']['remote_refresh_queued'] || $page['coverage']['remote_refresh_queued'];
+			$result['coverage']['counts_filling'] = $result['coverage']['counts_filling'] || $page['coverage']['counts_filling'];
+		}
+
+		$result['items'] = array_slice($items, 0, $limit);
+		$result['coverage']['returned'] = count($result['items']);
+		if (count($result['items']) < min($limit, self::MIN_COVERAGE)) {
+			$result['coverage']['state'] = 'UNDERFILLED';
+		}
+		return $result;
+	}
+
+	/**
 	 * One ranker blends automatically learned hashtag and behavior signals with
 	 * content features, follows and freshness; manual topic choices do not
-	 * configure the web feed. Mobile API clients use `/timelines/interests`.
+	 * configure the feed.
 	 *
-	 * @return array{items: list<Stream>, session_id: ?string, next_cursor: ?string, mode: string, algorithm_version: ?int, profile_version: int, cursor_expired: bool, coverage: array{state: string, known_eligible: ?int, returned: int, remote_refresh_queued: bool}}
+	 * @return array{items: list<Stream>, session_id: ?string, next_cursor: ?string, mode: string, algorithm_version: ?int, profile_version: int, cursor_expired: bool, coverage: array{state: string, known_eligible: ?int, returned: int, remote_refresh_queued: bool, counts_filling: bool}}
 	 */
 	public function page(Person $viewer, int $requested, string $cursor = '', string $media = ''): array {
 		$limit = max(1, min(self::MAX_PAGE_SIZE, $requested));
 		$media = RecommendationMediaFilter::normalize($media);
 		$state = $this->preferences->get($viewer->getUserId());
-		if ($this->preferences->forceLegacyFeed()) {
-			if ($cursor === '' || str_starts_with($cursor, 'legacy.')) {
-				$legacyCursor = $cursor === '' ? '0' : $this->decodeLegacyCursor($cursor, $state['revision'], $state['generation']);
-				return $legacyCursor === null
-					? $this->empty($state['revision'], true, 'LEGACY')
-					: $this->legacyPage($viewer, $limit, $legacyCursor, $media, $state['revision'], $state['generation']);
-			}
-			// A ranked snapshot cursor cannot be continued against a different source.
-			return $this->empty($state['revision'], true, 'LEGACY');
-		}
-		// Persisted legacy rows still provide revision/generation values for
-		// consent and cursor invalidation. Their topic fields never set the feed.
-		if ($cursor !== '' && str_starts_with($cursor, 'legacy.')) {
-			$legacyCursor = $this->decodeLegacyCursor($cursor, $state['revision'], $state['generation']);
-			if ($legacyCursor === null) {
-				return $this->empty($state['revision'], true, 'LEGACY');
-			}
-			return $this->legacyPage($viewer, $limit, $legacyCursor, $media, $state['revision'], $state['generation']);
-		}
-
 		$this->streams->setViewer($viewer);
 		$feedback = $this->feedbackService->current($viewer->getUserId());
 		$behavioral = $this->behavioralProfile->forViewer($viewer);
@@ -158,7 +174,7 @@ class RecommendationTimelineService {
 		$posts += $socialGraphPosts;
 		$posts += $savedFeedPosts;
 		$automaticPosts = $this->interests->isEnabled()
-			? $this->legacyFeed->page($viewer, $automaticBudget, '0', 0, $media)
+			? $this->hashtagFeed->page($viewer, $automaticBudget, $media)
 			: [];
 		foreach ($automaticPosts as $automaticPost) {
 			$nid = (string)$automaticPost->getNid();
@@ -171,7 +187,7 @@ class RecommendationTimelineService {
 		// incident. Attach cards in one query before extracting any features.
 		$this->linkPreviews->attachCards(array_values($posts));
 		$automaticSignals = $this->interests->isEnabled()
-			? $this->legacyFeed->recommendationSignals($viewer, array_values($posts))
+			? $this->hashtagFeed->recommendationSignals($viewer, array_values($posts))
 			: [];
 		$followedAuthors = $this->followFeatures->followedAuthors($viewer, array_values($posts));
 		$exposurePenalties = $this->behavioralProfile->exposurePenalties($viewer, array_values($posts));
@@ -236,6 +252,7 @@ class RecommendationTimelineService {
 				'known_eligible' => count($ranked),
 				'returned' => count($items),
 				'remote_refresh_queued' => $queued,
+				'counts_filling' => $this->served($items, $viewer),
 			],
 		];
 	}
@@ -310,7 +327,7 @@ class RecommendationTimelineService {
 	private function continuePage(Person $viewer, int $limit, string $cursor, string $media, array $state, array $candidateTopics, array $feedback, array $behavioral, int $now): array {
 		$page = $this->snapshots->nextPage($cursor, $viewer->getUserId(), self::MODE, $media, $state['revision'], $state['generation'], $now, $limit);
 		if ($page === null) {
-			return $this->empty($state['revision'], true, 'RANKED');
+			return $this->empty($state['revision'], true);
 		}
 
 		$items = [];
@@ -322,7 +339,7 @@ class RecommendationTimelineService {
 			$followedAuthors = $this->followFeatures->followedAuthors($viewer, array_values($posts));
 			$exposurePenalties = $this->behavioralProfile->exposurePenalties($viewer, array_values($posts));
 			$automaticSignals = $this->interests->isEnabled()
-				? $this->legacyFeed->recommendationSignals($viewer, array_values($posts))
+				? $this->hashtagFeed->recommendationSignals($viewer, array_values($posts))
 				: [];
 			$ordered = [];
 			foreach ($page['nids'] as $nid) {
@@ -359,52 +376,29 @@ class RecommendationTimelineService {
 			'algorithm_version' => RecommendationRanker::ALGORITHM_VERSION,
 			'profile_version' => $state['revision'],
 			'cursor_expired' => false,
-			'coverage' => ['state' => 'GOOD', 'known_eligible' => null, 'returned' => count($items), 'remote_refresh_queued' => false],
+			'coverage' => ['state' => 'GOOD', 'known_eligible' => null, 'returned' => count($items), 'remote_refresh_queued' => false, 'counts_filling' => $this->served($items, $viewer)],
 		];
 	}
 
-	/** @return array{items: list<Stream>, session_id: ?string, next_cursor: ?string, mode: string, algorithm_version: ?int, profile_version: int, cursor_expired: bool, coverage: array{state: string, known_eligible: int, returned: int, remote_refresh_queued: bool}} */
-	private function legacyPage(Person $viewer, int $limit, string $maxId, string $media, int $revision, int $generation): array {
-		$items = $this->legacyFeed->page($viewer, $limit, $maxId, 0, $media);
-		$nextCursor = null;
-		if (count($items) >= $limit && $items !== []) {
-			$last = $items[count($items) - 1];
-			$nextCursor = self::legacyCursor($revision, $generation, (string)$last->getNid());
-		}
+	/**
+	 * Adds what every timeline shows on a post (`PostDecorationService`) and
+	 * queues remote counts that are due.
+	 *
+	 * @param list<Stream> $items
+	 * @return bool whether counts are still being refreshed
+	 */
+	private function served(array $items, Person $viewer): bool {
+		$this->decorations->decorate($items, $viewer->getId());
+		return $this->counts->seen($items);
+	}
+
+	/** @return array{items: list<Stream>, session_id: null, next_cursor: null, mode: string, algorithm_version: int, profile_version: int, cursor_expired: bool, coverage: array{state: string, known_eligible: int, returned: int, remote_refresh_queued: bool, counts_filling: bool}} */
+	private function empty(int $revision, bool $expired): array {
 		return [
-			'items' => $items,
-			'session_id' => null,
-			'next_cursor' => $nextCursor,
-			'mode' => 'LEGACY',
-			'algorithm_version' => null,
-			'profile_version' => $revision,
-			'cursor_expired' => false,
-			'coverage' => ['state' => 'LEGACY', 'known_eligible' => count($items), 'returned' => count($items), 'remote_refresh_queued' => false],
-		];
-	}
-
-	private static function legacyCursor(int $revision, int $generation, string $nid): string {
-		$encoded = rtrim(strtr(base64_encode($nid), '+/', '-_'), '=');
-		return 'legacy.' . $revision . '.' . $generation . '.' . $encoded;
-	}
-
-	private function decodeLegacyCursor(string $cursor, int $revision, int $generation): ?string {
-		if (preg_match('/^legacy\.(\d{1,12})\.(\d{1,12})\.([A-Za-z0-9_-]{2,40})$/', $cursor, $match) !== 1
-			|| (int)$match[1] !== $revision
-			|| (int)$match[2] !== $generation) {
-			return null;
-		}
-		$decoded = base64_decode(strtr($match[3], '-_', '+/') . str_repeat('=', (4 - strlen($match[3]) % 4) % 4), true);
-		return is_string($decoded) && preg_match('/^\d{1,20}$/', $decoded) === 1 ? $decoded : null;
-	}
-
-	/** @return array{items: list<Stream>, session_id: null, next_cursor: null, mode: string, algorithm_version: int, profile_version: int, cursor_expired: bool, coverage: array{state: string, known_eligible: int, returned: int, remote_refresh_queued: bool}} */
-	private function empty(int $revision, bool $expired, string $mode): array {
-		return [
-			'items' => [], 'session_id' => null, 'next_cursor' => null, 'mode' => $mode,
+			'items' => [], 'session_id' => null, 'next_cursor' => null, 'mode' => 'RANKED',
 			'algorithm_version' => RecommendationRanker::ALGORITHM_VERSION, 'profile_version' => $revision,
 			'cursor_expired' => $expired,
-			'coverage' => ['state' => $expired ? 'CURSOR_EXPIRED' : 'UNDERFILLED', 'known_eligible' => 0, 'returned' => 0, 'remote_refresh_queued' => false],
+			'coverage' => ['state' => $expired ? 'CURSOR_EXPIRED' : 'UNDERFILLED', 'known_eligible' => 0, 'returned' => 0, 'remote_refresh_queued' => false, 'counts_filling' => false],
 		];
 	}
 }

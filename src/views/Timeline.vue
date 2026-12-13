@@ -191,7 +191,7 @@ import NcButton from '@nextcloud/vue/components/NcButton'
 import { claimNoticeForPage } from '../services/infoCards.js'
 import eventBus, { NOTIFICATIONS_READ } from './../services/eventBus.js'
 import { rememberFilter, rememberedFilter } from './../services/notifications.js'
-import { hasInterestsFeed, isTracking } from './../services/interests.js'
+import { isTracking } from './../services/interests.js'
 import { fetchSavedFeeds, uriOf } from './../services/blueskyFeeds.js'
 import { contextFor } from './../services/interestTracker.js'
 import { setPageTitle } from './../services/pageTitle.js'
@@ -435,15 +435,14 @@ export default {
 		},
 
 		/**
-		 * Whether the reader has For you: the administrators have it on
-		 * and the reader has not opted out. Paused still has the feed.
+		 * Whether the reader has For you: the administrators have it on.
 		 *
 		 * @return {boolean}
 		 */
 		hasInterestsTab() {
 			const interests = this.settingsStore.getServerData.interests
 			return !this.settingsStore.getServerData.public
-				&& (interests?.recommendationsEnabled === true || hasInterestsFeed(interests))
+				&& interests?.enabled === true
 		},
 
 		/**

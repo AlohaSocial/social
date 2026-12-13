@@ -731,7 +731,7 @@ describe('Timeline', () => {
 
 		useSettingsStore().setServerData({
 			public: false,
-			interests: { enabled: false, learning: false, recommendationsEnabled: true },
+			interests: { enabled: true, learning: false },
 		})
 		const forYou = mountTimeline({ params: { type: 'interests' } })
 		expect(forYou.findComponent({ name: 'FeedHelp' }).props('scope')).toBe('interests')
@@ -1224,7 +1224,7 @@ describe('one column above the feed', () => {
 	})
 
 	it('puts no explanation cards above For you', async () => {
-		useSettingsStore().setServerData({ public: false, interests: { recommendationsEnabled: true } })
+		useSettingsStore().setServerData({ public: false, interests: { enabled: true } })
 		const wrapper = mountTimeline({ params: { type: 'interests' } })
 		timelineStore.recommendationCoverage = {
 			[timelineStore.getTimelineIdentity]: { state: 'UNDERFILLED', known_eligible: 3, returned: 3, remote_refresh_queued: true },

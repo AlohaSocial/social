@@ -28,7 +28,7 @@ const LEARNING = '/index.php/apps/social/api/v1/recommendations/learning'
  * @return {Promise<object>} the mounted section
  */
 async function mountSection(interests = { learning: true, paused: false, languages: [] }, activity = 'off') {
-	useSettingsStore().setServerData({ interests: { enabled: true, recommendationsEnabled: true } })
+	useSettingsStore().setServerData({ interests: { enabled: true } })
 	fetchInterests.mockResolvedValue({ settings: interests })
 	saveInterestSettings.mockImplementation(async (changes) => ({ settings: { ...interests, ...changes } }))
 	axios.get.mockResolvedValue({ data: { revision: 3, learning_mode: activity } })

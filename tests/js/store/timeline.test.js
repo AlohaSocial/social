@@ -1601,12 +1601,12 @@ describe('timeline store actions', () => {
 			['link', { url: 'https://paper.example/piece' }, `${API}/timelines/link`, { limit: 15, url: 'https://paper.example/piece' }],
 			// For you, whole or narrowed to one kind; the server narrows it,
 			// so none of the attachment questions go out with it
-			['interests', {}, `${API}/timelines/interests`, { limit: 15 }],
-			['interests', { media: 'videos' }, `${API}/timelines/interests`, { limit: 15, media: 'videos' }],
-			['interests', { media: 'podcasts' }, `${API}/timelines/interests`, { limit: 15 }],
-			['photos', { scope: 'interests' }, `${API}/timelines/interests`, { limit: 15, media: 'media' }],
-			['videos', { scope: 'interests' }, `${API}/timelines/interests`, { limit: 15, media: 'videos' }],
-			['shorts', { scope: 'interests' }, `${API}/timelines/interests`, { limit: 15, only_short: true }],
+			['interests', {}, `${API}/recommendations/timeline`, { limit: 15, cursor: '' }],
+			['interests', { media: 'videos' }, `${API}/recommendations/timeline`, { limit: 15, cursor: '', media: 'videos' }],
+			['interests', { media: 'podcasts' }, `${API}/recommendations/timeline`, { limit: 15, cursor: '' }],
+			['photos', { scope: 'interests' }, `${API}/recommendations/timeline`, { limit: 15, cursor: '', media: 'media' }],
+			['videos', { scope: 'interests' }, `${API}/recommendations/timeline`, { limit: 15, cursor: '', media: 'videos' }],
+			['shorts', { scope: 'interests' }, `${API}/recommendations/timeline`, { limit: 15, cursor: '', media: 'shorts' }],
 			['bluesky', { feed: 'at://did:plc:bob/app.bsky.feed.generator/cats' }, `${API}/timelines/bluesky`, { limit: 15, feed: 'at://did:plc:bob/app.bsky.feed.generator/cats' }],
 		])('requests the %s timeline from its endpoint and appends the result', async (type, params, url, query) => {
 			await store.changeTimelineType({ type, params })
@@ -1643,8 +1643,7 @@ describe('timeline store actions', () => {
 			expect(videos.media_type).toBeUndefined()
 		})
 
-		it('uses the v4 For You envelope and advances with its opaque cursor', async () => {
-			globalThis.setInitialState('social', 'serverData', { public: false, interests: { recommendationsEnabled: true } })
+		it('uses the For You envelope and advances with its opaque cursor', async () => {
 			await store.changeTimelineType({ type: 'interests', params: {} })
 			axios.get
 				.mockResolvedValueOnce({ data: {
@@ -1674,7 +1673,6 @@ describe('timeline store actions', () => {
 			expect(second).toEqual([expect.objectContaining({ id: '2' })])
 			expect(store.timeline).toEqual(['1', '2'])
 			expect(store.recommendationCoverage[store.getTimelineIdentity]).toMatchObject({ state: 'GOOD', returned: 1 })
-			document.getElementById('initial-state-social-serverData')?.remove()
 		})
 
 		/**

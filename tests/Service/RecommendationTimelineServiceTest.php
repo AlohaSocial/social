@@ -17,10 +17,13 @@ use OCA\Social\Db\StreamRequest;
 use OCA\Social\Model\ActivityPub\Actor\Person;
 use OCA\Social\Model\ActivityPub\Object\Follow;
 use OCA\Social\Model\ActivityPub\Object\Note;
+use OCA\Social\Service\Counts\CountService;
 use OCA\Social\Service\Discovery\PostDiscoveryService;
+use OCA\Social\Service\FilterService;
 use OCA\Social\Service\InterestFeedService;
 use OCA\Social\Service\InterestService;
 use OCA\Social\Service\LinkPreviewService;
+use OCA\Social\Service\PostDecorationService;
 use OCA\Social\Service\RecommendationBehavioralProfile;
 use OCA\Social\Service\RecommendationContentCluster;
 use OCA\Social\Service\RecommendationExplanationService;
@@ -52,7 +55,7 @@ class RecommendationTimelineServiceTest extends TestCase {
 	private RecommendationPreferenceService $preferences;
 	private StreamRequest $streams;
 	private InterestService $interests;
-	private InterestFeedService $legacyFeed;
+	private InterestFeedService $hashtagFeed;
 	private RecommendationSnapshotStore $snapshots;
 	private RecommendationFeedbackService $feedback;
 	private RemoteFetchQueue $queue;
@@ -62,6 +65,7 @@ class RecommendationTimelineServiceTest extends TestCase {
 	private FollowsRequest $follows;
 	private TrendService $trends;
 	private BlueskyFeeds $savedFeeds;
+	private FilterService $filters;
 	private array $learnedProfile = ['topics' => [], 'authors' => [], 'formats' => []];
 	private array $currentFeedback = ['hidden_nids' => [], 'similarities' => [], 'topics' => [], 'authors' => [], 'formats' => []];
 
@@ -85,7 +89,8 @@ class RecommendationTimelineServiceTest extends TestCase {
 		$this->preferences = $this->createMock(RecommendationPreferenceService::class);
 		$this->streams = $this->createMock(StreamRequest::class);
 		$this->interests = $this->createMock(InterestService::class);
-		$this->legacyFeed = $this->createMock(InterestFeedService::class);
+		$this->hashtagFeed = $this->createMock(InterestFeedService::class);
+		$this->filters = $this->createMock(FilterService::class);
 		$this->snapshots = $this->createMock(RecommendationSnapshotStore::class);
 		$this->feedback = $this->createMock(RecommendationFeedbackService::class);
 		$this->feedback->method('current')->willReturnCallback(fn (): array => $this->currentFeedback);
@@ -103,6 +108,11 @@ class RecommendationTimelineServiceTest extends TestCase {
 	}
 
 	private function service(): RecommendationTimelineService {
+		return new RecommendationTimelineService(...$this->dependencies());
+	}
+
+	/** @return list<mixed> what the service is built from, in constructor order */
+	private function dependencies(): array {
 		$features = new RecommendationFeatureExtractor($this->catalog);
 		$explanations = new RecommendationExplanationService($this->catalog);
 		$behavioralProfile = new RecommendationBehavioralProfile(new RecommendationSignalService(
@@ -116,12 +126,12 @@ class RecommendationTimelineServiceTest extends TestCase {
 			$this->createStub(LinkPreviewService::class),
 		), $this->catalog);
 
-		return new RecommendationTimelineService(
+		return [
 			$this->preferences,
 			new RecommendationTimelineAssembler($this->catalog, $features, $explanations, $behavioralProfile),
 			$this->streams,
 			$this->interests,
-			$this->legacyFeed,
+			$this->hashtagFeed,
 			new RecommendationRanker(),
 			new RecommendationReRanker(),
 			$this->snapshots,
@@ -133,8 +143,54 @@ class RecommendationTimelineServiceTest extends TestCase {
 			new RecommendationSavedFeedCandidates($this->savedFeeds, $this->streams, new RecommendationFeatureExtractor($this->catalog)),
 			$this->queue,
 			$this->createStub(LinkPreviewService::class),
+			$this->filters,
+			$this->createStub(PostDecorationService::class),
+			$this->createStub(CountService::class),
 			$this->clock,
+		];
+	}
+
+	/** @param array<string, mixed> $override @return array<string, mixed> */
+	private static function rankedPage(array $override): array {
+		return array_replace([
+			'items' => [], 'session_id' => 'snapshot', 'next_cursor' => null, 'mode' => 'RANKED',
+			'algorithm_version' => 1, 'profile_version' => 2, 'cursor_expired' => false,
+			'coverage' => ['state' => 'GOOD', 'known_eligible' => 2, 'returned' => 1, 'remote_refresh_queued' => false, 'counts_filling' => false],
+		], $override);
+	}
+
+	public function testAFilteredPageAppliesTheReadersFiltersAndReadsPastWhatTheyHide(): void {
+		$hidden = (new Note())->setNid('10');
+		$visible = (new Note())->setNid('20');
+		$service = $this->getMockBuilder(RecommendationTimelineService::class)
+			->setConstructorArgs($this->dependencies())
+			->onlyMethods(['page'])
+			->getMock();
+		$service->expects($this->exactly(2))->method('page')->willReturnOnConsecutiveCalls(
+			self::rankedPage(['items' => [$hidden], 'next_cursor' => 'cursor-2']),
+			self::rankedPage(['items' => [$visible], 'coverage' => ['state' => 'GOOD', 'known_eligible' => 2, 'returned' => 1, 'remote_refresh_queued' => false, 'counts_filling' => true]]),
 		);
+		$this->filters->expects($this->exactly(2))->method('apply')->willReturnOnConsecutiveCalls([], [$visible]);
+
+		$page = $service->filteredPage($this->viewer(), 1);
+
+		$this->assertSame([$visible], $page['items']);
+		$this->assertNull($page['next_cursor']);
+		$this->assertSame(1, $page['coverage']['returned']);
+		$this->assertTrue($page['coverage']['counts_filling'], 'a later page still refreshing counts is reported');
+	}
+
+	public function testAFilteredPageShorterThanItCouldBeIsUnderfilled(): void {
+		$service = $this->getMockBuilder(RecommendationTimelineService::class)
+			->setConstructorArgs($this->dependencies())
+			->onlyMethods(['page'])
+			->getMock();
+		$service->method('page')->willReturn(self::rankedPage(['items' => [(new Note())->setNid('10')]]));
+		$this->filters->method('apply')->willReturnArgument(0);
+
+		$page = $service->filteredPage($this->viewer(), 20);
+
+		$this->assertSame('UNDERFILLED', $page['coverage']['state']);
 	}
 
 	public function testAcceptedFollowSignalAffectsRankingIndependentlyOfAuthorAffinity(): void {
@@ -418,23 +474,11 @@ class RecommendationTimelineServiceTest extends TestCase {
 		$this->assertSame([], $page['items']);
 	}
 
-	public function testAdminLegacyFallbackBypassesRankedCandidates(): void {
-		$this->preferences->method('get')->willReturn($this->state([['topic_id' => 'tech.apple', 'mode' => 'INTERESTED']]));
-		$this->preferences->method('forceLegacyFeed')->willReturn(true);
-		$this->legacyFeed->expects($this->once())->method('page')->with($this->isInstanceOf(Person::class), 1, '0', 0, '')->willReturn([]);
-		$this->streams->expects($this->never())->method('recommendationCandidatesByTerms');
-
-		$page = $this->service()->page($this->viewer(), 1);
-
-		$this->assertSame('LEGACY', $page['mode']);
-		$this->assertSame([], $page['items']);
-	}
-
 	public function testSavedTopicHidesDoNotDisableTheAutomaticFeed(): void {
 		$effective = ['tech.apple' => 'HIDE', 'technology' => 'HIDE'];
 		$this->preferences->method('get')->willReturn($this->state([['topic_id' => 'technology', 'mode' => 'HIDE']], $effective));
 		$this->interests->method('isEnabled')->willReturn(false);
-		$this->legacyFeed->expects($this->never())->method('page');
+		$this->hashtagFeed->expects($this->never())->method('page');
 		$this->streams->expects($this->never())->method('recommendationCandidatesByTerms');
 
 		$page = $this->service()->page($this->viewer(), 20);
@@ -443,10 +487,10 @@ class RecommendationTimelineServiceTest extends TestCase {
 		$this->assertSame([], $page['items']);
 	}
 
-	public function testLegacyCursorIsBoundToPreferenceRevisionAndGeneration(): void {
+	public function testACursorOfTheRetiredHashtagFeedHasExpired(): void {
 		$this->preferences->method('get')->willReturn($this->state([], ['tech.apple' => null]));
 		$this->interests->method('isEnabled')->willReturn(true);
-		$this->legacyFeed->expects($this->never())->method('page');
+		$this->hashtagFeed->expects($this->never())->method('page');
 
 		$page = $this->service()->page($this->viewer(), 20, 'legacy.2.2.MTIz');
 

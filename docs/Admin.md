@@ -1026,26 +1026,34 @@ sent. A delegate cannot act on a Nextcloud administrator's account, and
 nobody — administrator or delegate — can silence, suspend, lift or purge their
 own.
 
-### For you recommendations switch
+### For you
 
-**Administration → Aloha Social → For you** includes an independent **Enable For you
-recommendations** switch. It is off by default. Enabling it makes the ranked
-timeline available; it does not automatically opt readers into behavioral
-learning. The feed can draw on learned signals, post content, freshness, follows
-and discovery, so it does not require readers to choose topics. Readers cannot
-currently add topics manually or request a topic-specific feed. That is a
-separate product capability and should not be implied by the ranking switch.
-Turn the switch off to disable the ranked timeline. See
-[For-You.md](For-You.md) for the data and consent model.
+**Administration → Aloha Social → For you** has one switch for the feed,
+**Show a For you feed**, on by default. For you ranks posts for each person
+from the people they follow, the hashtags they read, post content, freshness
+and what is popular here and on other servers; readers do not choose topics.
+The web app and the mobile apps read the same ranking
+(`/api/v1/recommendations/timeline`, and `/api/v1/timelines/interests` for
+Mastodon clients). Turning it off hides the feed and stops all learning,
+keeping what was learned. See [For-You.md](For-You.md) for the data and
+consent model.
 
-Hashtag-interest learning, the part of For You that learns from what a user
-opens, likes, boosts, replies to, saves and watches, is **opt-in** as well:
-each user turns on **Learn from my reading** in their own For you settings.
-The card's **Learn hashtag interests for users who have not chosen** switch
-(`interests_default`) is off by default; turning it on makes learning the
-default for every user who has not made a choice, which may need their consent
-where profiling from reading requires it. Learned interests are kept while
-learning is off.
+Learning is **opt-in** for each reader. **Learn from my reading**, in their
+own For you settings, lets the hashtags they read count; **Also learn from
+likes, saves and the videos I watch** is a second consent on top of it. The
+card's **Learn from reading for people who have not chosen** switch
+(`interests_default`) is off by default; turning it on makes the first of the
+two the default for every reader who has not chosen, which may need their
+consent where profiling from reading requires it. Learned interests are kept
+while learning is off.
+
+Two pauses under **If something goes wrong** are for an incident:
+**Pause fetching posts from other servers** (`rec_remote_discovery_paused`)
+leaves For you with the posts this server already has, and **Pause learning
+from likes, saves and watching** (`rec_learning_paused`) stops activity
+learning for everyone. The four numbers that tune the hashtag interests
+(`interests_half_life`, `interests_threshold`, `interests_cap`,
+`interests_window`) are set with `occ config:app:set social` only.
 
 ---
 
@@ -1493,10 +1501,8 @@ both validate the ranges given here, and every one can be set with `occ`.
 | `video_ladder` | `0` | Whether each stored MP4 is **also** written at a ladder of smaller sizes, as HLS, so a player can pick the one that fits the connection. A different question from `video_transcode`, which is about a video being playable at all elsewhere; this is about it being watchable on a phone on a train. Off by default, because it is several ffmpeg encodes per video on this server. Each rung is one file — `-hls_flags single_file` writes the rendition as a fragmented MP4 and the playlist addresses its segments as byte ranges — so a forty-minute video is three files rather than a thousand, which is also the shape PeerTube publishes. The original is kept and is what a player without HLS falls back to. Needs ffmpeg **and** ffprobe. One video every half-hour, or `occ social:media:ladder` to work through a backlog now. Built from `video/mp4` only: a `.mov` goes through the transcoder first. |
 | `video_ladder_heights` | `360,720,1080` | Which heights, comma-separated, 144–2160. Heights at or above a video's own are skipped rather than upscaled, and the video's own height is always a rung, so the best rung is never worse than the file beside it. A list with nothing usable in it is refused by the admin card rather than silently replaced with the default. Only consulted when `video_ladder` is on. |
 | `search_window_days` | `365` | How far back a content search scans while it cannot use its word index: before `Cron\SearchIndex` has indexed the posts stored before the upgrade (until `search_index_ready` is `1`), for a query that is only the beginning of a word, and for one made only of the English and German function words the index leaves out (`the`, `and`, `der`, `und` …). Such a search is a range rather than one indexed word, and unbounded it reads every post the instance has ever stored; a year covers what anybody is looking for. `0` searches everything, which an instance small enough can afford to say. A search for whole words reads the index and is not bounded by this. |
-| `rec_v4_enabled` | `0` | Whether the automatically ranked For You timeline and its separate activity-learning controls are available. Off by default; the administrator can change it in Social settings. Changing this switch invalidates pending learning events from open pages. |
-| `rec_remote_discovery_paused` | `0` | Stops recommendation-driven remote Fediverse and Bluesky discovery requests while preserving already cached candidates. |
-| `rec_learning_paused` | `0` | Stops instance-wide recommendation behavior learning, including signals from accounts that opted in. |
-| `rec_force_legacy_feed` | `0` | Temporarily serves the established hashtag-interest feed instead of the ranked For You feed. |
+| `rec_remote_discovery_paused` | `0` | Stops For you's remote Fediverse and Bluesky discovery requests; posts already here are still ranked. |
+| `rec_learning_paused` | `0` | Stops For you's activity learning for everyone, including accounts that opted in. |
 | `local_actor_cursor` | `''` | Bookkeeping, not a setting: where the cron's local-account refresh walk got to. It used to read every local account into memory on every pass; it pages now, and this is what makes the next pass carry on rather than start again. |
 | `profile_link_cursor` | `''` | Bookkeeping, not a setting: where the cron's walk over the local accounts whose profile fields carry a link got to, so the next pass checks the next ones. |
 | `video_quota` | `0` | How many megabytes of video **one account** may keep here; `0` is no quota, which is what every instance has in effect today. A different question from `max_video_size`, which is a ceiling on one file: that is about a single request, this about a year of them. Off by default because an instance that has been running without a quota and acquires one on upgrade would start refusing uploads from exactly the accounts that use it most. Checked once, where an upload is written, against the size recorded on each stored file — so a video uploaded before this app recorded sizes counts as nothing until the daily usage job has been past it, which fills the column in as it walks. The **ladders this server builds do not count against it**: they are made because an administrator asked for them, are several times the size of the upload, and would turn a quota somebody was told about into one several times smaller. They are counted in what an administrator is shown, because they are real disk. Who is holding what is under **Administration → Aloha Social → Storage**. |
@@ -1522,12 +1528,12 @@ both validate the ranges given here, and every one can be set with `occ`.
 | `section_photos` | `1` | Whether the Photos section is offered in the sidebar: the same posts read through one filter. Turning it off hides the section and stops it being offered; the posts are not touched, and turning it back on shows them again. Set from the Sections card. |
 | `section_videos` | `1` | The same for the Videos section. |
 | `group_lists` | `[]` | Which Nextcloud groups become lists for their members, as a JSON array of group ids; at most 100. Empty is no groups, which is the default: every group a person was in used to become a list, which tells everybody in a group who else is in it. A group that no longer exists is dropped when the setting is read, not written back. Set from the Sections card. |
-| `interests` | `1` | Legacy hashtag-interest timeline switch and fallback configuration. The ranked web For You feed is controlled separately by `rec_v4_enabled`; see [For-You.md](For-You.md). |
-| `interests_default` | `0` | Whether hashtag-interest learning is on for a user who never set **Learn from my reading** themselves. **Off by default, so learning is opt-in**: each user turns it on under Settings → Reading → For you. `1` makes it the default for everyone who has not chosen; a user's own choice always wins. Switching it off does not delete anything learned, and For You keeps using it; learning resumes when it is on again. An upgrade removes a stored `1` once (`Version1000Date20261108400000`), because the For You card used to save it with every other value. It does not grant consent to the separate ranked-feed activity learning. |
-| `interests_half_life` | `30` | Legacy hashtag score decay, in days. Used only by the compatibility interest system. |
-| `interests_threshold` | `3` | Legacy threshold for listing learned hashtag interests. |
-| `interests_cap` | `30` | Legacy limit for the number of listed hashtag interests. |
-| `interests_window` | `7` | Legacy compatibility timeline lookback window, in days. |
+| `interests` | `1` | Whether For you is offered. Off hides the feed and stops all learning, keeping what was learned. Changing it invalidates pending learning events from open pages. An upgrade that finds the retired `rec_v4_enabled` on turns this on, then removes that key and `rec_force_legacy_feed` (`Version1000Date20261213000001`). See [For-You.md](For-You.md). |
+| `interests_default` | `0` | Whether hashtag-interest learning is on for a user who never set **Learn from my reading** themselves. **Off by default, so learning is opt-in**: each user turns it on under Settings → Reading → For you. `1` makes it the default for everyone who has not chosen; a user's own choice always wins. Switching it off does not delete anything learned, and For You keeps using it; learning resumes when it is on again. An upgrade removes a stored `1` once (`Version1000Date20261108400000`), because the For You card used to save it with every other value. It does not grant consent to the separate activity learning. |
+| `interests_half_life` | `30` | How fast a learned hashtag's score fades, in days (1–365). `occ` only. |
+| `interests_threshold` | `3` | The score a learned hashtag needs to count as an interest (0.5–20). `occ` only. |
+| `interests_cap` | `30` | The most hashtag interests one reader has (5–100). `occ` only. |
+| `interests_window` | `7` | How many days back the hashtag ranking that feeds For you looks for posts (1–30). `occ` only. |
 | `cache_actor_days` | `180` | Days to keep a cached remote account nobody here refers to any more — not followed, not following, no post stored, no relation pending — before `Cron\Cache` evicts it with its avatar. `0` disables the sweep. |
 | `media_cache_days` | `30` | Days to keep a cached copy of another server's media — an attachment, or a remote account's avatar or header — before `Cron\MediaSweep` deletes it; it is fetched again when somebody next looks at it. `0` disables the age limit. Set from the Storage card. See [The media cache fills the disk](#the-media-cache-fills-the-disk). |
 | `media_cache_mb` | `5120` | Megabytes the cached copies of other servers' media may take up in all; `Cron\MediaSweep` deletes the oldest until they fit. `0` disables the size limit. Set from the Storage card. |

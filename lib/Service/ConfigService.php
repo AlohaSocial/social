@@ -168,14 +168,10 @@ class ConfigService {
 	 */
 	public const SOCIAL_PUBLISH_BLOCKS = 'publish_blocks';
 
-	/** Independent, instance-wide kill switch for ranked For You recommendations. */
-	public const REC_V4_ENABLED = 'rec_v4_enabled';
 	/** Pause only the For You background requests to remote discovery providers. */
 	public const REC_REMOTE_DISCOVERY_PAUSED = 'rec_remote_discovery_paused';
 	/** Stop For You behavioural learning regardless of individual consent. */
 	public const REC_LEARNING_PAUSED = 'rec_learning_paused';
-	/** Serve the established hashtag-interest feed in place of the ranked web feed. */
-	public const REC_FORCE_LEGACY_FEED = 'rec_force_legacy_feed';
 
 	/**
 	 * How far the closed-poll sweep has got, as a timestamp.
@@ -396,13 +392,14 @@ class ConfigService {
 	public const SETUP_ADMINS_NOTIFIED = 'setup_admins_notified';
 
 	/**
-	 * For you: the feed built from the hashtags a reader lingers on.
+	 * For you, and the hashtag interests that are one of its signals.
 	 *
 	 * `interests` switches the whole feature; off learns nothing and hides the
 	 * feed, keeping what was learned. `interests_default` is what a reader who
-	 * never chose gets (off). The other four are the score half-life in days,
-	 * the score a tag needs to be listed, how many are listed, and how many
-	 * days back the feed looks.
+	 * never chose gets (off). The other four tune the hashtag interests: the
+	 * score half-life in days, the score a tag needs to be listed, how many are
+	 * listed, and how many days back their candidates are looked for. Only
+	 * `occ config:app:set` changes those four.
 	 */
 	public const SOCIAL_INTERESTS = 'interests';
 	public const SOCIAL_INTERESTS_DEFAULT = 'interests_default';

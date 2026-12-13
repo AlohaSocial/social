@@ -4,7 +4,7 @@
 -->
 # Technical debt and current maintenance status
 
-**Reviewed against:** Aloha Social **0.26.301** (`appinfo/info.xml`) on **2026-12-13**; source
+**Reviewed against:** Aloha Social **0.26.302** (`appinfo/info.xml`) on **2026-12-13**; source
 branch `main` at `0b2c7cc6`. Counts below were measured from
 that checkout. They describe code size and maintenance boundaries; they are not
 a quality score, a claim that every test is green, or a production audit.
@@ -109,9 +109,11 @@ Pixelfed installations can still exhibit the rendering defect.
 
 Aloha Social exposes its own Nextcloud API, a broad but partial Mastodon client
 API, ActivityPub federation and an optional native AT Protocol PDS/XRPC surface.
-The legacy hashtag-interest API remains alongside the ranked For You API for
-compatibility, and an administrator can still force that legacy feed. This
-creates duplicated behavior and documentation. Keep the surfaces clearly
+For You has two client APIs over one ranking: the envelope of
+`/api/v1/recommendations/` for the web app and `/api/v1/timelines/interests`
+for Mastodon clients, beside the hashtag-interest routes that hold one of its
+signals. This duplicates documentation, and the mobile apps still call
+hashtag-interest routes the server no longer has (add, pin, move, delete). Keep the surfaces clearly
 labelled; any retirement needs usage evidence, a migration path and an API
 compatibility decision. See [API.md](API.md),
 [Integrations.md](Integrations.md) and [For-You.md](For-You.md).
@@ -147,7 +149,7 @@ A nightly benchmark now seeds 100,000 posts and times timeline/search queries
 on MySQL and PostgreSQL. The most recent successful run available during this
 review is dated 2026-10-27 and is documented in
 [Performance.md](Performance.md). It uses app version 0.26.278, before
-this checkout's 0.26.301. The benchmark does not measure remote delivery,
+this checkout's 0.26.302. The benchmark does not measure remote delivery,
 AppView indexing, background queue delay, real user profiles, populated direct
 messages or browser rendering. Treat the figures as a repeatable query baseline,
 not a production service-level objective.

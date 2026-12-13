@@ -341,19 +341,14 @@ describe('Settings', () => {
 		expect(on.find('#interests .for-you-settings-stub').exists()).toBe(true)
 	})
 
-	it('does not add a second settings section when both modes are enabled', async () => {
+	it('has one For You section, there only while For you is on', async () => {
+		useSettingsStore().setServerData({ interests: { enabled: false } })
 		const off = await mountSettings({ hash: '#interests' })
 		expect(off.find('#interests').exists()).toBe(false)
 
-		useSettingsStore().setServerData({ interests: { enabled: true, recommendationsEnabled: true } })
+		useSettingsStore().setServerData({ interests: { enabled: true } })
 		const on = await mountSettings({ hash: '#interests' })
 		expect(on.findAll('#interests').length).toBe(1)
-		expect(on.find('#interests .for-you-settings-stub').exists()).toBe(true)
-	})
-
-	it('offers the same single For You section when only ranked topics are enabled', async () => {
-		useSettingsStore().setServerData({ interests: { enabled: false, recommendationsEnabled: true } })
-		const on = await mountSettings({ hash: '#interests' })
 		expect(on.find('#interests .for-you-settings-stub').exists()).toBe(true)
 	})
 

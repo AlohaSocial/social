@@ -13,7 +13,6 @@ use OCA\Social\Controller\RecommendationsController;
 use OCA\Social\Model\ActivityPub\Actor\Person;
 use OCA\Social\Service\AccountService;
 use OCA\Social\Service\ClientService;
-use OCA\Social\Service\FilterService;
 use OCA\Social\Service\IRecommendationSignalEvents;
 use OCA\Social\Service\RecommendationFeedbackService;
 use OCA\Social\Service\RecommendationPreferenceService;
@@ -33,7 +32,6 @@ class RecommendationsControllerTest extends TestCase {
 	private RecommendationFeedbackService $feedbackService;
 	private IRecommendationSignalEvents $signalService;
 	private RecommendationTimelineService $timelineService;
-	private FilterService $filterService;
 	private bool $enabled = true;
 
 	private function controller(): RecommendationsController {
@@ -59,7 +57,6 @@ class RecommendationsControllerTest extends TestCase {
 			$this->feedbackService,
 			$this->signalService,
 			$this->timelineService,
-			$this->filterService,
 		);
 	}
 
@@ -69,8 +66,6 @@ class RecommendationsControllerTest extends TestCase {
 		$this->feedbackService = $this->createMock(RecommendationFeedbackService::class);
 		$this->signalService = $this->createMock(IRecommendationSignalEvents::class);
 		$this->timelineService = $this->createMock(RecommendationTimelineService::class);
-		$this->filterService = $this->createMock(FilterService::class);
-		$this->filterService->method('apply')->willReturnArgument(0);
 	}
 
 	protected function tearDown(): void {
@@ -142,9 +137,9 @@ class RecommendationsControllerTest extends TestCase {
 		$result = [
 			'items' => [], 'session_id' => null, 'next_cursor' => null, 'mode' => 'RANKED',
 			'algorithm_version' => 1, 'profile_version' => 2, 'cursor_expired' => false,
-			'coverage' => ['state' => 'UNDERFILLED', 'known_eligible' => 0, 'returned' => 0, 'remote_refresh_queued' => false],
+			'coverage' => ['state' => 'UNDERFILLED', 'known_eligible' => 0, 'returned' => 0, 'remote_refresh_queued' => false, 'counts_filling' => false],
 		];
-		$this->timelineService->expects($this->once())->method('page')->with(
+		$this->timelineService->expects($this->once())->method('filteredPage')->with(
 			$this->callback(static fn (Person $viewer): bool => $viewer->getUserId() === 'alice'), 12, 'opaque-cursor', 'photos'
 		)->willReturn($result);
 
@@ -152,28 +147,6 @@ class RecommendationsControllerTest extends TestCase {
 
 		$this->assertSame(Http::STATUS_OK, $response->getStatus());
 		$this->assertSame($result, $response->getData());
-	}
-
-	public function testRankedTimelineAppliesPublicHideFiltersAndScansPastFilteredStatuses(): void {
-		$hidden = (new \OCA\Social\Model\ActivityPub\Object\Note())->setNid('10');
-		$visible = (new \OCA\Social\Model\ActivityPub\Object\Note())->setNid('20');
-		$firstPage = [
-			'items' => [$hidden], 'session_id' => 'snapshot', 'next_cursor' => 'cursor-2', 'mode' => 'RANKED',
-			'algorithm_version' => 1, 'profile_version' => 2, 'cursor_expired' => false,
-			'coverage' => ['state' => 'GOOD', 'known_eligible' => 2, 'returned' => 1, 'remote_refresh_queued' => false],
-		];
-		$secondPage = $firstPage;
-		$secondPage['items'] = [$visible];
-		$secondPage['next_cursor'] = null;
-		$this->timelineService->expects($this->exactly(2))->method('page')->willReturnOnConsecutiveCalls($firstPage, $secondPage);
-		$this->filterService = $this->createMock(FilterService::class);
-		$this->filterService->expects($this->exactly(2))->method('apply')->willReturnOnConsecutiveCalls([], [$visible]);
-
-		$response = $this->controller()->timeline(1);
-
-		$this->assertSame(Http::STATUS_OK, $response->getStatus());
-		$this->assertSame([$visible], $response->getData()['items']);
-		$this->assertSame(1, $response->getData()['coverage']['returned']);
 	}
 
 	public function testFeedbackUsesTheAuthenticatedOwnerAndTheNamedPost(): void {

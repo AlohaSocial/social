@@ -583,8 +583,12 @@ export default {
 			// the thread's two lists are given whatever type the route
 			// carries, which on a post's page is none
 			const context = contextFor(this.$route?.name === 'single-post' ? 'single-post' : this.type)
-			const tracksV4 = this.serverData.interests?.recommendationsEnabled === true
-			return isTracking(this.serverData.interests) || tracksV4 ? context : null
+			return this.serverData.interests?.enabled === true ? context : null
+		},
+
+		/** @return {boolean} whether the reader's hashtag interests learn from this list */
+		learnsHashtags() {
+			return isTracking(this.serverData.interests)
 		},
 
 		/** What the live region announces: new posts, loading, or the end of the list. */
@@ -967,8 +971,12 @@ export default {
 			}
 		},
 
-		// turning learning off, or on, from the notice above the list
 		interestContext() {
+			this.startTracking()
+		},
+
+		// turning learning off, or on, from the notice above the list
+		learnsHashtags() {
 			this.startTracking()
 		},
 
@@ -1240,31 +1248,28 @@ export default {
 
 			this.tracker = createInterestTracker({
 				context,
-				legacyLearning: isTracking(this.serverData.interests),
-				allowUntagged: this.serverData.interests?.recommendationsEnabled === true
-					&& UNTAGGED_RECOMMENDATION_CONTEXTS.includes(context),
+				legacyLearning: this.learnsHashtags,
+				allowUntagged: UNTAGGED_RECOMMENDATION_CONTEXTS.includes(context),
 				isOwn: (status) => {
 					const me = this.accountStore.currentAccount?.acct
 					return me !== undefined && status.account?.acct === me
 				},
 			})
-			if (this.serverData.interests?.recommendationsEnabled === true) {
-				const tracker = this.tracker
-				fetchRecommendationPreferences().then((preferences) => {
-					if (this.tracker !== tracker) {
-						return
+			const tracker = this.tracker
+			fetchRecommendationPreferences().then((preferences) => {
+				if (this.tracker !== tracker) {
+					return
+				}
+				if (isRecommendationLearningActive(preferences)
+					&& Number.isInteger(preferences.generation)) {
+					tracker.setLearningGeneration(preferences.generation)
+				} else {
+					tracker.setLearningGeneration(null)
+					if (!this.learnsHashtags) {
+						this.stopTracking()
 					}
-					if (isRecommendationLearningActive(preferences)
-						&& Number.isInteger(preferences.generation)) {
-						tracker.setLearningGeneration(preferences.generation)
-					} else {
-						tracker.setLearningGeneration(null)
-						if (!isTracking(this.serverData.interests)) {
-							this.stopTracking()
-						}
-					}
-				}).catch((error) => logger.debug('Could not read For You learning settings', { error }))
-			}
+				}
+			}).catch((error) => logger.debug('Could not read For You learning settings', { error }))
 			// delegated, in the capture phase: `play` does not bubble and a
 			// picture's click handler may stop the event
 			this.$el.addEventListener('click', this.onTrackedClick, true)

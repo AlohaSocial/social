@@ -9,6 +9,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import TimelineList from '../../../src/components/TimelineList.vue'
 import EmptyContent from '../../../src/components/EmptyContent.vue'
 import { createInterestTracker } from '../../../src/services/interestTracker.js'
+import { fetchRecommendationPreferences } from '../../../src/services/interests.js'
 import { useAccountStore } from '../../../src/store/account.js'
 import { useSettingsStore } from '../../../src/store/settings.js'
 import { useTimelineStore } from '../../../src/store/timeline.js'
@@ -242,15 +243,24 @@ describe('TimelineList and For you', () => {
 			expect(pairs.map(([element, status]) => [element.dataset.statusId, status.id])).toEqual([['1', '1']])
 		})
 
-		it.each([
-			['the feature is off', { ...ON, enabled: false }],
-			['the reader opted out', { ...ON, learning: false }],
-			['learning is paused', { ...ON, paused: true }],
-		])('counts nothing when %s', async (_, interests) => {
-			({ wrapper } = mountList({ type: 'home', interests }))
+		it('counts nothing when the feature is off', async () => {
+			({ wrapper } = mountList({ type: 'home', interests: { ...ON, enabled: false } }))
 			await flushPromises()
 
 			expect(createInterestTracker).not.toHaveBeenCalled()
+		})
+
+		it.each([
+			['the reader opted out', { ...ON, learning: false }],
+			['learning is paused', { ...ON, paused: true }],
+		])('finishes the tracker when %s and activity learning is off too', async (_, interests) => {
+			fetchRecommendationPreferences.mockResolvedValueOnce({ learning_mode: 'off', generation: 7 })
+			;({ wrapper } = mountList({ type: 'home', interests }))
+			await flushPromises()
+
+			expect(createInterestTracker).toHaveBeenCalledWith(expect.objectContaining({ legacyLearning: false }))
+			expect(fake.setLearningGeneration).toHaveBeenCalledWith(null)
+			expect(fake.destroy).toHaveBeenCalledOnce()
 		})
 
 		it('counts nothing on a timeline that teaches nothing', async () => {
@@ -263,7 +273,7 @@ describe('TimelineList and For you', () => {
 		it('keeps recommendation learning separate from the legacy interest pause', async () => {
 			({ wrapper } = mountList({
 				type: 'interests',
-				interests: { ...ON, paused: true, recommendationsEnabled: true },
+				interests: { ...ON, paused: true },
 			}))
 			await flushPromises()
 
@@ -275,7 +285,7 @@ describe('TimelineList and For you', () => {
 		it('loads consented recommendation signals from My Feed without legacy hashtag consent', async () => {
 			({ wrapper } = mountList({
 				type: 'home',
-				interests: { ...ON, learning: false, recommendationsEnabled: true },
+				interests: { ...ON, learning: false },
 			}))
 			await flushPromises()
 
@@ -351,21 +361,23 @@ describe('TimelineList and For you', () => {
 			expect(fake.recordVideoWatchRatio).toHaveBeenCalledWith(expect.objectContaining({ id: '1' }), 0.5)
 		})
 
-		it('finishes the tracker when learning is turned off, and when the list goes', async () => {
+		it('starts the tracker over when hashtag learning is turned off or on, and finishes it when the list goes', async () => {
 			({ wrapper } = mountList({ type: 'home' }))
 			await flushPromises()
 
 			useSettingsStore().setServerDataEntry({ key: 'interests', value: { ...ON, learning: false } })
 			await flushPromises()
 			expect(fake.destroy).toHaveBeenCalledTimes(1)
+			expect(createInterestTracker).toHaveBeenLastCalledWith(expect.objectContaining({ legacyLearning: false }))
 
 			useSettingsStore().setServerDataEntry({ key: 'interests', value: ON })
 			await flushPromises()
-			expect(createInterestTracker).toHaveBeenCalledTimes(2)
+			expect(createInterestTracker).toHaveBeenCalledTimes(3)
+			expect(createInterestTracker).toHaveBeenLastCalledWith(expect.objectContaining({ legacyLearning: true }))
 
 			wrapper.unmount()
 			wrapper = null
-			expect(fake.destroy).toHaveBeenCalledTimes(2)
+			expect(fake.destroy).toHaveBeenCalledTimes(3)
 		})
 
 		it('starts over on another timeline', async () => {

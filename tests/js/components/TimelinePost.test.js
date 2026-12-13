@@ -1091,7 +1091,7 @@ describe('TimelinePost', () => {
 				type: 'photos',
 				params: { scope: 'interests' },
 				item: makeItem({ nid: '123', account: bob }),
-				serverData: { public: false, cloudAddress: 'https://cloud.example.org', interests: { recommendationsEnabled: true } },
+				serverData: { public: false, cloudAddress: 'https://cloud.example.org', interests: { enabled: true } },
 			})
 
 			expect(wrapper.vm.canUseRecommendationFeedback).toBe(true)
@@ -1102,7 +1102,7 @@ describe('TimelinePost', () => {
 				type: 'photos',
 				params: { scope: 'interests' },
 				item: makeItem({ nid: '123' }),
-				serverData: { public: false, cloudAddress: 'https://cloud.example.org', interests: { recommendationsEnabled: true } },
+				serverData: { public: false, cloudAddress: 'https://cloud.example.org', interests: { enabled: true } },
 			})
 
 			expect(wrapper.vm.canUseRecommendationFeedback).toBe(false)
