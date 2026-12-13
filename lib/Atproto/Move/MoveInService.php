@@ -765,18 +765,18 @@ class MoveInService {
 
 	/**
 	 * The old PDS's own rotation keys, as it recommends them for an account
-	 * it holds; none when it does not say, and then every key the DID lists
-	 * is kept.
+	 * it holds; null when it does not say, and then every key the DID lists
+	 * ranks below this server's.
 	 *
-	 * @return list<string>
+	 * @return list<string>|null
 	 */
-	private function oldServerKeys(Move $move): array {
+	private function oldServerKeys(Move $move): ?array {
 		try {
 			return RotationKeys::didKeys($this->authed($move, 'com.atproto.identity.getRecommendedDidCredentials')['rotationKeys'] ?? null);
 		} catch (AtprotoException $e) {
-			$this->logger->info('The old PDS did not name its rotation keys; every key the DID lists is kept', ['did' => $move->did, 'exception' => $e]);
+			$this->logger->info('The old PDS did not name its rotation keys; every key the DID lists ranks below this server\'s', ['did' => $move->did, 'exception' => $e]);
 
-			return [];
+			return null;
 		}
 	}
 
