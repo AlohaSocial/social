@@ -628,9 +628,7 @@ class ActivityService {
 	 * @throws SocialAppConfigException
 	 */
 	public function manageRequest(RequestQueue $queue, bool $live = false): bool {
-		$host = $queue->getInstance()
-			->getAddress();
-		$openUntil = $this->breaker()->openUntil($host);
+		$openUntil = $this->breaker()->openUntil($queue->getInstance()->getAuthority());
 		if ($openUntil > 0) {
 			// held back until the breaker closes; postponed, as a skipped row
 			// would keep sorting ahead of every other and fill the drain's window
@@ -728,7 +726,7 @@ class ActivityService {
 		$sending = [];
 		foreach ($wave as $i => $queue) {
 			try {
-				$openUntil = $this->breaker()->openUntil($queue->getInstance()->getAddress());
+				$openUntil = $this->breaker()->openUntil($queue->getInstance()->getAuthority());
 				if ($openUntil > 0) {
 					$this->requestQueueService->postponeRequest($queue, $openUntil);
 					continue;
@@ -784,7 +782,7 @@ class ActivityService {
 	 * @throws \Throwable a failure this does not know how to end, for the caller
 	 */
 	private function settle(RequestQueue $queue, ?\Throwable $failure, bool $live): void {
-		$host = $queue->getInstance()->getAddress();
+		$host = $queue->getInstance()->getAuthority();
 		$url = $queue->getInstance()->getUri();
 
 		if ($failure === null || $failure instanceof RequestResultNotJsonException) {
@@ -1045,7 +1043,7 @@ class ActivityService {
 				InstancePath::TYPE_GLOBAL,
 				InstancePath::PRIORITY_LOW
 			);
-			if ($this->breaker()->openUntil($instancePath->getAddress()) > 0) {
+			if ($this->breaker()->openUntil($instancePath->getAuthority()) > 0) {
 				continue;
 			}
 

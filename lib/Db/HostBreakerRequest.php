@@ -12,7 +12,7 @@ namespace OCA\Social\Db;
 use OCP\DB\QueryBuilder\IQueryBuilder;
 
 /**
- * The delivery circuit breaker's state, one row per failing host, in the
+ * The host circuit breakers' state, one row per failing server, in the
  * database as a memcache may not exist. See `HostBreaker::openUntil()`.
  */
 class HostBreakerRequest extends CoreRequestBuilder {

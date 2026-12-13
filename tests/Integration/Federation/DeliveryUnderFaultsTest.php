@@ -73,7 +73,7 @@ class DeliveryUnderFaultsTest extends TestCase {
 
 	/** what keeps this test's peers apart from every other test's */
 	private string $name = '';
-	/** @var array<string, true> the hosts this test addressed, for the breaker's cleanup */
+	/** @var array<string, true> the peers this test addressed, as the breaker keys them, for its cleanup */
 	private array $hosts = [];
 	private ConfigService $config;
 	private Queue $job;
@@ -373,10 +373,11 @@ class DeliveryUnderFaultsTest extends TestCase {
 
 	/** Queues one delivery of an activity of its own to a peer. */
 	private function queue(string $behaviour, string $name, string $key): void {
-		$this->hosts[self::$server->host($behaviour, $name)] = true;
+		$inbox = self::$server->inbox($behaviour, $name);
+		$this->hosts[self::$server->authority($behaviour, $name)] = true;
 		$request = new RequestQueue(
 			(string)json_encode(['type' => 'Create', 'id' => $this->activityId($key)], JSON_UNESCAPED_SLASHES),
-			new InstancePath(self::$server->inbox($behaviour, $name), InstancePath::TYPE_INBOX, InstancePath::PRIORITY_MEDIUM),
+			new InstancePath($inbox, InstancePath::TYPE_INBOX, InstancePath::PRIORITY_MEDIUM),
 			self::AUTHOR
 		);
 		$request->setToken('faults-' . $this->name . '-' . $key);
@@ -423,7 +424,7 @@ class DeliveryUnderFaultsTest extends TestCase {
 	 * @return array{strikes: int, open_until: int, last_failure: int}|null
 	 */
 	private function breaker(string $behaviour): ?array {
-		return Server::get(HostBreakerRequest::class)->failingSince(0)[$this->host($behaviour)] ?? null;
+		return Server::get(HostBreakerRequest::class)->failingSince(0)[self::$server->authority($behaviour, $this->name)] ?? null;
 	}
 
 	/** Moves this test's rows `$seconds` into the past, as far as the schedule can tell. */
@@ -456,7 +457,7 @@ class DeliveryUnderFaultsTest extends TestCase {
 		}
 
 		Server::get(HostBreakerRequest::class)->open(
-			$this->host($behaviour), $state['strikes'], $state['open_until'] - $seconds, $state['last_failure'] - $seconds
+			self::$server->authority($behaviour, $this->name), $state['strikes'], $state['open_until'] - $seconds, $state['last_failure'] - $seconds
 		);
 	}
 

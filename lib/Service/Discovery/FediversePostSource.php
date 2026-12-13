@@ -15,7 +15,7 @@ use OCA\Social\Model\ActivityPub\Actor\Person;
 use OCA\Social\Model\Client\DirectorySource;
 use OCA\Social\Service\CurlService;
 use OCA\Social\Service\FediverseDirectoryService;
-use OCA\Social\Service\HostBreaker;
+use OCA\Social\Service\FetchHostBreaker;
 use OCA\Social\Service\StreamQueueService;
 use Psr\Log\LoggerInterface;
 use Throwable;
@@ -40,7 +40,7 @@ class FediversePostSource implements PostSource {
 		private StreamRequest $streams,
 		private StreamQueueService $queue,
 		private LoggerInterface $logger,
-		private HostBreaker $hostBreaker,
+		private FetchHostBreaker $hostBreaker,
 		private RemotePostDiscoveryBudget $budget,
 	) {
 	}

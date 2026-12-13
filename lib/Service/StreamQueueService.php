@@ -59,10 +59,10 @@ class StreamQueueService {
 	public const STALE_RUNNING_SECONDS = 3600;
 
 	/**
-	 * The breaker deliveries keep on dead hosts, consulted before a fetch so an
-	 * unreachable server does not cost a timeout per item on every pass.
+	 * The breaker on servers fetches found unreachable, consulted before a
+	 * fetch so such a server does not cost a timeout per item on every pass.
 	 */
-	private HostBreaker $breaker;
+	private FetchHostBreaker $breaker;
 
 	public function __construct(
 		private StreamRequest $streamRequest,
@@ -76,7 +76,7 @@ class StreamQueueService {
 		HostBreakerRequest $hostBreakerRequest,
 		private ?RemoteMediaPrefetcher $mediaPrefetcher = null,
 	) {
-		$this->breaker = new HostBreaker($hostBreakerRequest);
+		$this->breaker = new FetchHostBreaker($hostBreakerRequest);
 	}
 
 	/**
@@ -136,7 +136,7 @@ class StreamQueueService {
 	 * @throws Throwable the server could not be reached, is held back, or did not answer with a post
 	 */
 	public function fetchNow(string $url, ?int $timeout = null): void {
-		$openUntil = $this->breaker->openUntil(self::hostOf($url));
+		$openUntil = $this->breaker->openUntil(ConfigService::authorityOf($url));
 		if ($openUntil > 0) {
 			throw new RequestNetworkException('held back until ' . $openUntil . ': ' . $url);
 		}
@@ -202,7 +202,7 @@ class StreamQueueService {
 	 */
 	public function manageStreamQueue(StreamQueue $queue) {
 		if ($queue->getType() === StreamQueue::TYPE_FETCH) {
-			$openUntil = $this->breaker->openUntil(self::hostOf($queue->getStreamId()));
+			$openUntil = $this->breaker->openUntil(ConfigService::authorityOf($queue->getStreamId()));
 			if ($openUntil > 0) {
 				// held back until the breaker closes, without spending a try
 				$this->postponeCache($queue, $openUntil);
@@ -348,7 +348,7 @@ class StreamQueueService {
 		$data = $timeout === null
 			? $this->curlService->retrieveObject($url)
 			: $this->curlService->retrieveObject($url, true, $timeout);
-		$this->breaker->close(self::hostOf($url));
+		$this->breaker->close(ConfigService::authorityOf($url));
 		CurlService::servedAsActivityPub($data, $url);
 		$object = AP::instance()->getItemFromData($data);
 		if ($object->getId() !== $url) {
@@ -505,7 +505,7 @@ class StreamQueueService {
 		try {
 			$note = $this->streamRequest->getStreamById($item->getUrl());
 		} catch (StreamNotFoundException $e) {
-			$host = self::hostOf($item->getUrl());
+			$host = ConfigService::authorityOf($item->getUrl());
 			if ($this->breaker->openUntil($host) > 0) {
 				return false;
 			}
@@ -551,17 +551,15 @@ class StreamQueueService {
 	}
 
 	/**
-	 * Puts the server of a fetch that failed behind the breaker — unless it
-	 * answered: a reply that is not JSON is a server that is up.
+	 * Puts the server of a fetch that could not reach it behind the breaker.
+	 * A server that answered is up, whatever it answered: a reply that is not
+	 * JSON, or a redirect that is not followed, is an answer about that one
+	 * address, which another server may have named.
 	 */
 	private function holdHost(string $url, Throwable $e): void {
-		if ($e instanceof RequestNetworkException || $e instanceof RequestServerException) {
-			$this->breaker->open(self::hostOf($url));
+		if ($e instanceof RequestNetworkException) {
+			$this->breaker->open(ConfigService::authorityOf($url));
 		}
-	}
-
-	private static function hostOf(string $url): string {
-		return (string)parse_url($url, PHP_URL_HOST);
 	}
 
 	/**

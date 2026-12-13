@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace OCA\Social\Model;
 
 use JsonSerializable;
+use OCA\Social\Service\ConfigService;
 use OCA\Social\Tools\Traits\TArrayTools;
 
 class InstancePath implements JsonSerializable {
@@ -104,6 +105,14 @@ class InstancePath implements JsonSerializable {
 		$info = parse_url($this->getUri());
 
 		return $this->get('host', $info, '');
+	}
+
+	/**
+	 * The host, with the port when it is not the scheme's default: the server
+	 * the delivery breaker (`HostBreaker`) holds back.
+	 */
+	public function getAuthority(): string {
+		return ConfigService::authorityOf($this->getUri());
 	}
 
 	/**

@@ -36,6 +36,7 @@ use OCA\Social\Service\SignatureService;
 use OCA\Social\Service\StreamQueueService;
 use OCA\Social\Tools\Exceptions\RequestContentException;
 use OCA\Social\Tools\Exceptions\RequestNetworkException;
+use OCA\Social\Tools\Exceptions\RequestServerException;
 use OCA\Social\Tools\Model\Cache;
 use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
 use PHPUnit\Framework\MockObject\MockObject;
@@ -703,7 +704,7 @@ class StreamQueueServiceTest extends TestCase {
 
 	public function testAFetchFromAHostBehindTheBreakerIsHeldBackWithoutSpendingATry(): void {
 		$until = time() + 600;
-		$this->breakerRows['remote.example'] = ['strikes' => 3, 'open_until' => $until, 'last_failure' => time() - 10];
+		$this->breakerRows['fetch:remote.example'] = ['strikes' => 3, 'open_until' => $until, 'last_failure' => time() - 10];
 		$queue = $this->fetchQueue();
 		$this->curlService->expects($this->never())->method('retrieveObject');
 		$this->streamQueueRequest->expects($this->never())->method('setAsRunning');
@@ -717,7 +718,7 @@ class StreamQueueServiceTest extends TestCase {
 	/** A fetch asked for now is held to the same breaker as a queued one. */
 	public function testAFetchNowIsHeldBackByTheBreakerAndTripsIt(): void {
 		$this->curlService->expects($this->once())->method('retrieveObject')->willThrowException(new RequestNetworkException('timeout'));
-		$this->hostBreakerRequest->expects($this->once())->method('open')->with('remote.example');
+		$this->hostBreakerRequest->expects($this->once())->method('open')->with('fetch:remote.example');
 
 		try {
 			$this->service->fetchNow('https://remote.example/notes/1');
@@ -728,11 +729,36 @@ class StreamQueueServiceTest extends TestCase {
 		$this->service->fetchNow('https://remote.example/notes/2');
 	}
 
+	/**
+	 * A server another one named is held back on the port that did not
+	 * answer, and only for fetches.
+	 */
+	public function testAnUnreachablePortOpensTheFetchBreakerOfThatPortOnly(): void {
+		$this->curlService->method('retrieveObject')->willThrowException(new RequestNetworkException('timeout'));
+
+		try {
+			$this->service->fetchNow('https://remote.example:9/notes/1');
+			$this->fail('an unreachable server is an error');
+		} catch (RequestNetworkException) {
+		}
+
+		$this->assertSame(['fetch:remote.example:9'], array_keys($this->breakerRows));
+	}
+
+	/** A server that answered with a redirect elsewhere is up: the address is the problem. */
+	public function testARedirectElsewhereDoesNotOpenTheBreaker(): void {
+		$this->curlService->method('retrieveObject')
+			->willThrowException(new RequestServerException('redirect to another origin: https://elsewhere.example/'));
+		$this->hostBreakerRequest->expects($this->never())->method('open');
+
+		$this->service->manageStreamQueue($this->fetchQueue());
+	}
+
 	/** One timeout per dead host and drain, not one per item queued against it. */
 	public function testAnUnreachableOriginIsNotAskedAgainInTheSameDrain(): void {
 		$this->curlService->expects($this->once())->method('retrieveObject')
 			->willThrowException(new RequestNetworkException('timeout'));
-		$this->hostBreakerRequest->expects($this->once())->method('open')->with('remote.example');
+		$this->hostBreakerRequest->expects($this->once())->method('open')->with('fetch:remote.example');
 		$this->streamQueueRequest->expects($this->once())->method('setAsFailure');
 		$this->streamQueueRequest->expects($this->once())->method('postpone');
 
@@ -741,7 +767,7 @@ class StreamQueueServiceTest extends TestCase {
 	}
 
 	public function testACacheItemOnAHostBehindTheBreakerIsNeitherAskedNorCounted(): void {
-		$this->breakerRows['remote.example'] = ['strikes' => 1, 'open_until' => time() + 60, 'last_failure' => time()];
+		$this->breakerRows['fetch:remote.example'] = ['strikes' => 1, 'open_until' => time() + 60, 'last_failure' => time()];
 		$queue = $this->queue();
 		$stream = $this->streamWithCache();
 		$this->streamRequest->method('getStreamById')
@@ -761,10 +787,10 @@ class StreamQueueServiceTest extends TestCase {
 	}
 
 	public function testAHostThatAnswersAgainIsTakenOffTheBreaker(): void {
-		$this->breakerRows['remote.example'] = ['strikes' => 2, 'open_until' => time() - 1, 'last_failure' => time() - 300];
+		$this->breakerRows['fetch:remote.example'] = ['strikes' => 2, 'open_until' => time() - 1, 'last_failure' => time() - 300];
 		$this->fetchedNote();
 		$this->streamRequest->method('getStreamById')->willThrowException(new StreamNotFoundException());
-		$this->hostBreakerRequest->expects($this->once())->method('close')->with('remote.example');
+		$this->hostBreakerRequest->expects($this->once())->method('close')->with('fetch:remote.example');
 
 		$this->service->manageStreamQueue($this->fetchQueue());
 	}

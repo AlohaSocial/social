@@ -16,6 +16,8 @@ use OCA\Social\Db\CacheActorsRequest;
 use OCA\Social\Db\FollowsRequest;
 use OCA\Social\Db\HostBreakerRequest;
 use OCA\Social\Db\RelayRequest;
+use OCA\Social\Db\StreamQueueRequest;
+use OCA\Social\Db\StreamRequest;
 use OCA\Social\Exceptions\ActorDoesNotExistException;
 use OCA\Social\Exceptions\EmptyQueueException;
 use OCA\Social\Exceptions\ItemAlreadyExistsException;
@@ -43,13 +45,18 @@ use OCA\Social\Model\LinkedDataSignature;
 use OCA\Social\Model\RequestQueue;
 use OCA\Social\Security\AsyncRequestSigner;
 use OCA\Social\Service\ActivityService;
+use OCA\Social\Service\CacheActorService;
 use OCA\Social\Service\ChannelService;
 use OCA\Social\Service\ConfigService;
 use OCA\Social\Service\CurlService;
 use OCA\Social\Service\FediverseDirectoryService;
 use OCA\Social\Service\HostBreaker;
+use OCA\Social\Service\ImportService;
+use OCA\Social\Service\LinkPreviewService;
+use OCA\Social\Service\MiscService;
 use OCA\Social\Service\RequestQueueService;
 use OCA\Social\Service\SignatureService;
+use OCA\Social\Service\StreamQueueService;
 use OCA\Social\Tools\Exceptions\RequestContentException;
 use OCA\Social\Tools\Exceptions\RequestNetworkException;
 use OCA\Social\Tools\Exceptions\RequestResultNotJsonException;
@@ -62,6 +69,7 @@ use PHPUnit\Framework\MockObject\Stub;
 use PHPUnit\Framework\TestCase;
 use Psr\Container\ContainerInterface;
 use Psr\Log\LoggerInterface;
+use Psr\Log\NullLogger;
 use ReflectionClass;
 
 #[AllowMockObjectsWithoutExpectations]
@@ -1782,6 +1790,60 @@ class ActivityServiceTest extends TestCase {
 		$this->service->manageRequest($this->queue('https://other.example/inbox', InstancePath::TYPE_GLOBAL));
 
 		$this->assertArrayNotHasKey('remote.example', $this->breakerRows);
+	}
+
+	/** A delivery that cannot reach one port of a host holds back that port, not the host. */
+	public function testTheBreakerHoldsBackTheFailingPortOnly(): void {
+		$this->curlService->method('retrieveJson')->willReturnCallback(
+			static function (string $method, string $url): array {
+				if (str_starts_with($url, 'https://remote.example:9/')) {
+					throw new RequestNetworkException();
+				}
+
+				return [];
+			}
+		);
+		$this->requestQueueService->expects($this->never())->method('postponeRequest');
+
+		$this->service->manageInit();
+		$this->service->manageRequest($this->queue('https://remote.example:9/inbox'));
+		$this->assertTrue($this->service->manageRequest($this->queue()));
+
+		$this->assertSame(['remote.example:9'], array_keys($this->breakerRows));
+	}
+
+	/**
+	 * The address of a fetch is often one another server named, such as the
+	 * parent of a reply: that it could not be reached holds back further
+	 * fetches from there, never a delivery.
+	 */
+	public function testAFetchThatFailsDoesNotHoldBackDeliveries(): void {
+		$fetchCurl = $this->createMock(CurlService::class);
+		$fetchCurl->method('retrieveObject')->willThrowException(new RequestNetworkException('timeout'));
+		$fetches = new StreamQueueService(
+			$this->createMock(StreamRequest::class),
+			$this->createMock(StreamQueueRequest::class),
+			$this->createMock(CacheActorService::class),
+			$this->createMock(ImportService::class),
+			$fetchCurl,
+			$this->createMock(MiscService::class),
+			$this->createMock(LinkPreviewService::class),
+			new NullLogger(),
+			$this->hostBreakerRequest,
+		);
+		foreach (['https://remote.example:9/notes/1', 'https://remote.example/notes/1'] as $url) {
+			try {
+				$fetches->fetchNow($url);
+				$this->fail('an unreachable server is an error');
+			} catch (RequestNetworkException) {
+			}
+		}
+		$this->curlService->method('retrieveJson')->willReturn([]);
+		$this->requestQueueService->expects($this->never())->method('postponeRequest');
+
+		$this->service->manageInit();
+		$this->assertTrue($this->service->manageRequest($this->queue()));
+		$this->assertTrue($this->service->manageRequest($this->queue('https://remote.example:9/inbox')));
 	}
 
 	/** One query per drain, not one per row. */
