@@ -12,6 +12,7 @@ namespace OCA\Social\Tests\AlohaDirectory;
 use OCA\Social\AlohaDirectory\DirectoryConfig;
 use OCA\Social\AlohaDirectory\ProfileBuilder;
 use OCA\Social\Atproto\Service\AtprotoConfig;
+use OCA\Social\Controller\AccountApiController;
 use OCA\Social\Model\Instance;
 use OCA\Social\Security\PrivateKeyCipher;
 use OCA\Social\Service\ExternalUserService;
@@ -111,6 +112,33 @@ class ProfileBuilderTest extends TestCase {
 		$profile = $this->builder->build();
 		$this->assertSame('Better Name', $profile['identity']['name']);
 		$this->assertSame('https://example.com/terms', $profile['terms']['terms_url']);
+	}
+
+	public function testSearchIsOfferedOnlyWhenTheAdministratorSaysSo(): void {
+		$this->assertArrayNotHasKey('search', $this->builder->build());
+		$this->assertNotContains('search.index_policy_url', $this->builder->missing());
+
+		$this->builder->saveForm(['search' => ['offer' => true]]);
+		$this->assertContains('search.index_policy_url', $this->builder->missing());
+		$this->assertContains('search.log_retention_days', $this->builder->missing());
+
+		$this->builder->saveForm(['search' => ['offer' => true, 'index_policy_url' => 'https://cloud.example.com/search-policy', 'log_retention_days' => '0']]);
+		$this->assertSame([
+			'capabilities' => ['accounts'],
+			'index_policy_url' => 'https://cloud.example.com/search-policy',
+			'log_retention_days' => 0,
+			'rate_limit_per_minute' => AccountApiController::LOOKUP_ANONYMOUS_PER_MINUTE,
+		], $this->builder->build()['search']);
+		$this->assertNotContains('search.log_retention_days', $this->builder->missing(), 'keeping nothing is an answer');
+
+		$this->builder->saveForm(['search' => ['offer' => false, 'index_policy_url' => 'https://cloud.example.com/search-policy']]);
+		$this->assertArrayNotHasKey('search', $this->builder->build());
+	}
+
+	public function testALogRetentionAboveTheDirectorysLimitIsNotKept(): void {
+		$form = $this->builder->saveForm(['search' => ['offer' => true, 'log_retention_days' => 30]]);
+
+		$this->assertSame(['search' => ['offer' => true]], $form);
 	}
 
 	public function testAnInviteOnlyServerHasNoSignupModeToList(): void {

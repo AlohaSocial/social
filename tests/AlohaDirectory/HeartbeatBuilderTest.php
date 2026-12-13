@@ -72,6 +72,14 @@ class HeartbeatBuilderTest extends TestCase {
 		$this->assertArrayNotHasKey('atproto', $heartbeat);
 	}
 
+	public function testTheHeartbeatConfirmsTheSearchTheProfileOffers(): void {
+		$this->assertArrayNotHasKey('search', $this->builder()->build('cloud.example.com', ''));
+
+		$this->store->values[DirectoryConfig::PROFILE] = (string)json_encode(['search' => ['offer' => true]]);
+
+		$this->assertSame(['accounts' => true], $this->builder()->build('cloud.example.com', '')['search']);
+	}
+
 	public function testTheAdvertisedAccountsAreCapped(): void {
 		$this->store->values[DirectoryConfig::ADVERTISED_ACCOUNTS] = '50';
 

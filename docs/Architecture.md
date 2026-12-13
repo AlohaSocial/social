@@ -4997,6 +4997,8 @@ Every request but the enrolment is signed by `MessageSigner` in the directory's 
 
 `ProfileBuilder` derives the listing profile from what the server says about itself (name, descriptions, rules, languages, contact, the signup mode, email check, minimum age and media quota of Social-only accounts, Bluesky) and takes what only the operator can say from the administration form (`directory_profile`). Enrolment needs every required field. The profile is sent whenever its `etag` changes and when the directory asks for it. `HeartbeatBuilder` reports the signup state that `/api/v2/instance` reports too, the free accounts (`ExternalUserService::freeAccounts()`, capped by `directory_advertised_accounts`), the approval backlog, the account count and whether federation deliveries are moving.
 
+**Being a search provider.** The directory puts a server into `search.json` only while its profile offers a capability, its heartbeat confirms it, and a curator accepted it as a provider. An administrator who turns on *Answer account searches from other Aloha servers* (`search.offer` in `directory_profile`) makes `ProfileBuilder` offer `accounts`, with the policy address and log retention (0 to 7 days) from the form, both then required, and `AccountApiController::LOOKUP_ANONYMOUS_PER_MINUTE` as the rate limit, because that is the anonymous limit of `/api/v1/accounts/lookup`, the question other servers ask together with `/api/v1/directory`. `HeartbeatBuilder` then sends `search: {accounts: true}`. Turned off, the profile carries no `search` group, which the directory reads as offering nothing.
+
 The administration section (`AlohaDirectoryController`, `AlohaDirectorySection.vue`) is for administrators only.
 
 ## Security

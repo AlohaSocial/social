@@ -147,6 +147,9 @@
 			<form class="aloha-directory__form" @submit.prevent="saveProfile">
 				<fieldset v-for="group in groups" :key="group.id" class="aloha-directory__group">
 					<legend>{{ group.title }}</legend>
+					<p v-if="group.hint" class="social-admin__hint">
+						{{ group.hint }}
+					</p>
 					<template v-for="field in group.fields" :key="field.key">
 						<NcCheckboxRadioSwitch
 							v-if="field.type === 'bool'"
@@ -456,6 +459,16 @@ export default {
 					title: t('social', 'Accounts'),
 					fields: [
 						{ key: 'storage_mb', type: 'number', label: t('social', 'Storage per account in MB') },
+					],
+				},
+				{
+					id: 'search',
+					title: t('social', 'Search for other servers'),
+					hint: t('social', 'Other Aloha servers can ask this one for accounts when their people search, without signing in, at most {limit} times a minute each. The curators decide whether this server becomes one of the servers they ask.', { limit: this.view?.searchRateLimit ?? 30 }),
+					fields: [
+						{ key: 'offer', type: 'bool', label: t('social', 'Answer account searches from other Aloha servers') },
+						{ key: 'index_policy_url', type: 'string', label: t('social', 'What can be found, and what is logged (address of the policy)') },
+						{ key: 'log_retention_days', type: 'number', label: t('social', 'Days searches stay in the logs, at most (0 to 7)') },
 					],
 				},
 			]

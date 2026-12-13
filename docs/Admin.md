@@ -1236,6 +1236,14 @@ of a fixed list of large servers. Providers sharing the server's language come
 first. Turn this off in the same section, or name your own sources in the
 `directories` app value.
 
+**Being a search provider.** Under *Search for other servers* in the profile,
+*Answer account searches from other Aloha servers* offers this server as one of
+those providers. Other Aloha servers then ask it for accounts
+(`/api/v1/accounts/lookup` and `/api/v1/directory`) without signing in, at most
+30 times a minute each. It needs the address of a policy saying what can be
+found and what is logged, and how many days searches stay in the logs, at most
+7. The curators decide whether the server becomes a provider.
+
 **Lists are only used when they verify.** Every list is signed. The server
 checks the signature against the directory's root key and refuses an older list
 than the one it has. It reads nothing while no root key is configured. This
