@@ -2052,6 +2052,29 @@ class ActivityServiceTest extends TestCase {
 		$this->assertSame(['https://bad.example/inbox'], $handedBack);
 	}
 
+	public function testNoWaveStartsOnceAskedToStop(): void {
+		$waves = 0;
+		$this->curlService->method('sendMany')
+			->willReturnCallback(function (array $requests) use (&$waves): array {
+				$waves++;
+
+				return array_fill_keys(array_keys($requests), null);
+			});
+
+		$this->service->manageInit();
+		$attempted = $this->service->manageRequests(
+			[$this->queue('https://a.example/users/a/inbox'), $this->queue('https://a.example/users/b/inbox')],
+			time() + 60,
+			$this->nothingHandedBack(),
+			function () use (&$waves): bool {
+				return $waves > 0;
+			},
+		);
+
+		$this->assertSame(1, $attempted, 'the second row for the host waits for a wave that never starts');
+		$this->assertSame(1, $waves);
+	}
+
 	public function testNoWaveStartsPastTheDeadline(): void {
 		$this->curlService->expects($this->never())->method('sendMany');
 		$this->requestQueueService->expects($this->never())->method('initRequest');
