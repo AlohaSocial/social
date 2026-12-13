@@ -8,10 +8,10 @@ looking after the account. It describes the web client that comes with the
 app; where something is only reachable through the Mastodon-compatible API or
 a Mastodon client, it says so.
 
-This guide describes the current web experience represented by this checkout.
-Menu and button names are the English strings of the web client. Federation,
-third-party client and deployment behavior can vary; see
-[Integrations.md](Integrations.md) and [Admin.md](Admin.md) for those limits.
+Menu and button names are the English strings of the web client. How
+federation, third-party clients and other setups behave can vary; the
+[integrations guide](Integrations.md) and the
+[administrator guide](Admin.md) describe those limits.
 
 ## Contents
 
