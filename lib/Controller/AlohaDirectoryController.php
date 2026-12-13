@@ -193,6 +193,7 @@ class AlohaDirectoryController extends Controller {
 			],
 			'lists' => $this->lists->summary(),
 			'publishedEntry' => $listed,
+			'searchRateLimit' => AccountApiController::LOOKUP_ANONYMOUS_PER_MINUTE,
 		];
 	}
 }

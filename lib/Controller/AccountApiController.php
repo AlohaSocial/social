@@ -74,6 +74,12 @@ use Throwable;
  */
 class AccountApiController extends MastodonApiController {
 	/** Accounts one `familiar_followers` call answers for; Mastodon's cap too. */
+	/**
+	 * Anonymous lookups per minute and address: what another server searching
+	 * this one may send, as the Aloha Directory profile states it.
+	 */
+	public const LOOKUP_ANONYMOUS_PER_MINUTE = 30;
+
 	private const FAMILIAR_FOLLOWERS_MAX = 20;
 
 	public function __construct(
@@ -547,7 +553,7 @@ class AccountApiController extends MastodonApiController {
 	 */
 	#[NoCSRFRequired]
 	#[PublicPage]
-	#[AnonymousRateLimit(limit: 30, period: 60)]
+	#[AnonymousRateLimit(limit: self::LOOKUP_ANONYMOUS_PER_MINUTE, period: 60)]
 	#[UserRateLimit(limit: 120, period: 60)]
 	#[FrontpageRoute(verb: 'GET', url: '/api/v1/accounts/lookup')]
 	public function accountLookup(string $acct = ''): DataResponse {

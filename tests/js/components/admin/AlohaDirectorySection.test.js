@@ -27,6 +27,7 @@ function section(overrides = {}) {
 			lists: { keys: { serial: 7, fetchedAt: 1794586000, tooOld: false }, servers: { serial: 0, fetchedAt: 0, tooOld: false } },
 		},
 		publishedEntry: null,
+		searchRateLimit: 30,
 		...overrides,
 	}
 }
@@ -62,6 +63,24 @@ describe('the Aloha Directory section', () => {
 
 		expect(wrapper.text()).toContain('operator.name, moderation.moderators')
 		expect(buttonByText(wrapper, 'Ask to be listed').attributes('disabled')).toBeDefined()
+	})
+
+	it('offers search to other servers with the policy and the log retention', async () => {
+		const wrapper = mount(AlohaDirectorySection)
+		await flushPromises()
+
+		expect(wrapper.text()).toContain('at most 30 times a minute each')
+		const offer = wrapper.findAllComponents({ name: 'NcCheckboxRadioSwitch' }).find((toggle) => toggle.text() === 'Answer account searches from other Aloha servers')
+		offer.vm.$emit('update:modelValue', true)
+		const fields = wrapper.findAllComponents({ name: 'NcTextField' })
+		fields.find((field) => field.props('label').startsWith('What can be found')).vm.$emit('update:modelValue', 'https://cloud.example.com/search-policy')
+		fields.find((field) => field.props('label').startsWith('Days searches stay')).vm.$emit('update:modelValue', '3')
+		await wrapper.find('form').trigger('submit')
+		await flushPromises()
+
+		expect(post).toHaveBeenCalledWith(expect.stringContaining('/admin/aloha-directory/profile'), {
+			profile: expect.objectContaining({ search: { offer: true, index_policy_url: 'https://cloud.example.com/search-policy', log_retention_days: '3' } }),
+		})
 	})
 
 	it('shows a failed verification and lets it be retried', async () => {

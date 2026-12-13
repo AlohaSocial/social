@@ -8,6 +8,7 @@
 
 ### Features
 
+- **directory:** Offer this server as a search provider to other Aloha servers through the Aloha Directory: an opt-in in the directory profile, with the search policy and log retention it needs, and the heartbeat confirming account search. Until now no Aloha server could become one.
 - **backup:** Back up the account into the person's own Files on a daily or weekly schedule: the export archive, written into `Aloha Social Backup` with the newest four kept, and why the last one failed shown in the person's words. The Migration page and the mobile apps read and change it through `GET`/`PATCH /api/v1/social/backup` and start one at once with `POST /api/v1/social/backup/run`.
 - **recommendations:** Remove required For You setup and combine automatically learned hashtag relevance, content signals, follows, freshness, and separately consented activity signals in one shared ranking path. Readers do not choose topics.
 - **recommendations:** Recall topic-matching posts already read from a person’s saved Bluesky custom feeds, using a short-lived local cache and no synchronous AppView request.

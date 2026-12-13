@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace OCA\Social\AlohaDirectory;
 
 use OCA\Social\Atproto\Service\AtprotoConfig;
+use OCA\Social\Controller\AccountApiController;
 use OCA\Social\Exceptions\SocialAppConfigException;
 use OCA\Social\Service\ExternalUserService;
 use OCA\Social\Service\InstanceService;
@@ -41,7 +42,14 @@ class ProfileBuilder {
 		'operator' => ['name' => 'string', 'type' => 'string', 'website' => 'url', 'funding' => 'string', 'commitment_until' => 'string', 'shutdown_notice_months' => 'int'],
 		'moderation' => ['moderators' => 'int', 'abuse_email' => 'string', 'abuse_actor' => 'url', 'response_hours' => 'int', 'blocklist_policy' => 'string', 'policy_url' => 'url'],
 		'account' => ['storage_mb' => 'int'],
+		'search' => ['offer' => 'bool', 'index_policy_url' => 'url', 'log_retention_days' => 'int'],
 	];
+
+	/** The most days a search provider may keep searches in its logs (concept 10.4). */
+	public const MAX_LOG_RETENTION_DAYS = 7;
+
+	/** What a provider has to state besides offering, as `group.field`. */
+	private const REQUIRED_TO_OFFER_SEARCH = ['search.index_policy_url', 'search.log_retention_days'];
 
 	/** The fields the directory requires, as `group.field`. */
 	private const REQUIRED = [
@@ -109,6 +117,9 @@ class ProfileBuilder {
 				'features' => ['dm', 'shorts', 'video'],
 			],
 		];
+		if (($form['search']['offer'] ?? false) === true) {
+			$profile['search'] = $this->search($form['search']);
+		}
 		if ($this->atprotoConfig->isEnabled()) {
 			$profile['atproto'] = ['enabled' => true, 'handle_example' => $this->handleExample(), 'move_away' => false];
 		}
@@ -132,7 +143,11 @@ class ProfileBuilder {
 	public function missing(?array $profile = null): array {
 		$profile ??= $this->build();
 		$missing = [];
-		foreach (self::REQUIRED as $path) {
+		$required = self::REQUIRED;
+		if (($profile['search']['capabilities'] ?? []) !== []) {
+			$required = [...$required, ...self::REQUIRED_TO_OFFER_SEARCH];
+		}
+		foreach ($required as $path) {
 			[$group, $field] = explode('.', $path);
 			$value = $profile[$group][$field] ?? null;
 			if ($value === null || $value === '' || $value === []) {
@@ -185,6 +200,9 @@ class ProfileBuilder {
 		if (isset($form['operator']['type']) && !in_array($form['operator']['type'], self::OPERATOR_TYPES, true)) {
 			unset($form['operator']['type']);
 		}
+		if (($form['search']['log_retention_days'] ?? 0) > self::MAX_LOG_RETENTION_DAYS) {
+			unset($form['search']['log_retention_days']);
+		}
 
 		return $form;
 	}
@@ -221,6 +239,24 @@ class ProfileBuilder {
 
 				return $text === '' ? null : mb_substr($text, 0, 5000);
 		}
+	}
+
+	/**
+	 * What this server offers other Aloha servers that search it: accounts,
+	 * through `/api/v1/accounts/lookup` and `/api/v1/directory`, which it
+	 * answers without sign-in, at the anonymous limit of the lookup.
+	 *
+	 * @param array<string, mixed> $form the form's search group
+	 *
+	 * @return array<string, mixed>
+	 */
+	private function search(array $form): array {
+		return [
+			'capabilities' => ['accounts'],
+			'index_policy_url' => $form['index_policy_url'] ?? null,
+			'log_retention_days' => $form['log_retention_days'] ?? null,
+			'rate_limit_per_minute' => AccountApiController::LOOKUP_ANONYMOUS_PER_MINUTE,
+		];
 	}
 
 	/** `open` or `approval`; a server that takes invitations only is not listed. */
