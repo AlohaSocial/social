@@ -314,8 +314,7 @@ class DirectoryParticipation {
 			try {
 				$this->client->withdraw($this->domain(), $key);
 			} catch (DirectoryApiException $e) {
-				// a directory that no longer knows this key has nothing left to withdraw
-				if ($e->getStatus() !== 401 && $e->getStatus() !== 404) {
+				if (!self::nothingToWithdraw($e)) {
 					throw $e;
 				}
 			}
@@ -369,6 +368,18 @@ class DirectoryParticipation {
 		if ($this->time->getTime() - (int)($this->state()['statusAt'] ?? 0) >= self::STATUS_SECONDS) {
 			$this->refreshStatus();
 		}
+	}
+
+	/**
+	 * Whether the directory refused a withdrawal because it does not know this
+	 * server or its key, or the server takes no part any more (delisted,
+	 * rejected, withdrawn). Any other refusal, such as a signature outside the
+	 * directory's clock window, leaves the server listed.
+	 */
+	private static function nothingToWithdraw(DirectoryApiException $e): bool {
+		return $e->getStatus() === 404
+			|| ($e->getStatus() === 401 && $e->getErrorCode() === 'unknown_key')
+			|| ($e->getStatus() === 409 && $e->getErrorCode() === 'not_active');
 	}
 
 	private function heartbeatDue(): bool {
