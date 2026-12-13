@@ -2078,9 +2078,13 @@ approval.
 **Quoting a post of our own.** Then this server is the authority the request
 would be addressed to, and there is nobody to ask: a `QuoteRequest` would be the
 instance delivering to its own inbox and waiting for its own answer.
-`PostService::applyQuote()` grants the approval on the spot instead — the post
-was already checked against the same policy — and stamps it onto the note before
-the wire object is snapshotted, so the first delivery already carries it.
+`PostService::applyQuote()` decides on the spot instead, by the rule a peer's
+request is answered with (`Stream::mayBeQuotedBy()`, the quoter's accepted follow
+counting for `followers`): a quote the author's policy does not allow is refused
+with `InvalidActionException` (a **422** on the client API) before anything is
+stored, and an allowed one gets its approval stamped onto the note before the
+wire object is snapshotted, so the first delivery already carries it. An edit
+that adds a quote goes through the same step.
 
 **What a client is told.** The `quote` entity's state is read from the approval,
 not from whether the quoted post happens to be in the database: `accepted` means
