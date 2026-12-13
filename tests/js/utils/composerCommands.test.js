@@ -1,7 +1,8 @@
-/**
+/*!
  * SPDX-FileCopyrightText: 2026 Nextcloud GmbH and Nextcloud contributors
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
+
 import { describe, expect, it } from 'vitest'
 import { commandsIn, MAX_OPTIONS, MAX_SIDES, parseOptions, resolveCommands, tumble } from '../../../src/utils/composerCommands.js'
 

@@ -1,4 +1,4 @@
-/**
+/*!
  * SPDX-FileCopyrightText: 2020 - 2022 Richie Bendall
  * SPDX-License-Identifier: MIT
  *
@@ -7,6 +7,7 @@
  * keeps the unused, vulnerable crypto-browserify and elliptic packages out of
  * the development dependency tree. Other Nextcloud polyfills remain unchanged.
  */
+
 'use strict'
 
 /* global module, require */

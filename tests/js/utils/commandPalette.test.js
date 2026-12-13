@@ -1,7 +1,8 @@
-/**
+/*!
  * SPDX-FileCopyrightText: 2026 Aloha Social contributors
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
+
 import { describe, expect, it } from 'vitest'
 import { matchScore, rankCommands } from '../../../src/utils/commandPalette.js'
 

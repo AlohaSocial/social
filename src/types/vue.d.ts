@@ -1,4 +1,4 @@
-/**
+/*!
  * SPDX-FileCopyrightText: 2026 Nextcloud GmbH and Nextcloud contributors
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
@@ -9,6 +9,7 @@
  * This file has to be a module: `declare module 'vue'` in a script file would
  * declare a new 'vue' in place of the real one instead of adding to it.
  */
+
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
 export {}
