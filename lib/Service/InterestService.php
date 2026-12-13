@@ -16,7 +16,6 @@ use OCA\Social\Db\FollowedTagsRequest;
 use OCA\Social\Db\InterestsRequest;
 use OCA\Social\Db\StreamRequest;
 use OCA\Social\Exceptions\ItemNotFoundException;
-use OCA\Social\Exceptions\SettingRefusedException;
 use OCA\Social\Model\ActivityPub\Actor\Person;
 use OCA\Social\Model\ActivityPub\Stream;
 use OCA\Social\Model\Interest;
@@ -101,52 +100,25 @@ class InterestService {
 	}
 
 	/**
-	 * The administrator's card: the switch, the default for readers, and the
-	 * four numbers.
+	 * The administrator's card: the switch and the default for readers. The
+	 * four tuning numbers are changed with `occ config:app:set` only.
 	 *
-	 * @return array{enabled: bool, learningDefault: bool, halfLife: int, threshold: float, cap: int, window: int}
+	 * @return array{enabled: bool, learningDefault: bool}
 	 */
 	public function adminSettings(): array {
-		$scorer = $this->scorer();
-
 		return [
 			'enabled' => $this->isEnabled(),
 			'learningDefault' => $this->configService->getAppValueBool(ConfigService::SOCIAL_INTERESTS_DEFAULT),
-			'halfLife' => max(1, min(365, $this->configService->getAppValueInt(ConfigService::SOCIAL_INTERESTS_HALF_LIFE))),
-			'threshold' => $scorer->getThreshold(),
-			'cap' => $scorer->getCap(),
-			'window' => $this->windowDays(),
 		];
 	}
 
 	/**
-	 * Writes the whole card, or nothing when a value is out of range.
+	 * Whether a reader who never chose is learned from.
 	 *
-	 * @throws SettingRefusedException naming the value, with its code
+	 * @return array{enabled: bool, learningDefault: bool}
 	 */
-	public function saveAdminSettings(
-		bool $enabled, bool $learningDefault, int $halfLife, float $threshold, int $cap, int $window,
-	): array {
-		foreach ([
-			'halfLife' => [$halfLife, 7, 180],
-			'threshold' => [$threshold, 0.5, 20],
-			'cap' => [$cap, 5, 100],
-			'window' => [$window, 1, 30],
-		] as $name => [$value, $min, $max]) {
-			if ($value < $min || $value > $max) {
-				throw new SettingRefusedException(
-					$name . ' must be between ' . (string)$min . ' and ' . (string)$max,
-					'setting-out-of-range', null, ['field' => $name, 'min' => $min, 'max' => $max]
-				);
-			}
-		}
-
-		$this->configService->setAppValue(ConfigService::SOCIAL_INTERESTS, $enabled ? '1' : '0');
+	public function saveLearningDefault(bool $learningDefault): array {
 		$this->configService->setAppValue(ConfigService::SOCIAL_INTERESTS_DEFAULT, $learningDefault ? '1' : '0');
-		$this->configService->setAppValue(ConfigService::SOCIAL_INTERESTS_HALF_LIFE, (string)$halfLife);
-		$this->configService->setAppValue(ConfigService::SOCIAL_INTERESTS_THRESHOLD, (string)$threshold);
-		$this->configService->setAppValue(ConfigService::SOCIAL_INTERESTS_CAP, (string)$cap);
-		$this->configService->setAppValue(ConfigService::SOCIAL_INTERESTS_WINDOW, (string)$window);
 
 		return $this->adminSettings();
 	}
@@ -200,7 +172,6 @@ class InterestService {
 		unset($settings['languages']);
 		$settings['profile'] = $this->userValue($userId, self::KEY_PROFILE) === '1'
 			|| $this->userValue($userId, self::KEY_BASELINE) !== '';
-		$settings['recommendationsEnabled'] = $this->configService->getAppValueBool(ConfigService::REC_V4_ENABLED);
 
 		return $settings;
 	}

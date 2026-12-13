@@ -63,7 +63,7 @@ class RouteNamesTest extends TestCase {
 			if ($file->getExtension() !== 'php') {
 				continue;
 			}
-			// a cache is named the same way (`createDistributed('social.interests.feed')`)
+			// a cache is named the same way (`createDistributed('social.interests.stories')`)
 			preg_match_all(
 				'/(create\w*\(\s*)?[\'"](social\.(\w+)\.\w+)[\'"]/',
 				(string)file_get_contents($file->getPathname()), $matches, PREG_SET_ORDER

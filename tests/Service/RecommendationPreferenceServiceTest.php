@@ -25,10 +25,10 @@ class RecommendationPreferenceServiceTest extends TestCase {
 		$this->service = new RecommendationPreferenceService($this->request, $this->config);
 	}
 
-	public function testFeatureFlagIsOffUnlessTheInstanceEnablesIt(): void {
+	public function testRecommendationsFollowTheForYouSwitch(): void {
 		$this->request->expects($this->never())->method('get');
-		$this->config->expects($this->once())->method('getAppValueBool')->with(ConfigService::REC_V4_ENABLED)->willReturn(false);
-		$this->assertFalse($this->service->isEnabled());
+		$this->config->expects($this->once())->method('getAppValueBool')->with(ConfigService::SOCIAL_INTERESTS)->willReturn(true);
+		$this->assertTrue($this->service->isEnabled());
 	}
 
 	public function testAdminOperationalSettingsDefaultOffAndSaveOnlyNamedFlags(): void {
@@ -39,18 +39,14 @@ class RecommendationPreferenceServiceTest extends TestCase {
 			->with(ConfigService::REC_LEARNING_PAUSED, '1');
 
 		$this->assertSame([
-			'enabled' => false,
 			'remoteDiscoveryPaused' => false,
 			'learningPaused' => false,
-			'forceLegacyFeed' => false,
 		], $this->service->adminSettings());
 
 		$this->assertSame([
-			'enabled' => false,
 			'remoteDiscoveryPaused' => false,
 			'learningPaused' => false,
-			'forceLegacyFeed' => false,
-		], $this->service->saveAdminSettings(null, null, true, null));
+		], $this->service->saveAdminSettings(null, true));
 	}
 
 	public function testChangingTheGlobalLearningPauseInvalidatesEveryOpenClientGeneration(): void {
@@ -67,21 +63,21 @@ class RecommendationPreferenceServiceTest extends TestCase {
 			});
 		$this->request->expects($this->once())->method('invalidateAllLearningGenerations');
 
-		$settings = $this->service->saveAdminSettings(null, null, false, null);
+		$settings = $this->service->saveAdminSettings(null, false);
 
 		$this->assertFalse($settings['learningPaused']);
 	}
 
-	public function testChangingTheRecommendationsKillSwitchInvalidatesOpenLearningGenerations(): void {
+	public function testSwitchingForYouInvalidatesOpenLearningGenerations(): void {
 		$enabled = false;
 		$this->config->method('getAppValueBool')->willReturnCallback(
 			static function (string $key) use (&$enabled): bool {
-				return $key === ConfigService::REC_V4_ENABLED && $enabled;
+				return $key === ConfigService::SOCIAL_INTERESTS && $enabled;
 			}
 		);
 		$this->config->expects($this->exactly(2))->method('setAppValue')
 			->willReturnCallback(static function (string $key, string $value) use (&$enabled): void {
-				self::assertSame(ConfigService::REC_V4_ENABLED, $key);
+				self::assertSame(ConfigService::SOCIAL_INTERESTS, $key);
 				$enabled = $value === '1';
 			});
 		$this->request->expects($this->exactly(2))->method('invalidateAllLearningGenerations');

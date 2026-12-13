@@ -9,14 +9,11 @@ declare(strict_types=1);
 
 namespace OCA\Social\Controller;
 
-use InvalidArgumentException;
 use OCA\Social\AppInfo\Application;
-use OCA\Social\Exceptions\SettingRefusedException;
 use OCA\Social\Service\InterestService;
 use OCA\Social\Service\RecommendationDiscoveryHealthService;
 use OCA\Social\Service\RecommendationPreferenceService;
 use OCP\AppFramework\Controller;
-use OCP\AppFramework\Http;
 use OCP\AppFramework\Http\Attribute\FrontpageRoute;
 use OCP\AppFramework\Http\DataResponse;
 use OCP\IRequest;
@@ -35,23 +32,19 @@ class InterestsAdminController extends Controller {
 		parent::__construct(Application::APP_ID, $request);
 	}
 
-	/** The independent ranked-recommendations instance kill switch. */
+	/** The two emergency pauses of For you. */
 	#[FrontpageRoute(verb: 'GET', url: '/admin/recommendations')]
 	public function recommendationSettings(): DataResponse {
 		return new DataResponse($this->recommendationService->adminSettings());
 	}
 
-	/** Only administrators can change recommendation rollout and emergency switches. */
+	/** Saves whichever of the two emergency pauses the request names. */
 	#[FrontpageRoute(verb: 'PUT', url: '/admin/recommendations')]
 	public function saveRecommendationSettings(
-		?bool $enabled = null,
 		?bool $remoteDiscoveryPaused = null,
 		?bool $learningPaused = null,
-		?bool $forceLegacyFeed = null,
 	): DataResponse {
-		return new DataResponse($this->recommendationService->saveAdminSettings(
-			$enabled, $remoteDiscoveryPaused, $learningPaused, $forceLegacyFeed
-		));
+		return new DataResponse($this->recommendationService->saveAdminSettings($remoteDiscoveryPaused, $learningPaused));
 	}
 
 	/** Recent ActivityPub and ATProto discovery coverage, visible to admins only. */
@@ -61,33 +54,15 @@ class InterestsAdminController extends Controller {
 	}
 
 	/**
-	 * Writes every setting on the card, or none of them.
+	 * Saves the card.
 	 *
-	 * @param bool $enabled whether the feature is on
+	 * @param bool $enabled whether For you is on
 	 * @param bool $learningDefault whether a reader who never chose learns
-	 * @param int $halfLife days for a score to halve
-	 * @param float $threshold the score a learned tag needs to be listed
-	 * @param int $cap how many interests are listed
-	 * @param int $window how many days back the feed looks
 	 */
 	#[FrontpageRoute(verb: 'POST', url: '/admin/interests')]
-	public function save(
-		bool $enabled = true,
-		bool $learningDefault = false,
-		int $halfLife = 30,
-		float $threshold = 3.0,
-		int $cap = 30,
-		int $window = 7,
-	): DataResponse {
-		try {
-			return new DataResponse($this->interestService->saveAdminSettings(
-				$enabled, $learningDefault, $halfLife, $threshold, $cap, $window
-			));
-		} catch (InvalidArgumentException $e) {
-			return new DataResponse(
-				$e instanceof SettingRefusedException ? $e->toArray() : ['error' => $e->getMessage()],
-				Http::STATUS_BAD_REQUEST
-			);
-		}
+	public function save(bool $enabled = true, bool $learningDefault = false): DataResponse {
+		$this->recommendationService->setEnabled($enabled);
+
+		return new DataResponse($this->interestService->saveLearningDefault($learningDefault));
 	}
 }

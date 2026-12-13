@@ -16,7 +16,6 @@ use OCA\Social\Db\FollowedTagsRequest;
 use OCA\Social\Db\InterestsRequest;
 use OCA\Social\Db\StreamRequest;
 use OCA\Social\Exceptions\ItemNotFoundException;
-use OCA\Social\Exceptions\SettingRefusedException;
 use OCA\Social\Model\ActivityPub\Actor\Person;
 use OCA\Social\Model\ActivityPub\Object\Note;
 use OCA\Social\Model\Client\AttachmentMeta;
@@ -335,12 +334,6 @@ class InterestServiceTest extends TestCase {
 		$this->assertFalse($service->pageState('alice')['profile']);
 	}
 
-	public function testPageStateIncludesTheIndependentForYouV4Switch(): void {
-		$this->assertFalse($this->service()->pageState('alice')['recommendationsEnabled']);
-		$this->app[ConfigService::REC_V4_ENABLED] = '1';
-		$this->assertTrue($this->service()->pageState('alice')['recommendationsEnabled']);
-	}
-
 	public function testEachKindOfSignalWeighsWhatTheSpecSays(): void {
 		foreach (['1' => 'skip', '2' => 'open', '3' => 'media', '4' => 'link', '5' => 'mute'] as $nid => $kind) {
 			$this->post((string)$nid, ['t' . $nid]);
@@ -636,18 +629,12 @@ class InterestServiceTest extends TestCase {
 		$this->assertArrayNotHasKey('interests_learning', $this->user);
 	}
 
-	public function testTheAdministratorsNumbersAreRangeChecked(): void {
-		$saved = $this->service()->saveAdminSettings(true, false, 14, 2.5, 40, 3);
-		$this->assertSame(['enabled' => true, 'learningDefault' => false, 'halfLife' => 14, 'threshold' => 2.5, 'cap' => 40, 'window' => 3], $saved);
+	public function testTheCardIsTheSwitchAndTheDefaultForReaders(): void {
+		$this->app[ConfigService::SOCIAL_INTERESTS_WINDOW] = '3';
 
-		try {
-			$this->service()->saveAdminSettings(true, true, 30, 3, 30, 90);
-			$this->fail('a window of 90 days was saved');
-		} catch (SettingRefusedException $e) {
-			$this->assertSame(
-				['error' => 'window must be between 1 and 30', 'code' => 'setting-out-of-range', 'field' => 'window', 'min' => 1, 'max' => 30],
-				$e->toArray()
-			);
-		}
+		$saved = $this->service()->saveLearningDefault(true);
+
+		$this->assertSame(['enabled' => true, 'learningDefault' => true], $saved);
+		$this->assertSame('3', $this->app[ConfigService::SOCIAL_INTERESTS_WINDOW], 'the tuning numbers are left to occ');
 	}
 }

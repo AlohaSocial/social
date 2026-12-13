@@ -20,16 +20,17 @@ class RecommendationPreferenceService {
 	) {
 	}
 
-	/** Instance kill switch: absent configuration is always disabled. */
+	/** Whether the administrator has For you on (`interests`, on by default). */
 	public function isEnabled(): bool {
-		return $this->configService->getAppValueBool(ConfigService::REC_V4_ENABLED);
+		return $this->configService->getAppValueBool(ConfigService::SOCIAL_INTERESTS);
 	}
 
+	/** Switches For you; a change ends every open learning generation. */
 	public function setEnabled(bool $enabled): bool {
 		if ($this->isEnabled() !== $enabled) {
 			$this->request->invalidateAllLearningGenerations();
 		}
-		$this->configService->setAppValue(ConfigService::REC_V4_ENABLED, $enabled ? '1' : '0');
+		$this->configService->setAppValue(ConfigService::SOCIAL_INTERESTS, $enabled ? '1' : '0');
 		return $this->isEnabled();
 	}
 
@@ -43,39 +44,24 @@ class RecommendationPreferenceService {
 		return $this->configService->getAppValueBool(ConfigService::REC_LEARNING_PAUSED);
 	}
 
-	/** Whether the web For You page must use the established interest feed. */
-	public function forceLegacyFeed(): bool {
-		return $this->configService->getAppValueBool(ConfigService::REC_FORCE_LEGACY_FEED);
-	}
-
-	/** @return array{enabled: bool, remoteDiscoveryPaused: bool, learningPaused: bool, forceLegacyFeed: bool} */
+	/** @return array{remoteDiscoveryPaused: bool, learningPaused: bool} */
 	public function adminSettings(): array {
 		return [
-			'enabled' => $this->isEnabled(),
 			'remoteDiscoveryPaused' => $this->remoteDiscoveryPaused(),
 			'learningPaused' => $this->learningPaused(),
-			'forceLegacyFeed' => $this->forceLegacyFeed(),
 		];
 	}
 
-	/** Update only supplied operational switches and return their effective state. */
-	public function saveAdminSettings(?bool $enabled, ?bool $remoteDiscoveryPaused, ?bool $learningPaused, ?bool $forceLegacyFeed): array {
-		if ($enabled !== null) {
-			$this->setEnabled($enabled);
-		}
+	/** Update only the supplied emergency switches and return their effective state. */
+	public function saveAdminSettings(?bool $remoteDiscoveryPaused, ?bool $learningPaused): array {
 		if ($learningPaused !== null) {
 			if ($this->learningPaused() !== $learningPaused) {
 				$this->request->invalidateAllLearningGenerations();
 			}
 			$this->configService->setAppValue(ConfigService::REC_LEARNING_PAUSED, $learningPaused ? '1' : '0');
 		}
-		foreach ([
-			ConfigService::REC_REMOTE_DISCOVERY_PAUSED => $remoteDiscoveryPaused,
-			ConfigService::REC_FORCE_LEGACY_FEED => $forceLegacyFeed,
-		] as $key => $value) {
-			if ($value !== null) {
-				$this->configService->setAppValue($key, $value ? '1' : '0');
-			}
+		if ($remoteDiscoveryPaused !== null) {
+			$this->configService->setAppValue(ConfigService::REC_REMOTE_DISCOVERY_PAUSED, $remoteDiscoveryPaused ? '1' : '0');
 		}
 		return $this->adminSettings();
 	}

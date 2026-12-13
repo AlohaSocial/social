@@ -214,13 +214,7 @@ class AdminSettings implements IDelegatedSettings {
 
 	/** @return array<string, mixed> */
 	private function interestAdminSettings(): array {
-		$recommendations = $this->recommendationPreferences->adminSettings();
-		return $this->interestService->adminSettings() + [
-			'recommendationsEnabled' => $recommendations['enabled'] ?? false,
-			'remoteDiscoveryPaused' => $recommendations['remoteDiscoveryPaused'] ?? false,
-			'learningPaused' => $recommendations['learningPaused'] ?? false,
-			'forceLegacyFeed' => $recommendations['forceLegacyFeed'] ?? false,
-		];
+		return $this->interestService->adminSettings() + $this->recommendationPreferences->adminSettings();
 	}
 
 	/**

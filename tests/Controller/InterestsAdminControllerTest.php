@@ -18,11 +18,11 @@ use PHPUnit\Framework\TestCase;
 
 class InterestsAdminControllerTest extends TestCase {
 	public function testAdminSwitchesAreReturnedAndPartialUpdateIsForwarded(): void {
-		$settings = ['enabled' => true, 'remoteDiscoveryPaused' => false, 'learningPaused' => true, 'forceLegacyFeed' => false];
+		$settings = ['remoteDiscoveryPaused' => false, 'learningPaused' => true];
 		$preferences = $this->createMock(RecommendationPreferenceService::class);
 		$preferences->expects($this->once())->method('adminSettings')->willReturn($settings);
 		$preferences->expects($this->once())->method('saveAdminSettings')
-			->with(null, true, null, null)->willReturn($settings);
+			->with(null, true)->willReturn($settings);
 		$controller = new InterestsAdminController(
 			$this->createStub(IRequest::class),
 			$this->createStub(InterestService::class),
@@ -32,6 +32,22 @@ class InterestsAdminControllerTest extends TestCase {
 
 		$this->assertSame($settings, $controller->recommendationSettings()->getData());
 		$this->assertSame($settings, $controller->saveRecommendationSettings(null, true)->getData());
+	}
+
+	public function testTheCardSwitchesForYouAndSavesTheDefaultForReaders(): void {
+		$saved = ['enabled' => false, 'learningDefault' => true];
+		$preferences = $this->createMock(RecommendationPreferenceService::class);
+		$preferences->expects($this->once())->method('setEnabled')->with(false)->willReturn(false);
+		$interests = $this->createMock(InterestService::class);
+		$interests->expects($this->once())->method('saveLearningDefault')->with(true)->willReturn($saved);
+		$controller = new InterestsAdminController(
+			$this->createStub(IRequest::class),
+			$interests,
+			$preferences,
+			$this->createStub(RecommendationDiscoveryHealthService::class),
+		);
+
+		$this->assertSame($saved, $controller->save(false, true)->getData());
 	}
 
 	public function testDiscoveryHealthUsesTheRequestedBoundedWindow(): void {

@@ -77,7 +77,7 @@ class LimitClampTest extends ReaderTestCase {
 
 	private int $listId = 0;
 	private ?Collection $collection = null;
-	private ?string $recommendationsEnabledBefore = null;
+	private ?string $forYouBefore = null;
 
 	protected function tearDown(): void {
 		if ($this->listId > 0) {
@@ -90,10 +90,10 @@ class LimitClampTest extends ReaderTestCase {
 			Server::get(CollectionsRequest::class)->delete($this->collection);
 			$this->collection = null;
 		}
-		if ($this->recommendationsEnabledBefore !== null) {
+		if ($this->forYouBefore !== null) {
 			Server::get(RecommendationPreferenceRequest::class)->purge($this->viewer()->getUserId());
-			Server::get(ConfigService::class)->setAppValue(ConfigService::REC_V4_ENABLED, $this->recommendationsEnabledBefore);
-			$this->recommendationsEnabledBefore = null;
+			Server::get(ConfigService::class)->setAppValue(ConfigService::SOCIAL_INTERESTS, $this->forYouBefore);
+			$this->forYouBefore = null;
 		}
 		$admin = Server::get(IGroupManager::class)->get('admin');
 		if ($admin !== null && $admin->inGroup($this->user())) {
@@ -158,10 +158,10 @@ class LimitClampTest extends ReaderTestCase {
 		if ($class === AdminApiController::class) {
 			Server::get(IGroupManager::class)->get('admin')?->addUser($this->user());
 		}
-		if ($class === RecommendationsController::class) {
+		if ($class === RecommendationsController::class || $route === 'InterestsController::timeline') {
 			$config = Server::get(ConfigService::class);
-			$this->recommendationsEnabledBefore ??= (string)$config->getAppValue(ConfigService::REC_V4_ENABLED);
-			$config->setAppValue(ConfigService::REC_V4_ENABLED, '1');
+			$this->forYouBefore ??= (string)$config->getAppValue(ConfigService::SOCIAL_INTERESTS);
+			$config->setAppValue(ConfigService::SOCIAL_INTERESTS, '1');
 			$request = Server::get(RecommendationPreferenceRequest::class);
 			$state = $request->get($this->viewer()->getUserId());
 			$request->setLearningMode($this->viewer()->getUserId(), $state['revision'], 'on');

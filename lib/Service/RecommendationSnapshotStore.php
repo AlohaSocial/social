@@ -10,19 +10,20 @@ declare(strict_types=1);
 namespace OCA\Social\Service;
 
 use OCA\Social\Model\RecommendationFeedSnapshot;
-use OCP\ICache;
-use OCP\ICacheFactory;
 use OCP\IConfig;
 
-/** Shared-cache storage and signed paging for immutable recommendation order. */
+/**
+ * Signed paging over an immutable recommendation order, kept where every
+ * worker reads it: a shared memcache, or else the `social_durable_cache`
+ * table (`DurableCache::setBuffer()`).
+ */
 class RecommendationSnapshotStore {
 	private const CACHE_NAMESPACE = 'social.recommendation.snapshots';
 	private const PAGE_SIZE = 20;
 	private const TTL = 3600;
-	private ?ICache $cache = null;
 
 	public function __construct(
-		private ICacheFactory $cacheFactory,
+		private DurableCache $durableCache,
 		private IConfig $config,
 	) {
 	}
@@ -51,9 +52,7 @@ class RecommendationSnapshotStore {
 		$snapshot = RecommendationFeedSnapshot::create(
 			$viewerId, $mode, $mediaKind, $profileVersion, $generation, $now, $rankedNids, self::TTL, $explorationNids, $explanations
 		);
-		if (!$this->cache()->set($this->key($snapshot->id), $snapshot->toArray(), self::TTL)) {
-			return null;
-		}
+		$this->durableCache->setBuffer(self::CACHE_NAMESPACE, $this->key($snapshot->id), $snapshot->toArray(), self::TTL);
 
 		return $this->pageResponse($snapshot, 0, $pageSize, $secret);
 	}
@@ -82,7 +81,7 @@ class RecommendationSnapshotStore {
 		if ($verified === null) {
 			return null;
 		}
-		$data = $this->cache()->get($this->key($verified['id']));
+		$data = $this->durableCache->getBuffer(self::CACHE_NAMESPACE, $this->key($verified['id']));
 		if (!is_array($data)) {
 			return null;
 		}
@@ -125,10 +124,6 @@ class RecommendationSnapshotStore {
 
 	private function secret(): string {
 		return $this->config->getSystemValueString('secret', '');
-	}
-
-	private function cache(): ICache {
-		return $this->cache ??= $this->cacheFactory->createDistributed(self::CACHE_NAMESPACE);
 	}
 
 	private function key(string $id): string {

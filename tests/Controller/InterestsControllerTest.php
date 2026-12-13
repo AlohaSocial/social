@@ -12,12 +12,10 @@ namespace OCA\Social\Tests\Controller;
 use OCA\Social\Controller\InterestsController;
 use OCA\Social\Exceptions\ItemNotFoundException;
 use OCA\Social\Model\ActivityPub\Actor\Person;
-use OCA\Social\Model\ActivityPub\Object\Note;
 use OCA\Social\Service\AccountService;
 use OCA\Social\Service\ClientService;
-use OCA\Social\Service\FilterService;
-use OCA\Social\Service\InterestFeedService;
 use OCA\Social\Service\InterestService;
+use OCA\Social\Service\RecommendationTimelineService;
 use OCP\AppFramework\Http;
 use OCP\IRequest;
 use OCP\IUser;
@@ -32,7 +30,7 @@ use Psr\Log\NullLogger;
 #[AllowMockObjectsWithoutExpectations]
 class InterestsControllerTest extends TestCase {
 	private InterestService|MockObject $interestService;
-	private InterestFeedService|MockObject $feedService;
+	private RecommendationTimelineService|MockObject $timelineService;
 	private bool $signedIn = true;
 	private bool $enabled = true;
 	/** @var array{enabled: bool, learning: bool, paused: bool, instancePaused: bool, languages: string[], noticeAcknowledged: bool, active: bool} */
@@ -62,20 +60,17 @@ class InterestsControllerTest extends TestCase {
 		$this->interestService ??= $this->createMock(InterestService::class);
 		$this->interestService->method('isEnabled')->willReturnCallback(fn (): bool => $this->enabled);
 		$this->interestService->method('settingsFor')->willReturnCallback(fn (): array => $this->settings);
-		$this->feedService ??= $this->createMock(InterestFeedService::class);
-
-		$filters = $this->createStub(FilterService::class);
-		$filters->method('apply')->willReturnArgument(0);
+		$this->timelineService ??= $this->createMock(RecommendationTimelineService::class);
 
 		return new InterestsController(
 			$request, $session, new NullLogger(), $accounts, $this->createStub(ClientService::class),
-			$this->interestService, $this->feedService, $filters
+			$this->interestService, $this->timelineService
 		);
 	}
 
 	protected function setUp(): void {
 		$this->interestService = $this->createMock(InterestService::class);
-		$this->feedService = $this->createMock(InterestFeedService::class);
+		$this->timelineService = $this->createMock(RecommendationTimelineService::class);
 	}
 
 	public function testTheStateIsTheReadersOwn(): void {
@@ -154,40 +149,64 @@ class InterestsControllerTest extends TestCase {
 		$this->assertSame(Http::STATUS_NOT_FOUND, $this->controller()->less('404')->getStatus());
 	}
 
-	public function testAFullPageOfTheFeedLinksToTheNextByItsLastPost(): void {
-		$posts = [];
-		foreach (['1790000000000000009', '1789000000000000001'] as $nid) {
-			$post = new Note();
-			$post->setNid($nid);
-			$posts[] = $post;
-		}
-		$this->feedService->expects($this->once())->method('page')
-			->with($this->isInstanceOf(Person::class), 2, '1790000000000000100', 0)
-			->willReturn($posts);
-
-		$response = $this->controller()->timeline(2, '1790000000000000100');
-
-		$this->assertSame(Http::STATUS_OK, $response->getStatus());
-		$this->assertSame(
-			'</index.php/apps/social/api/v1/timelines/interests?limit=2&max_id=1789000000000000001>; rel="next"',
-			$response->getHeaders()['Link']
-		);
+	/** @param array<string, mixed> $override @return array<string, mixed> */
+	private static function page(array $override = []): array {
+		return array_replace([
+			'items' => [], 'session_id' => 'snapshot', 'next_cursor' => null, 'mode' => 'RANKED',
+			'algorithm_version' => 1, 'profile_version' => 0, 'cursor_expired' => false,
+			'coverage' => ['state' => 'GOOD', 'known_eligible' => 2, 'returned' => 0, 'remote_refresh_queued' => false, 'counts_filling' => false],
+		], $override);
 	}
 
-	public function testAShortPageIsTheLastOne(): void {
-		$post = new Note();
-		$post->setNid('5');
-		$this->feedService->method('page')->willReturn([$post]);
+	public function testThePageIsTheRankedFeedAndLinksToTheNextByItsCursor(): void {
+		$this->uri = '/index.php/apps/social/api/v1/timelines/interests?limit=2&cursor=first';
+		$statuses = [['id' => '1'], ['id' => '2']];
+		$this->timelineService->expects($this->once())->method('filteredPage')
+			->with($this->callback(static fn (Person $viewer): bool => $viewer->getUserId() === 'alice'), 2, 'first', '')
+			->willReturn(self::page(['items' => $statuses, 'next_cursor' => 'second']));
+
+		$response = $this->controller()->timeline(2, 'first');
+
+		$this->assertSame(Http::STATUS_OK, $response->getStatus());
+		$this->assertSame($statuses, $response->getData());
+		$this->assertSame(
+			'</index.php/apps/social/api/v1/timelines/interests?limit=2&cursor=second>; rel="next"',
+			$response->getHeaders()['Link']
+		);
+		$this->assertArrayNotHasKey('X-Social-Filling', $response->getHeaders());
+	}
+
+	public function testTheLastPageHasNoLink(): void {
+		$this->timelineService->method('filteredPage')->willReturn(self::page(['items' => [['id' => '5']]]));
 
 		$this->assertArrayNotHasKey('Link', $this->controller()->timeline(20)->getHeaders());
 	}
 
-	public function testACursorThatIsNotAnIdIsNoCursor(): void {
-		$this->feedService->expects($this->once())->method('page')
-			->with($this->isInstanceOf(Person::class), 20, '0', 0)
-			->willReturn([]);
+	/** A place in a hashtag ranking from before cannot be continued. */
+	public function testAMaxIdWithoutACursorIsAnEmptyPage(): void {
+		$this->timelineService->expects($this->never())->method('filteredPage');
 
-		$this->controller()->timeline(20, 'abc');
+		$response = $this->controller()->timeline(20, '', '1789000000000000001');
+
+		$this->assertSame(Http::STATUS_OK, $response->getStatus());
+		$this->assertSame([], $response->getData());
+		$this->assertArrayNotHasKey('Link', $response->getHeaders());
+	}
+
+	/**
+	 * @return array<string, array{0: bool, 1: bool}>
+	 */
+	public static function filling(): array {
+		return ['posts' => [true, false], 'counts' => [false, true]];
+	}
+
+	#[DataProvider('filling')]
+	public function testFillingIsSaidWhilePostsOrCountsAreStillComing(bool $posts, bool $counts): void {
+		$this->timelineService->method('filteredPage')->willReturn(self::page([
+			'coverage' => ['state' => 'UNDERFILLED', 'known_eligible' => 0, 'returned' => 0, 'remote_refresh_queued' => $posts, 'counts_filling' => $counts],
+		]));
+
+		$this->assertSame('1', $this->controller()->timeline(20)->getHeaders()['X-Social-Filling'] ?? null);
 	}
 
 	/**
@@ -212,40 +231,38 @@ class InterestsControllerTest extends TestCase {
 
 	/** `only_short` is the ranking of short videos, whatever else was sent. */
 	public function testOnlyShortIsTheRankingOfShorts(): void {
-		$this->feedService->expects($this->once())->method('page')
-			->with($this->isInstanceOf(Person::class), 20, '0', 0, 'shorts')
-			->willReturn([]);
+		$this->timelineService->expects($this->once())->method('filteredPage')
+			->with($this->isInstanceOf(Person::class), 20, '', 'shorts')
+			->willReturn(self::page());
 
-		$this->assertSame(Http::STATUS_OK, $this->controller()->timeline(20, 0, 0, 'videos', true, true)->getStatus());
+		$this->assertSame(Http::STATUS_OK, $this->controller()->timeline(20, '', '', 'videos', true, true)->getStatus());
 	}
 
 	/** The name the ranking is kept under is not a `media` a client may send. */
 	public function testShortsIsNotAMediaParameter(): void {
-		$this->feedService->expects($this->once())->method('page')
-			->with($this->isInstanceOf(Person::class), 20, '0', 0, '')
-			->willReturn([]);
+		$this->timelineService->expects($this->once())->method('filteredPage')
+			->with($this->isInstanceOf(Person::class), 20, '', '')
+			->willReturn(self::page());
 
-		$this->controller()->timeline(20, 0, 0, 'shorts');
+		$this->controller()->timeline(20, '', '', 'shorts');
 	}
 
 	#[DataProvider('mediaParams')]
 	public function testTheFeedIsNarrowedOnlyToTheKindsItOffers(string $media, bool $onlyMedia, string $expected): void {
-		$this->feedService->expects($this->once())->method('page')
-			->with($this->isInstanceOf(Person::class), 20, '0', 0, $expected)
-			->willReturn([]);
+		$this->timelineService->expects($this->once())->method('filteredPage')
+			->with($this->isInstanceOf(Person::class), 20, '', $expected)
+			->willReturn(self::page());
 
-		$this->assertSame(Http::STATUS_OK, $this->controller()->timeline(20, 0, 0, $media, $onlyMedia)->getStatus());
+		$this->assertSame(Http::STATUS_OK, $this->controller()->timeline(20, '', '', $media, $onlyMedia)->getStatus());
 	}
 
 	public function testTheNextPageKeepsTheKind(): void {
 		$this->uri = '/index.php/apps/social/api/v1/timelines/interests?limit=1&media=photos';
-		$post = new Note();
-		$post->setNid('1789000000000000001');
-		$this->feedService->method('page')->willReturn([$post]);
+		$this->timelineService->method('filteredPage')->willReturn(self::page(['items' => [['id' => '1']], 'next_cursor' => 'next']));
 
 		$this->assertSame(
-			'</index.php/apps/social/api/v1/timelines/interests?limit=1&media=photos&max_id=1789000000000000001>; rel="next"',
-			$this->controller()->timeline(1, 0, 0, 'photos')->getHeaders()['Link']
+			'</index.php/apps/social/api/v1/timelines/interests?limit=1&media=photos&cursor=next>; rel="next"',
+			$this->controller()->timeline(1, '', '', 'photos')->getHeaders()['Link']
 		);
 	}
 }
