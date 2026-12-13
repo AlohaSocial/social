@@ -503,6 +503,8 @@
 				</div>
 			</section>
 
+			<BackupSettings />
+
 			<section class="migration__card migration__card--import">
 				<h4>
 					<IconUpload :size="20" />
@@ -624,6 +626,7 @@ import { generateUrl } from '@nextcloud/router'
 import { showError, showSuccess } from '../services/toast.js'
 import { errorOf, failureOf } from '../utils/serverError.js'
 import { confirmPassword } from '../services/externalApi.js'
+import BackupSettings from './BackupSettings.vue'
 import BlueskyMoveAway from './BlueskyMoveAway.vue'
 import BlueskyMoveIn from './BlueskyMoveIn.vue'
 import BlueskyMoveInbound from './BlueskyMoveInbound.vue'
@@ -661,6 +664,7 @@ export default {
 	name: 'MigrationSettings',
 
 	components: {
+		BackupSettings,
 		BlueskyMoveAway,
 		BlueskyMoveIn,
 		BlueskyMoveInbound,
