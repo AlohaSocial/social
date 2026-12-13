@@ -1,7 +1,8 @@
-/**
+/*!
  * SPDX-FileCopyrightText: 2026 Nextcloud GmbH and Nextcloud contributors
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
+
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { PALETTE_EVENT, SHORTCUTS, belongsToElement, eventFor, isDialogOpen, isPaletteKey, isTyping, listenForShortcuts } from '../../../src/services/shortcuts.js'
 import eventBus from '../../../src/services/eventBus.js'

@@ -1,4 +1,4 @@
-/**
+/*!
  * SPDX-FileCopyrightText: 2026 Nextcloud GmbH and Nextcloud contributors
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
@@ -10,6 +10,7 @@
  * can import; `any` is what they are, so the rule against it is off here rather
  * than worked around with a shape that would only pretend to be accurate.
  */
+
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
 declare function t(app: string, text: string, vars?: Record<string, unknown>, count?: number): string
