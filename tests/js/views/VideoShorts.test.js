@@ -854,7 +854,6 @@ describe('VideoShorts', () => {
 
 		it.each([
 			['the feature is off', { public: false, interests: { ...ON, enabled: false } }],
-			['the reader opted out', { public: false, interests: { ...ON, learning: false } }],
 			['nobody is signed in', { public: true, interests: ON }],
 		])('is not offered when %s', async (_, serverData) => {
 			const { wrapper } = await mountShorts(undefined, { serverData })
@@ -862,17 +861,20 @@ describe('VideoShorts', () => {
 			expect(labels(wrapper)).not.toContain('For you')
 		})
 
-		it('is where the stack opens once reading has taught it something', async () => {
-			const { store } = await mountShorts(undefined, { serverData: { public: false, interests: { ...ON, profile: true } } })
+		it('is offered to a reader who lets nothing be learned, as it ranks without that', async () => {
+			const { wrapper } = await mountShorts(undefined, { serverData: { public: false, interests: { ...ON, learning: false } } })
+
+			expect(labels(wrapper)).toContain('For you')
+		})
+
+		it('is where the stack opens, before reading has taught it anything', async () => {
+			const { store } = await mountShorts(undefined, { serverData: { public: false, interests: ON } })
 
 			expect(store.type).toBe('shorts')
 			expect(store.params.scope).toBe('interests')
 		})
 
-		it('is not the default before that, nor asked for by one who does not have it', async () => {
-			const fresh = await mountShorts(undefined, { serverData: { public: false, interests: ON } })
-			expect(fresh.store.params.scope).toBe('home')
-
+		it('is not asked for by one who does not have it', async () => {
 			const without = await mountShorts(undefined, { props: { scope: 'interests' }, serverData: { public: false, interests: { ...ON, enabled: false, profile: true } } })
 			expect(without.store.params.scope).toBe('home')
 		})
@@ -923,7 +925,7 @@ describe('VideoShorts', () => {
 		it('offers recommendation feedback through a compact icon menu', async () => {
 			const { wrapper } = await mountShorts([{ ...video('1', { acct: 'remote@example.org' }), nid: '123' }], {
 				props: { scope: 'interests' },
-				serverData: { public: false, interests: { ...ON, recommendationsEnabled: true } },
+				serverData: { public: false, interests: ON },
 			})
 			const menu = wrapper.findComponent({ name: 'NcActions' })
 			expect(menu.exists()).toBe(true)
@@ -936,7 +938,7 @@ describe('VideoShorts', () => {
 			const tagged = (id) => ({ ...video(id), tags: [{ name: 'skate' }] })
 			// The For you scope preserves the order returned by its ranking.
 			const { wrapper } = await mountShorts([tagged('2'), tagged('1')], {
-				serverData: { public: false, interests: { ...ON, recommendationsEnabled: true } },
+				serverData: { public: false, interests: ON },
 			})
 			// one player, which follows the slide being watched
 			observers[0].callback([{ isIntersecting: true, target: wrapper.findAll('.short')[0].element }])
@@ -979,7 +981,8 @@ describe('VideoShorts', () => {
 			})
 		})
 
-		it('reports nothing while learning is paused', async () => {
+		it('reports nothing while hashtag learning is paused and activity learning is off', async () => {
+			fetchRecommendationPreferences.mockResolvedValueOnce({ learning_mode: 'off', generation: 7 })
 			const tagged = (id) => ({ ...video(id), tags: [{ name: 'skate' }] })
 			const { wrapper } = await mountShorts([tagged('1'), tagged('2')], { serverData: { public: false, interests: { ...ON, paused: true } } })
 

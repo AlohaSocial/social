@@ -11,14 +11,10 @@ test('recommendation explanations survive an ordinary status response and stay o
 	const status = await postStatus(api, { status: `Persistent explanation ${Date.now()}` })
 	const explained = { ...status, interest: { reason: 'automatic', topics: [{ id: 'technology', labels: { en: 'Technology' } }] } }
 	// Deterministic ranking fixture; creation and the bookmark update use the real API.
-	const ranked = async (route) => route.fulfill({
+	await page.route('**/api/v1/recommendations/timeline*', (route) => route.fulfill({
 		contentType: 'application/json',
-		body: JSON.stringify(route.request().url().includes('/recommendations/timeline')
-			? { items: [explained], mode: 'RANKED', next_cursor: null, coverage: { state: 'GOOD' } }
-			: [explained]),
-	})
-	await page.route('**/api/v1/recommendations/timeline*', ranked)
-	await page.route('**/api/v1/timelines/interests*', ranked)
+		body: JSON.stringify({ items: [explained], mode: 'RANKED', next_cursor: null, coverage: { state: 'GOOD' } }),
+	}))
 	try {
 		await login(page)
 		await openApp(page, '/timeline/interests')

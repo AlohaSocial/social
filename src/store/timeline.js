@@ -332,14 +332,6 @@ export function isForwardRequest(params) {
 		|| (params.since_id !== undefined && params.since_id !== null)
 }
 
-/** @param {{type: string, account?: string, params: object}} list the timeline */
-function usesV4RecommendationTimeline(list) {
-	return isPersonalizedFeed(list) && loadState('social', 'serverData', {
-		public: false,
-		interests: { recommendationsEnabled: false },
-	})?.interests?.recommendationsEnabled === true
-}
-
 /**
  * Where a list is asked for, and what the request has to add to say which.
  * Shared with prefetching, so a page fetched ahead is the page the list would
@@ -378,15 +370,9 @@ function timelineRequest(list, params) {
 			url = generateUrl('apps/social/api/v1/timelines/public')
 			break
 		case 'interests':
-			url = generateUrl(usesV4RecommendationTimeline(list)
-				? 'apps/social/api/v1/recommendations/timeline'
-				: 'apps/social/api/v1/timelines/interests')
+			url = generateUrl('apps/social/api/v1/recommendations/timeline')
 			// Each media kind has its own signed snapshot.
-			if (usesV4RecommendationTimeline(list)) {
-				if (['photos', 'videos'].includes(list.params.media)) {
-					params.media = list.params.media
-				}
-			} else if (list.params.media === 'photos' || list.params.media === 'videos') {
+			if (['photos', 'videos'].includes(list.params.media)) {
 				params.media = list.params.media
 			}
 			break
@@ -401,16 +387,8 @@ function timelineRequest(list, params) {
 		// a timeline without text-only posts, in the scope the switcher sets
 		// (following, local or global), or For you narrowed to the same kind by the server
 			if (list.params.scope === 'interests') {
-				url = generateUrl(usesV4RecommendationTimeline(list)
-					? 'apps/social/api/v1/recommendations/timeline'
-					: 'apps/social/api/v1/timelines/interests')
-				if (usesV4RecommendationTimeline(list)) {
-					params.media = list.type === 'photos' ? 'media' : list.type
-				} else if (list.type === 'shorts') {
-					params.only_short = true
-				} else {
-					params.media = list.type === 'photos' ? 'media' : list.type
-				}
+				url = generateUrl('apps/social/api/v1/recommendations/timeline')
+				params.media = list.type === 'photos' ? 'media' : list.type
 				break
 			}
 			if (list.params.scope === 'timeline' || list.params.scope === 'federated') {
@@ -904,7 +882,7 @@ export const useTimelineStore = defineStore('timeline', {
 		resetTimeline() {
 			this.cancelBackgroundRefetch()
 			delete this.recommendationReasons[this.getTimelineIdentity]
-			if (usesV4RecommendationTimeline(this)) {
+			if (isPersonalizedFeed(this)) {
 				const cursors = { ...this.recommendationCursors }
 				delete cursors[this.getTimelineIdentity]
 				this.recommendationCursors = cursors
@@ -1238,7 +1216,7 @@ export const useTimelineStore = defineStore('timeline', {
 			if (items === null || identity === this.getTimelineIdentity) {
 				return
 			}
-			if (!Array.isArray(data) && usesV4RecommendationTimeline({ type, account, params })) {
+			if (!Array.isArray(data) && isPersonalizedFeed({ type, params })) {
 				this.recommendationCursors = { ...this.recommendationCursors, [identity]: data.next_cursor ?? null }
 				this.recommendationCoverage = { ...this.recommendationCoverage, [identity]: data.coverage ?? null }
 			}
@@ -1820,9 +1798,9 @@ export const useTimelineStore = defineStore('timeline', {
 				return seeded
 			}
 
-			const v4Timeline = usesV4RecommendationTimeline(this)
+			const rankedFeed = isPersonalizedFeed(this)
 			const identity = this.getTimelineIdentity
-			if (v4Timeline) {
+			if (rankedFeed) {
 				const requestingNextPage = params.max_id !== undefined || params.offset !== undefined
 				if (requestingNextPage) {
 					const cursor = this.recommendationCursors[identity]
@@ -1857,10 +1835,10 @@ export const useTimelineStore = defineStore('timeline', {
 				return []
 			}
 			const data = response.data
-			const timelineData = v4Timeline && !Array.isArray(data)
+			const timelineData = rankedFeed && !Array.isArray(data)
 				? (Array.isArray(data?.items) ? data.items : [])
 				: data
-			if (v4Timeline && !Array.isArray(data)) {
+			if (rankedFeed && !Array.isArray(data)) {
 				this.recommendationCursors = { ...this.recommendationCursors, [identity]: data?.next_cursor ?? null }
 				this.recommendationCoverage = { ...this.recommendationCoverage, [identity]: data?.coverage ?? null }
 			}

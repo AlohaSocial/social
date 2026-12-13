@@ -409,7 +409,7 @@ import ThumbUpOutline from 'vue-material-design-icons/ThumbUpOutline.vue'
 import { useAccountStore } from '../store/account.js'
 import { useSettingsStore } from '../store/settings.js'
 import { isRanked, useTimelineStore } from '../store/timeline.js'
-import { fetchRecommendationPreferences, hasInterestsFeed, isRecommendationLearningActive, isTracking } from '../services/interests.js'
+import { fetchRecommendationPreferences, isRecommendationLearningActive, isTracking } from '../services/interests.js'
 import { createShortSignals } from '../services/shortSignals.js'
 import { interestReason } from '../utils/interestReason.js'
 import { fetchRecommendationContext, recordRecommendationFeedback, undoRecommendationFeedback } from '../services/recommendationFeedback.js'
@@ -560,12 +560,12 @@ export default {
 			tapTimer: null,
 			/** what watching teaches For you (`shortSignals.js`) */
 			shortSignals: createShortSignals({
-				allowUntagged: useSettingsStore().getServerData.interests?.recommendationsEnabled === true,
+				allowUntagged: useSettingsStore().getServerData.interests?.enabled === true,
 				legacyLearning: () => isTracking(useSettingsStore().getServerData.interests),
 				enabled: () => {
 					const serverData = useSettingsStore().getServerData
 
-					return !serverData?.public && (serverData?.interests?.recommendationsEnabled === true || isTracking(serverData?.interests))
+					return !serverData?.public && serverData?.interests?.enabled === true
 				},
 			}),
 
@@ -624,14 +624,12 @@ export default {
 		hasForYou() {
 			const serverData = this.settingsStore.getServerData
 
-			return !serverData?.public
-				&& (serverData?.interests?.recommendationsEnabled === true || hasInterestsFeed(serverData?.interests))
+			return !serverData?.public && serverData?.interests?.enabled === true
 		},
 
 		/**
 		 * The scope being watched: the one asked for when it is on offer, and
-		 * otherwise For you when its learned profile is ready or instance
-		 * recommendations are enabled, My Feed before that.
+		 * otherwise For you when it is on, My Feed when it is not.
 		 *
 		 * @return {string}
 		 */
@@ -640,11 +638,7 @@ export default {
 				return this.scope
 			}
 
-			const interests = this.settingsStore.getServerData?.interests
-			const readyForRecommendations = interests?.recommendationsEnabled === true
-				|| interests?.profile === true
-
-			return this.hasForYou && readyForRecommendations ? 'interests' : 'home'
+			return this.hasForYou ? 'interests' : 'home'
 		},
 
 		/**
@@ -809,7 +803,7 @@ export default {
 		this.open()
 		this.loadDay()
 		const serverData = this.settingsStore.getServerData
-		if (!serverData?.public && serverData?.interests?.recommendationsEnabled === true) {
+		if (!serverData?.public && serverData?.interests?.enabled === true) {
 			const signals = this.shortSignals
 			fetchRecommendationPreferences().then((preferences) => {
 				if (this.shortSignals !== signals) {
@@ -909,7 +903,7 @@ export default {
 			return this.watching === 'interests'
 				&& !entry?.day
 				&& !this.settingsStore.getServerData?.public
-				&& this.settingsStore.getServerData?.interests?.recommendationsEnabled === true
+				&& this.settingsStore.getServerData?.interests?.enabled === true
 				&& !!status?.nid
 				&& !this.isOwn(status)
 		},

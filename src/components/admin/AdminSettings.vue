@@ -605,7 +605,7 @@ export default {
 							component: 'InterestsSection',
 							props: { settings: state.interests },
 							title: t('social', 'For you'),
-							lede: t('social', 'A feed of the hashtags each person reads most. What is learned is only ever shown to the person it is about.'),
+							lede: t('social', 'A feed ranked for each person. What it learns is only ever shown to the person it is about.'),
 							keywords: t('social', 'interests recommendations feed'),
 						}]
 					: []),

@@ -302,7 +302,7 @@ export default {
 					danger: true,
 				},
 				// only where the administrator has the feature on
-				...(interests?.enabled === true || interests?.recommendationsEnabled === true
+				...(interests?.enabled === true
 					? [{
 							id: 'interests',
 							group: 'reading',

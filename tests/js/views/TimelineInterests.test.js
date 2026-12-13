@@ -79,10 +79,13 @@ describe('For you on the timeline page', () => {
 
 		it.each([
 			['the feature is off', { interests: { ...ON, enabled: false } }],
-			['the reader opted out', { interests: { ...ON, learning: false } }],
 			['the server says nothing about it', {}],
 		])('leaves it out when %s', (_, serverData) => {
 			expect(options(mountTimeline({}, serverData))).toEqual(['home', 'timeline', 'federated'])
+		})
+
+		it('offers it to a reader who lets nothing be learned, as it ranks without that', () => {
+			expect(options(mountTimeline({}, { interests: { ...ON, learning: false } }))).toContain('interests')
 		})
 
 		it('leaves it out on the public pages', () => {

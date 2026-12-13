@@ -554,7 +554,7 @@ export default {
 		canUseRecommendationFeedback() {
 			return isPersonalizedFeed({ type: this.type, params: this.timelineStore.params })
 				&& this.serverData?.public !== true
-				&& this.serverData?.interests?.recommendationsEnabled === true
+				&& this.serverData?.interests?.enabled === true
 				&& !!this.currentAccount
 				&& this.item.account?.acct !== this.currentAccount.acct
 				&& !!this.item.nid
