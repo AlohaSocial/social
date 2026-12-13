@@ -8,6 +8,7 @@
 
 ### Features
 
+- **backup:** Back up the account into the person's own Files on a daily or weekly schedule: the export archive, written into `Aloha Social Backup` with the newest four kept, and why the last one failed shown in the person's words. The Migration page and the mobile apps read and change it through `GET`/`PATCH /api/v1/social/backup` and start one at once with `POST /api/v1/social/backup/run`.
 - **recommendations:** Remove required For You setup and combine automatically learned hashtag relevance, content signals, follows, freshness, and separately consented activity signals in one shared ranking path. Readers do not choose topics.
 - **recommendations:** Recall topic-matching posts already read from a person’s saved Bluesky custom feeds, using a short-lived local cache and no synchronous AppView request.
 - **recommendations:** Add a capped local public-trend candidate source to ranked For You discovery. Trend candidates still pass viewer visibility, language, moderation and explicit topic-match checks, and trend popularity does not grant a ranking bonus.

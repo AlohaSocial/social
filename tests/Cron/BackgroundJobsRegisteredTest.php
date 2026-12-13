@@ -53,6 +53,7 @@ class BackgroundJobsRegisteredTest extends TestCase {
 		'OCA\\Social\\Cron\\RefreshCounts',
 		'OCA\\Social\\Cron\\RepublishAvatars',
 		'OCA\\Social\\Cron\\ResolveActor',
+		'OCA\\Social\\Cron\\RunBackup',
 		'OCA\\Social\\Cron\\RunImport',
 		'OCA\\Social\\Cron\\SearchIndex',
 		'OCA\\Social\\Cron\\StreamAuthorHosts',
