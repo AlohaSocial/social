@@ -19,6 +19,7 @@ use OCA\Social\Db\CacheActorsRequest;
 use OCA\Social\Exceptions\AccountAlreadyExistsException;
 use OCA\Social\Exceptions\AccountDoesNotExistException;
 use OCA\Social\Exceptions\AccountNotSetUpException;
+use OCA\Social\Exceptions\AccountSuspendedException;
 use OCA\Social\Exceptions\AtprotoIdentityNotFoundException;
 use OCA\Social\Exceptions\BlockedByException;
 use OCA\Social\Exceptions\CacheActorDoesNotExistException;
@@ -115,7 +116,7 @@ class LocalController extends Controller {
 				throw new AccountDoesNotExistException('User not logged in');
 			}
 			$path = $this->uploadedBannerPath();
-			$this->ownAccount();
+			$this->activeAccount();
 
 			$image = $this->bannerService->setFromTempFile($this->userId, $path);
 
@@ -274,7 +275,7 @@ class LocalController extends Controller {
 				throw new Exception('Unsupported banner URL');
 			}
 
-			$this->ownAccount();
+			$this->activeAccount();
 			$this->logger->info('[LocalController] Banner upload by URL', [
 				'userId' => $this->userId,
 				'host' => $host,
@@ -333,7 +334,7 @@ class LocalController extends Controller {
 	#[FrontpageRoute(verb: 'DELETE', url: '/api/v1/post')]
 	public function postDelete(string $id): DataResponse {
 		try {
-			$actor = $this->ownAccount();
+			$actor = $this->activeAccount();
 			$note = $this->streamService->getStreamById($id);
 			if ($note->getAttributedTo() !== $actor->getId()) {
 				throw new InvalidResourceException('user have no rights');
@@ -421,6 +422,9 @@ class LocalController extends Controller {
 			if ($this->userId === null) {
 				throw new AccountDoesNotExistException('User not logged in');
 			}
+			if ($this->clientService?->isSuspendedUser($this->userId) === true) {
+				throw new AccountSuspendedException();
+			}
 
 			$user = $this->userManager->get($this->userId);
 			if (ExternalUserBackend::isExternal($user)) {
@@ -471,7 +475,7 @@ class LocalController extends Controller {
 	#[FrontpageRoute(verb: 'PUT', url: '/api/v1/current/follow')]
 	public function actionFollow(string $account): DataResponse {
 		try {
-			$actor = $this->ownAccount();
+			$actor = $this->activeAccount();
 			if ($this->followService->followAccount($actor, $account)) {
 				$this->accountService->bumpActorCount($actor->getId(), 'count_following', 1);
 			}
@@ -489,7 +493,7 @@ class LocalController extends Controller {
 	#[FrontpageRoute(verb: 'DELETE', url: '/api/v1/current/follow')]
 	public function actionUnfollow(string $account): DataResponse {
 		try {
-			$actor = $this->ownAccount();
+			$actor = $this->activeAccount();
 			if ($this->followService->unfollowAccount($actor, $account)) {
 				$this->accountService->bumpActorCount($actor->getId(), 'count_following', -1);
 			}
@@ -510,7 +514,7 @@ class LocalController extends Controller {
 	#[FrontpageRoute(verb: 'PUT', url: '/api/v1/account/fields')]
 	public function accountFields(array $fields = []): DataResponse {
 		try {
-			$local = $this->ownAccount();
+			$local = $this->activeAccount();
 			$this->accountService->setFields($this->userId, $fields);
 
 			$actor = $this->cacheActorService->getFromLocalAccount($local->getPreferredUsername());
@@ -826,6 +830,23 @@ class LocalController extends Controller {
 		}
 
 		return $this->ownAccountOf($this->userId);
+	}
+
+	/**
+	 * The reader's own account, for a route that changes it or acts as it:
+	 * refused while the account is suspended here, as the client API refuses it.
+	 *
+	 * @throws AccountDoesNotExistException nobody is signed in
+	 * @throws AccountNotSetUpException they have not set up their account here yet
+	 * @throws AccountSuspendedException
+	 */
+	private function activeAccount(): Person {
+		$actor = $this->ownAccount();
+		if ($this->clientService?->isSuspendedAccount($actor) === true) {
+			throw new AccountSuspendedException();
+		}
+
+		return $actor;
 	}
 
 	private function initViewer(bool $exception = false) {
