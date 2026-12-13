@@ -440,6 +440,19 @@ class FilterServiceTest extends TestCase {
 		$this->assertSame([self::ALICE], $this->asked);
 	}
 
+	public function testForgettingReadsTheFiltersAndTheSwitchAgain(): void {
+		$viewer = $this->viewer(self::ALICE);
+		$this->assertCount(1, $this->service->apply([$this->aLabelledStatus()], Filter::CONTEXT_HOME, $viewer));
+
+		$this->stored[self::ALICE] = [$this->filter('spoilers', [['banana', false]], [Filter::CONTEXT_HOME], Filter::ACTION_HIDE)];
+		$this->hidesAi['alice'] = true;
+		$this->service->forget();
+
+		$this->assertSame([], $this->service->apply([$this->aLabelledStatus()], Filter::CONTEXT_HOME, $viewer));
+		$this->assertSame([], $this->service->apply([$this->aStatus('<p>a banana</p>')], Filter::CONTEXT_HOME, $viewer));
+		$this->assertSame([self::ALICE, self::ALICE], $this->asked);
+	}
+
 	public function testASingleStatusIsAnsweredOrWithheld(): void {
 		$this->stored[self::ALICE] = [
 			$this->filter('spoilers', [['banana', false]], [Filter::CONTEXT_THREAD], Filter::ACTION_HIDE),
