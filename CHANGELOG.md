@@ -25,6 +25,7 @@
 ### Bug fixes
 
 - **directory:** Sign requests to an Aloha Directory on a non-default port for `host:port`, as the directory expects, so a staging or test directory accepts them.
+- **directory:** Asking to be listed in the Aloha Directory needs a contact address under *About this server*, where the directory sends the curators' decisions and the warning when the server's key is replaced.
 - **recommendations:** Batch Fediverse tag-provider requests, honour the shared host circuit breaker and `Retry-After`, and cap individual post hydration plus the total discovery pass.
 - **recommendations:** Remove reader topic controls and their feedback operations; similarity feedback is derived from post content, and legacy topic feedback is inert. Remove the unused topic-specific candidate service so the For You pipeline has one automatic entry point.
 
