@@ -196,6 +196,7 @@ class PersonalDataArchiveTest extends TestCase {
 		$collection = $this->json($this->export(), PersonalDataArchive::PATH_DIRECT_MESSAGES);
 
 		$this->assertSame([0, 7, 3], $pages);
+		$this->assertSame([], array_values(array_filter($this->tempFiles, 'is_file')), 'the temporary file is removed once it is handed over');
 		$this->assertSame('OrderedCollection', $collection['type']);
 		$this->assertSame(3, $collection['totalItems']);
 		$this->assertSame(

@@ -72,12 +72,17 @@ class MigrationArchiveService {
 			$zip->addFromString(self::MANIFEST, $this->manifest($userId, $destination->getMigratorVersions()));
 		} catch (Throwable $e) {
 			$zip->close();
+			$destination->removeTemporaryFiles();
+			if (is_file($path)) {
+				unlink($path);
+			}
 			$this->logger->warning('Social export failed', ['userId' => $userId, 'exception' => $e]);
 
 			throw new UserMigrationException('the export failed: ' . $e->getMessage(), 0, $e);
 		}
 
 		$zip->close();
+		$destination->removeTemporaryFiles();
 
 		return $path;
 	}

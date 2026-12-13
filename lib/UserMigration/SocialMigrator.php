@@ -616,6 +616,7 @@ class SocialMigrator implements IMigrator, ISizeEstimationMigrator {
 			throw new SocialMigratorException('Could not export the Social posts', 0, $e);
 		} finally {
 			fclose($file);
+			unlink($path);
 		}
 	}
 
