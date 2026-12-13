@@ -50,9 +50,11 @@ class ImportService {
 
 		// the models are strictly typed, so a document with a string where an
 		// object belongs is the sender's error, a 400, not a 500 that makes the
-		// peer retry for two days
+		// peer retry for two days. The files of attachments are left to the
+		// media queue (`NoteInterface::queueMedia()`): downloaded here, the
+		// sender would choose how long this request holds a PHP worker.
 		try {
-			$activity = AP::instance()->getItemFromData($data);
+			$activity = AP::instance()->getItemFromData($data, deferAttachmentDownloads: true);
 		} catch (\TypeError $e) {
 			throw new ActivityPubFormatException('malformed activity: ' . $e->getMessage(), 0, $e);
 		}

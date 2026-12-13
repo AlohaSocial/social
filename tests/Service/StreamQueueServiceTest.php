@@ -305,7 +305,8 @@ class StreamQueueServiceTest extends TestCase {
 			->method('retrieveObject')
 			->with(self::REPLY_URL)
 			->willReturn(['id' => self::REPLY_URL, 'type' => 'Note', '_contentType' => self::AP_TYPE]);
-		$this->ap->method('getItemFromData')->with(['id' => self::REPLY_URL, 'type' => 'Note', '_contentType' => self::AP_TYPE])->willReturn($fetched);
+		// its files are left to the media queue, as a delivered post's are
+		$this->ap->method('getItemFromData')->with(['id' => self::REPLY_URL, 'type' => 'Note', '_contentType' => self::AP_TYPE], null, 0, [], true)->willReturn($fetched);
 		$this->cacheActorService->expects($this->once())->method('getFromId')->with(self::BOB)->willReturn(new Person());
 		$noteInterface = $this->createMock(NoteInterface::class);
 		$noteInterface->expects($this->once())
@@ -645,6 +646,26 @@ class StreamQueueServiceTest extends TestCase {
 		$this->streamQueueRequest->expects($this->once())->method('delete');
 
 		$this->service->manageStreamQueue($this->fetchQueue());
+	}
+
+	/**
+	 * A post fetched from its server leaves its files to the media queue: the
+	 * inline pass after an inbox delivery fetches posts too, and their
+	 * attachments would hold the inbox request.
+	 */
+	public function testAFetchedPostLeavesItsAttachmentDownloadsToTheQueue(): void {
+		$note = new Note();
+		$note->setId(self::REPLY_URL);
+		$note->setAttributedTo(self::BOB);
+		$this->curlService->method('retrieveObject')
+			->willReturn(['id' => self::REPLY_URL, 'type' => 'Note', '_contentType' => self::AP_TYPE]);
+		$this->ap->expects($this->once())->method('getItemFromData')
+			->with($this->anything(), null, 0, [], true)
+			->willReturn($note);
+		$this->streamRequest->method('getStreamById')->willThrowException(new StreamNotFoundException());
+		$this->importService->expects($this->once())->method('parseIncomingRequest');
+
+		$this->service->fetchNow(self::REPLY_URL);
 	}
 
 	public function testAFetchedPostThatIsNotTheOneAskedForIsDropped(): void {

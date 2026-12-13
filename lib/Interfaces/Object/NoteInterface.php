@@ -462,9 +462,9 @@ class NoteInterface extends AbstractActivityPubInterface implements IActivityPub
 	}
 
 	/**
-	 * A post stored with attachments whose files are not here yet -- the
-	 * inbox could not finish them, or the path that brought the post defers
-	 * its downloads -- has them fetched by the queue rather than by the first
+	 * A post stored with attachments whose files are not here yet -- every
+	 * path that brings a remote post in, the inbox included, defers its
+	 * downloads -- has them fetched by the queue rather than by the first
 	 * reader's request. Such an attachment is one with no link, no recorded
 	 * refusal, and an origin (`Document::convertToMediaAttachment()`).
 	 */
