@@ -1,7 +1,8 @@
-/**
+/*!
  * SPDX-FileCopyrightText: 2026 Aloha Social contributors
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
+
 import { describe, expect, it } from 'vitest'
 import { hasPlaceholderAvatar, patternAvatarUrl, patternFor, patternSvg } from '../../../src/utils/patternAvatar.js'
 import { tagHue } from '../../../src/utils/tagColour.js'

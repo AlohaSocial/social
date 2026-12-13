@@ -1,7 +1,8 @@
-/**
+/*!
  * SPDX-FileCopyrightText: 2026 Nextcloud GmbH and Nextcloud contributors
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
+
 import { describe, expect, it } from 'vitest'
 import { accountAvatarUrl, SMALL_AVATAR_SIZE } from './accountAvatar.js'
 
