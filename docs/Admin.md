@@ -1249,10 +1249,12 @@ found and what is logged, and how many days searches stay in the logs, at most
 
 **Lists are only used when they verify.** Every list is signed. The server
 checks the signature against the directory's root key and refuses an older list
-than the one it has. It reads nothing while no root key is configured. This
-version of the app pins none yet, because the directory does not publish a
-signed key set yet; the section says so under the search switch.
-`directory_root_keys` sets one for a staging directory.
+than the one it has. A list counts only while a key that signed it is still
+trusted: when the directory revokes a list key, the server drops what only that
+key signed and accepts the next signed list. It reads nothing while no root key
+is configured. This version of the app pins none yet, because the directory
+does not publish a signed key set yet; the section says so under the search
+switch. `directory_root_keys` sets one for a staging directory.
 
 ## Moderating
 
