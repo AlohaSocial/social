@@ -109,9 +109,11 @@ Pixelfed installations can still exhibit the rendering defect.
 
 Aloha Social exposes its own Nextcloud API, a broad but partial Mastodon client
 API, ActivityPub federation and an optional native AT Protocol PDS/XRPC surface.
-The legacy hashtag-interest API remains alongside the ranked For You API for
-compatibility, and an administrator can still force that legacy feed. This
-creates duplicated behavior and documentation. Keep the surfaces clearly
+For You has two client APIs over one ranking: the envelope of
+`/api/v1/recommendations/` for the web app and `/api/v1/timelines/interests`
+for Mastodon clients, beside the hashtag-interest routes that hold one of its
+signals. This duplicates documentation, and the mobile apps still call
+hashtag-interest routes the server no longer has (add, pin, move, delete). Keep the surfaces clearly
 labelled; any retirement needs usage evidence, a migration path and an API
 compatibility decision. See [API.md](API.md),
 [Integrations.md](Integrations.md) and [For-You.md](For-You.md).
