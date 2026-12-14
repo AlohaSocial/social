@@ -18,6 +18,7 @@ use OCA\Social\Model\ActivityPub\Actor\Person;
 use OCA\Social\Model\ImportJob;
 use OCA\Social\Service\AccountService;
 use OCA\Social\Service\ImportQueueService;
+use OCA\Social\Service\MigrationArchiveService;
 use OCA\Social\Service\MigrationService;
 use OCA\Social\Service\MoveInService;
 use OCA\Social\Service\PostImportService;
@@ -48,6 +49,7 @@ class ImportQueueServiceTest extends TestCase {
 	private MoveInService|MockObject $moveInService;
 	private AccountService|MockObject $accountService;
 	private FollowFrom|MockObject $followFrom;
+	private MigrationArchiveService|MockObject $archiveService;
 	private ImportQueueService $service;
 
 	/** @var array<string, string> the kept uploads, by name */
@@ -72,6 +74,7 @@ class ImportQueueServiceTest extends TestCase {
 		$this->moveInService = $this->createMock(MoveInService::class);
 		$this->accountService = $this->createMock(AccountService::class);
 		$this->followFrom = $this->createMock(FollowFrom::class);
+		$this->archiveService = $this->createMock(MigrationArchiveService::class);
 
 		$this->appData->method('getFolder')->willReturn($this->folder);
 		$this->folder->method('newFile')->willReturnCallback(function (string $name, $content): ISimpleFile {
@@ -105,6 +108,7 @@ class ImportQueueServiceTest extends TestCase {
 			$this->accountService,
 			$logger,
 			$this->followFrom,
+			$this->archiveService,
 		);
 	}
 
@@ -351,6 +355,49 @@ class ImportQueueServiceTest extends TestCase {
 		@unlink($temp);
 	}
 
+	/**
+	 * An archive from the export button follows every account it follows,
+	 * which a request cannot wait for: it is read back here, from a copy on
+	 * disk, its follows reported as they go and the log kept on the row.
+	 */
+	public function testRunReadsAnArchiveFromTheExportButtonBackAndKeepsItsLog(): void {
+		$job = $this->queuedRow(ImportJob::KIND_ARCHIVE, 'b.zip');
+		$this->kept['b.zip'] = 'PK zip bytes';
+		$temp = tempnam(sys_get_temp_dir(), 'social-import-copy');
+		$this->tempManager->method('getTemporaryFile')->with('.zip')->willReturn($temp);
+		$this->archiveService->expects($this->once())->method('import')
+			->with('alice', $temp, $this->isCallable())
+			->willReturnCallback(function (string $userId, string $path, callable $progress): array {
+				$this->assertSame('PK zip bytes', file_get_contents($path));
+				$progress(3, 3);
+
+				return ['Importing the Social profile…', 'Followed 3, skipped 0, failed 0…'];
+			});
+
+		$this->service->run(42);
+
+		$this->assertSame(ImportJob::STATUS_DONE, $job->getStatus());
+		$this->assertSame(3, $job->getTotal());
+		$this->assertSame(['log' => ['Importing the Social profile…', 'Followed 3, skipped 0, failed 0…']], $job->getReport());
+		$this->assertFileDoesNotExist($temp, 'the copy on disk is removed after the run');
+		$this->assertSame(['b.zip'], $this->deleted);
+	}
+
+	public function testAnArchiveTheMigratorCannotReadIsAFailedRunWithItsCode(): void {
+		$job = $this->queuedRow(ImportJob::KIND_ARCHIVE, 'b.zip');
+		$this->kept['b.zip'] = 'not a zip';
+		$temp = tempnam(sys_get_temp_dir(), 'social-import-copy');
+		$this->tempManager->method('getTemporaryFile')->willReturn($temp);
+		$this->archiveService->method('import')
+			->willThrowException(new MoveErrorException('this file is not a readable archive', 'archive-unreadable'));
+
+		$this->service->run(42);
+
+		$this->assertSame(ImportJob::STATUS_FAILED, $job->getStatus());
+		$this->assertSame('archive-unreadable', $job->getReport()['code']);
+		$this->assertFileDoesNotExist($temp);
+	}
+
 	/** Progress is written every few items, not on every one. */
 	public function testProgressIsWrittenInBatches(): void {
 		$job = $this->queuedRow(ImportJob::KIND_MUTES, 'm.csv');
@@ -440,6 +487,21 @@ class ImportQueueServiceTest extends TestCase {
 		$this->assertSame(['kept.csv'], $this->deleted);
 		$this->assertSame('', $dead->getFile());
 		$this->assertCount(1, $this->writes);
+	}
+
+	/**
+	 * A queued import's upload waits in appdata under a name only its row
+	 * knows; when the account is deleted with it, the upload goes first.
+	 */
+	public function testTheUploadsStillKeptGoBeforeTheAccountsRows(): void {
+		$queued = (new ImportJob())->setId(1)->setUserId('alice')->setKind(ImportJob::KIND_ARCHIVE)
+			->setStatus(ImportJob::STATUS_QUEUED)->setFile('archive.zip');
+		$this->kept['archive.zip'] = 'PK zip bytes';
+		$this->importsRequest->expects($this->once())->method('getKeepingFile')->with('alice')->willReturn([$queued]);
+
+		$this->service->forgetUploads('alice');
+
+		$this->assertSame(['archive.zip'], $this->deleted);
 	}
 
 	public function testADeadRunCanBeDismissedButALiveOneCannot(): void {

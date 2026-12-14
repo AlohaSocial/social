@@ -268,15 +268,21 @@ describe('Migration', () => {
 
 	// import
 
-	it('uploads the chosen archive and shows what the import did', async () => {
-		axios.post.mockResolvedValue({ data: { imported: true, log: ['Importing the Social profile…'] } })
+	/** Restoring follows every account the archive follows, so it runs in the background like the other imports. */
+	it('queues the chosen archive and shows what the import did once it has run', async () => {
+		serverQueues('archive', job('archive', 'done', {}, { log: ['Importing the Social profile…'] }))
 
 		const wrapper = mountPage()
 		await choose(wrapper, 'archive')
+		await vi.runOnlyPendingTimersAsync()
+		await flushPromises()
 
 		expect(axios.post).toHaveBeenCalledWith(`${API}/migration/import`, expect.any(FormData))
-		expect(wrapper.find('.migration__log').text()).toContain('Importing the Social profile…')
 		expect(showSuccess).toHaveBeenCalled()
+		const item = wrapper.find('.migration__import--done')
+		expect(item.text()).toContain('Archive')
+		expect(item.text()).toContain('Your archive has been imported')
+		expect(item.find('.migration__log').text()).toContain('Importing the Social profile…')
 	})
 
 	/** The server names what was wrong — the wrong zip, most likely — so say that. */
@@ -286,12 +292,12 @@ describe('Migration', () => {
 		const wrapper = mountPage()
 		await choose(wrapper, 'archive')
 
-		expect(showError).toHaveBeenCalledWith({ text: 'Could not import that archive', details: 'this archive holds no Social data' })
+		expect(showError).toHaveBeenCalledWith({ text: 'Could not start that import', details: 'this archive holds no Social data' })
 	})
 
 	/** Choosing the same file twice fires no change unless the input is cleared. */
 	it('clears the file input so the same archive can be chosen again', async () => {
-		axios.post.mockResolvedValue({ data: { imported: true, log: [] } })
+		serverQueues('archive')
 
 		const wrapper = mountPage()
 		await choose(wrapper, 'archive')
