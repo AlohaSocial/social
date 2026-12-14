@@ -56,9 +56,8 @@ class CacheActorSyncColumnsTest extends TestCase {
 	}
 
 	/**
-	 * `getStandby()` selects on `status` and orders on the other three, 200
-	 * rows at a time, against `social_rq_si (status, id)` alone — so every
-	 * drain sorted the whole standby set to pick its window.
+	 * The squash's index for the drain; `Version1000Date20261214400001`
+	 * replaces it with one in the order the drain reads.
 	 */
 	public function testTheQueueDrainHasTheIndexItsSortNeeds(): void {
 		$this->assertContains(
