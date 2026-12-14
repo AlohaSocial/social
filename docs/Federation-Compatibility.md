@@ -91,6 +91,14 @@ PeerTube before 6.2) takes no replies: the status carries
 `interaction_policy.reply: false`, and a reply written here is refused with a
 422 instead of being sent, since PeerTube drops it without answering.
 
+### PeerTube HLS playback
+
+A PeerTube video published as HLS plays through this server's playlist proxy.
+The master playlist and each variant playlist it names are rewritten so every
+segment is fetched through `/media/playlist/{nid}/file`, and every playlist is
+served `Cache-Control: private, no-cache`, because a live stream's playlist
+gains a segment every few seconds. Segments keep a long cache lifetime.
+
 ## Emoji reactions
 
 Misskey's `Like` activities carrying `_misskey_reaction` are mapped to the

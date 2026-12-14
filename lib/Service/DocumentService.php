@@ -584,27 +584,52 @@ class DocumentService {
 
 	/**
 	 * An HLS playlist (as PeerTube publishes), with every URI in it rewritten to
-	 * `/media/hls/{nid}?u=…` so the player fetches no segment from the origin.
-	 * Nested playlists are rewritten the same way, which is why the rewrite is
-	 * on URIs rather than file extensions.
+	 * `/media/playlist/{nid}/file?u=…` so the player fetches no segment from the
+	 * origin. The rewrite is on URIs rather than file extensions, so a master
+	 * playlist's variant playlists come back through here too: with `$url`, the
+	 * nested playlist at that address on the same origin is read and rewritten
+	 * against its own address, as its segment URIs are relative to it.
 	 *
 	 * @param ?Person $viewer who asks; null for an anonymous caller
+	 * @param callable(string): string $proxyUrl
+	 * @param string $url a nested playlist of the one the nid names, '' for that one
 	 *
 	 * @return array{document: Document, playlist: string}
 	 * @throws NotFoundException
 	 */
-	public function openPlaylist(int|string $nid, ?Person $viewer, callable $proxyUrl): array {
+	public function openPlaylist(int|string $nid, ?Person $viewer, callable $proxyUrl, string $url = ''): array {
 		$document = $this->streamedDocument($nid, $viewer);
 		if (!self::isPlaylist($document->getMediaType())) {
 			throw new NotFoundException('document is not a playlist');
 		}
 
-		$body = $this->cacheService->readRemoteFile($document, self::MAX_PLAYLIST);
+		$source = $document;
+		if ($url !== '') {
+			if (!self::isPlaylistPart($url) || !$this->sameOrigin($document->getUrl(), $url)) {
+				throw new NotFoundException('that file is not part of this playlist');
+			}
+
+			$source = new Document();
+			$source->setUrl($url);
+			$source->setParentId($document->getParentId());
+			$source->setAccount($document->getAccount());
+			$source->setMediaType($this->playlistPartType($url));
+			$source->setLocalCopy(Document::COPY_STREAMED);
+		}
+
+		// a nested address comes from the caller, so a redirect from it is held
+		// to the origin as `openPlaylistFile()` holds one
+		$body = $this->cacheService->readRemoteFile($source, self::MAX_PLAYLIST, $source !== $document);
 
 		return [
 			'document' => $document,
-			'playlist' => $this->rewritePlaylist($body, $document->getUrl(), $proxyUrl),
+			'playlist' => $this->rewritePlaylist($body, $source->getUrl(), $proxyUrl),
 		];
+	}
+
+	/** Whether an address out of a playlist names another playlist, by its extension. */
+	public static function isPlaylistPart(string $url): bool {
+		return str_ends_with(strtolower((string)parse_url($url, PHP_URL_PATH)), '.m3u8');
 	}
 
 	/**

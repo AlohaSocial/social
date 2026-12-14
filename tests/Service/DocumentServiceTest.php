@@ -1249,6 +1249,49 @@ class DocumentServiceTest extends TestCase {
 	}
 
 	/**
+	 * PeerTube's master playlist names one variant playlist per resolution,
+	 * and each of those names its segments relative to itself, as a live
+	 * stream's does. A nested playlist is read from its own address, its URIs
+	 * resolved against that address, and pointed back through the proxy.
+	 */
+	public function testANestedPlaylistIsRewrittenAgainstItsOwnAddress(): void {
+		$this->streamedPlaylist();
+		$variant = 'https://peer.example/static/streaming-playlists/hls/live/0.m3u8';
+		$this->cacheService->expects($this->once())->method('readRemoteFile')
+			->with($this->callback(static fn (Document $read): bool => $read->getUrl() === $variant), $this->anything(), true)
+			->willReturn("#EXTM3U\n#EXT-X-MAP:URI=\"init.mp4\"\n#EXTINF:2.0,\n0-000012.mp4\n");
+
+		$answer = $this->service->openPlaylist('42', null, static fn (string $url): string => '/proxy?u=' . rawurlencode($url), $variant);
+
+		$this->assertStringContainsString(
+			'URI="/proxy?u=' . rawurlencode('https://peer.example/static/streaming-playlists/hls/live/init.mp4') . '"',
+			$answer['playlist']
+		);
+		$this->assertStringContainsString(
+			'/proxy?u=' . rawurlencode('https://peer.example/static/streaming-playlists/hls/live/0-000012.mp4'),
+			$answer['playlist']
+		);
+	}
+
+	/** @return array<string, array{string}> */
+	public static function nestedPlaylistsThatAreNotOnesOwn(): array {
+		return [
+			'another host' => ['https://evil.example/static/0.m3u8'],
+			'a segment rather than a playlist' => ['https://peer.example/static/0-000012.mp4'],
+		];
+	}
+
+	#[DataProvider('nestedPlaylistsThatAreNotOnesOwn')]
+	public function testANestedPlaylistOffTheOriginOrOfAnotherKindIsNeverRead(string $url): void {
+		$this->streamedPlaylist();
+		$this->cacheService->expects($this->never())->method('readRemoteFile');
+
+		$this->expectException(NotFoundException::class);
+
+		$this->service->openPlaylist('42', null, static fn (string $url): string => $url, $url);
+	}
+
+	/**
 	 * The origin check is on the URL asked for; a redirect from there would
 	 * take the anonymous proxy anywhere, so every hop is held to it too.
 	 */

@@ -211,7 +211,73 @@ class PeerTubeInboundTest extends TestCase {
 		);
 	}
 
+	/**
+	 * PeerTube's HLS played through our proxy: the master playlist and the
+	 * variant playlist it names are both rewritten to come back through here,
+	 * and neither may be cached, as a live stream's playlist moves every few
+	 * seconds. Skipped where PeerTube published the file without HLS.
+	 */
+	public function testItsHlsPlaylistsPlayThroughUsAndAreNotCached(): void {
+		$video = $this->upload($this->unique('video'), $this->unique());
+		$status = $this->awaitVideoHere($video['uuid']);
+		$this->assertNotNull($status, 'the video never reached this side');
+
+		$url = (string)($status['media_attachments'][0]['url'] ?? '');
+		if (!str_contains($url, '/media/playlist/')) {
+			$this->markTestSkipped('PeerTube published this video without an HLS playlist: ' . $url);
+		}
+
+		[$code, $headers, $master] = $this->fetch($url);
+		$this->assertSame(200, $code, 'the master playlist could not be read through us');
+		$this->assertStringContainsString('no-cache', $headers['cache-control'] ?? '', 'the master playlist may be cached');
+
+		$variant = $this->firstUri($master);
+		$this->assertStringContainsString('/media/playlist/', $variant, 'the master playlist names a variant off this server');
+
+		[$code, $headers, $playlist] = $this->fetch($variant);
+		$this->assertSame(200, $code, 'the variant playlist could not be read through us');
+		$this->assertStringContainsString('no-cache', $headers['cache-control'] ?? '', 'the variant playlist may be cached');
+		$this->assertStringContainsString('/media/playlist/', $this->firstUri($playlist), 'the variant playlist names its segments off this server');
+	}
+
 	// --- the harness ------------------------------------------------------
+
+	/**
+	 * One GET without credentials, as a player sends it.
+	 *
+	 * @return array{0: int, 1: array<string, string>, 2: string} status, lower-cased headers, body
+	 */
+	private function fetch(string $url): array {
+		$headers = [];
+		$handle = curl_init($url);
+		curl_setopt($handle, CURLOPT_RETURNTRANSFER, true);
+		curl_setopt($handle, CURLOPT_TIMEOUT, 60);
+		curl_setopt($handle, CURLOPT_HEADERFUNCTION, static function ($handle, string $line) use (&$headers): int {
+			$parts = explode(':', $line, 2);
+			if (count($parts) === 2) {
+				$headers[strtolower(trim($parts[0]))] = trim($parts[1]);
+			}
+
+			return strlen($line);
+		});
+		$body = (string)curl_exec($handle);
+		$code = (int)curl_getinfo($handle, CURLINFO_RESPONSE_CODE);
+		curl_close($handle);
+
+		return [$code, $headers, $body];
+	}
+
+	/** The first URI of a playlist: its first line that is neither blank nor a tag. */
+	private function firstUri(string $playlist): string {
+		foreach (preg_split('/\R/', $playlist) ?: [] as $line) {
+			$line = trim($line);
+			if ($line !== '' && $line[0] !== '#') {
+				return $line;
+			}
+		}
+
+		return '';
+	}
 
 	/** What this side holds of a PeerTube video, for a failure message. */
 	private function whatIsHere(string $uuid): string {

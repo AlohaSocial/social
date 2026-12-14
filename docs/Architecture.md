@@ -1254,7 +1254,11 @@ whole point is a file to play. PeerTube writes four things where an ordinary
   attributes are rewritten, because a player follows both, and the segment
   route refuses any address that is not on the playlist's own origin — and a
   redirect from there to another origin (`CurlService::openStream()` with
-  `sameOrigin`).
+  `sameOrigin`). A variant playlist the master names (`/media/playlist/{nid}/file?u=` ending in `.m3u8`) is
+  read and rewritten against its own address in the same way, as its segments
+  are relative to it. Every playlist, proxied or a local ladder's, is served
+  `Cache-Control: private, no-cache`: a live stream's playlist gains a segment
+  every few seconds. Segments and files keep the year-long cache.
 
 A pasted **watch page** resolves too. `SearchService::resolveStatus()` accepted
 `Note` and `Question` only, so a PeerTube address found nothing at all —
