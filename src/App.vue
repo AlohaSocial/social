@@ -15,6 +15,8 @@
 		<PhoneBar v-if="!serverData.public && phone" />
 		<ShortcutHelp :open="shortcutHelpOpen" @close="shortcutHelpOpen = false" />
 		<CommandPalette v-if="paletteOpen && !serverData.public" @close="paletteOpen = false" />
+		<!-- for a signed-in reader only: a visitor and the setup screens above never get it -->
+		<BreakReminder v-if="!serverData.public" />
 		<!-- one emoji picker for the page, mounted on the first reaction request:
 		     even unopened it pulls in its chunk and all its emoji data -->
 		<ReactionPicker v-if="firstReactionAsk" :firstAsk="firstReactionAsk" />
@@ -91,6 +93,7 @@ import NcContent from '@nextcloud/vue/components/NcContent'
 import NcAppContent from '@nextcloud/vue/components/NcAppContent'
 import NcButton from '@nextcloud/vue/components/NcButton'
 
+import BreakReminder from './components/BreakReminder.vue'
 import Navigation from './components/Navigation.vue'
 import { isPhone, onPhoneChange } from './services/phone.js'
 import ShortcutHelp from './components/ShortcutHelp.vue'
@@ -138,6 +141,7 @@ export default {
 	name: 'App',
 	components: {
 		AccountSetup,
+		BreakReminder,
 		CloudAddressSetup,
 		CommandPalette,
 		NcContent,

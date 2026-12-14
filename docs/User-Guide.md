@@ -696,6 +696,28 @@ same announcement.
 
 Administrators post and remove announcements in **Administration → Aloha Social**.
 
+### Time for a break?
+
+After a long stretch of reading without a break — half an hour unless you chose
+another length — a quiet screen covers the timeline and asks **Time for a
+break?** It says how long you have been scrolling and suggests stretching,
+looking away from the screen for a moment or coming back later. Nothing else
+happens: no sound, no notification.
+
+It is only a suggestion. **Keep scrolling**, or Escape, closes it and you carry
+on where you were; the next one comes only after another full stretch. Only
+time with Aloha Social on screen counts, and being away for ten minutes or more
+starts the count again, as does a break taken by closing the tab: reopening it
+within ten minutes carries on with the same count. It never appears while you
+are being shown around for the first time, and it waits while a dialog such as
+the composer is open or while you are in the middle of typing something, so
+nothing you were writing is covered or lost.
+
+You choose how long the stretch is under **Settings → Reading → Break
+reminder**: Off, 15, 30 or 45 minutes, 1 hour, 1.5 hours or 2 hours. The choice
+applies at once and is kept with your account, so the Aloha Social apps for
+phones and computers use the same length.
+
 ### How a post reads
 
 A feed is a column of posts separated by thin lines, not a stack of boxes,

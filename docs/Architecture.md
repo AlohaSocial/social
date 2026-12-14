@@ -3174,6 +3174,31 @@ known), which the composer shrinks pictures to before they are sent. It is frame
 because the Files action is loaded on every Files page without any of them;
 `src/store/instance.js` is the reactive face of it for the components.
 
+**The break reminder.** How long somebody may use the app without a break
+before it suggests one is their own choice: `BreakReminderService`, the
+`break_reminder_minutes` user value (30 while unset, held to 0–1440, 0 off),
+served at `GET`/`PATCH /api/v1/social/break_reminder` and as
+`wellbeing:break_reminder_minutes` in `/api/v1/preferences`, which the Apple,
+Android and desktop apps read. The web app gets it in the page as
+`serverData.breakReminderMinutes` (the settings store's `breakReminderMinutes`
+getter) and changes it in Settings → Reading (`BreakReminderSettings.vue`),
+which writes it to the store at once and puts it back if the server refuses.
+The timing is `src/services/breakReminder.js`,
+pure functions of `{activeMs, at, counting}` and the time: only time while
+`document.visibilityState` is `visible` counts, a gap of ten minutes or more
+starts again from zero, and the count is kept in `localStorage` under
+`userKey('social.breakReminder')`, so a reload within those ten minutes carries
+on and two tabs share one count (the more recent one wins). `BreakReminder.vue`,
+mounted by `App.vue` for a signed-in reader only, ticks it every 15 seconds and
+on every visibility change; when it is due it shows `BreakReminderScreen.vue`
+(its own `break-reminder` chunk, so the entry does not carry it), a
+full-screen `NcModal` with **Keep scrolling** as its one button. Escape
+dismisses it too, and either starts a fresh count. A new choice applies at
+once: the count is kept, so a limit already passed shows the reminder, and 0
+takes it away. It waits while `FirstRun` holds it (`breakReminderHold.js`), while
+another dialog is open (the composer's among them) and while a text field with
+something typed in it has the focus, so it never covers a draft.
+
 **What waits for the timeline.** Every page used to fire four requests as it
 mounted — the timeline, `trends/tags`, `lists` and `notifications/unread_count`
 — and on a small server they contended for PHP workers: 2.3 to 3.4 seconds each

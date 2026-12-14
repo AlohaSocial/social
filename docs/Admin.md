@@ -1612,6 +1612,7 @@ you learning switches a reader sets for themselves are listed in
 | Key | Default | Meaning |
 |-----|---------|---------|
 | `app_settings` | *(unset)* | The Pixelfed app's own switches for this account, as JSON (`updated_at` and the `common` groups), stored for `/api/v1.1/compose/settings` the way Pixelfed stores them so that a reinstalled app finds itself as it was left. Only Pixelfed's own switches are kept; the server interprets none of them. |
+| `break_reminder_minutes` | *(unset)* | After how many minutes of continuous use the apps suggest a break: each person's own choice under **Settings → Reading → Break reminder** (or from an Aloha Social app), 30 while unset, `0` off. There is no server-wide setting. |
 | `external_signup_notice_version` | *(unset)* | The version of the signup notice an external user accepted, when `external_signup_notice_required` was on at registration. Removed with the account. |
 | `external_signup_notice_accepted` | *(unset)* | When they accepted it, as a Unix timestamp. |
 | `external_signup_notice_snapshot` | *(unset)* | The notice's text as it was when they accepted it. |

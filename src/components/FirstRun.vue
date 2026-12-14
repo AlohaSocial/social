@@ -255,6 +255,7 @@ import IconUpload from 'vue-material-design-icons/Upload.vue'
 import ActorAvatar from './ActorAvatar.vue'
 import AlohaScene from './illustrations/AlohaScene.vue'
 import UseInAppCard from './UseInAppCard.vue'
+import { holdBreakReminder } from '../services/breakReminderHold.js'
 import eventBus from '../services/eventBus.js'
 import logger from '../services/logger.js'
 import { showError, showSuccess } from '../services/toast.js'
@@ -320,6 +321,8 @@ export default {
 			busy: '',
 			copied: false,
 			copyTimer: null,
+			/** @type {(() => void)|null} lets the break reminder show again */
+			releaseBreakReminder: null,
 			followsBusy: false,
 			followsResult: '',
 			/** @type {string} the old account, as typed */
@@ -358,11 +361,14 @@ export default {
 	},
 
 	mounted() {
+		// no break reminder over somebody who is still being shown around
+		this.releaseBreakReminder = holdBreakReminder()
 		this.load()
 	},
 
 	beforeUnmount() {
 		window.clearTimeout(this.copyTimer)
+		this.releaseBreakReminder?.()
 	},
 
 	methods: {

@@ -139,6 +139,7 @@ import IconSearch from 'vue-material-design-icons/Magnify.vue'
 import IconSecurity from 'vue-material-design-icons/ShieldKeyOutline.vue'
 import IconSensitive from 'vue-material-design-icons/EyeOffOutline.vue'
 import IconCounts from 'vue-material-design-icons/HeartOffOutline.vue'
+import IconBreakReminder from 'vue-material-design-icons/CoffeeOutline.vue'
 import IconFilesComments from 'vue-material-design-icons/CommentTextMultipleOutline.vue'
 import IconStorage from 'vue-material-design-icons/Harddisk.vue'
 import { defineAsyncComponent } from 'vue'
@@ -154,6 +155,7 @@ const BlueskyFeedsSettings = defineAsyncComponent(() => import(/* webpackChunkNa
 const ForYouSettings = defineAsyncComponent(() => import(/* webpackChunkName: "for-you-settings" */'../components/ForYouSettings.vue'))
 const SensitiveMediaSettings = defineAsyncComponent(() => import(/* webpackChunkName: "settings" */'../components/SensitiveMediaSettings.vue'))
 const CountsSettings = defineAsyncComponent(() => import(/* webpackChunkName: "settings" */'../components/CountsSettings.vue'))
+const BreakReminderSettings = defineAsyncComponent(() => import(/* webpackChunkName: "settings" */'../components/BreakReminderSettings.vue'))
 const FilesCommentsSettings = defineAsyncComponent(() => import(/* webpackChunkName: "settings" */'../components/FilesCommentsSettings.vue'))
 const NotificationDeliverySettings = defineAsyncComponent(() => import(/* webpackChunkName: "settings" */'../components/NotificationDeliverySettings.vue'))
 const ContactSettings = defineAsyncComponent(() => import(/* webpackChunkName: "settings" */'../components/ContactSettings.vue'))
@@ -213,6 +215,7 @@ export default {
 		IconSearch,
 		IconSecurity,
 		IconCounts,
+		IconBreakReminder,
 		IconFilesComments,
 		IconSensitive,
 		IconStorage,
@@ -220,6 +223,7 @@ export default {
 		NcTextField,
 		NotificationDeliverySettings,
 		CountsSettings,
+		BreakReminderSettings,
 		FilesCommentsSettings,
 		SensitiveMediaSettings,
 	},
@@ -327,6 +331,14 @@ export default {
 					component: 'CountsSettings',
 					title: t('social', 'Likes and followers'),
 					lede: t('social', 'Whether you see how many likes, boosts, replies and followers posts and people have. Off unless you turn it on.'),
+				},
+				{
+					id: 'break-reminder',
+					group: 'reading',
+					icon: 'IconBreakReminder',
+					component: 'BreakReminderSettings',
+					title: t('social', 'Break reminder'),
+					lede: t('social', 'How long you can scroll before the app suggests a break.'),
 				},
 				{
 					id: 'notifications',
