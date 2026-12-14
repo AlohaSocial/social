@@ -35,10 +35,12 @@ use Throwable;
  * tool's proposed operation with this server's rotation key and returns it
  * for the new PDS to submit.
  *
- * Both need an OAuth session with `identity:*`; an app password is never
- * enough. The code is stored hashed, valid once for fifteen minutes. The
- * person's recovery key stays first among the rotation keys, as in
- * `IdentityService::handOver()`.
+ * Both take a session an app password opened, which is how `goat account
+ * login` signs in, or an OAuth session granted `identity:*`; an OAuth grant
+ * short of that is refused. The e-mailed code is what authorises a signature:
+ * it is stored hashed, bound to the account's DID and valid once for fifteen
+ * minutes. The person's recovery key stays first among the rotation keys, as
+ * in `IdentityService::handOver()`.
  */
 class PlcSignatureService {
 	public const REQUEST = 'com.atproto.identity.requestPlcOperationSignature';
@@ -71,8 +73,8 @@ class PlcSignatureService {
 	 * @throws XrpcException
 	 */
 	public function procedure(ClientSession $session, string $method, #[\SensitiveParameter] array $body): array {
-		if (!$session->permissions()->mayManageIdentity()) {
-			throw new XrpcException(403, 'InsufficientScope', 'Changing the identity needs a session granted identity:*; an app password is not enough');
+		if (!$session->appPassword && !$session->permissions()->mayManageIdentity()) {
+			throw new XrpcException(403, 'InsufficientScope', 'Changing the identity needs an app password or a session granted identity:*');
 		}
 		$user = $this->userManager->get($session->userId);
 		if ($user === null) {

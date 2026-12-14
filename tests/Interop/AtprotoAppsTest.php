@@ -9,7 +9,9 @@ declare(strict_types=1);
 
 namespace OCA\Social\Tests\Interop;
 
+use OCA\Social\AppInfo\Application;
 use OCA\Social\Atproto\Client\AppPasswordService;
+use OCA\Social\Atproto\Client\PlcSignatureService;
 use OCA\Social\Atproto\Identity\IdentityService;
 use OCA\Social\Atproto\Model\Identity;
 use OCA\Social\Atproto\Protocol\Cid;
@@ -23,6 +25,7 @@ use OCA\Social\Tests\Interop\Bluesky\AppClient;
 use OCA\Social\Tests\Interop\Bluesky\DevNetwork;
 use OCP\Accounts\IAccountManager;
 use OCP\IAvatarManager;
+use OCP\IConfig;
 use OCP\IUserManager;
 use OCP\Server;
 use PHPUnit\Framework\TestCase;
@@ -274,6 +277,37 @@ class AtprotoAppsTest extends TestCase {
 		$this->assertSame($knownStatus, $unknownStatus);
 		$this->assertSame($knownError['error'] ?? null, $unknownError['error'] ?? null);
 		$this->assertSame($knownError['message'] ?? null, $unknownError['message'] ?? null);
+	}
+
+	/**
+	 * `goat account login` with an app password, then `goat account plc
+	 * request-token` and `goat account plc sign --token`: the PDS takes the
+	 * session and signs with the e-mailed code. The job has no mail server, so
+	 * the code is put where the request would have stored it.
+	 */
+	public function testAMigrationToolSignsAPlcOperationWithAnAppPassword(): void {
+		$identity = Server::get(IdentityService::class)->forActor($this->alice->actor);
+		$this->assertNotNull($identity);
+		$password = Server::get(AppPasswordService::class)->create($this->alice->userId, 'goat')['password'];
+		$app = AppClient::at((string)getenv('NEXTCLOUD_URL') ?: 'https://nextcloud.test');
+		[$status] = $app->signIn($identity->handle, $password);
+		$this->assertSame(200, $status);
+
+		[$status, $answer] = $app->procedure(PlcSignatureService::REQUEST, []);
+		$this->assertNotSame(403, $status, 'an app password may ask for the code: ' . json_encode($answer));
+
+		$token = 'ABCDE-23456';
+		Server::get(IConfig::class)->setUserValue($this->alice->userId, Application::APP_ID, PlcSignatureService::TOKEN_KEY, (string)json_encode([
+			'hash' => hash('sha256', $token),
+			'did' => $identity->did,
+			'expires' => time() + 600,
+		]));
+		[$status, $signed] = $app->procedure(PlcSignatureService::SIGN, ['token' => $token, 'alsoKnownAs' => ['at://' . $identity->handle]]);
+		$this->assertSame(200, $status, 'signPlcOperation: ' . json_encode($signed));
+		$this->assertSame(['at://' . $identity->handle], $signed['operation']['alsoKnownAs'] ?? null);
+		$this->assertNotSame('', (string)($signed['operation']['sig'] ?? ''));
+		[$status] = $app->procedure(PlcSignatureService::SIGN, ['token' => $token]);
+		$this->assertSame(400, $status, 'the code is good once');
 	}
 
 	/** A small PNG, made here so the test carries no binary file. */
