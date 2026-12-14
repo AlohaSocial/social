@@ -96,6 +96,7 @@ describe('the server card', () => {
 			publishBlocks: false,
 			allowSelfSigned: false,
 			hideCounts: false,
+			breakReminderMinutes: 30,
 		})
 		expect(wrapper.text()).toContain('Saved')
 	})
@@ -109,6 +110,19 @@ describe('the server card', () => {
 		await wrapper.vm.save()
 
 		expect(axios.post.mock.calls[0][1].hideCounts).toBe(true)
+	})
+
+	it('sets the break reminder, where 0 turns it off', async () => {
+		const wrapper = mountServer({ break_reminder_minutes: 45 })
+
+		expect(wrapper.vm.form.breakReminderMinutes).toBe('45')
+		expect(wrapper.text()).toContain('Break reminder')
+		expect(wrapper.text()).toContain('0 turns the reminder off.')
+
+		wrapper.vm.form.breakReminderMinutes = '0'
+		await wrapper.vm.save()
+
+		expect(axios.post.mock.calls[0][1].breakReminderMinutes).toBe(0)
 	})
 
 	it('says so, with the field the endpoint would not take behind the details', async () => {

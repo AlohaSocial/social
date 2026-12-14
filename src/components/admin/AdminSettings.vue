@@ -689,8 +689,8 @@ export default {
 							component: 'ServerSection',
 							props: { settings: state.server },
 							title: t('social', 'Server settings'),
-							lede: t('social', 'Upload and video limits, and how strict this server is with other servers.'),
-							keywords: t('social', 'upload size video transcode secure mode certificate'),
+							lede: t('social', 'Upload and video limits, the break reminder, and how strict this server is with other servers.'),
+							keywords: t('social', 'upload size video transcode secure mode certificate break reminder wellbeing'),
 						}]
 					: []),
 				{

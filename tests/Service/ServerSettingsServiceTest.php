@@ -50,6 +50,8 @@ class ServerSettingsServiceTest extends TestCase {
 			->willReturnCallback(fn (string $key): int => (int)($this->stored[$key] ?? 0));
 		$this->configService->method('getAppValueBool')
 			->willReturnCallback(fn (string $key): bool => ($this->stored[$key] ?? '0') === '1');
+		$this->configService->method('getBreakReminderMinutes')
+			->willReturnCallback(fn (): int => (int)($this->stored[ConfigService::SOCIAL_BREAK_REMINDER_MINUTES] ?? 30));
 		$this->configService->method('setAppValue')
 			->willReturnCallback(function (string $key, string $value): void {
 				$this->stored[$key] = $value;
@@ -81,6 +83,7 @@ class ServerSettingsServiceTest extends TestCase {
 			'publishBlocks' => false,
 			'allowSelfSigned' => false,
 			'hideCounts' => false,
+			'breakReminderMinutes' => 30,
 		], $overrides);
 
 		return $this->service->save(...$values);
@@ -118,6 +121,7 @@ class ServerSettingsServiceTest extends TestCase {
 			'publish_blocks' => false,
 			'allow_self_signed' => false,
 			'hide_instance_counts' => false,
+			'break_reminder_minutes' => 30,
 		], $this->service->current());
 	}
 
@@ -192,6 +196,7 @@ class ServerSettingsServiceTest extends TestCase {
 			'neither 0 nor in range' => [['imageMaxEdge' => 1], ['code' => 'setting-zero-or-range', 'field' => 'image_max_edge', 'min' => ServerSettingsService::MIN_IMAGE_EDGE, 'max' => ServerSettingsService::MAX_IMAGE_EDGE]],
 			'no height left' => [['videoLadderHeights' => 'tall'], ['code' => 'setting-heights', 'field' => 'video_ladder_heights', 'min' => VideoLadderService::MIN_HEIGHT, 'max' => VideoLadderService::MAX_HEIGHT]],
 			'not a choice' => [['nsfwPolicy' => 'maybe'], ['code' => 'setting-not-choice', 'field' => 'nsfw_policy', 'choices' => implode(', ', SensitiveMediaService::POLICIES)]],
+			'longer than a day' => [['breakReminderMinutes' => 1441], ['code' => 'setting-out-of-range', 'field' => 'break_reminder_minutes', 'min' => 0, 'max' => ConfigService::BREAK_REMINDER_MAX_MINUTES]],
 		];
 	}
 
@@ -234,6 +239,8 @@ class ServerSettingsServiceTest extends TestCase {
 			'more than a hundred gigabytes of video' => [['maxVideoSize' => 102401], 'max_video_size'],
 			'a negative throttle' => [['inboxThrottle' => -1], 'inbox_throttle'],
 			'a throttle past anything an inbox would take' => [['inboxThrottle' => 100001], 'inbox_throttle'],
+			'a negative break reminder' => [['breakReminderMinutes' => -1], 'break_reminder_minutes'],
+			'a break reminder past a day' => [['breakReminderMinutes' => 1441], 'break_reminder_minutes'],
 		];
 	}
 
@@ -278,6 +285,15 @@ class ServerSettingsServiceTest extends TestCase {
 	/** Zero is not out of range here; it is what turns the throttle off. */
 	public function testAThrottleOfZeroIsAcceptedBecauseThatIsHowItIsDisabled(): void {
 		$this->assertSame(0, $this->save(['inboxThrottle' => 0])['inbox_throttle']);
+	}
+
+	/** Zero is how the break reminder is turned off; a day is the longest it waits. */
+	public function testTheBreakReminderCanBeTurnedOffOrSetUpToADay(): void {
+		$this->assertSame(0, $this->save(['breakReminderMinutes' => 0])['break_reminder_minutes']);
+		$this->assertSame('0', $this->stored[ConfigService::SOCIAL_BREAK_REMINDER_MINUTES]);
+
+		$this->assertSame(1440, $this->save(['breakReminderMinutes' => 1440])['break_reminder_minutes']);
+		$this->assertSame(45, $this->save(['breakReminderMinutes' => 45])['break_reminder_minutes']);
 	}
 
 	public function testTheCardOwnsEveryKeyItWrites(): void {

@@ -68,6 +68,7 @@ class ServerSettingsService {
 		ConfigService::SOCIAL_PUBLISH_BLOCKS,
 		ConfigService::SOCIAL_SELF_SIGNED,
 		ConfigService::SOCIAL_HIDE_INSTANCE_COUNTS,
+		ConfigService::SOCIAL_BREAK_REMINDER_MINUTES,
 	];
 
 	/** 480p is the floor worth converting to; 4K is the ceiling worth storing. */
@@ -101,7 +102,8 @@ class ServerSettingsService {
 	 *     secure_mode: bool,
 	 *     publish_blocks: bool,
 	 *     allow_self_signed: bool,
-	 *     hide_instance_counts: bool
+	 *     hide_instance_counts: bool,
+	 *     break_reminder_minutes: int
 	 * }
 	 */
 	public function current(): array {
@@ -153,6 +155,7 @@ class ServerSettingsService {
 			ConfigService::SOCIAL_SELF_SIGNED => $this->configService->getAppValueBool(ConfigService::SOCIAL_SELF_SIGNED),
 			ConfigService::SOCIAL_HIDE_INSTANCE_COUNTS
 				=> $this->configService->getAppValueBool(ConfigService::SOCIAL_HIDE_INSTANCE_COUNTS),
+			ConfigService::SOCIAL_BREAK_REMINDER_MINUTES => $this->configService->getBreakReminderMinutes(),
 		];
 	}
 
@@ -215,6 +218,7 @@ class ServerSettingsService {
 	 * @param string $nsfwPolicy what to do with sensitive media for readers who have not chosen
 	 * @param int $inboxThrottle requests per host per minute, 0 to MAX_INBOX_THROTTLE
 	 * @param bool $hideCounts leave the account and post counts out of the public instance metadata
+	 * @param int $breakReminderMinutes minutes of continuous use before the apps suggest a break, 0 to BREAK_REMINDER_MAX_MINUTES; 0 is off
 	 *
 	 * @return array what current() answers afterwards
 	 * @throws SettingRefusedException naming the field that was refused, with its code
@@ -235,6 +239,7 @@ class ServerSettingsService {
 		bool $publishBlocks,
 		bool $allowSelfSigned,
 		bool $hideCounts = false,
+		int $breakReminderMinutes = ConfigService::BREAK_REMINDER_DEFAULT_MINUTES,
 	): array {
 		if ($maxSize < 1 || $maxSize > self::MAX_SIZE_MB) {
 			throw new SettingRefusedException(
@@ -317,6 +322,15 @@ class ServerSettingsService {
 			);
 		}
 
+		// 0 is "never suggest a break", which is how the reminder is turned off
+		if ($breakReminderMinutes < 0 || $breakReminderMinutes > ConfigService::BREAK_REMINDER_MAX_MINUTES) {
+			throw new SettingRefusedException(
+				'break_reminder_minutes must be between 0 and ' . ConfigService::BREAK_REMINDER_MAX_MINUTES,
+				'setting-out-of-range', null,
+				['field' => 'break_reminder_minutes', 'min' => 0, 'max' => ConfigService::BREAK_REMINDER_MAX_MINUTES]
+			);
+		}
+
 		$this->configService->setAppValue(ConfigService::SOCIAL_MAX_SIZE, (string)$maxSize);
 		$this->configService->setAppValue(ConfigService::SOCIAL_MAX_VIDEO_SIZE, (string)$maxVideoSize);
 		$this->configService->setAppValue(ConfigService::SOCIAL_IMAGE_MAX_EDGE, (string)$imageMaxEdge);
@@ -338,6 +352,7 @@ class ServerSettingsService {
 		$this->configService->setAppValue(ConfigService::SOCIAL_PUBLISH_BLOCKS, $publishBlocks ? '1' : '0');
 		$this->configService->setAppValue(ConfigService::SOCIAL_SELF_SIGNED, $allowSelfSigned ? '1' : '0');
 		$this->configService->setAppValue(ConfigService::SOCIAL_HIDE_INSTANCE_COUNTS, $hideCounts ? '1' : '0');
+		$this->configService->setAppValue(ConfigService::SOCIAL_BREAK_REMINDER_MINUTES, (string)$breakReminderMinutes);
 
 		return $this->current();
 	}

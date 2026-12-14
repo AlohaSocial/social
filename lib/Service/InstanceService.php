@@ -377,6 +377,12 @@ class InstanceService {
 				'enabled' => $this->configService->getAppValueBool(ConfigService::SOCIAL_INTERESTS),
 				'learning_paused' => $this->configService->getAppValueBool(ConfigService::REC_LEARNING_PAUSED),
 			],
+			// Aloha Social's own: after how many minutes of continuous use the
+			// apps suggest a break, 0 for never. A client that finds no such
+			// block, on any other server, uses 30.
+			'wellbeing' => [
+				'break_reminder_minutes' => $this->configService->getBreakReminderMinutes(),
+			],
 		];
 	}
 
