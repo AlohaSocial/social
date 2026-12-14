@@ -227,6 +227,36 @@ class StreamQueueServiceTest extends TestCase {
 		$this->service->manageStreamQueue($queue);
 	}
 
+	/** The card's picture is fetched by the media item, as an attachment's is. */
+	public function testACardIsFollowedByTheMediaItemThatFetchesItsPicture(): void {
+		$queue = $this->queue(StreamQueue::TYPE_LINK_PREVIEW);
+		$note = new Note();
+		$note->setId(self::STREAM_ID);
+		$this->streamRequest->method('getStreamById')->willReturn($note);
+		$this->linkPreviewService->method('generate')->willReturn(true);
+		$this->streamQueueRequest->expects($this->once())->method('create')
+			->with($this->callback(function (StreamQueue $item): bool {
+				$this->assertSame(StreamQueue::TYPE_MEDIA, $item->getType());
+				$this->assertSame(self::STREAM_ID, $item->getStreamId());
+				$this->assertSame('tok', $item->getToken());
+
+				return true;
+			}));
+
+		$this->service->manageStreamQueue($queue);
+	}
+
+	public function testNoCardQueuesNoMedia(): void {
+		$queue = $this->queue(StreamQueue::TYPE_LINK_PREVIEW);
+		$note = new Note();
+		$note->setId(self::STREAM_ID);
+		$this->streamRequest->method('getStreamById')->willReturn($note);
+		$this->linkPreviewService->method('generate')->willReturn(false);
+		$this->streamQueueRequest->expects($this->never())->method('create');
+
+		$this->service->manageStreamQueue($queue);
+	}
+
 	public function testALinkPreviewEntryForAMissingStreamIsDropped(): void {
 		$queue = $this->queue(StreamQueue::TYPE_LINK_PREVIEW);
 		$this->streamRequest->method('getStreamById')->willThrowException(new StreamNotFoundException());

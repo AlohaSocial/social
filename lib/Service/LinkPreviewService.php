@@ -10,11 +10,17 @@ declare(strict_types=1);
 namespace OCA\Social\Service;
 
 use Exception;
+use OCA\Social\Db\CacheDocumentsRequest;
 use OCA\Social\Db\StreamCardsRequest;
+use OCA\Social\Exceptions\CacheDocumentDoesNotExistException;
 use OCA\Social\Exceptions\CardNotFoundException;
+use OCA\Social\Model\ActivityPub\Object\Document;
+use OCA\Social\Model\ActivityPub\Object\Image;
 use OCA\Social\Model\ActivityPub\Stream;
 use OCA\Social\Model\StreamCard;
+use OCP\IURLGenerator;
 use Psr\Log\LoggerInterface;
+use Throwable;
 
 /**
  * Link preview cards. A card is what a linked page says about itself
@@ -26,6 +32,11 @@ use Psr\Log\LoggerInterface;
  * for a URL somebody else wrote: HTTP(S) only on the request and on every
  * redirect, no local addresses, a download size cap, and the instance access
  * list. A strict allow-list therefore also limits where previews come from.
+ *
+ * The card's picture is served from here like any remote media: a public
+ * document hanging off the post (`social_cache_doc`), fetched by the media
+ * queue or the `Cron\Cache` sweep and handed out through `/media/{uuid}`.
+ * Until it is cached the card has no picture.
  */
 class LinkPreviewService {
 	/** Enough for the <head> of any sane page; the fetch stops when it is reached. */
@@ -37,6 +48,8 @@ class LinkPreviewService {
 		private StreamCardsRequest $streamCardsRequest,
 		private CurlService $curlService,
 		private LoggerInterface $logger,
+		private CacheDocumentsRequest $cacheDocumentsRequest,
+		private IURLGenerator $urlGenerator,
 	) {
 	}
 
@@ -85,6 +98,7 @@ class LinkPreviewService {
 		}
 
 		$this->streamCardsRequest->save($card);
+		$this->registerImage($card->getStreamId(), $card->getImage());
 
 		return true;
 	}
@@ -111,22 +125,133 @@ class LinkPreviewService {
 			return;
 		}
 
+		$attached = [];
 		foreach ($posts as $post) {
 			if (!$post instanceof Stream) {
 				continue;
 			}
 			$prim = md5($post->getId());
 			if (array_key_exists($prim, $cards)) {
-				$post->setCard($cards[$prim]);
+				$card = $cards[$prim]->setStreamId($post->getId());
+				$post->setCard($card);
+				$attached[] = $card;
 			}
 		}
+		$this->serveImages($attached);
 	}
 
 	public function attachCard(Stream $post): void {
 		try {
-			$post->setCard($this->streamCardsRequest->getByStreamId($post->getId()));
+			$card = $this->streamCardsRequest->getByStreamId($post->getId());
 		} catch (CardNotFoundException $e) {
+			return;
 		}
+
+		$this->serveImages([$card->setStreamId($post->getId())]);
+		$post->setCard($card);
+	}
+
+	/**
+	 * Gives each card the address this instance serves its picture at: the
+	 * cached copy of the picture hanging off the card's post, through
+	 * `/media/{uuid}`, its resized copy where there is one. A card whose
+	 * picture is not cached yet has none, and a picture no document names
+	 * yet -- a card stored before pictures were cached, or by a path that
+	 * does not register one -- is registered for the media sweep to fetch.
+	 *
+	 * @param StreamCard[] $cards each naming its post by id, or by the md5
+	 *                            of it as read from the database; only the
+	 *                            former registers a missing picture
+	 */
+	public function serveImages(array $cards): void {
+		$prims = [];
+		foreach ($cards as $card) {
+			if (Stream::isExternalLink($card->getImage())) {
+				$prims[] = self::primOf($card->getStreamId());
+			}
+		}
+		if ($prims === []) {
+			return;
+		}
+
+		$known = [];
+		$served = [];
+		foreach ($this->cacheDocumentsRequest->getByParentPrims($prims) as $document) {
+			$key = md5($document->getParentId()) . ' ' . $document->getUrl();
+			$known[$key] = true;
+			$url = $this->servedUrlOf($document);
+			if ($url !== '') {
+				$served[$key] = $url;
+			}
+		}
+
+		foreach ($cards as $card) {
+			$image = $card->getImage();
+			if (!Stream::isExternalLink($image)) {
+				continue;
+			}
+
+			$key = self::primOf($card->getStreamId()) . ' ' . $image;
+			$card->setServedImage($served[$key] ?? '');
+			if (!isset($known[$key]) && str_starts_with($card->getStreamId(), 'http')) {
+				$this->registerImage($card->getStreamId(), $image);
+			}
+		}
+	}
+
+	/**
+	 * Registers a card's picture as a public remote document of the post, for
+	 * the media queue or the `Cron\Cache` sweep to fetch; nothing is fetched
+	 * here. The id is the post's with a fragment naming the picture, so a
+	 * picture already registered for the post is found by its indexed id and
+	 * left as it is.
+	 *
+	 * @param string $streamId the post's id
+	 */
+	private function registerImage(string $streamId, string $image): void {
+		if ($streamId === '' || !Stream::isExternalLink($image)) {
+			return;
+		}
+
+		$id = $streamId . '#card-' . md5($image);
+		try {
+			$this->cacheDocumentsRequest->getById($id);
+
+			return;
+		} catch (CacheDocumentDoesNotExistException) {
+		}
+
+		try {
+			$document = new Image();
+			$document->setId($id);
+			$document->setUrl($image);
+			$document->setParentId($streamId);
+			$document->setLocal(false);
+			// the card of a public or unlisted post, which anybody may read
+			$document->setPublic(true);
+			$this->cacheDocumentsRequest->save($document);
+		} catch (Throwable $e) {
+			$this->logger->warning('could not register a link card picture', [
+				'post' => $streamId, 'url' => $image, 'exception' => $e,
+			]);
+		}
+	}
+
+	/** The address of a cached picture here, or `''` while there is none. */
+	private function servedUrlOf(Document $document): string {
+		if ($document->getError() > 0 || !Document::isStoredName($document->getLocalCopy())
+			|| !str_starts_with($document->getMediaType(), 'image/')) {
+			return '';
+		}
+
+		return Document::isStoredName($document->getResizedCopy())
+			? $document->getResizedMediaUrl($this->urlGenerator)
+			: $document->getMediaUrl($this->urlGenerator);
+	}
+
+	/** A card read from the database names its post by the md5 of its id; one built here by the id. */
+	private static function primOf(string $streamId): string {
+		return str_starts_with($streamId, 'http') ? md5($streamId) : $streamId;
 	}
 
 	/**
@@ -176,8 +301,7 @@ class LinkPreviewService {
 		$image = $this->firstOf($meta, ['og:image', 'og:image:url', 'twitter:image']);
 		if ($image !== '') {
 			$image = $this->absoluteUrl($image, $url);
-			// the client loads this straight from the origin; only plain
-			// http(s) may ever reach an <img src>
+			// fetched by this server (`registerImage()`), so only plain http(s)
 			if (Stream::isExternalLink($image)) {
 				$card->setImage($image);
 			}
