@@ -29,7 +29,7 @@
 
 <script>
 import axios from '@nextcloud/axios'
-import { generateUrl } from '@nextcloud/router'
+import { generateUrl, imagePath } from '@nextcloud/router'
 import { showError } from '../services/toast.js'
 import { offTimelinePush, onTimelinePush, PUSH_NOTIFICATION } from '../services/timelinePush.js'
 import NcDashboardWidget from '@nextcloud/vue/components/NcDashboardWidget'
@@ -241,7 +241,7 @@ export default {
 		/** @param {import('../types/Mastodon.js').Notification} n the notification */
 		getNotificationTypeImage(n) {
 			if (n.type === 'follow') {
-				return generateUrl('/svg/social/add_user')
+				return imagePath('social', 'add_user.svg')
 			}
 			return ''
 		},

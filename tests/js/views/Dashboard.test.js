@@ -3,6 +3,8 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 
+import { existsSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import axios from '@nextcloud/axios'
@@ -84,6 +86,16 @@ describe('Dashboard', () => {
 		expect(wrapper.findComponent(NcDashboardWidgetStub).props('showMoreUrl')).toBe('/index.php/apps/social/timeline/notifications')
 	})
 
+	it('points the follow overlay at an icon the app ships', async () => {
+		get.mockResolvedValue({ data: notifications })
+		const wrapper = mountWidget()
+		await flushPromises()
+
+		const url = wrapper.findComponent(NcDashboardWidgetStub).props('items')[0].overlayIconUrl
+		expect(url).toMatch(/^\/apps\/social\/img\//)
+		expect(existsSync(fileURLToPath(new URL('../../../' + url.slice('/apps/social/'.length), import.meta.url)))).toBe(true)
+	})
+
 	it('maps the notifications to widget items', async () => {
 		get.mockResolvedValue({ data: notifications })
 		const wrapper = mountWidget()
@@ -97,7 +109,7 @@ describe('Dashboard', () => {
 				targetUrl: '/index.php/apps/social/@bob@remote.example/',
 				avatarUrl: 'https://remote.example/media/bob.png',
 				avatarUsername: 'Bob',
-				overlayIconUrl: '/index.php/svg/social/add_user',
+				overlayIconUrl: '/apps/social/img/add_user.svg',
 				mainText: 'Bob started to follow you',
 				subText: 'bob@remote.example',
 			},
