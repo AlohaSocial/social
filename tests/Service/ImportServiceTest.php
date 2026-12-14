@@ -232,6 +232,53 @@ class ImportServiceTest extends TestCase {
 		$this->service->importFromJson('{"id":"https://remote.example/1"}');
 	}
 
+	/** @return array<string, mixed> a relayed Create as its author signed it */
+	private function signedCreate(): array {
+		return [
+			'@context' => 'https://www.w3.org/ns/activitystreams',
+			'id' => 'https://remote.example/notes/1/activity',
+			'type' => 'Create',
+			'actor' => 'https://remote.example/users/bob',
+			'object' => [
+				'id' => 'https://remote.example/notes/1',
+				'type' => 'Note',
+				'attributedTo' => 'https://remote.example/users/bob',
+				'content' => '<p>mine</p>',
+				'tag' => [],
+			],
+			'signature' => ['type' => 'RsaSignature2017', 'creator' => 'https://remote.example/users/bob#main-key', 'signatureValue' => 'c2ln'],
+		];
+	}
+
+	public function testReadSignedPartReadsTheActivityWithoutWhatItsSignatureLeavesOut(): void {
+		$this->useRealActivityPub();
+		$relayed = $this->signedCreate();
+		$relayed['object']['quoteUri'] = 'https://evil.example/notes/1';
+		$relayed['object']['tag'][] = ['id' => 'h', 'type' => 'Hashtag', 'href' => 'https://evil.example/tags/spam', 'name' => '#spam'];
+		$activity = $this->service->importFromJson(json_encode($relayed));
+		$activity->setOrigin('remote.example', SignatureService::ORIGIN_SIGNATURE, 1700000000);
+		$this->assertSame('https://evil.example/notes/1', $activity->getObject()->getQuote(), 'the import reads the additions');
+		$this->assertNotSame([], $activity->getObject()->getTags());
+
+		$read = $this->service->readSignedPart($activity);
+
+		$this->assertNotSame($activity, $read);
+		$this->assertSame('', $read->getObject()->getQuote());
+		$this->assertSame([], $read->getObject()->getTags());
+		$this->assertSame('<p>mine</p>', $read->getObject()->getContent());
+		$this->assertSame(json_encode($this->signedCreate(), JSON_UNESCAPED_SLASHES), $read->getSource());
+		$this->assertSame('remote.example', $read->getOriginAuthority());
+		$this->assertSame(SignatureService::ORIGIN_SIGNATURE, $read->getOriginSource());
+		$this->assertSame(1700000000, $read->getOriginCreationTime());
+	}
+
+	public function testReadSignedPartKeepsAnActivityItsSignatureCoversWhole(): void {
+		$this->useRealActivityPub();
+		$activity = $this->service->importFromJson(json_encode($this->signedCreate()));
+
+		$this->assertSame($activity, $this->service->readSignedPart($activity));
+	}
+
 	private function incomingNote(string $origin): Note {
 		$note = new Note();
 		$note->setId('https://remote.example/notes/1');
