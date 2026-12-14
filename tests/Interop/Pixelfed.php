@@ -154,6 +154,17 @@ class Pixelfed extends ApiClient {
 	}
 
 	/**
+	 * A status in Pixelfed's own format (`_pe=1`) rather than the Mastodon
+	 * one: with `EXP_EMC` on, its default, the Mastodon entity leaves out
+	 * what only Pixelfed has, such as `comments_disabled`.
+	 *
+	 * @return array<string, mixed>|null the status, or null when Pixelfed answers 404
+	 */
+	public function pixelfedStatus(string $id): ?array {
+		return $this->find('/api/v1/statuses/' . $id, ['_pe' => '1']);
+	}
+
+	/**
 	 * Waits for a status to be one Pixelfed no longer serves.
 	 */
 	public function awaitStatusGone(string $accountId, string $id, string $uri): bool {

@@ -145,8 +145,9 @@ class PixelfedDeliveryTest extends TestCase {
 		$words = $this->words();
 		$ours = $this->wePostPhotos($words, 1, ['reply_policy' => 'nobody']);
 
-		$theirs = $this->awaitOnPixelfed($ours);
+		$theirs = $this->pixelfed->pixelfedStatus((string)$this->awaitOnPixelfed($ours)['id']);
 
+		$this->assertNotNull($theirs, 'Pixelfed does not serve ' . $ours['uri'] . ' in its own format');
 		$this->assertTrue((bool)($theirs['comments_disabled'] ?? false), 'Pixelfed still offers a comment box');
 	}
 
