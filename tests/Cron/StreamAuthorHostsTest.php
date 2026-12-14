@@ -31,6 +31,9 @@ class StreamAuthorHostsTest extends TestCase {
 	private array $stored = [];
 	/** @var array<int, mixed> arguments the job re-queued itself with */
 	private array $queued = [];
+	/** Seconds the clock moves on each time it is read; 0 for a clock that stands still. */
+	private int $tick = 0;
+	private int $now = 1_800_000_000;
 
 	public function answer(string $sql, array $params): IResult {
 		preg_match('/LIMIT (\d+)/', $sql, $limit);
@@ -90,7 +93,10 @@ class StreamAuthorHostsTest extends TestCase {
 			$this->queued[] = $argument;
 		});
 
-		return new StreamAuthorHosts($this->createStub(ITimeFactory::class), $connection, $config, $jobList, new NullLogger());
+		$time = $this->createStub(ITimeFactory::class);
+		$time->method('getTime')->willReturnCallback(fn (): int => $this->now += $this->tick);
+
+		return new StreamAuthorHosts($time, $connection, $config, $jobList, new NullLogger());
 	}
 
 	public function testEveryRowGetsItsHostOneStatementPerHost(): void {
@@ -101,7 +107,7 @@ class StreamAuthorHostsTest extends TestCase {
 		// written by saveStream() since the column exists: left as it is
 		$this->rows[12] = ['attributed_to' => 'https://c.example/users/x', 'author_host' => 'c.example'];
 
-		$this->assertNull($this->job()->fill('0', 5));
+		$this->assertNull($this->job()->page('0'));
 
 		$this->assertSame(3, $this->updates);
 		$this->assertSame('a.example', $this->rows[1]['author_host']);
@@ -111,7 +117,9 @@ class StreamAuthorHostsTest extends TestCase {
 	}
 
 	public function testARunThatDoesNotReachTheEndQueuesItselfWhereItStopped(): void {
-		$count = StreamAuthorHosts::PAGE * StreamAuthorHosts::PAGES_PER_RUN + 1;
+		$count = StreamAuthorHosts::BATCH + 1;
+		// every page outlasts the run
+		$this->tick = StreamAuthorHosts::SECONDS_PER_RUN + 1;
 		for ($i = 1; $i <= $count; $i++) {
 			$this->rows[$i] = ['attributed_to' => 'https://a.example/users/' . $i, 'author_host' => null];
 		}

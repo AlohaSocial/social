@@ -37,17 +37,20 @@ class RowBackfillTest extends TestCase {
 
 	/**
 	 * A pass over keys 1 to `$last`, one key a page, each page taking
-	 * `$seconds`; `$failAt` throws on that page.
+	 * `$seconds`; `$failAt` throws on that page, and `$keyFails` makes the
+	 * lookup of the row after a cursor throw too.
 	 *
-	 * @param ArrayObject<int, string> $pages filled in with the cursor of each page read
+	 * @param ArrayObject<int, string> $pages filled in with the cursor and limit of each page read
 	 */
-	private function job(int $last, int $seconds, ArrayObject $pages, int $failAt = 0): RowBackfill {
+	private function job(int $last, int $seconds, ArrayObject $pages, int $failAt = 0, bool $keyFails = false): RowBackfill {
 		$time = $this->createStub(ITimeFactory::class);
 		$time->method('getTime')->willReturnCallback(fn (): int => $this->now);
 		$test = $this;
 
-		return new class($time, $this->jobList(), $this->createStub(LoggerInterface::class), $last, $seconds, $failAt, $pages, $test) extends RowBackfill {
+		return new class($time, $this->jobList(), $this->createStub(LoggerInterface::class), $last, $seconds, $failAt, $keyFails, $pages, $test) extends RowBackfill {
 			public bool $finished = false;
+			/** @var list<int> the limit of each page read */
+			public array $limits = [];
 
 			public function __construct(
 				ITimeFactory $time,
@@ -56,14 +59,16 @@ class RowBackfillTest extends TestCase {
 				private int $last,
 				private int $seconds,
 				private int $failAt,
+				private bool $keyFails,
 				private ArrayObject $pages,
 				private RowBackfillTest $test,
 			) {
 				parent::__construct($time, $jobList, $logger);
 			}
 
-			public function page(string $after): ?string {
+			public function page(string $after, int $limit = self::BATCH): ?string {
 				$this->pages[] = $after;
+				$this->limits[] = $limit;
 				$this->test->advance($this->seconds);
 				$next = (int)$after + 1;
 				if ($next === $this->failAt) {
@@ -71,6 +76,14 @@ class RowBackfillTest extends TestCase {
 				}
 
 				return ($next >= $this->last) ? null : (string)$next;
+			}
+
+			protected function keyAfter(string $after): ?string {
+				if ($this->keyFails) {
+					throw new RuntimeException('the database went away');
+				}
+
+				return ((int)$after + 1 > $this->last) ? null : (string)((int)$after + 1);
 			}
 
 			protected function finish(): void {
@@ -117,7 +130,55 @@ class RowBackfillTest extends TestCase {
 		$this->runJob($job, ['after' => '0']);
 
 		$this->assertSame(['0', '1', '2'], $pages->getArrayCopy());
-		$this->assertSame([[get_class($job), ['after' => '2']]], $this->queued);
+		$this->assertSame([[get_class($job), ['after' => '2', 'failures' => 1]]], $this->queued);
+	}
+
+	public function testAPageReadsAWholeBatchUntilItHasFailedTwiceAtOneCursor(): void {
+		$job = $this->job(100, 1, new ArrayObject(), 3);
+
+		$this->runJob($job, ['after' => '2']);
+		$this->runJob($job, $this->queued[0][1]);
+
+		$this->assertSame([RowBackfill::BATCH, RowBackfill::BATCH], $job->limits);
+		$this->assertSame([
+			[get_class($job), ['after' => '2', 'failures' => 1]],
+			[get_class($job), ['after' => '2', 'failures' => 2]],
+		], $this->queued);
+	}
+
+	/**
+	 * After that the rows are taken one at a time, and the one that fails
+	 * alone is passed over, so the pass goes on and finishes.
+	 */
+	public function testARowThatFailsAloneIsPassedOverAndThePassFinishes(): void {
+		$job = $this->job(5, 1, new ArrayObject(), 3);
+
+		$this->runJob($job, ['after' => '2', 'failures' => RowBackfill::FAILURES_BEFORE_ISOLATING]);
+
+		$this->assertSame([1], $job->limits);
+		$this->assertSame([[get_class($job), ['after' => '3']]], $this->queued);
+
+		$this->runJob($job, $this->queued[0][1]);
+
+		$this->assertTrue($job->finished);
+		$this->assertCount(1, $this->queued);
+	}
+
+	public function testWhenTheRowCannotBeNamedNothingIsPassedOver(): void {
+		$job = $this->job(5, 1, new ArrayObject(), 3, true);
+
+		$this->runJob($job, ['after' => '2', 'failures' => RowBackfill::FAILURES_BEFORE_ISOLATING]);
+
+		$this->assertSame([[get_class($job), ['after' => '2', 'failures' => 3]]], $this->queued);
+	}
+
+	/** A failure at a cursor the run moved on to is the first one there. */
+	public function testFailuresCountAgainstTheCursorTheyHappenAt(): void {
+		$job = $this->job(100, 1, new ArrayObject(), 5);
+
+		$this->runJob($job, ['after' => '2', 'failures' => 1]);
+
+		$this->assertSame([[get_class($job), ['after' => '4', 'failures' => 1]]], $this->queued);
 	}
 
 	public function testItIsQueuedFromTheStartOnce(): void {
