@@ -472,17 +472,12 @@ class XrpcService {
 
 	private function describeRepo(string $repo): array {
 		$identity = $this->repoIdentity($repo);
-		$collections = [];
-		foreach ($this->repoRequest->getLeaves($identity->did) as $path => $cid) {
-			$collections[explode('/', $path, 2)[0]] = true;
-		}
-		ksort($collections);
 
 		return [
 			'handle' => $identity->handle,
 			'did' => $identity->did,
 			'didDoc' => $this->identities->document($identity),
-			'collections' => array_keys($collections),
+			'collections' => $this->repoRequest->getCollections($identity->did),
 			'handleIsCorrect' => true,
 		];
 	}
