@@ -76,6 +76,13 @@ class DirectoryAccountTest extends TestCase {
 		$this->assertSame('https://chaos.social/avatars/jens.png', $account->getAvatar());
 	}
 
+	public function testAnEmptyAvatarTakesThePictureAway(): void {
+		$account = $this->account();
+		$account->setAvatar('https://chaos.social/avatars/jens.png')->setAvatar('');
+
+		$this->assertSame('', $account->getAvatar());
+	}
+
 	/** `-1` is "the directory did not say", which is not the same as none. */
 	public function testAnUnstatedCountIsNotZero(): void {
 		$this->assertSame(-1, $this->account()->getFollowersCount());

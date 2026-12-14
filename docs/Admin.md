@@ -82,8 +82,9 @@ it answers with is checked, and the request — and each redirect it follows —
 is sent to exactly those addresses.
 
 **Coming from Nextcloud Social before 0.6** is not supported. Those releases
-kept their data in `social_3_*` tables that nothing since reads; the upgrade
-drops them, and what was in them is not carried over.
+kept their data in `social_a2_*` (0.2) and `social_3_*` (0.3 to 0.5) tables
+that nothing since reads; the upgrade drops them, and what was in them is not
+carried over.
 
 ---
 
@@ -544,8 +545,9 @@ app, some of what is lost is protection:
   keeps a client's retried post from being published twice, and the
   statistics page's fifteen-minute copy. All of it works; each costs a few
   queries.
-- **Always in the database**, memcache or not: the per-server delivery
-  breaker (`social_host_breaker`), which every process and the cron share.
+- **Always in the database**, memcache or not: the per-server delivery and
+  fetch breakers (`social_host_breaker`), which every process and the cron
+  share.
 - **Worked out again on every request**: the network figures, peer trends
   and follow suggestions.
 
@@ -667,7 +669,9 @@ checks, and the card refuses to switch Bluesky on while one fails:
   within 10 seconds is closed, every subscriber is pinged every 30 seconds and
   closed after two minutes without an answer, a replay from a cursor is sent as
   fast as the relay reads it without holding up anybody else, and one address may
-  start 6 replays a minute. Under systemd:
+  start 6 replays a minute. A pass that fails, the database gone for a moment, is
+  logged and tried again a second later; the process and its connections stay up.
+  Under systemd:
 
   ```
   [Unit]
@@ -1231,7 +1235,9 @@ long the approval queue is and whether deliveries are moving, and the number
 of accounts unless the counts are hidden (`hide_instance_counts`). The
 directory publishes only rough figures ("plenty of places"). Questions from the curators
 and complaints they share appear in the section, where you can answer them.
-*Leave the directory* withdraws the server.
+*Leave the directory* withdraws the server. When the directory refuses (for
+example because the server's clock is more than five minutes off), the section
+shows why and the server stays listed until it can withdraw.
 
 **Search.** When people look for somebody to follow, the server asks up to four
 search providers the curators accepted, from the signed `search.json`, instead
@@ -1249,10 +1255,12 @@ found and what is logged, and how many days searches stay in the logs, at most
 
 **Lists are only used when they verify.** Every list is signed. The server
 checks the signature against the directory's root key and refuses an older list
-than the one it has. It reads nothing while no root key is configured. This
-version of the app pins none yet, because the directory does not publish a
-signed key set yet; the section says so under the search switch.
-`directory_root_keys` sets one for a staging directory.
+than the one it has. A list counts only while a key that signed it is still
+trusted: when the directory revokes a list key, the server drops what only that
+key signed and accepts the next signed list. It reads nothing while no root key
+is configured. This version of the app pins none yet, because the directory
+does not publish a signed key set yet; the section says so under the search
+switch. `directory_root_keys` sets one for a staging directory.
 
 ## Moderating
 
@@ -1474,6 +1482,8 @@ the moderation routes accept.
 | `avatar_thumb_cursor` | `0` | The nid of the last cached remote avatar `Cron\Cache` gave the small thumbnail the web app draws, or `done` once it has been through them all. Written by the job, 100 avatars a pass; avatars cached since are stored with their thumbnail. Bookkeeping, not a setting: delete it to have the job look at every cached avatar again. |
 | `orphaned_accounts_cursor` | *(empty)* | The `id_prim` of the last account `Cron\OrphanedAccounts` looked at for a deleted Nextcloud user; empty to start from the first. Bookkeeping. |
 | `orphaned_accounts_seen` | *(empty)* | The accounts of deleted Nextcloud users `Cron\OrphanedAccounts` found, as JSON from user id to when it first saw each; it deletes them a day later. Bookkeeping. |
+| `notification_digests_cursor` | *(empty)* | The user id `Cron\NotificationDigests` visited last. A run visits at most 1000 users with digests or quiet hours, in user id order, and the next one goes on from the user after this one, wrapping round to the first, so every such user gets a turn however many there are. Bookkeeping, not a setting. |
+| `backups_cursor` | *(empty)* | The user id `Cron\Backups` visited last. A run queues at most 200 backups, in user id order, and the next one goes on from the user after this one, wrapping round to the first. Bookkeeping, not a setting. |
 | `client_api_root` | *(unset)* | Whether the client API answered at the domain root the last time the *Mastodon apps cannot connect* setup check probed it: `1`, `0`, or unset where nothing has asked yet. Written down rather than only cached because the OAuth discovery document is built from it, and that is a route any client may call. |
 | `client_api_scheme` | *(unset)* | Whether that probe's answer carried addresses in the scheme it was asked over: `0` once a proxy that drops the scheme has been seen (every absolute URL says `http` on an `https` site), which the same setup check reports. |
 | `dest_nid_filled` | `0` | Set to `1` by `Version1000Date20260917000001` once every recipient row carries the post's numeric id, which is what lets the home timeline use its fast page query; a flag, because asking the table for a row with a zero nid is a full scan of the largest table the app has. Bookkeeping, not a setting. |
@@ -1844,13 +1854,14 @@ covers fewer, 30 to 90 a pass. Past those sizes the cycle stretches and the
 stalest still go first; a key that rotated in between is fetched again the
 first time a signature fails to verify.
 
-**Remote media** is fetched in the background. A post stored with attachments
-the inbox could not finish (it has ten seconds), or brought in by a remote
-timeline sync, which does not download them at all, is queued and its files
-fetched by the queue drain — `Cron\Queue` or `occ social:worker` — eight at a
+**Remote media** is fetched in the background where it cannot be fetched at
+once. A post that arrives in the inbox has its attachments downloaded before
+it is stored, all of them within ten seconds. Its files not here by then, and
+those of a post fetched from its server or brought in by a remote timeline
+sync, are queued and fetched by the queue drain — `Cron\Queue` or `occ social:worker` — eight at a
 time, at most four from one server, with up to 120 seconds per wave.
 `Cron\Cache` sweeps whatever still waits, newest first, for up to 90 seconds a
-pass. A server behind the delivery circuit breaker is not asked, and one whose
+pass. A server behind the fetch circuit breaker is not asked, and one whose
 downloads failed is not asked again in the same run. Run `social:worker` if
 pictures from busy accounts appear late: without it the queue is drained every
 twelve minutes.

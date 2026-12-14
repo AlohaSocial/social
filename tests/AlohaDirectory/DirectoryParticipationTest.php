@@ -194,6 +194,29 @@ class DirectoryParticipationTest extends TestCase {
 		$this->assertFalse($this->config->advertises());
 	}
 
+	public function testWithdrawingForgetsTheKeyWhenTheServerTakesNoPartAnyMore(): void {
+		$this->enrolled();
+		$this->client->method('withdraw')->willThrowException(new DirectoryApiException(409, 'not_active', 'The server is not enrolled.'));
+
+		$this->assertSame(DirectoryParticipation::PHASE_NONE, $this->participation->withdraw()['phase']);
+	}
+
+	public function testARefusedSignatureDoesNotWithdraw(): void {
+		$this->enrolled();
+		$key = $this->config->key()?->keyId();
+		$this->client->method('withdraw')->willThrowException(new DirectoryApiException(401, 'signature_expired', 'The signature is too old or from the future.'));
+
+		try {
+			$this->participation->withdraw();
+			$this->fail('the directory still lists the server, so the admin must see the refusal');
+		} catch (DirectoryApiException $e) {
+			$this->assertSame('signature_expired', $e->getErrorCode());
+			$this->assertSame(DirectoryParticipation::PHASE_ENROLLED, $this->participation->phase());
+			$this->assertSame($key, $this->config->key()?->keyId(), 'the key is kept to withdraw later');
+			$this->assertTrue($this->config->advertises());
+		}
+	}
+
 	public function testATemporaryFailureDoesNotWithdraw(): void {
 		$this->enrolled();
 		$this->client->method('withdraw')->willThrowException(new DirectoryApiException(503, 'http_503', 'busy'));
@@ -215,6 +238,91 @@ class DirectoryParticipationTest extends TestCase {
 
 		$this->assertNotSame($old, $state['keyId']);
 		$this->assertSame($state['keyId'], $this->config->key()?->keyId());
+	}
+
+	public function testARotationWhoseAnswerIsLostIsAdoptedWhenTheDirectoryTookIt(): void {
+		$this->enrolled();
+		$old = $this->config->key()?->keyId();
+		$this->client->method('rotateKey')->willThrowException(new DirectoryApiException(0, 'unreachable', 'timed out'));
+		$this->client->expects($this->once())->method('status')
+			->with('cloud.example.com', $this->callback(fn (DirectoryKey $key): bool => $key->keyId() !== $old))
+			->willReturn(['state' => 'listed']);
+
+		$state = $this->participation->rotateKey();
+
+		$this->assertNotSame($old, $state['keyId']);
+		$this->assertSame($state['keyId'], $this->config->key()?->keyId());
+		$this->assertNull($this->config->key(DirectoryConfig::NEXT_KEY));
+	}
+
+	public function testALostRotationTheDirectoryDidNotTakeKeepsTheOldKey(): void {
+		$this->enrolled();
+		$old = $this->config->key()?->keyId();
+		$this->client->method('rotateKey')->willThrowException(new DirectoryApiException(504, 'http_504', 'gateway timeout'));
+		$this->client->method('status')->willThrowException(new DirectoryApiException(401, 'unknown_key', 'Unknown key id.'));
+
+		try {
+			$this->participation->rotateKey();
+			$this->fail('the failed rotation must be reported');
+		} catch (DirectoryApiException $e) {
+			$this->assertSame(504, $e->getStatus());
+		}
+		$this->assertSame($old, $this->config->key()?->keyId());
+		$this->assertSame($old, $this->participation->state()['keyId']);
+	}
+
+	public function testARequestRefusedForAnUnknownKeyAdoptsTheKeyOfALostRotation(): void {
+		$this->enrolled();
+		$old = $this->config->key()?->keyId();
+		$this->client->method('rotateKey')->willThrowException(new DirectoryApiException(0, 'unreachable', 'timed out'));
+		$taken = false;
+		$this->client->method('status')->willReturnCallback(function () use (&$taken): array {
+			if (!$taken) {
+				throw new DirectoryApiException(0, 'unreachable', 'still down');
+			}
+
+			return ['state' => 'listed'];
+		});
+		try {
+			$this->participation->rotateKey();
+		} catch (DirectoryApiException) {
+		}
+		$next = $this->config->key(DirectoryConfig::NEXT_KEY)?->keyId();
+		$this->assertNotNull($next, 'the outcome is not known, so the new key waits');
+		$this->assertSame($old, $this->config->key()?->keyId());
+
+		$taken = true;
+		$signedWith = [];
+		$this->client->method('putHeartbeat')->willReturnCallback(function (string $domain, DirectoryKey $key) use ($old, &$signedWith): array {
+			$signedWith[] = $key->keyId();
+			if ($key->keyId() === $old) {
+				throw new DirectoryApiException(401, 'unknown_key', 'Unknown key id.');
+			}
+
+			return ['accepted' => true, 'state' => 'listed'];
+		});
+		$state = $this->participation->sendHeartbeat();
+
+		$this->assertSame([$old, $next], $signedWith);
+		$this->assertSame($next, $this->config->key()?->keyId());
+		$this->assertSame($next, $state['keyId']);
+		$this->assertSame(0, $state['heartbeat']['failures']);
+		$this->assertNull($this->config->key(DirectoryConfig::NEXT_KEY));
+	}
+
+	public function testARefusedRotationForgetsTheNewKey(): void {
+		$this->enrolled();
+		$old = $this->config->key()?->keyId();
+		$this->client->method('rotateKey')->willThrowException(new DirectoryApiException(422, 'invalid_proof', 'bad proof'));
+		$this->client->expects($this->never())->method('status');
+
+		try {
+			$this->participation->rotateKey();
+			$this->fail('the refusal must be reported');
+		} catch (DirectoryApiException) {
+		}
+		$this->assertSame($old, $this->config->key()?->keyId());
+		$this->assertNull($this->config->key(DirectoryConfig::NEXT_KEY));
 	}
 
 	public function testAnswersNeedText(): void {

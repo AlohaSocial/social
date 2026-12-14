@@ -17,9 +17,9 @@ use RuntimeException;
  * each one misbehaves).
  *
  * Every inbox is a host name of its own under `.localhost`, which libcurl
- * resolves to the loopback without asking DNS: the delivery code tells peers
- * apart by host name — one circuit breaker and one request per wave each —
- * so each fake peer needs a name, and a port alone would not give it one. A
+ * resolves to the loopback without asking DNS: the delivery code sends one
+ * request per host name in a wave, so each fake peer needs a name, and a port
+ * alone would not give it one. A
  * process per peer, so a peer that hangs holds up only itself, and stopping
  * one leaves nothing running behind it.
  */
@@ -60,9 +60,16 @@ final class FaultServer {
 		return 'http://' . $host . ':' . $this->servers[$host]['port'] . '/inbox';
 	}
 
-	/** The host name of a fake peer, as the delivery code keys it. */
+	/** The host name of a fake peer. */
 	public function host(string $behaviour, string $name): string {
 		return $behaviour . '-' . $name . '.faults.localhost';
+	}
+
+	/** A started fake peer as the delivery breaker keys it: host and port. */
+	public function authority(string $behaviour, string $name): string {
+		$host = $this->host($behaviour, $name);
+
+		return $host . ':' . $this->servers[$host]['port'];
 	}
 
 	/** From now on the peer answers 202, whatever its name says. */

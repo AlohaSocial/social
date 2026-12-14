@@ -333,6 +333,103 @@ class LinkedDataSignatureTest extends TestCase {
 		]));
 	}
 
+	/** A received copy of a signed document, after someone passing it on changed it. */
+	private function receivedAfter(callable $change, array $document): LinkedDataSignature {
+		$signature = new LinkedDataSignature();
+		$signature->setType('RsaSignature2017')
+			->setCreator('https://cloud.example.org/apps/social/@alice#main-key')
+			->setCreated('2024-05-01T12:00:00Z')
+			->setPrivateKey(self::$privateKey)
+			->setObject($document);
+		$signature->sign();
+
+		$changed = $change($document);
+		$changed['signature'] = $signature->jsonSerialize();
+		$received = new LinkedDataSignature();
+		$received->import($changed);
+		$received->setPublicKey(self::$publicKey);
+
+		return $received;
+	}
+
+	/**
+	 * What URDNA2015 leaves out of the triples, a signature does not cover:
+	 * keys the contexts do not define (the ActivityStreams `"@vocab": "_:"`
+	 * makes them blank-node predicates) and nodes or links whose IRI is
+	 * relative. A relay can add any of them and the signature still holds.
+	 *
+	 * @return array<string, array{callable(array): array}>
+	 */
+	public static function uncoveredAdditions(): array {
+		return [
+			'an undefined key' => [static function (array $create): array {
+				$create['object']['quoteUri'] = 'https://evil.example/notes/1';
+				return $create;
+			}],
+			'an undefined key on the activity' => [static function (array $create): array {
+				$create['local'] = true;
+				return $create;
+			}],
+			'an undefined key in a nested node' => [static function (array $create): array {
+				$create['object']['interactionPolicy'] = ['canReply' => ['automaticApproval' => ['https://evil.example/users/mallory']]];
+				return $create;
+			}],
+			'a node with a relative id' => [static function (array $create): array {
+				$create['to'][] = ['id' => 'followers', 'type' => 'Collection', 'href' => 'https://victim.example/users/bob'];
+				return $create;
+			}],
+			'a relative link' => [static function (array $create): array {
+				$create['object']['url'] = 'evil.example/notes/1';
+				return $create;
+			}],
+		];
+	}
+
+	#[DataProvider('uncoveredAdditions')]
+	public function testWhatTheSignatureDoesNotCoverIsLeftOutOfTheSignedPart(callable $change): void {
+		$create = $this->signedCreate();
+		unset($create['signature']);
+
+		$received = $this->receivedAfter($change, $create);
+
+		$this->assertTrue($received->verify(), 'the addition is outside the signed triples');
+		$this->assertNotSame($create, $received->getObject());
+		$this->assertSame($create, LinkedDataSignature::signedPart($received->getObject()));
+	}
+
+	/**
+	 * Every key the contexts define stays, at any depth: terms of the named
+	 * contexts and of inline ones, compact IRIs, the language tags of a
+	 * language map, nulls, and blank nodes.
+	 */
+	public function testTheSignedPartKeepsEverythingTheSignatureCovers(): void {
+		$document = [
+			'@context' => [ACore::CONTEXT_ACTIVITYSTREAMS, ACore::CONTEXT_SECURITY, ['toot' => 'http://joinmastodon.org/ns#', 'votersCount' => 'toot:votersCount']],
+			'id' => 'https://cloud.example.org/apps/social/@alice/1',
+			'type' => 'Question',
+			'attributedTo' => 'https://cloud.example.org/apps/social/@alice',
+			'inReplyTo' => null,
+			'contentMap' => ['en' => '<p>Tea?</p>', 'de' => '<p>Tee?</p>'],
+			'votersCount' => 2,
+			'as:sensitive' => false,
+			'oneOf' => [['type' => 'Note', 'name' => 'yes', 'replies' => ['type' => 'Collection', 'totalItems' => 2]]],
+			'tag' => [['@context' => ['sensitive' => 'as:sensitive'], 'type' => 'Hashtag', 'href' => 'https://cloud.example.org/tags/tea', 'sensitive' => false]],
+			'publicKey' => ['id' => 'https://cloud.example.org/apps/social/@alice#main-key', 'owner' => 'https://cloud.example.org/apps/social/@alice', 'publicKeyPem' => self::$publicKey],
+		];
+
+		$this->assertTrue(LinkedDataSignature::usesOnlyKnownContexts($document));
+		$this->assertSame($document, LinkedDataSignature::signedPart($document));
+	}
+
+	public function testANodeTheSignatureDoesNotCoverAtTheRootLeavesNothing(): void {
+		$this->assertSame([], LinkedDataSignature::signedPart([
+			'@context' => ACore::CONTEXT_ACTIVITYSTREAMS,
+			'id' => 'notes/1',
+			'type' => 'Note',
+			'content' => 'unsigned',
+		]));
+	}
+
 	/**
 	 * The same signature bytes in another base64 spelling are not a different
 	 * signature: only the canonical, padded form is accepted.

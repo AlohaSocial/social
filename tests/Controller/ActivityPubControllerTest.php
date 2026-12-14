@@ -448,6 +448,7 @@ class ActivityPubControllerTest extends TestCase {
 		$this->signedRequestFrom('https://relay.example');
 		$activity = $this->incomingActivity();
 		$this->signatureService->method('checkObject')->willReturn(true);
+		$this->importService->method('readSignedPart')->willReturnArgument(0);
 		$activity->method('getOrigin')->willReturn('blocked.example');
 		$this->fediverseService->method('authorized')->willReturnCallback(
 			static function (string $origin): bool {
@@ -603,6 +604,22 @@ class ActivityPubControllerTest extends TestCase {
 		$this->incomingActivity();
 		$this->signatureService->method('checkObject')->willReturn(true);
 		$this->signatureService->expects($this->never())->method('assertSignerSpeaksFor');
+		$this->signatureService->method('signerSpeaksFor')->willReturn(false);
+		// and the activity is read from what that signature covers
+		$signed = $this->createStub(ACore::class);
+		$this->importService->expects($this->once())->method('readSignedPart')->willReturn($signed);
+		$this->importService->expects($this->once())->method('parseIncomingRequest')->with($this->identicalTo($signed));
+
+		$this->assertSame(Http::STATUS_OK, $this->controller->sharedInbox()->getStatus());
+	}
+
+	public function testAnActivityItsActorDeliveredIsReadWhole(): void {
+		$this->signedRequestFrom('https://remote.example');
+		$activity = $this->incomingActivity();
+		$this->signatureService->method('checkObject')->willReturn(true);
+		$this->signatureService->method('signerSpeaksFor')->willReturn(true);
+		$this->importService->expects($this->never())->method('readSignedPart');
+		$this->importService->expects($this->once())->method('parseIncomingRequest')->with($this->identicalTo($activity));
 
 		$this->assertSame(Http::STATUS_OK, $this->controller->sharedInbox()->getStatus());
 	}
@@ -790,6 +807,7 @@ class ActivityPubControllerTest extends TestCase {
 		$this->localActor('alice');
 		$activity = $this->incomingActivity();
 		$this->signatureService->method('checkObject')->willReturn(true);
+		$this->importService->method('readSignedPart')->willReturnArgument(0);
 		$activity->method('getOrigin')->willReturn('blocked.example');
 		$this->fediverseService->method('authorized')->willReturnCallback(
 			static function (string $origin): bool {

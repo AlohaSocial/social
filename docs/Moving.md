@@ -129,9 +129,27 @@ follow you there without doing anything.
   call the move off. The account made at the new server stays there,
   switched off; delete it there. Once the switch happened, the move can only
   be finished: *Try again* goes on from where it stopped.
+- **A handle on your own domain** is released here once the account moved:
+  this server no longer answers for that domain, so it resolves through its
+  DNS record or web address like anyone else's, and you can set it as your
+  handle on the new server.
 - **Telling your other followers.** You can ask for one public post, or a
   profile field *Also at*, saying where your Bluesky account went. Both are
   ordinary posts and fields, yours to edit or delete.
+
+**Moving a Bluesky account here.** Your recovery phrase here, if you made
+one, ranks first on the moved account and this server's key next. Keys the
+account listed on the old server stay only where they cannot outrank this
+server's key: the old server keeps a key on most accounts it hosts, and a
+higher-ranked key can undo for 72 hours anything a lower one signed. When this
+server moves the account itself, the old server names its own keys, which are
+dropped; keys left are taken as yours and stay above this server's. When a
+migration tool moves it, which keys are the old server's cannot be told, so
+this server recommends every listed key below its own (Bridgy Fed's are
+always dropped).
+Settings' Bluesky section lists, under *Who controls your Bluesky identifier*,
+every key the account has in rank order, a key this server does not know
+included.
 
 **Following the same people without moving.** If your Bluesky account lives
 elsewhere and stays there, you can still follow from here everyone it

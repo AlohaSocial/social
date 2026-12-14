@@ -85,8 +85,11 @@ class SearchService {
 	 * Guards against an open proxy: the route is rate-limited, `CurlService`
 	 * enforces the access list and pins the resolved address, and the
 	 * document must be served as ActivityPub and claim the id it was fetched
-	 * from (as `StreamQueueService::cacheItem()` checks). A post with an id on this
-	 * instance is never taken from another server's answer.
+	 * from (as `StreamQueueService::cacheItem()` checks). A document that
+	 * names the address only among its `url` links (a PeerTube watch page) is
+	 * fetched again from the id it claims, and what that id serves is stored.
+	 * A post with an id on this instance is never taken from another server's
+	 * answer.
 	 *
 	 * A post already held is returned without fetching. `$asViewer` is `true`
 	 * for the search route, so only posts the reader may see are returned;
@@ -118,6 +121,16 @@ class SearchService {
 				if (strtolower(ConfigService::authorityOf($object->getId())) !== strtolower(ConfigService::authorityOf($uri))
 					|| !$this->claimsUrl($data, $uri)) {
 					throw new InvalidOriginException('the document does not claim the address it came from');
+				}
+
+				// what the page served only points at the object; the object is
+				// what its own id serves, or anybody who can put a document at
+				// some address on the server could forge any post there
+				$id = $object->getId();
+				$data = CurlService::servedAsActivityPub($this->curlService->retrieveObject($id), $id);
+				$object = AP::instance()->getItemFromData($data);
+				if ($object->getId() !== $id) {
+					throw new InvalidOriginException('the claimed id does not serve the same object');
 				}
 			}
 

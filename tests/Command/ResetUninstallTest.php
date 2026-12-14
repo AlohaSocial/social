@@ -24,7 +24,11 @@ use Symfony\Component\Console\Helper\HelperSet;
 use Symfony\Component\Console\Helper\QuestionHelper;
 use Symfony\Component\Console\Tester\CommandTester;
 
-/** `--uninstall` tombstones the Bluesky identities hosted here, then removes everything and disables the app. */
+/**
+ * Both a reset and `--uninstall` tombstone the Bluesky identities hosted here
+ * before their keys are deleted; `--uninstall` then removes everything and
+ * disables the app.
+ */
 #[AllowMockObjectsWithoutExpectations]
 class ResetUninstallTest extends TestCase {
 	private CoreRequestBuilder&MockObject $builder;
@@ -98,6 +102,50 @@ class ResetUninstallTest extends TestCase {
 		$tester->setInputs(['n']);
 		$this->assertSame(0, $tester->execute(['--uninstall' => true], ['interactive' => true]));
 		$this->assertStringContainsString('cancelled', $tester->getDisplay());
+	}
+
+	public function testAPlainResetTombstonesBeforeItFlushes(): void {
+		$tester = $this->tester();
+		$identities = [$this->identity('did:plc:alice')];
+		$calls = [];
+		$this->uninstall->method('hostedIdentities')->willReturn($identities);
+		$this->uninstall->expects($this->once())->method('tombstone')->with($identities)
+			->willReturnCallback(function () use (&$calls): array {
+				$calls[] = 'tombstone';
+
+				return [];
+			});
+		$this->builder->expects($this->once())->method('emptyAll')
+			->willReturnCallback(function () use (&$calls): void {
+				$calls[] = 'emptyAll';
+			});
+		$this->uninstall->expects($this->never())->method('uninstall');
+
+		$this->assertSame(0, $tester->execute(['--force' => true], ['interactive' => false]));
+		$this->assertSame(['tombstone', 'emptyAll'], $calls);
+		$this->assertStringContainsString('1 Bluesky identity hosted here will be tombstoned', $tester->getDisplay());
+	}
+
+	public function testAPlainResetListsTheIdentitiesTheDirectoryDidNotConfirm(): void {
+		$tester = $this->tester();
+		$this->uninstall->method('hostedIdentities')->willReturn([$this->identity('did:plc:alice')]);
+		$this->uninstall->method('tombstone')->willReturn(['did:plc:alice']);
+		$this->builder->expects($this->once())->method('emptyAll');
+
+		$this->assertSame(0, $tester->execute(['--force' => true], ['interactive' => false]));
+		$display = $tester->getDisplay();
+		$this->assertStringContainsString('did not confirm the tombstone of 1 identity', $display);
+		$this->assertStringContainsString('  did:plc:alice', $display);
+	}
+
+	public function testDecliningAResetTombstonesNothing(): void {
+		$tester = $this->tester();
+		$this->uninstall->method('hostedIdentities')->willReturn([$this->identity('did:plc:alice')]);
+		$this->uninstall->expects($this->never())->method('tombstone');
+		$this->builder->expects($this->never())->method('emptyAll');
+
+		$tester->setInputs(['n']);
+		$this->assertSame(0, $tester->execute([], ['interactive' => true]));
 	}
 
 	public function testAFailedUninstallIsAnError(): void {

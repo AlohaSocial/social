@@ -118,6 +118,7 @@ class SocialMentionsWidgetTest extends TestCase {
 		$bob = $this->createStub(Person::class);
 		$bob->method('getName')->willReturn('Bob B.');
 		$bob->method('getAvatar')->willReturn('https://remote.example/bob.png');
+		$bob->method('servedAvatar')->willReturn('https://cloud.example/apps/social/media/bob-thumb');
 		$this->cacheActorService->method('getFromId')->willReturn($bob);
 
 		$list = $this->widget->getItemsV2('alice')->getItems();
@@ -125,7 +126,7 @@ class SocialMentionsWidgetTest extends TestCase {
 		$this->assertCount(1, $list);
 		$this->assertSame('hey @alice', $list[0]->getTitle(), 'the wrapped status carries the text');
 		$this->assertSame('Bob B.', $list[0]->getSubtitle());
-		$this->assertSame('https://remote.example/bob.png', $list[0]->getIconUrl());
+		$this->assertSame('https://cloud.example/apps/social/media/bob-thumb', $list[0]->getIconUrl(), 'the copy served here, never the origin');
 		$this->assertSame('5150', $list[0]->getSinceId());
 	}
 

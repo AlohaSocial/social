@@ -5,7 +5,7 @@
 
 import axios from '@nextcloud/axios'
 import { showError, showInfo, showSuccess } from '../services/toast.js'
-import { errorOf } from '../utils/serverError.js'
+import { errorOf, errorSentence } from '../utils/serverError.js'
 import { translate as t } from '@nextcloud/l10n'
 import { loadState } from '@nextcloud/initial-state'
 import { generateUrl } from '@nextcloud/router'
@@ -1416,7 +1416,8 @@ export const useTimelineStore = defineStore('timeline', {
 				return data
 			} catch (error) {
 				// named, because a picker attaches several files at once
-				showError(t('social', 'Could not attach {file}', { file: path }))
+				showError(errorSentence(error?.response?.data?.code, { file: path })
+					?? t('social', 'Could not attach {file}', { file: path }))
 				logger.error('Failed to attach a file from Nextcloud', { error })
 			}
 		},

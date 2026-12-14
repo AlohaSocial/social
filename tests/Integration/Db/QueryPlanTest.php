@@ -667,15 +667,16 @@ class QueryPlanTest extends TestCase {
 
 	/**
 	 * What the delivery cron reads every minute: the due rows of the queue,
-	 * never the abandoned history beside them.
+	 * never the abandoned history beside them, each priority's rows without a
+	 * `last` by id and the others by `last`, in the order of the index.
 	 */
 	public function testTheDeliveryQueueReadsOnlyTheStandbyRows(): void {
-		$query = $this->capture(
-			static fn (): array => Server::get(RequestQueueRequest::class)->getStandby(),
-			'/^SELECT .*social_req_queue/'
-		);
+		$run = QueryCounter::record(static fn (): array => Server::get(RequestQueueRequest::class)->getStandby());
+		$reads = $run->matching('/^SELECT .*social_req_queue/');
+		$this->assertCount(10, $reads, 'five priorities, two reads each; ' . $run->summary());
 
-		$this->assertIndexed($query, ['rq' => null], 'priority desc, tries asc: no single index order serves both');
+		$this->assertIndexed($reads[0], ['rq' => null]);
+		$this->assertIndexed($reads[1], ['rq' => null]);
 	}
 
 	/**

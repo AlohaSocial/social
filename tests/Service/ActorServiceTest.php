@@ -17,7 +17,9 @@ use OCA\Social\Exceptions\CacheDocumentDoesNotExistException;
 use OCA\Social\Exceptions\ItemUnknownException;
 use OCA\Social\Interfaces\Object\ImageInterface;
 use OCA\Social\Model\ActivityPub\Actor\Person;
+use OCA\Social\Model\ActivityPub\Object\Document;
 use OCA\Social\Model\ActivityPub\Object\Image;
+use OCA\Social\Model\Details;
 use OCA\Social\Service\ActorService;
 use OCA\Social\Service\CacheActorService;
 use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
@@ -215,6 +217,65 @@ class ActorServiceTest extends TestCase {
 		$this->cacheActorsRequest->expects($this->once())->method('save');
 
 		$this->service->save($this->alice());
+	}
+
+	private function bob(): Person {
+		$bob = new Person();
+		$bob->setId('https://remote.example/users/bob');
+		$bob->setPreferredUsername('bob');
+		$bob->setHeader('https://remote.example/banners/bob.jpg');
+
+		return $bob;
+	}
+
+	/** A remote banner is cached as any remote media is: a document of the account, fetched later. */
+	public function testARemoteBannerIsRegisteredForTheMediaSweep(): void {
+		$bob = $this->bob();
+		$id = Person::bannerDocumentId($bob->getId(), $bob->getHeader());
+		$this->cacheDocumentsRequest->method('getById')->with($id)->willThrowException(new CacheDocumentDoesNotExistException());
+		$this->cacheDocumentsRequest->expects($this->once())->method('save')->with($this->callback(
+			function (Document $document) use ($bob, $id): bool {
+				$this->assertSame($id, $document->getId());
+				$this->assertSame('https://remote.example/banners/bob.jpg', $document->getUrl());
+				$this->assertSame($bob->getId(), $document->getParentId());
+				$this->assertTrue($document->isPublic());
+				$this->assertSame('', $document->getLocalCopy(), 'nothing is fetched here');
+
+				return true;
+			}
+		));
+
+		$this->service->update($bob);
+
+		$this->assertSame([], $bob->getDetails(Details::HEADER_COPY), 'not cached yet');
+	}
+
+	/** `update()` writes the details whole, so the copy already cached is noted again. */
+	public function testACachedRemoteBannerIsNotedOnTheAccount(): void {
+		$bob = $this->bob();
+		$cached = new Image();
+		$cached->setId(Person::bannerDocumentId($bob->getId(), $bob->getHeader()));
+		$cached->setUrl($bob->getHeader());
+		$cached->setParentId($bob->getId());
+		$cached->setLocalCopy('aaaaaaaa-1111-4111-8111-111111111111')->setMediaType('image/jpeg');
+		$this->cacheDocumentsRequest->method('getById')->willReturn($cached);
+		$this->cacheDocumentsRequest->expects($this->never())->method('save');
+
+		$this->service->update($bob);
+
+		$this->assertSame(
+			['url' => 'https://remote.example/banners/bob.jpg', 'copy' => 'aaaaaaaa-1111-4111-8111-111111111111'],
+			$bob->getDetails(Details::HEADER_COPY)
+		);
+	}
+
+	public function testALocalBannerIsNotCachedAgain(): void {
+		$alice = $this->alice();
+		$alice->setLocal(true);
+		$alice->setHeader('https://cloud.example.com/apps/social/media/aaaaaaaa-1111-4111-8111-111111111111.png');
+		$this->cacheDocumentsRequest->expects($this->never())->method('save');
+
+		$this->service->update($alice);
 	}
 
 	public function testUpdateReturnsTheNumberOfTouchedRows(): void {

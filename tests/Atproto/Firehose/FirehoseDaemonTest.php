@@ -170,6 +170,41 @@ class FirehoseDaemonTest extends TestCase {
 	}
 
 	/**
+	 * A pass that fails, the database gone for a moment, is logged and the
+	 * next one goes on: the process keeps running and the subscriber still
+	 * gets what is written after it.
+	 */
+	public function testAFailedPassDoesNotEndTheStream(): void {
+		$this->store->next = 5;
+		$this->events->identity(self::DID, 'alice.social.example.com');
+		$client = null;
+		$this->script[3] = function () use (&$client): void {
+			$client = $this->connect('');
+		};
+		$this->script[5] = function (): void {
+			$this->store->failLatest = 1;
+		};
+		$this->script[7] = function (): void {
+			$this->events->identity(self::DID, 'alice.example.org');
+		};
+		$failures = [];
+		$this->logger = $this->createMock(LoggerInterface::class);
+		$this->logger->method('warning')->willReturnCallback(function (string $message) use (&$failures): void {
+			if (str_starts_with($message, 'Firehose pass failed')) {
+				$failures[] = $message;
+			}
+		});
+
+		$this->daemon()->run($this->bind, 10, false, static function (): void {
+		});
+
+		$this->assertCount(1, $failures);
+		$frames = $this->framesOf($client);
+		$this->assertSame([6], self::seqs($frames));
+		$this->assertSame('alice.example.org', $frames[0]['body']['handle']);
+	}
+
+	/**
 	 * A backlog far past what a subscriber's buffer may hold is replayed
 	 * whole to a consumer that keeps reading, and a live subscriber
 	 * connected at the same time is not held up by it.

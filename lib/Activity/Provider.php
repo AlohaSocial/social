@@ -62,8 +62,11 @@ class Provider implements IProvider {
 		if ($excerpt !== '' && ($parameters['warned'] ?? false) === true) {
 			$excerpt = PostReferenceProvider::warning($l10n, $excerpt);
 		}
+		// Only the parsed message: the excerpt is somebody's post, and a rich
+		// message reads any `{word}` in it as a placeholder that has no
+		// parameter, which the rich object validator refuses.
 		if ($excerpt !== '') {
-			$event->setParsedMessage($excerpt)->setRichMessage($excerpt, []);
+			$event->setParsedMessage($excerpt);
 		}
 
 		return $event;

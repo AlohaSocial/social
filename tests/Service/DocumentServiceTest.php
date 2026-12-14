@@ -11,6 +11,7 @@ namespace OCA\Social\Tests\Service;
 
 use OCA\Social\AP;
 use OCA\Social\Db\ActorsRequest;
+use OCA\Social\Db\CacheActorsRequest;
 use OCA\Social\Db\CacheDocumentsRequest;
 use OCA\Social\Db\StreamRequest;
 use OCA\Social\Exceptions\CacheContentDecodeException;
@@ -27,6 +28,7 @@ use OCA\Social\Model\ActivityPub\Object\Image;
 use OCA\Social\Model\ActivityPub\Object\Note;
 use OCA\Social\Model\ActivityPub\Stream;
 use OCA\Social\Model\Client\MediaAttachment;
+use OCA\Social\Model\Details;
 use OCA\Social\Service\CacheDocumentService;
 use OCA\Social\Service\ConfigService;
 use OCA\Social\Service\DocumentService;
@@ -53,6 +55,7 @@ class DocumentServiceTest extends TestCase {
 
 	private IURLGenerator|MockObject $urlGenerator;
 	private CacheDocumentsRequest|MockObject $cacheDocumentsRequest;
+	private CacheActorsRequest|MockObject $cacheActorsRequest;
 	private ActorsRequest|MockObject $actorsRequest;
 	private StreamRequest|MockObject $streamRequest;
 	private CacheDocumentService|MockObject $cacheService;
@@ -66,6 +69,7 @@ class DocumentServiceTest extends TestCase {
 	protected function setUp(): void {
 		$this->urlGenerator = $this->createMock(IURLGenerator::class);
 		$this->cacheDocumentsRequest = $this->createMock(CacheDocumentsRequest::class);
+		$this->cacheActorsRequest = $this->createMock(CacheActorsRequest::class);
 		$this->actorsRequest = $this->createMock(ActorsRequest::class);
 		$this->streamRequest = $this->createMock(StreamRequest::class);
 		$this->cacheService = $this->createMock(CacheDocumentService::class);
@@ -86,6 +90,7 @@ class DocumentServiceTest extends TestCase {
 		$this->service = new DocumentService(
 			$this->urlGenerator,
 			$this->cacheDocumentsRequest,
+			$this->cacheActorsRequest,
 			$this->createStub(\OCA\Social\Db\RenditionsRequest::class),
 			$this->actorsRequest,
 			$this->streamRequest,
@@ -775,6 +780,46 @@ class DocumentServiceTest extends TestCase {
 		));
 	}
 
+	/** A remote banner just stored is noted on its account, whose entity then serves it. */
+	public function testAStoredBannerIsNotedOnItsAccount(): void {
+		$bob = new Person();
+		$bob->setId('https://remote.example/users/bob');
+		$bob->setHeader('https://remote.example/banners/bob.jpg');
+		$banner = new Image();
+		$banner->setId(Person::bannerDocumentId($bob->getId(), $bob->getHeader()));
+		$banner->setUrl($bob->getHeader());
+		$banner->setParentId($bob->getId());
+		$this->cacheActorsRequest->method('getFromId')->with($bob->getId())->willReturn($bob);
+		$this->cacheActorsRequest->expects($this->once())->method('updateDetails')->with($this->identicalTo($bob));
+
+		$this->assertSame(DocumentService::STORED, $this->service->storeRemoteDocument(
+			$banner,
+			static function (Document $document): string {
+				$document->setLocalCopy('aaaaaaaa-1111-4111-8111-111111111111');
+
+				return 'image/jpeg';
+			}
+		));
+
+		$this->assertSame(
+			['url' => 'https://remote.example/banners/bob.jpg', 'copy' => 'aaaaaaaa-1111-4111-8111-111111111111'],
+			$bob->getDetails(Details::HEADER_COPY)
+		);
+	}
+
+	public function testAStoredAttachmentAsksForNoAccount(): void {
+		$this->cacheActorsRequest->expects($this->never())->method('getFromId');
+
+		$this->service->storeRemoteDocument(
+			$this->document(),
+			static function (Document $document): string {
+				$document->setLocalCopy('local-1');
+
+				return 'image/webp';
+			}
+		);
+	}
+
 	public function testGetFromCacheReturnsTheLocalCopyAndItsMimeType(): void {
 		$doc = $this->document('local-1');
 		$this->cacheDocumentsRequest->method('getById')->with(self::DOC_ID, false)->willReturn($doc);
@@ -901,7 +946,7 @@ class DocumentServiceTest extends TestCase {
 		$this->expectException(NotFoundException::class);
 		$this->expectExceptionMessage('document is not streamed');
 
-		$this->service->openStreamed('42');
+		$this->service->openStreamed('42', null);
 	}
 
 	public function testANidThatIsNotANumberIsNotLookedUp(): void {
@@ -909,12 +954,91 @@ class DocumentServiceTest extends TestCase {
 
 		foreach (['abc', '12abc', '', '0'] as $nid) {
 			try {
-				$this->service->openStreamed($nid);
+				$this->service->openStreamed($nid, null);
 				$this->fail('opened ' . var_export($nid, true));
 			} catch (NotFoundException $e) {
 				$this->assertSame('invalid document', $e->getMessage());
 			}
 		}
+	}
+
+	private function streamedVideo(string $parentId): Document {
+		$video = new Document();
+		$video->setUrl('https://peer.example/static/video.mp4');
+		$video->setMediaType('video/mp4');
+		$video->setLocalCopy(Document::COPY_STREAMED);
+		$video->setParentId($parentId);
+		$this->cacheDocumentsRequest->method('getByNid')->with('42')->willReturn($video);
+
+		return $video;
+	}
+
+	/**
+	 * The streaming routes take a sequential id, so counting up through them
+	 * must not play the video of a post the caller may not read: it is
+	 * answered as an unknown id, and the origin is never asked.
+	 */
+	public function testAStreamedVideoOfAPostTheViewerMayNotReadIsNotOpened(): void {
+		$this->streamedVideo('https://peer.example/videos/followers-only');
+		$viewer = $this->viewer();
+		$this->streamRequest->expects($this->once())->method('setViewer')->with($viewer);
+		$this->streamRequest->expects($this->once())->method('getStreamById')
+			->with('https://peer.example/videos/followers-only', true)
+			->willThrowException(new StreamNotFoundException());
+		$this->cacheService->expects($this->never())->method('openRemoteFile');
+
+		$this->expectException(NotFoundException::class);
+		$this->expectExceptionMessage('unknown document');
+
+		$this->service->openStreamed('42', $viewer);
+	}
+
+	/**
+	 * An anonymous caller is held to public posts: the viewer an earlier read
+	 * left on the shared request object is cleared first.
+	 */
+	public function testAnAnonymousCallerPlaysTheVideoOfAPublicPost(): void {
+		$this->streamedVideo('https://peer.example/videos/public');
+		$this->streamRequest->expects($this->once())->method('resetViewer');
+		$this->streamRequest->expects($this->never())->method('setViewer');
+		$this->streamRequest->expects($this->once())->method('getStreamById')
+			->with('https://peer.example/videos/public', true)
+			->willReturn(new Stream());
+		$this->cacheService->expects($this->once())->method('openRemoteFile')
+			->willReturn(['stream' => fopen('php://memory', 'r'), 'status' => 206, 'headers' => []]);
+
+		$this->assertSame(206, $this->service->openStreamed('42', null, 'bytes=0-')['status']);
+	}
+
+	/** A streamed row that hangs off no post is no post anybody may read. */
+	public function testAStreamedVideoWithoutAPostIsNotOpened(): void {
+		$this->streamedVideo('');
+		$this->streamRequest->method('getStreamById')->with('', true)->willThrowException(new StreamNotFoundException());
+		$this->cacheService->expects($this->never())->method('openRemoteFile');
+
+		$this->expectException(NotFoundException::class);
+
+		$this->service->openStreamed('42', null);
+	}
+
+	/** The playlist and each of its files are held to the same post. */
+	public function testAPlaylistOfAPostTheViewerMayNotReadIsNotRead(): void {
+		$opened = $this->streamedPlaylist();
+		$this->streamRequest->method('getStreamById')->willThrowException(new StreamNotFoundException());
+		$this->cacheService->expects($this->never())->method('readRemoteFile');
+
+		foreach ([
+			fn () => $this->service->openPlaylist('42', null, static fn (string $url): string => $url),
+			fn () => $this->service->openPlaylistFile('42', null, 'https://peer.example/static/seg-1.ts'),
+		] as $open) {
+			try {
+				$open();
+				$this->fail('a playlist of a post the caller may not read was opened');
+			} catch (NotFoundException $e) {
+				$this->assertSame('unknown document', $e->getMessage());
+			}
+		}
+		$this->assertSame([], $opened());
 	}
 
 	// applyMediaAttributes()
@@ -1086,7 +1210,7 @@ class DocumentServiceTest extends TestCase {
 		$opened = $this->streamedPlaylist();
 
 		try {
-			$this->service->openPlaylistFile('42', $url);
+			$this->service->openPlaylistFile('42', null, $url);
 			$this->fail($url . ' was accepted as part of the playlist');
 		} catch (NotFoundException $e) {
 			$this->assertSame('that file is not part of this playlist', $e->getMessage());
@@ -1098,7 +1222,7 @@ class DocumentServiceTest extends TestCase {
 		$opened = $this->streamedPlaylist();
 		$segment = 'https://PEER.example/static/streaming-playlists/hls/720-fragmented.ts';
 
-		$answer = $this->service->openPlaylistFile('42', $segment);
+		$answer = $this->service->openPlaylistFile('42', null, $segment);
 
 		$this->assertSame('video/mp2t', $answer['type']);
 		$this->assertSame(200, $answer['status']);
@@ -1115,7 +1239,7 @@ class DocumentServiceTest extends TestCase {
 		$this->cacheService->expects($this->once())->method('readRemoteFile')
 			->willReturn("#EXTM3U\n720.m3u8\n");
 
-		$answer = $this->service->openPlaylist('42', static fn (string $url): string => '/proxy?u=' . rawurlencode($url));
+		$answer = $this->service->openPlaylist('42', null, static fn (string $url): string => '/proxy?u=' . rawurlencode($url));
 
 		$this->assertSame([], $opened());
 		$this->assertStringContainsString(
@@ -1138,7 +1262,7 @@ class DocumentServiceTest extends TestCase {
 			->with($this->anything(), 'bytes=0-', null, true)
 			->willReturn(['stream' => fopen('php://memory', 'r'), 'status' => 200, 'headers' => []]);
 
-		$this->service->openPlaylistFile('42', 'https://peer.example/static/seg-1.ts', 'bytes=0-');
+		$this->service->openPlaylistFile('42', null, 'https://peer.example/static/seg-1.ts', 'bytes=0-');
 	}
 
 	public function testAFileIsOnlyServedThroughADocumentThatIsAPlaylist(): void {
@@ -1152,7 +1276,7 @@ class DocumentServiceTest extends TestCase {
 
 		$this->expectException(NotFoundException::class);
 
-		$this->service->openPlaylistFile('42', 'https://peer.example/static/other.mp4');
+		$this->service->openPlaylistFile('42', null, 'https://peer.example/static/other.mp4');
 	}
 
 	// a video's subtitle tracks, passed through from their origin

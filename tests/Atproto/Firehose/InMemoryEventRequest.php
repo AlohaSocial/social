@@ -20,6 +20,8 @@ class InMemoryEventRequest extends AtprotoEventRequest {
 	/** @var array<int, Event> seq => event */
 	public array $events = [];
 	public int $next = 1;
+	/** How many of the next `latestSeq()` calls throw, as a database that went away would. */
+	public int $failLatest = 0;
 
 	public function __construct() {
 	}
@@ -42,6 +44,12 @@ class InMemoryEventRequest extends AtprotoEventRequest {
 
 	#[\Override]
 	public function latestSeq(): int {
+		if ($this->failLatest > 0) {
+			$this->failLatest--;
+
+			throw new \RuntimeException('the database went away');
+		}
+
 		return $this->events === [] ? 0 : max(array_keys($this->events));
 	}
 

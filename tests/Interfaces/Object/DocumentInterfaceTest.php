@@ -411,6 +411,35 @@ class DocumentInterfaceTest extends ActivityPubTestCase {
 		$this->handler->save($document);
 	}
 
+	/** A download within the budget is held to what is left of it. */
+	public function testADownloadBeforeTheDeadlineIsHeldToTheTimeLeft(): void {
+		$this->nothingCached();
+		$this->cacheDocumentsRequest->method('isDuplicate')->willReturn(false);
+		$document = $this->document();
+		$this->configService->expects($this->once())->method('withRequestTimeout')
+			->with($this->logicalAnd($this->greaterThanOrEqual(3), $this->lessThanOrEqual(4)), $this->anything())
+			->willReturnCallback(static fn (int $timeout, callable $action): mixed => $action());
+
+		$this->cacheDocumentService->expects($this->once())
+			->method('saveRemoteFileToCache')->with($this->identicalTo($document));
+		$this->cacheDocumentsRequest->expects($this->once())->method('save')->with($this->identicalTo($document));
+
+		$this->handler->save($document, false, time() + 4);
+	}
+
+	/** Past the budget the row is written without its file, for the media queue. */
+	public function testADownloadPastTheDeadlineIsLeftToTheQueue(): void {
+		$this->nothingCached();
+		$this->cacheDocumentsRequest->method('isDuplicate')->willReturn(false);
+		$document = $this->document();
+
+		$this->configService->expects($this->never())->method('withRequestTimeout');
+		$this->cacheDocumentService->expects($this->never())->method('saveRemoteFileToCache');
+		$this->cacheDocumentsRequest->expects($this->once())->method('save')->with($this->identicalTo($document));
+
+		$this->handler->save($document, false, time());
+	}
+
 	/**
 	 * A peer's `mediaType` is what it says about a file; the sniffed type is
 	 * what this instance read. `/media/{uuid}` serves the bytes from this

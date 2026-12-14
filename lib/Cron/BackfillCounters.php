@@ -40,17 +40,13 @@ class BackfillCounters extends RowBackfill {
 	}
 
 	#[\Override]
-	public function page(string $after): ?string {
+	public function page(string $after, int $limit = self::BATCH): ?string {
 		// `*PREFIX*` is what the connection rewrites; there is no public API
 		// that hands the prefix over as a string
 		$table = '*PREFIX*' . CoreRequestBuilder::TABLE_STREAM;
 		$columns = Version1000Date20261008000600::COLUMNS;
 
-		$page = $this->connection->executeQuery(
-			'SELECT `nid`, `details`, `' . implode('`, `', $columns) . '` FROM `' . $table . '`'
-			. ' WHERE `nid` > ? ORDER BY `nid` ASC LIMIT ' . self::BATCH,
-			[$after]
-		)->fetchAll();
+		$page = $this->read($after, $limit);
 
 		// the values are int-cast and clamped, so they are inlined rather than bound
 		$cases = array_fill_keys($columns, '');
@@ -81,7 +77,25 @@ class BackfillCounters extends RowBackfill {
 			);
 		}
 
-		return (count($page) < self::BATCH) ? null : $after;
+		return (count($page) < $limit) ? null : $after;
+	}
+
+	#[\Override]
+	protected function keyAfter(string $after): ?string {
+		$page = $this->read($after, 1);
+
+		return ($page === []) ? null : (string)$page[0]['nid'];
+	}
+
+	/** @return list<array<string, mixed>> up to `$limit` rows after the nid */
+	private function read(string $after, int $limit): array {
+		$columns = Version1000Date20261008000600::COLUMNS;
+
+		return $this->connection->executeQuery(
+			'SELECT `nid`, `details`, `' . implode('`, `', $columns) . '` FROM `*PREFIX*' . CoreRequestBuilder::TABLE_STREAM . '`'
+			. ' WHERE `nid` > ? ORDER BY `nid` ASC LIMIT ' . $limit,
+			[$after]
+		)->fetchAll();
 	}
 
 	/**

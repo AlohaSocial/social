@@ -310,7 +310,9 @@ class ActivityPubController extends Controller {
 
 			$activity = $this->importService->importFromJson($body);
 			$this->signatureService->assertRemoteActor($activity);
-			if (!$this->signatureService->checkObject($activity)) {
+			if ($this->signatureService->checkObject($activity)) {
+				$activity = $this->signedPartOf($activity, $signer);
+			} else {
 				// without a Linked Data signature only the request's key vouches for the
 				// activity, so it has to be the actor's own
 				try {
@@ -392,7 +394,9 @@ class ActivityPubController extends Controller {
 
 			$activity = $this->importService->importFromJson($body);
 			$this->signatureService->assertRemoteActor($activity);
-			if (!$this->signatureService->checkObject($activity)) {
+			if ($this->signatureService->checkObject($activity)) {
+				$activity = $this->signedPartOf($activity, $signer);
+			} else {
 				// without a Linked Data signature only the request's key vouches for the
 				// activity, so it has to be the actor's own
 				try {
@@ -435,6 +439,23 @@ class ActivityPubController extends Controller {
 		} catch (Exception $e) {
 			return $this->rejectDelivery($e);
 		}
+	}
+
+	/**
+	 * An activity that only its Linked Data signature vouches for, because a
+	 * relay or a forwarder signed the request, is read from what that
+	 * signature covers: whoever passed it on may have added keys and nodes
+	 * the signature does not cover. The actor's own request covers all of it.
+	 *
+	 * @throws ActivityPubFormatException
+	 * @throws ItemUnknownException
+	 */
+	private function signedPartOf(ACore $activity, string $signer): ACore {
+		if ($this->signatureService->signerSpeaksFor($signer, $activity)) {
+			return $activity;
+		}
+
+		return $this->importService->readSignedPart($activity);
 	}
 
 	/**

@@ -1519,6 +1519,28 @@ class CurlServiceTest extends TestCase {
 	}
 
 	/**
+	 * Each document of a batch carries the media type it was served as, as
+	 * `retrieveObject()`'s do, so that `servedAsActivityPub()` and
+	 * `isActivityPubMediaType()` can be asked about it.
+	 */
+	public function testEachDocumentOfABatchCarriesItsMediaType(): void {
+		$base = 'https://' . self::PUBLIC_IP;
+		$this->client->method('getAsync')->willReturnCallback(
+			fn (string $url, array $options) => match (true) {
+				str_contains($url, '/upload') => $this->promiseOf($this->answer('{"id":"x"}')),
+				str_contains($url, '/gone') => $this->promiseOf($this->answer('{}', 404)),
+				default => $this->promiseOf($this->answer('{"id":"y"}', 200, 'application/activity+json')),
+			}
+		);
+
+		$answers = $this->service()->retrieveObjectsMany([$base . '/upload', $base . '/gone', $base . '/consent']);
+
+		$this->assertSame(['id' => 'x', '_contentType' => 'application/json'], $answers[$base . '/upload']);
+		$this->assertNull($answers[$base . '/gone']);
+		$this->assertSame(['id' => 'y', '_contentType' => 'application/activity+json'], $answers[$base . '/consent']);
+	}
+
+	/**
 	 * A caller that has to tell "there is no such document" from "the server
 	 * did not answer" is told which URLs got no answer: a server that is down,
 	 * one that asks to be left alone, one that fails. A 404 is an answer, and

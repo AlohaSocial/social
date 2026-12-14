@@ -16,6 +16,7 @@ use OCA\Social\Model\ActivityPub\ACore;
 use OCA\Social\Model\ActivityPub\Actor\Person;
 use OCA\Social\Model\ActivityPub\Object\Document;
 use OCA\Social\Model\ActivityPub\Object\Image;
+use OCA\Social\Model\Details;
 use OCA\Social\Tests\Model\TActivityPubMocks;
 use OCP\IURLGenerator;
 use OCP\IUser;
@@ -393,6 +394,62 @@ class PersonTest extends TestCase {
 	}
 
 	/**
+	 * A remote banner is the copy cached here, and the placeholder until
+	 * there is one: never its address on its own server.
+	 */
+	public function testARemoteBannerIsTheCopyServedHereNeverTheOrigin(): void {
+		$this->routerThatRefusesAnEmptyUuid();
+		$person = new Person();
+		$person->setId('https://mastodon.social/users/bob');
+		$person->setPreferredUsername('bob')->setAccount('bob@mastodon.social')
+			->setHeader('https://files.mastodon.social/headers/bob.jpg');
+
+		$account = $person->exportAsLocal();
+		$this->assertSame('https://cloud.example.org/apps/social/img/header-missing.png', $account['header'], 'not cached yet');
+		$this->assertTrue($account['header_default']);
+
+		$banner = (new Image())->setUrl('https://files.mastodon.social/headers/bob.jpg');
+		$banner->setId(Person::bannerDocumentId($person->getId(), $person->getHeader()));
+		$banner->setParentId($person->getId());
+		$banner->setLocalCopy('aaaaaaaa-1111-4111-8111-111111111111')->setMediaType('image/jpeg');
+		$this->assertTrue($person->recordBannerCopy($banner));
+
+		$account = $person->exportAsLocal();
+		$this->assertSame('https://cloud.example.org/social.MediaApi.mediaOpen/aaaaaaaa-1111-4111-8111-111111111111', $account['header']);
+		$this->assertSame($account['header'], $account['header_static']);
+		$this->assertFalse($account['header_default']);
+
+		$person->setHeader('https://files.mastodon.social/headers/bob-new.jpg');
+		$this->assertSame(
+			'https://cloud.example.org/apps/social/img/header-missing.png',
+			$person->exportAsLocal()['header'],
+			'a copy of the banner it had before is not this one'
+		);
+	}
+
+	/** Only a stored picture that is the account's own banner is noted. */
+	public function testOnlyACopyOfTheAccountsOwnBannerIsNoted(): void {
+		$person = new Person();
+		$person->setId('https://mastodon.social/users/bob');
+		$person->setHeader('https://files.mastodon.social/headers/bob.jpg');
+		$copy = static function (string $id, string $parent, string $mediaType = 'image/jpeg', string $localCopy = 'aaaaaaaa-1111-4111-8111-111111111111'): Image {
+			$image = (new Image())->setUrl('https://files.mastodon.social/headers/bob.jpg');
+			$image->setId($id);
+			$image->setParentId($parent);
+			$image->setLocalCopy($localCopy)->setMediaType($mediaType);
+
+			return $image;
+		};
+		$id = Person::bannerDocumentId($person->getId(), $person->getHeader());
+
+		$this->assertFalse($person->recordBannerCopy($copy($id, 'https://mastodon.social/users/eve')), 'another account\'s document');
+		$this->assertFalse($person->recordBannerCopy($copy('https://mastodon.social/media/1', $person->getId())), 'not the banner\'s document');
+		$this->assertFalse($person->recordBannerCopy($copy($id, $person->getId(), 'application/pdf')), 'not a picture');
+		$this->assertFalse($person->recordBannerCopy($copy($id, $person->getId(), 'image/jpeg', '')), 'not stored');
+		$this->assertSame([], $person->getDetails(Details::HEADER_COPY));
+	}
+
+	/**
 	 * alohasocial/social#2487: the cached copy of a local actor kept the avatar
 	 * the old fallback stored as its header. Until the repair step has taken
 	 * it out, it is read as no header at all, on the client API and on the
@@ -620,6 +677,10 @@ class PersonTest extends TestCase {
 			->setSensitive(true)
 			->setLanguage('fr');
 		$person->setDetailArray('count', ['followers' => 10, 'following' => 5, 'post' => 42]);
+		$person->setDetailArray(Details::HEADER_COPY, ['url' => 'https://files.mastodon.social/headers/alice.jpg', 'copy' => 'aaaaaaaa-1111-4111-8111-111111111111']);
+		$this->urlGenerator->method('linkToRouteAbsolute')->willReturnCallback(
+			static fn (string $route, array $parameters): string => 'https://cloud.example.org/' . $route . '/' . implode('/', $parameters)
+		);
 
 		$account = $person->exportAsLocal();
 
@@ -636,8 +697,8 @@ class PersonTest extends TestCase {
 		$this->assertSame('https://mastodon.social/users/alice', $account['url']);
 		$this->assertSame('https://files.mastodon.social/avatars/alice.png', $account['avatar']);
 		$this->assertSame('https://files.mastodon.social/avatars/alice.png', $account['avatar_static']);
-		$this->assertSame('https://files.mastodon.social/headers/alice.jpg', $account['header']);
-		$this->assertSame('https://files.mastodon.social/headers/alice.jpg', $account['header_static']);
+		$this->assertSame('https://cloud.example.org/social.MediaApi.mediaOpen/aaaaaaaa-1111-4111-8111-111111111111', $account['header'], 'the copy cached here');
+		$this->assertSame($account['header'], $account['header_static']);
 		$this->assertSame(10, $account['followers_count']);
 		$this->assertSame(5, $account['following_count']);
 		$this->assertSame(42, $account['statuses_count']);
@@ -742,6 +803,31 @@ class PersonTest extends TestCase {
 		$dave->setPreferredUsername('dave')->setAccount('dave@mastodon.social')
 			->setAvatar('https://cloud.example.org/apps/social/media/dave');
 		$this->assertSame('https://cloud.example.org/apps/social/media/dave', $dave->exportAsLocal()['avatar_small']);
+	}
+
+	/** The integrations draw what this instance serves, and nothing in place of an origin. */
+	public function testTheServedAvatarIsNeverTheOrigin(): void {
+		$this->routerThatRefusesAnEmptyUuid();
+		$icon = new Image();
+		$icon->setUrl('https://files.mastodon.social/avatars/bob.png');
+		$bob = new Person();
+		$bob->setPreferredUsername('bob')->setAccount('bob@mastodon.social');
+		$bob->setIcon($icon);
+		$this->assertSame('', $bob->servedAvatar($this->urlGenerator), 'not fetched yet');
+
+		$icon->setLocalCopy('aaaaaaaa-1111-4111-8111-111111111111')
+			->setResizedCopy('bbbbbbbb-2222-4222-8222-222222222222');
+		$this->assertSame('https://cloud.example.org/social.MediaApi.mediaOpen/bbbbbbbb-2222-4222-8222-222222222222', $bob->servedAvatar($this->urlGenerator));
+
+		$alice = new Person();
+		$alice->setPreferredUsername('alice')->setLocal(true);
+		$alice->setIcon((new Image())->setUrl('https://cloud.example.org/index.php/avatar/alice/128')->setLocalCopy(Document::COPY_LOCAL_AVATAR));
+		$this->assertSame('https://cloud.example.org/social.Avatar.avatar/alice/128', $alice->servedAvatar($this->urlGenerator));
+
+		$carol = new Person();
+		$carol->setPreferredUsername('carol')->setAccount('carol@mastodon.social')
+			->setAvatar('https://files.mastodon.social/avatars/carol.png');
+		$this->assertSame('', $carol->servedAvatar($this->urlGenerator), 'no icon, nothing served');
 	}
 
 	public function testALocalAccountsSmallAvatarIsItsAvatarRoute(): void {

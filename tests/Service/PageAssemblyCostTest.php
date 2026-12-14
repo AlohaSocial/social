@@ -73,6 +73,8 @@ class PageAssemblyCostTest extends TestCase {
 			$request,
 			$this->createStub(\OCA\Social\Service\CurlService::class),
 			new \Psr\Log\NullLogger(),
+			$this->createStub(\OCA\Social\Db\CacheDocumentsRequest::class),
+			$this->createStub(\OCP\IURLGenerator::class),
 		);
 		$service->attachCards($this->page($size));
 

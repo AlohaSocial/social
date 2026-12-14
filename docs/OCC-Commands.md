@@ -1539,8 +1539,14 @@ external users exist: their logins are rows of this app, and flushing them
 would leave Nextcloud users nobody can log in as. Delete them, or promote them
 with `social:external promote`, first.
 
+Before asking, it says how many Bluesky identities hosted here it will
+tombstone, with or without `--uninstall`.
+
 Without `--uninstall`:
 
+- tombstones the Bluesky identities hosted here at the PLC directory, as
+  `--uninstall` does (below): flushing deletes their keys, so this server
+  could never sign for those DIDs again,
 - empties every Aloha Social table (`CoreRequestBuilder::emptyAll()`),
 - re-runs `checkInstallationStatus(true)`,
 - sets the cloud base address to `--uri`, or, with somebody at the keyboard and no
@@ -1548,8 +1554,7 @@ Without `--uninstall`:
   value leaves it unchanged. Non-interactively and without `--uri` the address is
   left as it was.
 
-With `--uninstall`, before asking, it says how many Bluesky identities hosted
-here it will tombstone. Then it:
+With `--uninstall`:
 
 - tombstones at the PLC directory every Bluesky identity this server still
   controls (active or switched off; not one that moved to another server or

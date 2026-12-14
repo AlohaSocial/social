@@ -45,8 +45,10 @@ use OCA\Social\Interfaces\Object\NoteInterface;
 use OCA\Social\Interfaces\Object\StoryInterface;
 use OCA\Social\Model\ActivityPub\Activity\Create;
 use OCA\Social\Model\ActivityPub\Actor\Person;
+use OCA\Social\Model\ActivityPub\Object\Document;
 use OCA\Social\Model\ActivityPub\Object\Follow;
 use OCA\Social\Model\ActivityPub\Object\Note;
+use OCA\Social\Model\ActivityPub\Stream;
 use OCA\Social\Service\ConfigService;
 use OCA\Social\Service\ImportService;
 use OCA\Social\Service\MiscService;
@@ -88,7 +90,7 @@ class ImportServiceTest extends TestCase {
 	}
 
 	/** A real AP dispatcher over mocked persistence interfaces, so JSON is parsed into the real models. */
-	private function useRealActivityPub(): AP {
+	private function useRealActivityPub(?DocumentInterface $documents = null): AP {
 		$configService = $this->createStub(ConfigService::class);
 		$configService->method('getCloudUrl')->willReturn(self::CLOUD_URL);
 		// Stream::import resolves the URL generator statically for attachment links
@@ -102,7 +104,7 @@ class ImportServiceTest extends TestCase {
 			$this->createStub(BlockInterface::class),
 			$this->createStub(CreateInterface::class),
 			$this->createStub(DeleteInterface::class),
-			$this->createStub(DocumentInterface::class),
+			$documents ?? $this->createStub(DocumentInterface::class),
 			$this->createStub(FlagInterface::class),
 			$this->createStub(FollowInterface::class),
 			$this->createStub(ImageInterface::class),
@@ -204,6 +206,57 @@ class ImportServiceTest extends TestCase {
 		$this->assertSame('https://remote.example/notes/1', $item->getObjectId());
 	}
 
+	/**
+	 * A delivered post is stored with the files of its attachments, so a
+	 * client never reads it with a picture that has no `url`; the downloads
+	 * share one budget, so the sender does not choose how long the request
+	 * holds a PHP worker.
+	 */
+	public function testADeliveredPictureArrivesWithAUrlWithinTheBudget(): void {
+		$deadlines = [];
+		$documents = $this->createMock(DocumentInterface::class);
+		$documents->method('save')
+			->willReturnCallback(static function (Document $document, bool $defer = false, int $deadline = 0) use (&$deadlines): void {
+				$deadlines[] = $deadline;
+				if (!$defer) {
+					$document->setLocalCopy('a0a962e5-7e98-433b-80e2-09106a0b074' . count($deadlines));
+				}
+			});
+		$this->useRealActivityPub($documents);
+		$urlGenerator = $this->createStub(IURLGenerator::class);
+		$urlGenerator->method('linkToRouteAbsolute')->willReturnCallback(
+			static fn (string $route, array $parameters): string => self::CLOUD_URL . '/apps/social/media/' . $parameters['uuid']
+		);
+		\OC::$server->register(IURLGenerator::class, $urlGenerator);
+
+		$before = time();
+		$item = $this->service->importFromJson((string)json_encode([
+			'id' => 'https://remote.example/activities/1',
+			'type' => 'Create',
+			'actor' => 'https://remote.example/users/bob',
+			'object' => [
+				'id' => 'https://remote.example/notes/1',
+				'type' => 'Note',
+				'attributedTo' => 'https://remote.example/users/bob',
+				'content' => 'two pictures',
+				'attachment' => [
+					['type' => 'Document', 'mediaType' => 'image/jpeg', 'url' => 'https://remote.example/media/1.jpg'],
+					['type' => 'Document', 'mediaType' => 'image/png', 'url' => 'https://remote.example/media/2.png'],
+				],
+			],
+		]));
+		Stream::releaseAttachments($item);
+		$attachments = $item->getObject()->getAttachments();
+
+		$this->assertCount(2, $attachments);
+		foreach ($attachments as $attachment) {
+			$this->assertNotSame('', $attachment->getUrl(), 'the picture has nothing to show');
+		}
+		$this->assertCount(1, array_unique($deadlines), 'the attachments of one post share one budget');
+		$this->assertGreaterThanOrEqual($before + Stream::INLINE_DOWNLOAD_SECONDS, $deadlines[0]);
+		$this->assertLessThanOrEqual(time() + Stream::INLINE_DOWNLOAD_SECONDS, $deadlines[0]);
+	}
+
 	public function testImportFromJsonKeepsAnObjectReferenceAsId(): void {
 		$this->useRealActivityPub();
 
@@ -230,6 +283,53 @@ class ImportServiceTest extends TestCase {
 
 		$this->expectException(ItemUnknownException::class);
 		$this->service->importFromJson('{"id":"https://remote.example/1"}');
+	}
+
+	/** @return array<string, mixed> a relayed Create as its author signed it */
+	private function signedCreate(): array {
+		return [
+			'@context' => 'https://www.w3.org/ns/activitystreams',
+			'id' => 'https://remote.example/notes/1/activity',
+			'type' => 'Create',
+			'actor' => 'https://remote.example/users/bob',
+			'object' => [
+				'id' => 'https://remote.example/notes/1',
+				'type' => 'Note',
+				'attributedTo' => 'https://remote.example/users/bob',
+				'content' => '<p>mine</p>',
+				'tag' => [],
+			],
+			'signature' => ['type' => 'RsaSignature2017', 'creator' => 'https://remote.example/users/bob#main-key', 'signatureValue' => 'c2ln'],
+		];
+	}
+
+	public function testReadSignedPartReadsTheActivityWithoutWhatItsSignatureLeavesOut(): void {
+		$this->useRealActivityPub();
+		$relayed = $this->signedCreate();
+		$relayed['object']['quoteUri'] = 'https://evil.example/notes/1';
+		$relayed['object']['tag'][] = ['id' => 'h', 'type' => 'Hashtag', 'href' => 'https://evil.example/tags/spam', 'name' => '#spam'];
+		$activity = $this->service->importFromJson(json_encode($relayed));
+		$activity->setOrigin('remote.example', SignatureService::ORIGIN_SIGNATURE, 1700000000);
+		$this->assertSame('https://evil.example/notes/1', $activity->getObject()->getQuote(), 'the import reads the additions');
+		$this->assertNotSame([], $activity->getObject()->getTags());
+
+		$read = $this->service->readSignedPart($activity);
+
+		$this->assertNotSame($activity, $read);
+		$this->assertSame('', $read->getObject()->getQuote());
+		$this->assertSame([], $read->getObject()->getTags());
+		$this->assertSame('<p>mine</p>', $read->getObject()->getContent());
+		$this->assertSame(json_encode($this->signedCreate(), JSON_UNESCAPED_SLASHES), $read->getSource());
+		$this->assertSame('remote.example', $read->getOriginAuthority());
+		$this->assertSame(SignatureService::ORIGIN_SIGNATURE, $read->getOriginSource());
+		$this->assertSame(1700000000, $read->getOriginCreationTime());
+	}
+
+	public function testReadSignedPartKeepsAnActivityItsSignatureCoversWhole(): void {
+		$this->useRealActivityPub();
+		$activity = $this->service->importFromJson(json_encode($this->signedCreate()));
+
+		$this->assertSame($activity, $this->service->readSignedPart($activity));
 	}
 
 	private function incomingNote(string $origin): Note {

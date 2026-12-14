@@ -12,6 +12,7 @@ namespace OCA\Social\Service;
 use OCA\Social\Atproto\Reader\BlueskyIds;
 use OCA\Social\Atproto\Reader\Postgates;
 use OCA\Social\Atproto\Reader\Threadgates;
+use OCA\Social\Db\FollowsRequest;
 use OCA\Social\Db\StreamCardsRequest;
 use OCA\Social\Events\PostEditedEvent;
 use OCA\Social\Events\PostPublishedEvent;
@@ -385,6 +386,26 @@ class PostService {
 		return $service instanceof ReplyRuleService ? $service : null;
 	}
 
+	/**
+	 * Whether the quoter follows the quoted post's author, for the `followers`
+	 * quote policy. An unaccepted follow request does not count.
+	 */
+	private function followsAuthor(Person $quoter, Stream $quoted): bool {
+		if ($quoted->effectiveQuotePolicy() !== Stream::QUOTE_POLICY_FOLLOWERS) {
+			return false;
+		}
+		$follows = $this->container?->get(FollowsRequest::class);
+		if (!$follows instanceof FollowsRequest) {
+			return false;
+		}
+
+		try {
+			return $follows->getByPersons($quoter->getId(), $quoted->getAttributedTo())->isAccepted();
+		} catch (\Exception $e) {
+			return false;
+		}
+	}
+
 	private function postgates(): ?Postgates {
 		$service = $this->container?->get(Postgates::class);
 
@@ -713,8 +734,9 @@ class PostService {
 	 * Puts the quoted post on the note and addresses its author. The quoted
 	 * post is named by `quote_id` or an ActivityPub URI, must be held here and
 	 * must be public or unlisted (as `PinService::pin()` and
-	 * `BoostService::create()` require). The author is addressed because their
-	 * server answers the QuoteRequest, unless it is this one.
+	 * `BoostService::create()` require). A local author's quote policy is
+	 * applied here; a remote author is addressed because their server answers
+	 * the QuoteRequest.
 	 *
 	 * @return ?Person the quoted author, when there is a quote and they are known
 	 * @throws InvalidActionException when the post may not be quoted, which
@@ -760,7 +782,11 @@ class PostService {
 		}
 
 		if ($quoted->isLocal()) {
-			// the quoted author is local, so the approval is ours to give:
+			// the quoted author is local, so the approval is ours to give, by
+			// the rule a peer's QuoteRequest is answered with
+			if (!$quoted->mayBeQuotedBy($quoter->getId(), $this->followsAuthor($quoter, $quoted))) {
+				throw new InvalidActionException('the author does not allow this post to be quoted by you');
+			}
 			// stamp it now, before the source is snapshotted, so the first
 			// delivery carries it
 			$note->setQuoteAuthorization(

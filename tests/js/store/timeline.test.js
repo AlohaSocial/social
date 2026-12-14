@@ -1073,6 +1073,23 @@ describe('timeline store actions', () => {
 			expect(showError).toHaveBeenCalledWith('Could not attach /Photos/beach.jpg')
 			expect(logger.error).toHaveBeenCalledWith('Failed to attach a file from Nextcloud', { error: expect.any(Error) })
 		})
+
+		it('says why a shared file may not be attached', async () => {
+			axios.post.mockRejectedValue({ response: { status: 422, data: { code: 'file-view-only' } } })
+
+			await expect(store.createMediaFromFile({ path: '/Shared/plan.pdf' }))
+				.resolves.toBeUndefined()
+
+			expect(showError).toHaveBeenCalledWith('Could not attach /Shared/plan.pdf: it was shared with you to view only.')
+		})
+
+		it('says when the owner does not allow sharing a file further', async () => {
+			axios.post.mockRejectedValue({ response: { status: 422, data: { code: 'file-not-shareable' } } })
+
+			await store.createMediaFromFile({ path: '/Shared/plan.pdf' })
+
+			expect(showError).toHaveBeenCalledWith('Could not attach /Shared/plan.pdf: the person who shared it with you does not allow sharing it further.')
+		})
 	})
 
 	describe('describeMedia', () => {

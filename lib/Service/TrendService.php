@@ -39,6 +39,7 @@ class TrendService {
 		private TrendReviewService $trendReviewService,
 		private TrendsRequest $trendsRequest,
 		private ?ITimeFactory $timeFactory = null,
+		private ?LinkPreviewService $linkPreviewService = null,
 	) {
 	}
 
@@ -129,6 +130,7 @@ class TrendService {
 		}
 
 		$cards = $this->trendsRequest->cardsByUrls(array_column($counted, 'url'));
+		$this->linkPreviewService?->serveImages(array_values($cards));
 
 		$links = [];
 		foreach ($this->trendReviewService->filterLinks($counted) as $link) {

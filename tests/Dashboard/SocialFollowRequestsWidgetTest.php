@@ -142,6 +142,7 @@ class SocialFollowRequestsWidgetTest extends TestCase {
 		$bob->method('getName')->willReturn('Bob B.');
 		$bob->method('getAccount')->willReturn('bob@remote.example');
 		$bob->method('getAvatar')->willReturn('https://remote.example/bob.png');
+		$bob->method('servedAvatar')->willReturn('https://cloud.example/apps/social/media/bob-thumb');
 		$carol = $this->createStub(Person::class);
 		$carol->method('getName')->willReturn('');
 		$carol->method('getPreferredUsername')->willReturn('carol');
@@ -157,7 +158,7 @@ class SocialFollowRequestsWidgetTest extends TestCase {
 		$this->assertCount(2, $list);
 		$this->assertSame('Bob B.', $list[0]->getTitle());
 		$this->assertSame('bob@remote.example', $list[0]->getSubtitle());
-		$this->assertSame('https://remote.example/bob.png', $list[0]->getIconUrl());
+		$this->assertSame('https://cloud.example/apps/social/media/bob-thumb', $list[0]->getIconUrl(), 'the copy served here, never the origin');
 		$this->assertSame('/apps/social/follow_requests', $list[0]->getLink());
 		$this->assertSame('carol', $list[1]->getTitle(), 'falls back to the handle without a display name');
 		$this->assertSame('No follow requests', $items->getEmptyContentMessage());

@@ -15,6 +15,7 @@ use OCA\Social\Atproto\Reader\BlueskySearch;
 use OCA\Social\Db\StreamRequest;
 use OCA\Social\Exceptions\CacheActorDoesNotExistException;
 use OCA\Social\Exceptions\StreamNotFoundException;
+use OCA\Social\Interfaces\Object\NoteInterface;
 use OCA\Social\Model\ActivityPub\Actor\Person;
 use OCA\Social\Model\ActivityPub\Object\Note;
 use OCA\Social\Service\CacheActorService;
@@ -129,7 +130,7 @@ class SearchServiceTest extends TestCase {
 	public function testAPeerTubeWatchPageResolvesToItsVideo(): void {
 		$stored = $this->note('https://peertube.example/videos/watch/9c9de5e8');
 		$this->readBackIsASavedPost($stored);
-		$this->curlService->method('retrieveObject')->willReturn([
+		$video = [
 			'_contentType' => 'application/activity+json',
 			'id' => 'https://peertube.example/videos/watch/9c9de5e8',
 			'type' => 'Video',
@@ -137,9 +138,93 @@ class SearchServiceTest extends TestCase {
 			'url' => [
 				['type' => 'Link', 'mediaType' => 'text/html', 'href' => 'https://peertube.example/w/6f4c1e1a'],
 			],
+		];
+		$this->servedAt([
+			'https://peertube.example/w/6f4c1e1a' => $video,
+			'https://peertube.example/videos/watch/9c9de5e8' => $video,
 		]);
 
 		$this->assertSame($stored, $this->service->resolveStatus('https://peertube.example/w/6f4c1e1a'));
+	}
+
+	/** @param array<string, array<string, mixed>> $documents what each address serves */
+	private function servedAt(array $documents): void {
+		$this->curlService->expects($this->exactly(count($documents)))->method('retrieveObject')
+			->willReturnCallback(static fn (string $id): array => $documents[$id] ?? throw new \Exception('nothing at ' . $id));
+	}
+
+	/**
+	 * A document that names the fetched address among its `url` links only
+	 * points at the object. Anybody who can put an `activity+json` file
+	 * somewhere on a server could otherwise claim the id of any post there,
+	 * so the post is the one its own id serves, not the file's.
+	 */
+	public function testADocumentPointingAtAnotherPostOnItsServerStoresWhatThatPostsIdServes(): void {
+		$stored = $this->note('https://remote.example/users/victim/statuses/1');
+		$this->readBackIsASavedPost($stored);
+		$saved = [];
+		$this->apInterface(NoteInterface::class)->method('save')
+			->willReturnCallback(static function (Note $note) use (&$saved): void {
+				$saved[] = $note;
+			});
+		$this->servedAt([
+			'https://remote.example/uploads/forged.json' => [
+				'_contentType' => 'application/activity+json',
+				'id' => 'https://remote.example/users/victim/statuses/1',
+				'type' => 'Note',
+				'attributedTo' => 'https://remote.example/users/victim',
+				'content' => '<p>words put in my mouth</p>',
+				'url' => 'https://remote.example/uploads/forged.json',
+			],
+			'https://remote.example/users/victim/statuses/1' => [
+				'_contentType' => 'application/activity+json',
+				'id' => 'https://remote.example/users/victim/statuses/1',
+				'type' => 'Note',
+				'attributedTo' => 'https://remote.example/users/victim',
+				'content' => '<p>what I wrote</p>',
+			],
+		]);
+
+		$this->assertSame($stored, $this->service->resolveStatus('https://remote.example/uploads/forged.json'));
+		$this->assertCount(1, $saved);
+		$this->assertSame('<p>what I wrote</p>', $saved[0]->getContent());
+	}
+
+	/** @return array<string, array{array<string, mixed>}> */
+	public static function claimedIdAnswers(): array {
+		return [
+			'another object' => [[
+				'_contentType' => 'application/activity+json',
+				'id' => 'https://remote.example/users/victim/statuses/2',
+				'type' => 'Note',
+				'attributedTo' => 'https://remote.example/users/victim',
+			]],
+			'not ActivityPub' => [[
+				'_contentType' => 'text/html',
+				'id' => 'https://remote.example/users/victim/statuses/1',
+				'type' => 'Note',
+				'attributedTo' => 'https://remote.example/users/victim',
+			]],
+		];
+	}
+
+	/** @param array<string, mixed> $answer */
+	#[DataProvider('claimedIdAnswers')]
+	public function testADocumentWhoseClaimedIdDoesNotServeItIsRefused(array $answer): void {
+		$this->readBackIsASavedPost($this->note('https://remote.example/users/victim/statuses/1'));
+		$this->cacheActorService->expects($this->never())->method('getFromId');
+		$this->servedAt([
+			'https://remote.example/uploads/forged.json' => [
+				'_contentType' => 'application/activity+json',
+				'id' => 'https://remote.example/users/victim/statuses/1',
+				'type' => 'Note',
+				'attributedTo' => 'https://remote.example/users/victim',
+				'url' => 'https://remote.example/uploads/forged.json',
+			],
+			'https://remote.example/users/victim/statuses/1' => $answer,
+		]);
+
+		$this->assertNull($this->service->resolveStatus('https://remote.example/uploads/forged.json'));
 	}
 
 	/**

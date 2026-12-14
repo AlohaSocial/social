@@ -38,9 +38,11 @@ class ListVerifierTest extends TestCase {
 	public function testTheKeySetAndAListVerify(): void {
 		$keys = $this->verifier->verifyKeySet(self::fixture('keys'), $this->rootKeys, null, $this->now);
 		$this->assertSame(['test-list'], array_keys($keys['listKeys']));
+		$this->assertSame(['test-root'], array_keys($keys['signers']));
 
 		$servers = $this->verifier->verifyList(self::fixture('servers'), $keys['listKeys'], 'servers', null, $this->now);
 		$this->assertSame('nordlicht.example.org', $servers['payload']['entries'][0]['domain']);
+		$this->assertSame($keys['listKeys'], $servers['signers']);
 		$this->assertFalse($servers['expired']);
 		$this->assertFalse($servers['tooOld']);
 	}

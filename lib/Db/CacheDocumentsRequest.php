@@ -947,6 +947,35 @@ class CacheDocumentsRequest extends CacheDocumentsRequestBuilder {
 	}
 
 	/**
+	 * The documents hanging off any of these parents, named by the md5 of
+	 * their id (`parent_id_prim`), in one query.
+	 *
+	 * @param string[] $parentPrims
+	 *
+	 * @return Document[]
+	 */
+	public function getByParentPrims(array $parentPrims): array {
+		$parentPrims = array_values(array_unique(array_filter($parentPrims, static fn (string $prim): bool => $prim !== '')));
+		if ($parentPrims === []) {
+			return [];
+		}
+
+		$qb = $this->getCacheDocumentsSelectSql();
+		$qb->andWhere($qb->expr()->in(
+			'cd.parent_id_prim', $qb->createNamedParameter($parentPrims, IQueryBuilder::PARAM_STR_ARRAY)
+		));
+
+		$documents = [];
+		$cursor = $qb->executeQuery();
+		while ($data = $cursor->fetch()) {
+			$documents[] = $this->parseCacheDocumentsSelectSql($data);
+		}
+		$cursor->closeCursor();
+
+		return $documents;
+	}
+
+	/**
 	 * One page of every document row for `occ social:media:usage`, keyed by
 	 * `nid`. The join says whether the parent is a cached actor (an avatar)
 	 * and whether that actor is local; `media_type` and `size` let the same

@@ -93,11 +93,13 @@ class CacheWorkBudgetTest extends TestCase {
 
 	/**
 	 * Every request here fails, so a step that talks to the seeded host can
-	 * open its circuit breaker, which the remote media prefetch honours: each
-	 * test starts, and leaves, with the host closed.
+	 * open its circuit breakers, the fetch one of which the remote media
+	 * prefetch honours: each test starts, and leaves, with both closed.
 	 */
 	private function closeBreaker(): void {
-		Server::get(HostBreakerRequest::class)->close((string)parse_url(self::BASE, PHP_URL_HOST));
+		$host = (string)parse_url(self::BASE, PHP_URL_HOST);
+		Server::get(HostBreakerRequest::class)->close($host);
+		Server::get(HostBreakerRequest::class)->close('fetch:' . $host);
 	}
 
 	protected function tearDown(): void {

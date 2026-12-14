@@ -12,6 +12,8 @@ namespace OCA\Social\Tests\Reference;
 use OCA\Social\Exceptions\CacheActorDoesNotExistException;
 use OCA\Social\Exceptions\StreamNotFoundException;
 use OCA\Social\Model\ActivityPub\Actor\Person;
+use OCA\Social\Model\ActivityPub\Object\Document;
+use OCA\Social\Model\ActivityPub\Object\Image;
 use OCA\Social\Model\ActivityPub\Object\Note;
 use OCA\Social\Model\ActivityPub\Stream;
 use OCA\Social\Model\Client\MediaAttachment;
@@ -79,6 +81,8 @@ class PostReferenceProviderTest extends TestCase {
 				'social.Navigation.navigate' => self::APP,
 				'social.ActivityPub.displayPost' => self::APP . '@' . $args['username'] . '/' . $args['token'],
 				'social.ActivityPub.actorAlias' => self::APP . '@' . $args['username'] . '/',
+				'social.Avatar.avatar' => self::APP . 'avatar/' . $args['username'],
+				'social.MediaApi.mediaOpen' => self::APP . 'media/' . $args['uuid'],
 				default => 'unexpected route ' . $route,
 			}
 		);
@@ -97,7 +101,9 @@ class PostReferenceProviderTest extends TestCase {
 		);
 
 		$alice = (new Person())->setPreferredUsername('alice')->setAccount('alice@cloud.example')
-			->setDisplayName('Alice Adams')->setAvatar(self::APP . 'avatar/alice')->setUserId('alice');
+			->setDisplayName('Alice Adams')->setUserId('alice');
+		$alice->setLocal(true);
+		$alice->setIcon((new Image())->setUrl(self::APP . 'avatar/alice/128')->setLocalCopy(Document::COPY_LOCAL_AVATAR));
 		$alice->setDescription('<p>Gardener. <a href="https://example.org">Plants</a>.</p>');
 		$this->accounts['alice'] = $alice;
 
@@ -249,6 +255,24 @@ class PostReferenceProviderTest extends TestCase {
 		$this->assertSame('Bob (@bob@remote.example) on Aloha Social', $reference->getTitle());
 		$this->assertNull($reference->getImageUrl(), 'no portrait known, none invented');
 		$this->assertSame([['bob@remote.example', false]], $this->lookups, 'cached only: an unfurl is not a reason to call another server');
+	}
+
+	public function testARemotePortraitIsTheCopyServedHereNeverTheOrigin(): void {
+		$bob = (new Person())->setPreferredUsername('bob')->setAccount('bob@remote.example')->setDisplayName('Bob');
+		$bob->setIcon((new Image())->setUrl('https://remote.example/avatars/bob.png'));
+		$this->accounts['bob@remote.example'] = $bob;
+
+		$this->assertNull(
+			$this->provider->resolveReference(self::APP . '@bob@remote.example')?->getImageUrl(),
+			'not fetched yet: no picture rather than the origin'
+		);
+
+		$bob->getIcon()->setLocalCopy('aaaaaaaa-1111-4111-8111-111111111111')
+			->setResizedCopy('bbbbbbbb-2222-4222-8222-222222222222');
+		$this->assertSame(
+			self::APP . 'media/bbbbbbbb-2222-4222-8222-222222222222',
+			$this->provider->resolveReference(self::APP . '@bob@remote.example')?->getImageUrl()
+		);
 	}
 
 	public function testAnUnknownRemoteProfileStaysALink(): void {

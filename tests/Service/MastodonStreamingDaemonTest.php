@@ -1017,6 +1017,14 @@ class MastodonStreamingDaemonTest extends TestCase {
 		self::assertSame([false, true, true], $reads, 'one shared read, then one as each viewer');
 	}
 
+	/** Filters and the AI switch changed while a connection is open apply from the next pass on. */
+	public function testEveryPassReadsTheViewersFiltersAgain(): void {
+		$this->filters->expects(self::exactly(2))->method('forget');
+
+		$this->invoke('beginPass');
+		$this->invoke('beginPass');
+	}
+
 	/** An edit the public timeline would not show this reader (a block, a mute, a silence) is not streamed. */
 	public function testEditsHiddenFromThePublicTimelineAreNotStreamed(): void {
 		$statusId = 'https://social.example/users/blocked/statuses/75';

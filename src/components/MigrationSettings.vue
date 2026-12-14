@@ -42,6 +42,11 @@
 							:error="failureOf(job.report, 'import-failed')"
 							:alert="false" />
 						<span v-else class="migration__result">{{ importSummary(job) }}</span>
+						<ul v-if="logOf(job).length > 0" class="migration__log">
+							<li v-for="(line, index) in logOf(job)" :key="index">
+								{{ line }}
+							</li>
+						</ul>
 						<ul v-if="failuresOf(job).length > 0" class="migration__failures">
 							<li v-for="[what, why] in failuresOf(job)" :key="what">
 								<span class="migration__failure-what">{{ what }}</span> — {{ why }}
@@ -536,12 +541,6 @@
 					</template>
 					{{ importing ? t('social', 'Importing …') : t('social', 'Import') }}
 				</NcButton>
-
-				<ul v-if="importLog.length" class="migration__log">
-					<li v-for="(line, index) in importLog" :key="index">
-						{{ line }}
-					</li>
-				</ul>
 			</section>
 		</div>
 
@@ -697,8 +696,6 @@ export default {
 			postsBusy: false,
 			/** whether media named only by its address may be fetched from the old server */
 			fetchMedia: true,
-			/** @type {string[]} what the last import reported */
-			importLog: [],
 			/** @type {string} which single-file export is being prepared */
 			csvBusy: '',
 			/** @type {string} which CSV is being read in */
@@ -1171,35 +1168,18 @@ export default {
 		},
 
 		/**
+		 * Queues the archive's import, which the server runs in the background;
+		 * the list above shows its progress and, once done, its log.
+		 *
 		 * @param {Event} event the file input's change
+		 * @return {Promise<void>}
 		 */
 		async importArchive(event) {
-			const input = /** @type {HTMLInputElement|null} */ (event?.target ?? null)
-			const file = input?.files?.[0]
-			if (!file) {
-				return
-			}
-
 			this.importing = true
-			this.importLog = []
 			try {
-				const form = new FormData()
-				form.append('file', file)
-				const { data } = await axios.post(
-					generateUrl('apps/social/api/v1/migration/import'),
-					form,
-				)
-				this.importLog = Array.isArray(data?.log) ? data.log : []
-				showSuccess(t('social', 'Your archive has been imported'))
-			} catch (error) {
-				logger.error('The import failed', { error })
-				showError(errorOf(error, t('social', 'Could not import that archive')))
+				await this.queueUpload(event, 'import')
 			} finally {
 				this.importing = false
-				// cleared, or choosing the same file twice fires no change
-				if (input) {
-					input.value = ''
-				}
 			}
 		},
 
@@ -1282,7 +1262,7 @@ export default {
 		 * Hands an upload to the server to queue, and starts watching the list.
 		 *
 		 * @param {Event} event the file input's change
-		 * @param {string} kind follows, blocks, mutes, lists or posts: the route and the import's kind
+		 * @param {string} kind follows, blocks, mutes, lists, posts, or import for an archive: the route
 		 * @param {Object<string, string>} fields anything to send beside the file
 		 * @return {Promise<void>}
 		 */
@@ -1369,7 +1349,18 @@ export default {
 				move_in: t('social', 'Move here'),
 				bookmarks: t('social', 'Bookmarks'),
 				domain_blocks: t('social', 'Blocked domains'),
+				archive: t('social', 'Archive'),
 			}[kind] ?? kind
+		},
+
+		/**
+		 * What a finished archive import said it did, line by line.
+		 *
+		 * @param {object} job the import as the server lists it
+		 * @return {string[]}
+		 */
+		logOf(job) {
+			return job.kind === 'archive' && job.status === 'done' && Array.isArray(job.report?.log) ? job.report.log : []
 		},
 
 		/**
@@ -1403,6 +1394,9 @@ export default {
 				return job.total > 0
 					? t('social', '{done} of {total} …', { done: job.done, total: job.total })
 					: t('social', 'Starting …')
+			}
+			if (job.kind === 'archive') {
+				return t('social', 'Your archive has been imported')
 			}
 			if (job.kind === 'move_in') {
 				return t(

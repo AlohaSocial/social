@@ -177,8 +177,8 @@ class DiscoveryRequest extends DiscoveryRequestBuilder {
 	}
 
 	/**
-	 * The cached profiles of a set of accounts, in whatever order the database
-	 * returns them.
+	 * The cached profiles of a set of accounts, with their cached icons, in
+	 * whatever order the database returns them.
 	 *
 	 * @param string[] $prims
 	 *
@@ -189,6 +189,7 @@ class DiscoveryRequest extends DiscoveryRequestBuilder {
 		$qb->andWhere(
 			$qb->expr()->in('ca.id_prim', $qb->createNamedParameter($prims, IQueryBuilder::PARAM_STR_ARRAY))
 		);
+		$qb->leftJoinCacheDocuments('icon_id');
 
 		return $this->getCacheActorsFromRequest($qb);
 	}

@@ -781,6 +781,7 @@ class CacheActorsRequest extends CacheActorsRequestBuilder {
 		$qb = $this->getCacheActorsSelectSql($options->getFormat());
 
 		$qb->paginate($options);
+		$qb->leftJoinCacheDocuments('icon_id');
 
 		$qb->leftJoin(
 			$qb->getDefaultSelectAlias(),
@@ -808,6 +809,7 @@ class CacheActorsRequest extends CacheActorsRequestBuilder {
 		$qb = $this->getCacheActorsSelectSql($options->getFormat());
 
 		$qb->paginate($options);
+		$qb->leftJoinCacheDocuments('icon_id');
 
 		$qb->leftJoin(
 			$qb->getDefaultSelectAlias(),

@@ -25,6 +25,9 @@ use OCA\Social\Atproto\Protocol\Encoding;
  *    list, one that still contained a server since removed, cannot be replayed;
  * 4. expiry is reported, not enforced: an expired list is still used, marked old.
  *
+ * Each result names the keys whose signatures verified (`signers`), so that a
+ * kept copy can be trusted only while one of them still is.
+ *
  * Only the signature makes a list trustworthy, so it may come from any mirror.
  */
 class ListVerifier {
@@ -34,18 +37,22 @@ class ListVerifier {
 	private const TOO_OLD_DAYS = 90;
 
 	/**
+	 * The active list keys (`listKeys`), the `not_after` of those that have
+	 * one, and the root keys whose signatures verified.
+	 *
 	 * @param array<string, string> $rootKeys kid => raw Ed25519 public key
 	 *
-	 * @return array{payload: array<string, mixed>, listKeys: array<string, string>}
+	 * @return array{payload: array<string, mixed>, listKeys: array<string, string>, notAfter: array<string, string>, signers: array<string, string>}
 	 */
 	public function verifyKeySet(string $json, array $rootKeys, ?int $lastSerial, DateTimeImmutable $now): array {
-		$payload = $this->verifyEnvelope($json, $rootKeys, 'keys', $lastSerial, $now);
+		[$payload, $signers] = $this->verifyEnvelope($json, $rootKeys, 'keys', $lastSerial, $now);
 
 		$keys = $payload['keys'] ?? null;
 		if (!is_array($keys) || !array_is_list($keys)) {
 			throw new ListVerificationException('The key set has no keys');
 		}
 		$listKeys = [];
+		$notAfter = [];
 		foreach ($keys as $key) {
 			if (!is_array($key) || !is_string($key['kid'] ?? null) || !is_string($key['public_key'] ?? null)) {
 				throw new ListVerificationException('The key set has a malformed key');
@@ -53,8 +60,11 @@ class ListVerifier {
 			if (($key['alg'] ?? null) !== 'Ed25519' || ($key['status'] ?? null) !== 'active') {
 				continue;
 			}
-			if (isset($key['not_after']) && (!is_string($key['not_after']) || $this->date($key['not_after']) < $now)) {
-				continue;
+			if (isset($key['not_after'])) {
+				if (!is_string($key['not_after']) || $this->date($key['not_after']) < $now) {
+					continue;
+				}
+				$notAfter[$key['kid']] = $key['not_after'];
 			}
 			$listKeys[$key['kid']] = self::publicKey($key['public_key']);
 		}
@@ -62,23 +72,24 @@ class ListVerifier {
 			throw new ListVerificationException('The key set has no active list key');
 		}
 
-		return ['payload' => $payload, 'listKeys' => $listKeys];
+		return ['payload' => $payload, 'listKeys' => $listKeys, 'notAfter' => $notAfter, 'signers' => $signers];
 	}
 
 	/**
 	 * @param array<string, string> $listKeys kid => raw public key, from verifyKeySet()
 	 * @param 'servers'|'search' $list
 	 *
-	 * @return array{payload: array<string, mixed>, expired: bool, tooOld: bool}
+	 * @return array{payload: array<string, mixed>, expired: bool, tooOld: bool, signers: array<string, string>}
 	 */
 	public function verifyList(string $json, array $listKeys, string $list, ?int $lastSerial, DateTimeImmutable $now): array {
-		$payload = $this->verifyEnvelope($json, $listKeys, $list, $lastSerial, $now);
+		[$payload, $signers] = $this->verifyEnvelope($json, $listKeys, $list, $lastSerial, $now);
 		$issued = $this->date((string)$payload['issued_at']);
 
 		return [
 			'payload' => $payload,
 			'expired' => $this->date((string)$payload['expires_at']) < $now,
 			'tooOld' => $issued->modify('+' . self::TOO_OLD_DAYS . ' days') < $now,
+			'signers' => $signers,
 		];
 	}
 
@@ -99,7 +110,7 @@ class ListVerifier {
 	/**
 	 * @param array<string, string> $trustedKeys
 	 *
-	 * @return array<string, mixed>
+	 * @return array{0: array<string, mixed>, 1: array<string, string>} the payload, and kid => raw key of every valid signature
 	 */
 	private function verifyEnvelope(string $json, array $trustedKeys, string $list, ?int $lastSerial, DateTimeImmutable $now): array {
 		if (strlen($json) > self::MAX_ENVELOPE_BYTES) {
@@ -123,7 +134,8 @@ class ListVerifier {
 			throw new ListVerificationException('The payload is not base64url');
 		}
 
-		if (!$this->signedByOneOf($payloadBytes, $signatures, $trustedKeys)) {
+		$signers = $this->validSigners($payloadBytes, $signatures, $trustedKeys);
+		if ($signers === []) {
 			throw new ListVerificationException('The list has no valid signature from a trusted key');
 		}
 
@@ -155,14 +167,17 @@ class ListVerifier {
 			throw new ListVerificationException('The list was issued in the future');
 		}
 
-		return $payload;
+		return [$payload, $signers];
 	}
 
 	/**
 	 * @param list<mixed> $signatures
 	 * @param array<string, string> $trustedKeys
+	 *
+	 * @return array<string, string> kid => raw key
 	 */
-	private function signedByOneOf(string $payload, array $signatures, array $trustedKeys): bool {
+	private function validSigners(string $payload, array $signatures, array $trustedKeys): array {
+		$signers = [];
 		foreach ($signatures as $signature) {
 			if (!is_array($signature) || !is_string($signature['kid'] ?? null) || !is_string($signature['sig'] ?? null)) {
 				throw new ListVerificationException('The list has a malformed signature');
@@ -179,11 +194,11 @@ class ListVerifier {
 			}
 			if (strlen($sig) === SODIUM_CRYPTO_SIGN_BYTES && strlen($key) === SODIUM_CRYPTO_SIGN_PUBLICKEYBYTES
 				&& sodium_crypto_sign_verify_detached($sig, $payload, $key)) {
-				return true;
+				$signers[$signature['kid']] = $key;
 			}
 		}
 
-		return false;
+		return $signers;
 	}
 
 	private function date(string $value): DateTimeImmutable {

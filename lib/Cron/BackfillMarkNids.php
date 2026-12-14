@@ -36,18 +36,10 @@ class BackfillMarkNids extends RowBackfill {
 	}
 
 	#[\Override]
-	public function page(string $after): ?string {
+	public function page(string $after, int $limit = self::BATCH): ?string {
 		$actions = '*PREFIX*' . CoreRequestBuilder::TABLE_STREAM_ACTIONS;
-		$stream = '*PREFIX*' . CoreRequestBuilder::TABLE_STREAM;
 
-		$page = $this->connection->executeQuery(
-			'SELECT `sa`.`id`, `s`.`nid` FROM `' . $actions . '` `sa`'
-			. ' INNER JOIN `' . $stream . '` `s` ON `s`.`id_prim` = `sa`.`stream_id_prim`'
-			. ' WHERE `sa`.`id` > ? AND ((`sa`.`liked` = ? AND `sa`.`liked_nid` = 0)'
-			. ' OR (`sa`.`bookmarked` = ? AND `sa`.`bookmarked_nid` = 0))'
-			. ' ORDER BY `sa`.`id` ASC LIMIT ' . self::BATCH,
-			[$after, '1', '1']
-		)->fetchAll();
+		$page = $this->read($after, $limit);
 		if ($page === []) {
 			return null;
 		}
@@ -71,6 +63,25 @@ class BackfillMarkNids extends RowBackfill {
 			);
 		}
 
-		return (count($page) < self::BATCH) ? null : (string)$page[count($page) - 1]['id'];
+		return (count($page) < $limit) ? null : (string)$page[count($page) - 1]['id'];
+	}
+
+	#[\Override]
+	protected function keyAfter(string $after): ?string {
+		$page = $this->read($after, 1);
+
+		return ($page === []) ? null : (string)$page[0]['id'];
+	}
+
+	/** @return list<array<string, mixed>> up to `$limit` marks after the id, with the nid of their post */
+	private function read(string $after, int $limit): array {
+		return $this->connection->executeQuery(
+			'SELECT `sa`.`id`, `s`.`nid` FROM `*PREFIX*' . CoreRequestBuilder::TABLE_STREAM_ACTIONS . '` `sa`'
+			. ' INNER JOIN `*PREFIX*' . CoreRequestBuilder::TABLE_STREAM . '` `s` ON `s`.`id_prim` = `sa`.`stream_id_prim`'
+			. ' WHERE `sa`.`id` > ? AND ((`sa`.`liked` = ? AND `sa`.`liked_nid` = 0)'
+			. ' OR (`sa`.`bookmarked` = ? AND `sa`.`bookmarked_nid` = 0))'
+			. ' ORDER BY `sa`.`id` ASC LIMIT ' . $limit,
+			[$after, '1', '1']
+		)->fetchAll();
 	}
 }

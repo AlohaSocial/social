@@ -106,12 +106,16 @@ use OCP\AppFramework\Http\Attribute\FrontpageRoute;
 use OCP\AppFramework\Http\Attribute\UserRateLimit;
 use OCP\AppFramework\Http\DataResponse;
 use OCP\AppFramework\Utility\ITimeFactory;
+use OCP\Constants;
 use OCP\Files\File;
 use OCP\Files\Folder;
+use OCP\Files\IHomeStorage;
 use OCP\Files\IRootFolder;
 use OCP\Files\IUserFolder;
 use OCP\Files\NotFoundException;
 use OCP\Files\SimpleFS\ISimpleFile;
+use OCP\Files\Storage\ISharedStorage;
+use OCP\Files\Storage\IStorage;
 use OCP\ICacheFactory;
 use OCP\IRequest;
 use OCP\ISession;
@@ -120,6 +124,8 @@ use OCP\IURLGenerator;
 use OCP\IUser;
 use OCP\IUserSession;
 use OCP\L10N\IFactory;
+use OCP\Share\IAttributes;
+use OCP\Share\IShare;
 use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
@@ -1735,7 +1741,7 @@ class ApiControllerTest extends TestCase {
 	}
 
 	public function testOpeningAStatusCanForceACurrentCountRead(): void {
-		$this->userSession->method('getUser')->willReturn(null);
+		$this->loggedInAs();
 		$item = $this->createMock(Stream::class);
 		$this->streamService->method('getStreamByNid')->willReturn($item);
 		$this->counts->expects($this->once())->method('refreshVisibleIfDue')->with($item, true)->willReturn(true);
@@ -1746,7 +1752,7 @@ class ApiControllerTest extends TestCase {
 	}
 
 	public function testACompletedLiveCountReadDoesNotAskTheClientToPollAgain(): void {
-		$this->userSession->method('getUser')->willReturn(null);
+		$this->loggedInAs();
 		$item = $this->createMock(Stream::class);
 		$this->streamService->method('getStreamByNid')->willReturn($item);
 		$this->counts->expects($this->once())->method('refreshVisibleIfDue')->with($item, true)->willReturn(true);
@@ -1759,7 +1765,7 @@ class ApiControllerTest extends TestCase {
 	}
 
 	public function testABoostedPostPollsWhileTheOriginalPostRefreshIsPending(): void {
-		$this->userSession->method('getUser')->willReturn(null);
+		$this->loggedInAs();
 		$original = $this->createMock(Stream::class);
 		$original->method('getId')->willReturn('original-post-id');
 		$item = $this->createMock(Stream::class);
@@ -1771,6 +1777,24 @@ class ApiControllerTest extends TestCase {
 
 		$response = $this->controller()->statusGet(42, true, true);
 
+		$this->assertSame('1', $response->getHeaders()['X-Social-Filling'] ?? null);
+	}
+
+	/**
+	 * An anonymous caller cannot make this server fetch from another on
+	 * demand: `force_counts` is ignored and the post's counts are left to the
+	 * background queue.
+	 */
+	public function testAnAnonymousReaderCannotForceACountRead(): void {
+		$this->userSession->method('getUser')->willReturn(null);
+		$item = $this->createMock(Stream::class);
+		$this->streamService->method('getStreamByNid')->willReturn($item);
+		$this->counts->expects($this->never())->method('refreshVisibleIfDue');
+		$this->counts->expects($this->once())->method('seen')->with([$item])->willReturn(true);
+
+		$response = $this->controller()->statusGet(42, true, true);
+
+		$this->assertSame(Http::STATUS_OK, $response->getStatus());
 		$this->assertSame('1', $response->getHeaders()['X-Social-Filling'] ?? null);
 	}
 
@@ -1798,7 +1822,7 @@ class ApiControllerTest extends TestCase {
 	 * visibility, as a status is, and no view recorded for any of them.
 	 */
 	public function testStatusCountsAnswersTheCountsOfTheStatusesTheReaderMaySeeAndRecordsNoView(): void {
-		$this->userSession->method('getUser')->willReturn(null);
+		$this->loggedInAs();
 		$posts = ['1' => $this->countedNote('https://r.example/1', 5), '3' => $this->countedNote('https://r.example/3', 7)];
 		$this->streamService->method('getStreamByNid')->willReturnCallback(
 			static fn (int|string $nid): Stream => $posts[(string)$nid] ?? throw new StreamNotFoundException()
@@ -1822,7 +1846,7 @@ class ApiControllerTest extends TestCase {
 	}
 
 	public function testStatusCountsReadsARefreshedPostAgainAndSaysWhenAReadIsStillOnItsWay(): void {
-		$this->userSession->method('getUser')->willReturn(null);
+		$this->loggedInAs();
 		$reads = 0;
 		$this->streamService->method('getStreamByNid')->willReturnCallback(
 			function (int|string $nid) use (&$reads): Stream {
@@ -1838,6 +1862,18 @@ class ApiControllerTest extends TestCase {
 		$this->assertSame(9, $response->getData()[0]['favourites_count'], 'the numbers the read just stored');
 		$this->assertSame(2, $reads);
 		$this->assertSame('1', $response->getHeaders()['X-Social-Filling'] ?? null);
+	}
+
+	/** An anonymous caller gets the stored counts; no other server is asked. */
+	public function testStatusCountsAsksNoOtherServerForAnAnonymousCaller(): void {
+		$this->userSession->method('getUser')->willReturn(null);
+		$this->streamService->method('getStreamByNid')->willReturn($this->countedNote('https://r.example/1', 5));
+		$this->counts->expects($this->never())->method('refreshVisibleMany');
+
+		$response = $this->controller()->statusCounts(['1']);
+
+		$this->assertSame(5, $response->getData()[0]['favourites_count']);
+		$this->assertArrayNotHasKey('X-Social-Filling', $response->getHeaders());
 	}
 
 	public function testStatusCountsGivesABoostTheCountsOfItsPostAndLeavesOutABoostOfAPostNotShown(): void {
@@ -1947,6 +1983,46 @@ class ApiControllerTest extends TestCase {
 		$response = $this->controller()->mediaCaption(42, 0);
 
 		$this->assertSame(Http::STATUS_NOT_FOUND, $response->getStatus());
+	}
+
+	/**
+	 * The streaming routes ask for the video as the caller: the signed-in
+	 * viewer, so the post's visibility can be checked against them.
+	 */
+	public function testAStreamedVideoIsOpenedForTheSignedInViewer(): void {
+		$viewer = $this->loggedInAs();
+		$video = new Document();
+		$video->setMediaType('video/mp4');
+		$video->setLocalCopy(Document::COPY_STREAMED);
+		$this->documentService->expects($this->once())->method('openStreamed')
+			->with('42', $viewer, '')
+			->willReturn(['document' => $video, 'stream' => fopen('php://memory', 'r'), 'status' => 200, 'headers' => []]);
+
+		$this->assertSame(Http::STATUS_OK, $this->controller()->mediaStream('42')->getStatus());
+	}
+
+	/** Anybody else is nobody in particular, and a post they may not read is a 404. */
+	public function testAStreamedVideoOfAPostAnAnonymousCallerMayNotReadIsNotFound(): void {
+		$this->userSession->method('getUser')->willReturn(null);
+		$this->documentService->expects($this->once())->method('openStreamed')
+			->with('42', null, '')
+			->willThrowException(new NotFoundException('unknown document'));
+
+		$this->assertSame(Http::STATUS_NOT_FOUND, $this->controller()->mediaStream('42')->getStatus());
+	}
+
+	/** The playlist and its files are asked for as the caller as well. */
+	public function testAPlaylistAndItsFilesAreOpenedForTheSignedInViewer(): void {
+		$viewer = $this->loggedInAs();
+		$this->documentService->expects($this->once())->method('openPlaylist')
+			->with('42', $viewer, $this->isCallable())
+			->willReturn(['document' => new Document(), 'playlist' => "#EXTM3U\n"]);
+		$this->documentService->expects($this->once())->method('openPlaylistFile')
+			->with('42', $viewer, 'https://peer.example/seg-1.ts', '')
+			->willReturn(['type' => 'video/mp2t', 'stream' => fopen('php://memory', 'r'), 'status' => 200, 'headers' => []]);
+
+		$this->assertSame(Http::STATUS_OK, $this->controller()->mediaPlaylist('42')->getStatus());
+		$this->assertSame(Http::STATUS_OK, $this->controller()->mediaPlaylistFile('42', 'https://peer.example/seg-1.ts')->getStatus());
 	}
 
 	public function testStatusGetOfUnknownStatusIsAnError(): void {
@@ -5718,15 +5794,20 @@ class ApiControllerTest extends TestCase {
 	 *
 	 * @param ?string $relative what getRelativePath() reports for the node —
 	 *                          null means the node resolved outside the folder
+	 * @param ?IStorage $storage where the file lives; the viewer's home storage by default
+	 * @param int $permissions the file's permissions as the viewer has them
 	 */
 	private function userFolderHolding(
 		string $path, string $contents = 'PNGDATA', ?string $relative = 'Photos/beach.jpg',
+		?IStorage $storage = null, int $permissions = Constants::PERMISSION_ALL,
 	): File {
 		$stream = fopen('php://memory', 'r+');
 		fwrite($stream, $contents);
 		rewind($stream);
 
 		$file = $this->createMock(File::class);
+		$file->method('getStorage')->willReturn($storage ?? $this->storageMock(IHomeStorage::class));
+		$file->method('getPermissions')->willReturn($permissions);
 		$file->method('getSize')->willReturn(strlen($contents));
 		$file->method('getName')->willReturn(basename($path));
 		$file->method('getPath')->willReturn('/alice/files/' . ltrim($path, '/'));
@@ -5860,6 +5941,109 @@ class ApiControllerTest extends TestCase {
 		$this->assertSame('The sea at dusk', $saved->getDescription());
 	}
 
+	/**
+	 * A storage that reports itself as $kind, as Nextcloud's storage wrappers
+	 * answer instanceOfStorage().
+	 *
+	 * @param class-string<IStorage> $kind
+	 */
+	private function storageMock(string $kind, ?bool $download = null): IStorage {
+		$storage = $this->createMock($kind);
+		$storage->method('instanceOfStorage')->willReturnCallback(static fn (string $class): bool => is_a($kind, $class, true));
+		if ($kind === ISharedStorage::class) {
+			$attributes = $this->createMock(IAttributes::class);
+			$attributes->method('getAttribute')->willReturnCallback(
+				static fn (string $scope, string $key): ?bool => ($scope === 'permissions' && $key === 'download') ? $download : null
+			);
+			$share = $this->createMock(IShare::class);
+			$share->method('getAttributes')->willReturn($attributes);
+			$storage->method('getShare')->willReturn($share);
+		}
+
+		return $storage;
+	}
+
+	/**
+	 * The viewer's own file is theirs to post even when Nextcloud takes the
+	 * share permission off it, as it does for a user excluded from sharing:
+	 * an upload of the same picture would be accepted.
+	 */
+	public function testMediaFromFileAttachesAnOwnFileWithoutTheSharePermission(): void {
+		$this->loggedInAs();
+		$this->configService->method('getCloudUrl')->willReturn('https://cloud.example');
+		$this->pathParam = '/Photos/beach.jpg';
+		$this->userFolderHolding('/Photos/beach.jpg', permissions: Constants::PERMISSION_ALL & ~Constants::PERMISSION_SHARE);
+		$this->temporaryFile();
+		$this->expectDocumentSaved($saved, $tmpSeen);
+
+		$this->assertSame(Http::STATUS_OK, $this->controller()->mediaFromFile()->getStatus());
+	}
+
+	/**
+	 * A post hands a copy to anyone holding its link, which is resharing: a
+	 * file shared without the reshare permission is refused before a byte of
+	 * it is read, and nothing is remembered against it.
+	 */
+	public function testMediaFromFileRefusesASharedFileWithoutTheSharePermission(): void {
+		$this->loggedInAs();
+		$this->pathParam = '/Shared/beach.jpg';
+		$file = $this->userFolderHolding('/Shared/beach.jpg', 'PNGDATA', 'Shared/beach.jpg',
+			$this->storageMock(ISharedStorage::class), Constants::PERMISSION_READ);
+		$file->expects($this->never())->method('fopen');
+		$this->cacheDocumentService->expects($this->never())->method('saveFromTempToCache');
+		$this->fileCommentsService->expects($this->never())->method('rememberAttachment');
+
+		$response = $this->controller()->mediaFromFile();
+
+		$this->assertSame(Http::STATUS_UNPROCESSABLE_ENTITY, $response->getStatus());
+		$this->assertSame('file-not-shareable', $response->getData()['code'] ?? null);
+	}
+
+	/** A view-only share forbids downloading, so its file is not copied out either. */
+	public function testMediaFromFileRefusesAViewOnlyShare(): void {
+		$this->loggedInAs();
+		$this->pathParam = '/Shared/beach.jpg';
+		$file = $this->userFolderHolding('/Shared/beach.jpg', 'PNGDATA', 'Shared/beach.jpg',
+			$this->storageMock(ISharedStorage::class, false));
+		$file->expects($this->never())->method('fopen');
+		$this->cacheDocumentService->expects($this->never())->method('saveFromTempToCache');
+
+		$response = $this->controller()->mediaFromFile();
+
+		$this->assertSame(Http::STATUS_UNPROCESSABLE_ENTITY, $response->getStatus());
+		$this->assertSame('file-view-only', $response->getData()['code'] ?? null);
+	}
+
+	/** A share that may be passed on and downloaded is attached like an own file. */
+	public function testMediaFromFileAttachesAFileSharedWithTheSharePermission(): void {
+		$this->loggedInAs();
+		$this->configService->method('getCloudUrl')->willReturn('https://cloud.example');
+		$this->pathParam = '/Shared/beach.jpg';
+		$this->userFolderHolding('/Shared/beach.jpg', 'PNGDATA', 'Shared/beach.jpg',
+			$this->storageMock(ISharedStorage::class, true));
+		$this->temporaryFile();
+		$this->expectDocumentSaved($saved, $tmpSeen);
+
+		$this->assertSame(Http::STATUS_OK, $this->controller()->mediaFromFile()->getStatus());
+	}
+
+	/**
+	 * A group folder or an external storage is not the viewer's own either:
+	 * its share permission decides, as it does in Nextcloud's own sharing.
+	 */
+	public function testMediaFromFileRefusesAGroupFolderFileWithoutTheSharePermission(): void {
+		$this->loggedInAs();
+		$this->pathParam = '/Team/beach.jpg';
+		$file = $this->userFolderHolding('/Team/beach.jpg', 'PNGDATA', 'Team/beach.jpg',
+			$this->storageMock(IStorage::class), Constants::PERMISSION_READ | Constants::PERMISSION_UPDATE);
+		$file->expects($this->never())->method('fopen');
+
+		$response = $this->controller()->mediaFromFile();
+
+		$this->assertSame(Http::STATUS_UNPROCESSABLE_ENTITY, $response->getStatus());
+		$this->assertSame('file-not-shareable', $response->getData()['code'] ?? null);
+	}
+
 	public function testMediaFromFileNeedsAPath(): void {
 		$this->loggedInAs();
 		$this->cacheDocumentService->expects($this->never())->method('saveFromTempToCache');
@@ -5916,6 +6100,7 @@ class ApiControllerTest extends TestCase {
 		$file = $this->createMock(File::class);
 		$file->method('getSize')->willReturn(11 * 1048576);
 		$file->method('getPath')->willReturn('/alice/files/Photos/huge.png');
+		$file->method('getStorage')->willReturn($this->storageMock(IHomeStorage::class));
 		$file->expects($this->never())->method('fopen');
 		$folder = $this->userFolderMock();
 		$folder->method('get')->with('/Photos/huge.png')->willReturn($file);

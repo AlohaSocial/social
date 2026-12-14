@@ -73,7 +73,14 @@ refuses unknown schemas, `false` skips schema checks, and omission validates
 known schemas. `false` is not honoured for the records Aloha Social reads back
 (lists, list items, starter packs, feed generators, thread and post gates,
 profile links): those are always checked against their schema, since they are
-not counted against the cap below. Single and batch responses distinguish `valid` from `unknown`.
+not counted against the cap below. A schema check does not bound a record's
+size, since a lexicon object may carry properties it does not declare: every
+record written to a repository here is limited to 1,000,000 bytes of DAG-CBOR,
+the sync protocol's limit for a record, and the records of one commit to
+1,500,000 bytes together, so a `#commit` frame stays within the protocol's
+2,000,000 bytes of blocks; a larger write is refused with an `InvalidRequest`
+error. The reference PDS bounds the same writes by refusing JSON request bodies
+over 150 KiB. Single and batch responses distinguish `valid` from `unknown`.
 Social adapters still enforce their action, ownership and representation
 constraints regardless of schema validation. The explicit list
 block collection remains unsupported. Records in collections Aloha Social has
@@ -82,7 +89,8 @@ no role for count against a per-account cap, by default 10,000 records and
 [Admin.md](Admin.md#server-settings)); a write past it is refused with an
 `InvalidRequest` error, and deleting such records is always possible. Lists,
 starter packs, feed generators and the other known Bluesky collections kept as
-written are not capped, and their text does not pass through the review rules
+written are not counted against that cap (only the per-record and per-commit
+size limits apply), and their text does not pass through the review rules
 posts do.
 `com.atproto.repo.getRecord` honors an optional `cid`: a matching current
 version is returned, while a different version answers `RecordNotFound` rather

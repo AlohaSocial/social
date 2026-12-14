@@ -464,11 +464,13 @@ class MoveInServiceTest extends TestCase {
 	 * Runs a move to the signature and answers the rotation keys the old
 	 * server was asked to sign.
 	 *
-	 * @param list<string> $oldServer what the old server names as its own keys
+	 * @param list<string>|null $oldServer what the old server names as its own keys, null when it refuses to say
 	 * @return list<string>
 	 */
-	private function signedRotationKeys(array $oldServer): array {
-		$this->answers['com.atproto.identity.getRecommendedDidCredentials'] = [['status' => 200, 'body' => ['rotationKeys' => $oldServer]]];
+	private function signedRotationKeys(?array $oldServer): array {
+		$this->answers['com.atproto.identity.getRecommendedDidCredentials'] = [$oldServer === null
+			? ['status' => 400, 'body' => ['error' => 'InvalidRequest']]
+			: ['status' => 200, 'body' => ['rotationKeys' => $oldServer]]];
 		$this->identities->method('adopt')->willReturn($this->current);
 		$this->moves->start('alice', 'alice.bsky.social', 'pw');
 		$this->moves->run($this->rows[1]);
@@ -495,12 +497,23 @@ class MoveInServiceTest extends TestCase {
 		$this->assertSame(['did:key:zRecovery', 'did:key:zUser', $this->rotation->didKey()], $this->signedRotationKeys(['did:key:zOldPds']));
 	}
 
-	/** An old server that does not say which keys are its own has none dropped; the directory's limit holds. */
-	public function testEveryKeyIsKeptWhenTheOldServerDoesNotSayWithinTheLimit(): void {
+	/** An old server that names no keys of its own has none dropped; the directory's limit holds. */
+	public function testEveryKeyIsKeptWhenTheOldServerNamesNoneWithinTheLimit(): void {
 		$this->listedKeys = ['did:key:z1', 'did:key:z2', 'did:key:z3', 'did:key:z4', 'did:key:z5'];
-		$this->answers['com.atproto.identity.getRecommendedDidCredentials'] = [['status' => 400, 'body' => ['error' => 'InvalidRequest']]];
 
 		$this->assertSame(['did:key:z1', 'did:key:z2', 'did:key:z3', 'did:key:z4', $this->rotation->didKey()], $this->signedRotationKeys([]));
+	}
+
+	/**
+	 * An old server that does not say which keys are its own may hold any of
+	 * them: they all rank below this server's, so none can undo what this
+	 * server signs.
+	 */
+	public function testKeysThatMayBeTheOldServersRankBelowThisServersWhenItDoesNotSay(): void {
+		$this->listedKeys = ['did:key:zUser', 'did:key:zOldPds'];
+		$this->current = new Identity(1, 'https://social.test/@alice', 'did:plc:qhuarct7u6lie3dhefl6c4ua', 'alice.social.test', '', '', 'did:key:zRecovery', Identity::STATE_ACTIVE, '', 0);
+
+		$this->assertSame(['did:key:zRecovery', $this->rotation->didKey(), 'did:key:zUser', 'did:key:zOldPds'], $this->signedRotationKeys(null));
 	}
 
 	public function testAnOperationWithOtherRotationKeysIsNotTaken(): void {

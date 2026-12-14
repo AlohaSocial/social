@@ -143,6 +143,18 @@ class ConfigService {
 	public const ORPHANED_ACCOUNTS_SEEN = 'orphaned_accounts_seen';
 
 	/**
+	 * The user id `Cron\NotificationDigests` visited last (bookkeeping); the
+	 * next run goes on from the one after it.
+	 */
+	public const NOTIFICATION_DIGESTS_CURSOR = 'notification_digests_cursor';
+
+	/**
+	 * The user id `Cron\Backups` visited last (bookkeeping); the next run goes
+	 * on from the one after it.
+	 */
+	public const BACKUPS_CURSOR = 'backups_cursor';
+
+	/**
 	 * Instances whose accounts are silenced rather than blocked: out of the
 	 * public and global timelines, still readable by whoever follows them.
 	 */
