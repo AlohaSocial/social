@@ -19,7 +19,7 @@ use OCA\Social\Service\Discovery\FediversePostSource;
 use OCA\Social\Service\Discovery\PostSourceStats;
 use OCA\Social\Service\Discovery\RemotePostDiscoveryBudget;
 use OCA\Social\Service\FediverseDirectoryService;
-use OCA\Social\Service\HostBreaker;
+use OCA\Social\Service\FetchHostBreaker;
 use OCA\Social\Service\StreamQueueService;
 use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
 use PHPUnit\Framework\TestCase;
@@ -65,7 +65,7 @@ class FediversePostSourceTest extends TestCase {
 			$fetched[] = $uri;
 			$timeouts[] = $timeout;
 		});
-		$source = new FediversePostSource($directory, $curl, $streams, $queue, new NullLogger(), $this->createMock(HostBreaker::class), $this->budget());
+		$source = new FediversePostSource($directory, $curl, $streams, $queue, new NullLogger(), $this->createMock(FetchHostBreaker::class), $this->budget());
 
 		$stats = $source->tagged('nextcloud', 10, null);
 		$this->assertSame(2, $stats->postsStored);
@@ -103,7 +103,7 @@ class FediversePostSourceTest extends TestCase {
 			$fetched[] = $uri;
 			self::assertSame(2, $timeout);
 		});
-		$source = new FediversePostSource($directory, $curl, $streams, $queue, new NullLogger(), $this->createMock(HostBreaker::class), $this->budget());
+		$source = new FediversePostSource($directory, $curl, $streams, $queue, new NullLogger(), $this->createMock(FetchHostBreaker::class), $this->budget());
 
 		$stats = $source->tagged('nextcloud', 20, null, (int)strtotime('2026-10-08T00:00:00Z'));
 		$this->assertSame(1, $stats->postsStored);
@@ -132,7 +132,7 @@ class FediversePostSourceTest extends TestCase {
 		$streams = $this->createMock(StreamRequest::class);
 		$streams->method('getStreamById')->willThrowException(new StreamNotFoundException());
 		$queue = $this->createMock(StreamQueueService::class);
-		$breaker = $this->createMock(HostBreaker::class);
+		$breaker = $this->createMock(FetchHostBreaker::class);
 		$breaker->method('openUntil')->willReturn(0);
 		$breaker->expects($this->once())->method('open')->with('limited.example', 240);
 		$breaker->expects($this->once())->method('close')->with('healthy.example');
@@ -150,7 +150,7 @@ class FediversePostSourceTest extends TestCase {
 		$directory->method('sources')->willReturn([new DirectorySource('unavailable.example', DirectorySource::KIND_MASTODON, 'Unavailable')]);
 		$curl = $this->createMock(CurlService::class);
 		$curl->expects($this->never())->method('retrieveJsonMany');
-		$breaker = $this->createMock(HostBreaker::class);
+		$breaker = $this->createMock(FetchHostBreaker::class);
 		$breaker->expects($this->once())->method('openUntil')->with('unavailable.example')->willReturn(2_000_000_100);
 		$source = new FediversePostSource(
 			$directory,
@@ -176,7 +176,7 @@ class FediversePostSourceTest extends TestCase {
 			$this->createMock(StreamRequest::class),
 			$this->createMock(StreamQueueService::class),
 			new NullLogger(),
-			$this->createMock(HostBreaker::class),
+			$this->createMock(FetchHostBreaker::class),
 			$this->budget(false),
 		);
 
@@ -208,7 +208,7 @@ class FediversePostSourceTest extends TestCase {
 			$this->createMock(StreamRequest::class),
 			$this->createMock(StreamQueueService::class),
 			new NullLogger(),
-			$this->createMock(HostBreaker::class),
+			$this->createMock(FetchHostBreaker::class),
 			$budget,
 		);
 

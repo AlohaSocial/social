@@ -146,6 +146,7 @@ class PersonalDataArchive {
 			throw new SocialMigratorException('Could not export the direct messages', 0, $e);
 		} finally {
 			fclose($file);
+			unlink($path);
 		}
 	}
 

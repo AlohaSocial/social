@@ -41,6 +41,18 @@ class RotationKeysTest extends TestCase {
 		RotationKeys::carry(['did:key:z1', 'did:key:z2', 'did:key:z3', 'did:key:z4', self::OURS], [], self::OURS, self::RECOVERY);
 	}
 
+	/** A DID moving here: the person's keys above this server's, the old server's dropped. */
+	public function testAMoveHereKeepsThePersonsKeysAboveThisServers(): void {
+		$this->assertSame([self::RECOVERY, self::USER, self::OURS], RotationKeys::forMoveHere([self::USER, 'did:key:zOld', self::OURS, 42], ['did:key:zOld'], self::RECOVERY, self::OURS));
+		$this->assertSame(['did:key:z1', 'did:key:z2', 'did:key:z3', 'did:key:z4', self::OURS], RotationKeys::forMoveHere(['did:key:z1', 'did:key:z2', 'did:key:z3', 'did:key:z4', 'did:key:z5'], [], '', self::OURS), 'at most five');
+	}
+
+	/** Keys that cannot be told from the old server's rank below this server's. */
+	public function testAMoveHereRanksKeysOfUnknownHoldersBelowThisServers(): void {
+		$this->assertSame([self::RECOVERY, self::OURS, self::USER, 'did:key:zOld'], RotationKeys::forMoveHere([self::USER, 'did:key:zOld', self::RECOVERY], null, self::RECOVERY, self::OURS));
+		$this->assertSame([self::OURS, 'did:key:z1', 'did:key:z2', 'did:key:z3', 'did:key:z4'], RotationKeys::forMoveHere(['did:key:z1', 'did:key:z2', 'did:key:z3', 'did:key:z4', 'did:key:z5'], null, '', self::OURS), 'at most five');
+	}
+
 	/** What an operation changed against the head it was built on, carried onto the newer one. */
 	public function testAChangeIsCarriedOntoANewerHead(): void {
 		$this->assertSame([self::USER, 'did:key:zNew'], RotationKeys::rebase([self::OURS], ['did:key:zNew'], [self::USER, self::OURS], 'did:key:zNew'), 'a replacement');

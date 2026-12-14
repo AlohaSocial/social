@@ -345,21 +345,25 @@ class InboundMoveServiceTest extends TestCase {
 		$this->assertFalse($this->moves->owns('Bearer a.' . rtrim(strtr(base64_encode('{"sub":"did:plc:x"}'), '+/', '-_'), '=') . '.c'), 'an app\'s session is not a move\'s');
 
 		$credentials = $this->moves->query('com.atproto.identity.getRecommendedDidCredentials', [], $auth);
-		$this->assertSame(['did:key:zOld', $this->rotation->didKey()], $credentials['rotationKeys'], 'a key the old server is not known to hold is kept');
+		$this->assertSame([$this->rotation->didKey(), 'did:key:zOld'], $credentials['rotationKeys'], 'a key the old server may hold is kept below this server\'s');
 		$this->assertSame(['at://alice.social.test'], $credentials['alsoKnownAs']);
 		$this->assertSame(self::HERE, $credentials['services']['atproto_pds']['endpoint']);
 		$this->assertStringStartsWith('did:key:z', $credentials['verificationMethods']['atproto']);
 	}
 
-	/** The keys the DID lists stay, the person's recovery key here first and this server's last. */
-	public function testTheRecommendedRotationKeysKeepThePersonsKeys(): void {
+	/**
+	 * The keys the DID lists stay, below this server's: they cannot be told
+	 * from the old server's, which must not undo what this server signs. The
+	 * person's recovery key here comes first.
+	 */
+	public function testTheRecommendedRotationKeysRankKeysThatMayBeTheOldServersBelowThisServers(): void {
 		$this->plcState = $this->stateAt('https://pds.example.com', $this->oldKey->didKey(), ['did:key:zUser', 'did:key:zOldPds']);
 		$this->current = new Identity(1, 'https://social.test/@alice', 'did:plc:qhuarct7u6lie3dhefl6c4ua', 'alice.social.test', '', '', 'did:key:zRecovery', Identity::STATE_ACTIVE, '', 0);
 		$auth = 'Bearer ' . $this->made()['accessJwt'];
 
 		$keys = $this->moves->query('com.atproto.identity.getRecommendedDidCredentials', [], $auth)['rotationKeys'];
 
-		$this->assertSame(['did:key:zRecovery', 'did:key:zUser', 'did:key:zOldPds', $this->rotation->didKey()], $keys);
+		$this->assertSame(['did:key:zRecovery', $this->rotation->didKey(), 'did:key:zUser', 'did:key:zOldPds'], $keys);
 	}
 
 	/** A handle on the person's own domain is recommended, and is their custom handle here once the DID moved. */

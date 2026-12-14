@@ -18,9 +18,11 @@ use OCP\BackgroundJob\IJobList;
 use OCP\Config\IUserConfig;
 use OCP\Files\File;
 use OCP\Files\Folder;
+use OCP\Files\IHomeStorage;
 use OCP\Files\IRootFolder;
 use OCP\Files\IUserFolder;
 use OCP\Files\NotPermittedException;
+use OCP\Files\Storage\IStorage;
 use OCP\IL10N;
 use OCP\IUser;
 use OCP\IUserManager;
@@ -39,6 +41,7 @@ use Psr\Log\NullLogger;
 class BackupServiceTest extends TestCase {
 	private const NOW = 1773230400; // 2026-03-11 12:00:00 UTC
 	private const ALICE = 'alice';
+	private const NOT_OWN = 'The folder "Aloha Social Backup" in your Files is shared or not on your own storage. Rename it so the backup can make a folder of its own.';
 
 	/** @var array<string, array<string, string>> user => key => value */
 	private array $stored = [];
@@ -51,6 +54,9 @@ class BackupServiceTest extends TestCase {
 	private bool $folderExists = true;
 	private bool $folderIsFile = false;
 	private bool $creatable = true;
+	private bool $folderShared = false;
+	private string $folderOwner = self::ALICE;
+	private bool $onHomeStorage = true;
 	private bool $filesAvailable = true;
 	private int|float $freeSpace = -3;
 	private ?\Throwable $exportFails = null;
@@ -311,6 +317,9 @@ class BackupServiceTest extends TestCase {
 			'files not available' => ['filesAvailable', false, 'Files is not available for your account.'],
 			'folder is a file' => ['folderIsFile', true, '"Aloha Social Backup" in your Files is not a folder.'],
 			'folder not writable' => ['creatable', false, 'The folder "Aloha Social Backup" in your Files is not writable.'],
+			'folder shared with the person' => ['folderShared', true, self::NOT_OWN],
+			'folder owned by someone else' => ['folderOwner', 'bob', self::NOT_OWN],
+			'folder on a group folder or external storage' => ['onHomeStorage', false, self::NOT_OWN],
 			'no space' => ['freeSpace', 3, 'There is not enough free space in your Files for the backup (9 B needed).'],
 		];
 	}
@@ -363,6 +372,18 @@ class BackupServiceTest extends TestCase {
 	private function rootFolder(): IRootFolder {
 		$folder = $this->createStub(Folder::class);
 		$folder->method('isCreatable')->willReturnCallback(fn (): bool => $this->creatable);
+		$folder->method('isShared')->willReturnCallback(fn (): bool => $this->folderShared);
+		$folder->method('getOwner')->willReturnCallback(function (): IUser {
+			$owner = $this->createStub(IUser::class);
+			$owner->method('getUID')->willReturn($this->folderOwner);
+
+			return $owner;
+		});
+		$storage = $this->createStub(IStorage::class);
+		$storage->method('instanceOfStorage')->willReturnCallback(
+			fn (string $class): bool => $class === IHomeStorage::class && $this->onHomeStorage
+		);
+		$folder->method('getStorage')->willReturn($storage);
 		$folder->method('getFreeSpace')->willReturnCallback(fn (): int|float => $this->freeSpace);
 		$folder->method('getNonExistingName')->willReturnCallback(
 			fn (string $name): string => isset($this->files[$name]) ? substr($name, 0, -4) . ' (2).zip' : $name

@@ -18,6 +18,7 @@ use OCP\BackgroundJob\IJobList;
 use OCP\Config\IUserConfig;
 use OCP\Files\File;
 use OCP\Files\Folder;
+use OCP\Files\IHomeStorage;
 use OCP\Files\IRootFolder;
 use OCP\Files\NotEnoughSpaceException;
 use OCP\IL10N;
@@ -254,7 +255,10 @@ class BackupService {
 	}
 
 	/**
-	 * The backup folder in the person's Files, made when it is missing.
+	 * The backup folder in the person's Files, made when it is missing. One
+	 * found under that name is used only when it is the person's own, on
+	 * their home storage: a share, group folder or external storage of that
+	 * name would put the archive into storage others can read.
 	 *
 	 * @throws BackupFailedException
 	 */
@@ -276,11 +280,21 @@ class BackupService {
 		if (!$node instanceof Folder) {
 			throw new BackupFailedException($l->t('"%s" in your Files is not a folder.', [self::FOLDER]));
 		}
+		if (!$this->isOwnFolder($node, $user->getUID())) {
+			throw new BackupFailedException($l->t('The folder "%s" in your Files is shared or not on your own storage. Rename it so the backup can make a folder of its own.', [self::FOLDER]));
+		}
 		if (!$node->isCreatable()) {
 			throw new BackupFailedException($l->t('The folder "%s" in your Files is not writable.', [self::FOLDER]));
 		}
 
 		return $node;
+	}
+
+	/** Whether a folder belongs to the user and lies on their home storage. */
+	private function isOwnFolder(Folder $folder, string $userId): bool {
+		return !$folder->isShared()
+			&& $folder->getOwner()?->getUID() === $userId
+			&& $folder->getStorage()->instanceOfStorage(IHomeStorage::class);
 	}
 
 	/**

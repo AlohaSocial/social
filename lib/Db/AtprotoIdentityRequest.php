@@ -14,6 +14,7 @@ use OCA\Social\Atproto\Model\Identity;
 use OCA\Social\Atproto\Model\InstanceKey;
 use OCA\Social\Exceptions\AtprotoIdentityNotFoundException;
 use OCA\Social\Tools\DbTime;
+use OCP\DB\QueryBuilder\ICompositeExpression;
 use OCP\DB\QueryBuilder\IQueryBuilder;
 
 /**
@@ -96,9 +97,8 @@ class AtprotoIdentityRequest extends CoreRequestBuilder {
 	 */
 	public function getByHandle(string $handle): Identity {
 		$qb = $this->getQueryBuilder();
-		$handle = $qb->createNamedParameter(strtolower($handle));
 		$qb->select(...self::FIELDS)->from(self::TABLE_ATPROTO_IDENTITY)
-			->where($qb->expr()->orX($qb->expr()->eq('handle', $handle), $qb->expr()->eq('custom_handle', $handle)))
+			->where($this->namedBy($qb, $handle))
 			->setMaxResults(1);
 
 		return $this->one($qb);
@@ -107,9 +107,8 @@ class AtprotoIdentityRequest extends CoreRequestBuilder {
 	/** whether the handle is already somebody's, assigned or custom, however it is cased */
 	public function handleExists(string $handle): bool {
 		$qb = $this->getQueryBuilder();
-		$handle = $qb->createNamedParameter(strtolower($handle));
 		$qb->select('id')->from(self::TABLE_ATPROTO_IDENTITY)
-			->where($qb->expr()->orX($qb->expr()->eq('handle', $handle), $qb->expr()->eq('custom_handle', $handle)))
+			->where($this->namedBy($qb, $handle))
 			->setMaxResults(1);
 		$cursor = $qb->executeQuery();
 		$exists = $cursor->fetch() !== false;
@@ -383,6 +382,23 @@ class AtprotoIdentityRequest extends CoreRequestBuilder {
 		$qb->delete(self::TABLE_ATPROTO_INSTANCE_KEY)
 			->where($qb->expr()->eq('id', $qb->createNamedParameter($id, IQueryBuilder::PARAM_INT)));
 		$qb->executeStatement();
+	}
+
+	/**
+	 * The rows a handle names, however it is cased: its assigned handle, for
+	 * good, or its custom handle while the account is here
+	 * (Identity::HANDLE_RELEASED).
+	 */
+	private function namedBy(SocialQueryBuilder $qb, string $handle): string|ICompositeExpression {
+		$handle = $qb->createNamedParameter(strtolower($handle));
+
+		return $qb->expr()->orX(
+			$qb->expr()->eq('handle', $handle),
+			$qb->expr()->andX(
+				$qb->expr()->eq('custom_handle', $handle),
+				$qb->expr()->notIn('state', $qb->createNamedParameter(Identity::HANDLE_RELEASED, IQueryBuilder::PARAM_STR_ARRAY)),
+			),
+		);
 	}
 
 	/**

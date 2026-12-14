@@ -212,7 +212,7 @@ class RemoteMediaPrefetcherTest extends TestCase {
 
 	/** A host behind the shared breaker is not asked; its files still wait. */
 	public function testAHostBehindTheBreakerIsNotAsked(): void {
-		$this->breakerRows = ['down.example' => ['strikes' => 1, 'open_until' => time() + 600, 'last_failure' => time()]];
+		$this->breakerRows = ['fetch:down.example' => ['strikes' => 1, 'open_until' => time() + 600, 'last_failure' => time()]];
 		$this->cacheDocumentsRequest->method('getByParent')->willReturn([
 			$this->document(1, 'down.example'),
 			$this->document(2),
@@ -256,7 +256,7 @@ class RemoteMediaPrefetcherTest extends TestCase {
 		$this->transport([$document->getUrl() => (new RequestContentException($document->getUrl(), 429))->setRetryAfter(900)]);
 		$this->documentService->expects($this->never())->method('storeRemoteDocument');
 		$this->hostBreakerRequest->expects($this->once())->method('open')
-			->with('busy.example', 1, $this->greaterThanOrEqual(time() + 900), $this->anything());
+			->with('fetch:busy.example', 1, $this->greaterThanOrEqual(time() + 900), $this->anything());
 
 		$this->assertSame(1, $this->prefetcher->prefetchPost(self::POST, self::NOW + 120));
 	}
@@ -316,7 +316,7 @@ class RemoteMediaPrefetcherTest extends TestCase {
 	 * page has nothing it may fetch, rather than stopping at it.
 	 */
 	public function testTheSweepPagesOnPastAPageOfHeldHosts(): void {
-		$this->breakerRows = ['down.example' => ['strikes' => 1, 'open_until' => time() + 600, 'last_failure' => time()]];
+		$this->breakerRows = ['fetch:down.example' => ['strikes' => 1, 'open_until' => time() + 600, 'last_failure' => time()]];
 		$held = [];
 		for ($nid = 200; $nid > 200 - CacheDocumentsRequest::CACHE_BATCH; $nid--) {
 			$held[] = $this->document($nid, 'down.example');

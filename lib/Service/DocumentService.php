@@ -12,9 +12,11 @@ namespace OCA\Social\Service;
 use Exception;
 use OCA\Social\AP;
 use OCA\Social\Db\ActorsRequest;
+use OCA\Social\Db\CacheActorsRequest;
 use OCA\Social\Db\CacheDocumentsRequest;
 use OCA\Social\Db\RenditionsRequest;
 use OCA\Social\Db\StreamRequest;
+use OCA\Social\Exceptions\CacheActorDoesNotExistException;
 use OCA\Social\Exceptions\CacheContentDecodeException;
 use OCA\Social\Exceptions\CacheContentException;
 use OCA\Social\Exceptions\CacheContentMimeTypeException;
@@ -88,6 +90,7 @@ class DocumentService {
 	public function __construct(
 		private IUrlGenerator $urlGenerator,
 		private CacheDocumentsRequest $cacheDocumentsRequest,
+		private CacheActorsRequest $cacheActorsRequest,
 		private RenditionsRequest $renditionsRequest,
 		private ActorsRequest $actorRequest,
 		private StreamRequest $streamRequest,
@@ -169,6 +172,7 @@ class DocumentService {
 			$this->cacheDocumentsRequest->endCaching($document);
 
 			$this->streamRequest->updateAttachments($document);
+			$this->recordBannerCopy($document);
 
 			return self::STORED;
 		} catch (CacheContentDecodeException $e) {
@@ -208,6 +212,26 @@ class DocumentService {
 		$this->cacheDocumentsRequest->endCaching($document);
 
 		return self::SETTLED;
+	}
+
+	/**
+	 * Notes a just stored copy of a remote account's banner in the account's
+	 * details, so the account entity serves it (`Person::servedHeader()`).
+	 */
+	private function recordBannerCopy(Document $document): void {
+		if (!Person::isBannerDocumentId($document->getId())) {
+			return;
+		}
+
+		try {
+			$actor = $this->cacheActorsRequest->getFromId($document->getParentId());
+		} catch (CacheActorDoesNotExistException $e) {
+			return;
+		}
+
+		if ($actor->recordBannerCopy($document)) {
+			$this->cacheActorsRequest->updateDetails($actor);
+		}
 	}
 
 	/**

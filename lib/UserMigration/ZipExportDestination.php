@@ -24,6 +24,8 @@ use ZipArchive;
 class ZipExportDestination implements IExportDestination {
 	/** @var array<string, int> */
 	private array $versions = [];
+	/** @var string[] the temporary copies the zip reads at `close()` */
+	private array $temporaryFiles = [];
 
 	public function __construct(
 		private ZipArchive $zip,
@@ -43,8 +45,8 @@ class ZipExportDestination implements IExportDestination {
 	 *
 	 * Copied a chunk at a time to a temporary file the zip reads at `close()`,
 	 * as `ZipArchive` needs a stream open until then and this one is the
-	 * caller's; an attachment may be a video. `ITempManager` removes the file
-	 * at the end of the request, after the archive is handed over.
+	 * caller's; an attachment may be a video. Whoever closes the zip removes
+	 * the copies with `removeTemporaryFiles()`.
 	 */
 	#[\Override]
 	public function addFileAsStream(string $path, $stream): void {
@@ -52,6 +54,7 @@ class ZipExportDestination implements IExportDestination {
 		if ($tmpPath === false) {
 			throw new UserMigrationException('could not make a temporary file for ' . $path);
 		}
+		$this->temporaryFiles[] = $tmpPath;
 
 		$target = fopen($tmpPath, 'w');
 		if (!is_resource($target)) {
@@ -93,6 +96,20 @@ class ZipExportDestination implements IExportDestination {
 	/** @return array<string, int> what the migrators reported */
 	public function getMigratorVersions(): array {
 		return $this->versions;
+	}
+
+	/**
+	 * Removes the temporary copies `addFileAsStream()` made. Called once the
+	 * zip is closed, as it reads them only then; a cron run writes many
+	 * archives, and the temp manager cleans up only when the process ends.
+	 */
+	public function removeTemporaryFiles(): void {
+		foreach ($this->temporaryFiles as $path) {
+			if (is_file($path)) {
+				unlink($path);
+			}
+		}
+		$this->temporaryFiles = [];
 	}
 
 	#[\Override]

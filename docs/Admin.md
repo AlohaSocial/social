@@ -545,8 +545,9 @@ app, some of what is lost is protection:
   keeps a client's retried post from being published twice, and the
   statistics page's fifteen-minute copy. All of it works; each costs a few
   queries.
-- **Always in the database**, memcache or not: the per-server delivery
-  breaker (`social_host_breaker`), which every process and the cron share.
+- **Always in the database**, memcache or not: the per-server delivery and
+  fetch breakers (`social_host_breaker`), which every process and the cron
+  share.
 - **Worked out again on every request**: the network figures, peer trends
   and follow suggestions.
 
@@ -1234,7 +1235,9 @@ long the approval queue is and whether deliveries are moving, and the number
 of accounts unless the counts are hidden (`hide_instance_counts`). The
 directory publishes only rough figures ("plenty of places"). Questions from the curators
 and complaints they share appear in the section, where you can answer them.
-*Leave the directory* withdraws the server.
+*Leave the directory* withdraws the server. When the directory refuses (for
+example because the server's clock is more than five minutes off), the section
+shows why and the server stays listed until it can withdraw.
 
 **Search.** When people look for somebody to follow, the server asks up to four
 search providers the curators accepted, from the signed `search.json`, instead
@@ -1252,10 +1255,12 @@ found and what is logged, and how many days searches stay in the logs, at most
 
 **Lists are only used when they verify.** Every list is signed. The server
 checks the signature against the directory's root key and refuses an older list
-than the one it has. It reads nothing while no root key is configured. This
-version of the app pins none yet, because the directory does not publish a
-signed key set yet; the section says so under the search switch.
-`directory_root_keys` sets one for a staging directory.
+than the one it has. A list counts only while a key that signed it is still
+trusted: when the directory revokes a list key, the server drops what only that
+key signed and accepts the next signed list. It reads nothing while no root key
+is configured. This version of the app pins none yet, because the directory
+does not publish a signed key set yet; the section says so under the search
+switch. `directory_root_keys` sets one for a staging directory.
 
 ## Moderating
 
@@ -1849,13 +1854,14 @@ covers fewer, 30 to 90 a pass. Past those sizes the cycle stretches and the
 stalest still go first; a key that rotated in between is fetched again the
 first time a signature fails to verify.
 
-**Remote media** is fetched in the background. A post stored with attachments
-the inbox could not finish (it has ten seconds), or brought in by a remote
-timeline sync, which does not download them at all, is queued and its files
-fetched by the queue drain — `Cron\Queue` or `occ social:worker` — eight at a
+**Remote media** is fetched in the background where it cannot be fetched at
+once. A post that arrives in the inbox has its attachments downloaded before
+it is stored, all of them within ten seconds. Its files not here by then, and
+those of a post fetched from its server or brought in by a remote timeline
+sync, are queued and fetched by the queue drain — `Cron\Queue` or `occ social:worker` — eight at a
 time, at most four from one server, with up to 120 seconds per wave.
 `Cron\Cache` sweeps whatever still waits, newest first, for up to 90 seconds a
-pass. A server behind the delivery circuit breaker is not asked, and one whose
+pass. A server behind the fetch circuit breaker is not asked, and one whose
 downloads failed is not asked again in the same run. Run `social:worker` if
 pictures from busy accounts appear late: without it the queue is drained every
 twelve minutes.

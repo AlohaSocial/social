@@ -18,6 +18,8 @@ use OCA\Social\Exceptions\CacheDocumentDoesNotExistException;
 use OCA\Social\Exceptions\ItemAlreadyExistsException;
 use OCA\Social\Exceptions\ItemUnknownException;
 use OCA\Social\Model\ActivityPub\Actor\Person;
+use OCA\Social\Model\ActivityPub\Object\Image;
+use OCA\Social\Model\ActivityPub\Stream;
 use OCA\Social\Model\Details;
 use OCA\Social\Tools\Traits\TArrayTools;
 use Psr\Container\ContainerInterface;
@@ -141,6 +143,8 @@ class ActorService {
 	 * @throws ItemAlreadyExistsException
 	 */
 	private function cacheDocumentIfNeeded(Person $actor) {
+		$this->cacheBannerIfNeeded($actor);
+
 		if ($actor->hasIcon()) {
 			$icon = $actor->getIcon();
 			try {
@@ -154,5 +158,35 @@ class ActorService {
 				}
 			}
 		}
+	}
+
+	/**
+	 * Registers a remote account's banner as a public document hanging off
+	 * the account, for the media sweep (`Cron\Cache`) to fetch, and notes the
+	 * copy already cached in the account's details, which `update()` writes
+	 * whole (`Person::recordBannerCopy()`). Nothing is fetched here.
+	 */
+	private function cacheBannerIfNeeded(Person $actor): void {
+		$banner = $actor->getHeader();
+		if ($actor->isLocal() || $actor->getId() === '' || !Stream::isExternalLink($banner)) {
+			return;
+		}
+
+		$id = Person::bannerDocumentId($actor->getId(), $banner);
+		try {
+			$actor->recordBannerCopy($this->cacheDocumentsRequest->getById($id));
+
+			return;
+		} catch (CacheDocumentDoesNotExistException $e) {
+		}
+
+		$document = new Image();
+		$document->setId($id);
+		$document->setUrl($banner);
+		$document->setParentId($actor->getId());
+		$document->setLocal(false);
+		// part of the actor document, which anybody may read
+		$document->setPublic(true);
+		$this->cacheDocumentsRequest->save($document);
 	}
 }

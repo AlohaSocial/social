@@ -220,6 +220,42 @@ class XrpcServiceTest extends TestCase {
 		], $this->xrpc->query('com.atproto.identity.resolveIdentity', ['identifier' => 'Alice.Example.Org']));
 	}
 
+	/**
+	 * A custom handle that failed its last checks may be on a domain that
+	 * changed hands: it is resolved like any other handle, not answered from
+	 * the row here.
+	 */
+	public function testABrokenCustomHandleIsResolvedLikeAnyOther(): void {
+		$otherDid = 'did:plc:z72i7hdynmk6r22z27h6tvur';
+		$broken = new Identity(1, 'https://social.test/@alice', self::DID, 'alice.example.org', '', 'did:key:z', '', Identity::STATE_ACTIVE, '', 0, 'alice.social.test', 'alice.example.org', 2);
+		$identities = $this->createMock(IdentityService::class);
+		$identities->method('getByHandle')->willReturnCallback(fn (string $handle): Identity => in_array($handle, ['alice.example.org', 'alice.social.test'], true) ? $broken : throw new AtprotoIdentityNotFoundException());
+		$identities->method('getByDid')->willThrowException(new AtprotoIdentityNotFoundException());
+		$this->handles->method('resolve')->with('alice.example.org')->willReturn($otherDid);
+		$xrpc = new XrpcService($this->config, $identities, $this->repositories, $this->repoRequest, $this->blobRequest, $this->pictures, $this->videos, $this->createMock(ConfigService::class), $this->moderation, $this->identityRequest, $this->handles, $this->plc, $this->curl);
+
+		$this->assertSame(['did' => $otherDid], $xrpc->query('com.atproto.identity.resolveHandle', ['handle' => 'alice.example.org']));
+		$this->assertSame(['did' => self::DID], $xrpc->query('com.atproto.identity.resolveHandle', ['handle' => 'alice.social.test']), 'the assigned handle still names the account');
+	}
+
+	/**
+	 * An account that moved away is the new server's and the directory's:
+	 * its DID and its own domain resolve from there, not as deactivated here.
+	 */
+	public function testAnAccountThatMovedAwayIsResolvedThroughTheDirectory(): void {
+		$this->alice = new Identity(1, 'https://social.test/@alice', self::DID, 'alice.example.org', '', 'did:key:z', '', Identity::STATE_MOVED_AWAY, '', 0, 'alice.social.test', 'alice.example.org');
+		$document = ['id' => self::DID, 'alsoKnownAs' => ['at://alice.example.org'], 'service' => [['id' => '#atproto_pds', 'serviceEndpoint' => 'https://pds.example.org']]];
+		$this->identities->expects($this->never())->method('document');
+		$this->handles->method('resolve')->with('alice.example.org')->willReturn(self::DID);
+		$this->handles->method('verify')->with('alice.example.org', self::DID)->willReturn('dns');
+		$this->plc->method('document')->with(self::DID)->willReturn($document);
+
+		$this->assertSame(['didDoc' => $document], $this->xrpc->query('com.atproto.identity.resolveDid', ['did' => self::DID]));
+		$expected = ['did' => self::DID, 'handle' => 'alice.example.org', 'didDoc' => $document];
+		$this->assertSame($expected, $this->xrpc->query('com.atproto.identity.resolveIdentity', ['identifier' => 'alice.example.org']));
+		$this->assertSame($expected, $this->xrpc->query('com.atproto.identity.resolveIdentity', ['identifier' => self::DID]));
+	}
+
 	public function testResolveDidFetchesAValidatedExternalDidWebDocument(): void {
 		$did = 'did:web:remote.example.org';
 		$this->curl->expects($this->once())->method('doRequest')->with(
@@ -262,6 +298,28 @@ class XrpcServiceTest extends TestCase {
 			'blobUploadLimit' => 100000000,
 		], $answer);
 		$this->assertTrue($answer['inviteCodeRequired'], 'nobody registers here');
+	}
+
+	/**
+	 * @return array<string, array{0: string, 1: int, 2: list<string>, 3: bool}> custom handle, failed checks, the document's aliases, handleIsCorrect
+	 */
+	public static function describedHandles(): array {
+		return [
+			'the assigned handle, named by the document' => ['', 0, ['at://alice.social.test'], true],
+			'a custom handle, named by the document' => ['alice.example.org', 0, ['at://alice.example.org'], true],
+			'a custom handle that failed its last checks' => ['alice.example.org', 2, ['at://alice.example.org'], false],
+			'a handle the document does not name yet' => ['alice.example.org', 0, ['at://alice.social.test'], false],
+		];
+	}
+
+	/** @param list<string> $aliases */
+	#[DataProvider('describedHandles')]
+	public function testDescribeRepoSaysWhetherTheHandleIsCorrect(string $custom, int $failures, array $aliases, bool $correct): void {
+		$this->alice = new Identity(1, 'https://social.test/@alice', self::DID, $custom !== '' ? $custom : 'alice.social.test', '', 'did:key:z', '', Identity::STATE_ACTIVE, '', 0, 'alice.social.test', $custom, $failures);
+		$this->identities->method('document')->willReturn(['id' => self::DID, 'alsoKnownAs' => $aliases]);
+		$this->repoRequest->method('getLeaves')->willReturn([]);
+
+		$this->assertSame($correct, $this->xrpc->query('com.atproto.repo.describeRepo', ['repo' => self::DID])['handleIsCorrect']);
 	}
 
 	public function testGetRepoIsTheCarInPieces(): void {

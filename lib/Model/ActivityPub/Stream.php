@@ -39,6 +39,7 @@ use OCA\Social\Model\StreamAction;
 use OCA\Social\Model\StreamCard;
 use OCA\Social\Security\HtmlSanitizer;
 use OCA\Social\Service\AiContentService;
+use OCA\Social\Service\ConfigService;
 use OCA\Social\Service\VideoDeliveryHold;
 use OCA\Social\Tools\ActivityPubEvent;
 use OCA\Social\Tools\IQueryRow;
@@ -245,6 +246,13 @@ class Stream extends ACore implements IQueryRow, JsonSerializable {
 	 * ceiling, so a ten-photo album arrives whole.
 	 */
 	public const MAX_ATTACHMENTS = 10;
+
+	/**
+	 * Seconds the files of one post's attachments may take, all of them
+	 * together, where they are fetched while the post is stored. What is not
+	 * here by then is fetched by the media queue.
+	 */
+	public const INLINE_DOWNLOAD_SECONDS = ConfigService::DEFAULT_REQUEST_TIMEOUT;
 
 	/**
 	 * Mastodon calls a followers-only post `private`; this app calls it
@@ -2051,6 +2059,9 @@ class Stream extends ACore implements IQueryRow, JsonSerializable {
 	private function storeAttachments(array $documents, array $dropped, int $arrived, bool $deferDownloads): array {
 		$urlGenerator = Server::get(IURLGenerator::class);
 		$logger = Server::get(LoggerInterface::class);
+		// the files of one post share one budget, so a sender cannot hold the
+		// request for as long as all its attachments take
+		$deadline = time() + self::INLINE_DOWNLOAD_SECONDS;
 
 		$new = [];
 		foreach ($documents as $attachment) {
@@ -2062,8 +2073,8 @@ class Stream extends ACore implements IQueryRow, JsonSerializable {
 			}
 
 			try {
-				if ($deferDownloads && $interface instanceof DocumentInterface) {
-					$interface->save($attachment, true);
+				if ($interface instanceof DocumentInterface) {
+					$interface->save($attachment, $deferDownloads, $deadline);
 				} else {
 					$interface->save($attachment);
 				}

@@ -275,28 +275,36 @@ class MigrationControllerTest extends TestCase {
 
 	// import
 
-	public function testImportReadsTheUploadAndReportsWhatItDid(): void {
+	/**
+	 * Restoring an archive follows every account it follows, thousands of
+	 * WebFinger lookups a request cannot wait for: the upload is checked,
+	 * kept and queued, and the answer is the import as queued.
+	 */
+	public function testAnArchiveIsCheckedKeptAndQueuedRatherThanReadInTheRequest(): void {
 		$this->upload(['tmp_name' => '/tmp/archive.zip']);
-		$this->archiveService->expects($this->once())->method('import')
-			->with('alice', '/tmp/archive.zip')
-			->willReturn(['Importing the Social profile…']);
+		$this->archiveService->expects($this->never())->method('import');
+		$this->archiveService->expects($this->once())->method('assertArchive')->with('/tmp/archive.zip');
+		$this->importQueueService->method('hasActive')->with('alice', ImportJob::KIND_ARCHIVE)->willReturn(false);
+		$this->importQueueService->expects($this->once())->method('queue')
+			->with('alice', ImportJob::KIND_ARCHIVE, '/tmp/archive.zip', [])
+			->willReturn($this->queued(ImportJob::KIND_ARCHIVE));
 
 		$response = $this->controller()->import();
 
-		$this->assertSame(Http::STATUS_OK, $response->getStatus());
-		$this->assertSame(['imported' => true, 'log' => ['Importing the Social profile…']], $response->getData());
+		$this->assertSame(Http::STATUS_ACCEPTED, $response->getStatus());
+		$this->assertSame(ImportJob::KIND_ARCHIVE, $response->getData()['import']->getKind());
 	}
 
 	public function testImportWithNoFileSaysSo(): void {
 		$response = $this->controller()->import();
 
 		$this->assertSame(Http::STATUS_BAD_REQUEST, $response->getStatus());
-		$this->assertSame(['error' => 'no archive was uploaded', 'code' => 'no-file'], $response->getData());
+		$this->assertSame('no-file', $response->getData()['code']);
 	}
 
 	public function testAFailedUploadIsNotTreatedAsAnArchive(): void {
 		$_FILES = ['file' => ['error' => UPLOAD_ERR_PARTIAL, 'tmp_name' => '', 'size' => 0]];
-		$this->archiveService->expects($this->never())->method('import');
+		$this->importQueueService->expects($this->never())->method('queue');
 
 		$this->assertSame(Http::STATUS_BAD_REQUEST, $this->controller()->import()->getStatus());
 	}
@@ -304,7 +312,8 @@ class MigrationControllerTest extends TestCase {
 	/** A refusal that names the limit, rather than a truncated archive. */
 	public function testAnOversizedArchiveIsRefusedBeforeItIsOpened(): void {
 		$this->upload(['size' => 200 * 1024 * 1024]);
-		$this->archiveService->expects($this->never())->method('import');
+		$this->archiveService->expects($this->never())->method('assertArchive');
+		$this->importQueueService->expects($this->never())->method('queue');
 
 		$response = $this->controller()->import();
 
@@ -313,10 +322,13 @@ class MigrationControllerTest extends TestCase {
 		$this->assertSame('file-too-large', $response->getData()['code']);
 	}
 
-	public function testAnArchiveWithoutSocialDataIsABadRequest(): void {
+	/** The likeliest mistake, picking the wrong zip, is said at once rather than after a cron run. */
+	public function testAnArchiveWithoutSocialDataIsABadRequestAndNotQueued(): void {
 		$this->upload([]);
-		$this->archiveService->method('import')
+		$this->importQueueService->method('hasActive')->willReturn(false);
+		$this->archiveService->method('assertArchive')
 			->willThrowException(new MoveErrorException('this archive holds no Social data', 'archive-not-social'));
+		$this->importQueueService->expects($this->never())->method('queue');
 
 		$response = $this->controller()->import();
 
@@ -324,22 +336,15 @@ class MigrationControllerTest extends TestCase {
 		$this->assertSame(['error' => 'this archive holds no Social data', 'code' => 'archive-not-social'], $response->getData());
 	}
 
-	/**
-	 * What the migrator itself threw is the server's to know: it can name a
-	 * table or a path, and the person can do nothing with it.
-	 */
-	public function testAnImportThatFailsUnexpectedlyAnswersAFixedSentence(): void {
+	public function testASecondArchiveWhileOneIsBeingReadIsRefused(): void {
 		$this->upload([]);
-		$this->archiveService->method('import')
-			->willThrowException(new UserMigrationException('the import failed: SQLSTATE[23000] on oc_social_actor'));
-		$logger = $this->createMock(LoggerInterface::class);
-		$logger->expects($this->once())->method('error')
-			->with('Social import failed', $this->callback(static fn (array $context): bool => $context['exception'] instanceof UserMigrationException));
+		$this->importQueueService->method('hasActive')->with('alice', ImportJob::KIND_ARCHIVE)->willReturn(true);
+		$this->importQueueService->expects($this->never())->method('queue');
 
-		$response = $this->controller('alice', $logger)->import();
+		$response = $this->controller()->import();
 
-		$this->assertSame(Http::STATUS_INTERNAL_SERVER_ERROR, $response->getStatus());
-		$this->assertSame(['error' => 'Something went wrong on this server', 'code' => 'server-error'], $response->getData());
+		$this->assertSame(Http::STATUS_CONFLICT, $response->getStatus());
+		$this->assertSame('import-running', $response->getData()['code']);
 	}
 
 	public function testImportWithoutAnAccountIsUnauthorized(): void {

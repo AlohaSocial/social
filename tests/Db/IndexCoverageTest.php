@@ -105,7 +105,7 @@ class IndexCoverageTest extends TestCase {
 			'social_atproto_record', ['did', 'collection'],
 		];
 		yield 'the deliveries that are due, most urgent first' => [
-			'social_req_queue', ['status', 'priority', 'tries', 'last'],
+			'social_req_queue', ['status', 'priority', 'last', 'id'],
 		];
 	}
 

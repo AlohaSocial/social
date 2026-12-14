@@ -12,6 +12,7 @@ namespace OCA\Social\Controller;
 use Exception;
 use OCA\Social\AP;
 use OCA\Social\Exceptions\InvalidActionException;
+use OCA\Social\Exceptions\RefusalException;
 use OCA\Social\Exceptions\StreamNotFoundException;
 use OCA\Social\Middleware\AnonymousRateLimit;
 use OCA\Social\Model\ActivityPub\Object\Document;
@@ -42,10 +43,13 @@ use OCP\AppFramework\Http\Attribute\UserRateLimit;
 use OCP\AppFramework\Http\DataDisplayResponse;
 use OCP\AppFramework\Http\DataResponse;
 use OCP\AppFramework\Http\Response;
+use OCP\Constants;
 use OCP\Files\File;
+use OCP\Files\IHomeStorage;
 use OCP\Files\IRootFolder;
 use OCP\Files\NotFoundException;
 use OCP\Files\SimpleFS\ISimpleFile;
+use OCP\Files\Storage\ISharedStorage;
 use OCP\IRequest;
 use OCP\ITempManager;
 use OCP\IURLGenerator;
@@ -187,6 +191,7 @@ class MediaApiController extends MastodonApiController {
 			}
 
 			$file = $this->ownFile($this->currentSession(), $path);
+			$this->refuseRestrictedShare($file);
 			$this->refuseOversized((int)$file->getSize(), $file->getMimeType());
 
 			$description = (string)($input['description'] ?? $this->request->getParam('description', ''));
@@ -245,6 +250,34 @@ class MediaApiController extends MastodonApiController {
 		}
 
 		return $node;
+	}
+
+	/**
+	 * Refuses a file the viewer may read but not pass on. A post publishes a copy
+	 * to anyone holding its link, so a file that is not in the viewer's own home
+	 * storage (a share, a group folder, an external storage) needs the share
+	 * permission, and a share whose owner turned downloading off ("view only")
+	 * is refused even with it. The viewer's own files are always theirs to post,
+	 * also when they may not share in Nextcloud, as an upload of them would be.
+	 *
+	 * @throws RefusalException
+	 */
+	private function refuseRestrictedShare(File $file): void {
+		$storage = $file->getStorage();
+		if ($storage->instanceOfStorage(IHomeStorage::class) && !$storage->instanceOfStorage(ISharedStorage::class)) {
+			return;
+		}
+
+		if (($file->getPermissions() & Constants::PERMISSION_SHARE) === 0) {
+			throw new RefusalException('the owner of this file does not allow sharing it further', 'file-not-shareable');
+		}
+
+		if ($storage->instanceOfStorage(ISharedStorage::class)) {
+			/** @var ISharedStorage $storage */
+			if ($storage->getShare()->getAttributes()?->getAttribute('permissions', 'download') === false) {
+				throw new RefusalException('the owner of this file does not allow downloading it', 'file-view-only');
+			}
+		}
 	}
 
 	/**

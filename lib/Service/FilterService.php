@@ -44,6 +44,15 @@ class FilterService {
 	}
 
 	/**
+	 * Drops the filters and AI switches read so far, so a long-running process
+	 * sees the ones changed since.
+	 */
+	public function forget(): void {
+		$this->cache = [];
+		$this->aiContentService->forget();
+	}
+
+	/**
 	 * The viewer's filters that apply to this context and can still match
 	 * something.
 	 *

@@ -141,6 +141,9 @@ class SocialMigrator implements IMigrator, ISizeEstimationMigrator {
 	 */
 	private const MUTES_HEADER = 'Account address,Hide notifications,Expires at';
 
+	/** @var (callable(int, int): void)|null what `import()` tells how far the follows have got */
+	private $progress = null;
+
 	public function __construct(
 		private IL10N $l10n,
 		private AccountService $accountService,
@@ -163,6 +166,16 @@ class SocialMigrator implements IMigrator, ISizeEstimationMigrator {
 		private LoggerInterface $logger,
 		private PersonalDataArchive $personalData,
 	) {
+	}
+
+	/**
+	 * Has the next `import()` report its follows, the long part, as done and
+	 * total, as a background import's row is kept current; null stops it.
+	 *
+	 * @param (callable(int, int): void)|null $progress
+	 */
+	public function reportProgressTo(?callable $progress): void {
+		$this->progress = $progress;
 	}
 
 	/**
@@ -616,6 +629,7 @@ class SocialMigrator implements IMigrator, ISizeEstimationMigrator {
 			throw new SocialMigratorException('Could not export the Social posts', 0, $e);
 		} finally {
 			fclose($file);
+			unlink($path);
 		}
 	}
 
@@ -1004,7 +1018,7 @@ class SocialMigrator implements IMigrator, ISizeEstimationMigrator {
 		$output->writeln('Following the accounts of ' . self::PATH_FOLLOWING . '…');
 
 		try {
-			$result = $this->migrationService->importFollows($userId, $csv);
+			$result = $this->migrationService->importFollows($userId, $csv, $this->progress);
 		} catch (Throwable $e) {
 			$this->logger->warning('could not import the follows', ['userId' => $userId, 'exception' => $e]);
 			$output->writeln('<error>Could not import the follows: ' . $e->getMessage() . '</error>');

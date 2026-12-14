@@ -49,8 +49,17 @@ class DocumentInterface extends AbstractActivityPubInterface implements IActivit
 		}
 	}
 
+	/**
+	 * @param bool $deferDownload whether to write the row without fetching the
+	 *                            file, which the media queue fetches then
+	 *                            (`NoteInterface::queueMedia()`)
+	 * @param int $deadline the unix time by which the file has to be here, 0
+	 *                      for none: every request of the download, redirect
+	 *                      hops included, is held to what is left until then,
+	 *                      and past it the download is deferred
+	 */
 	#[\Override]
-	public function save(ACore $item, bool $deferDownload = false): void {
+	public function save(ACore $item, bool $deferDownload = false, int $deadline = 0): void {
 		/** @var Document $item */
 		if (!$item->isRoot()) {
 			$item->setParentId(
@@ -104,7 +113,7 @@ class DocumentInterface extends AbstractActivityPubInterface implements IActivit
 		// stays one -- see Document::COPY_STREAMED. Fetching it is the one
 		// thing that must not happen here.
 		if (!$deferDownload && !$item->isLocal() && !$item->isStreamed()) {
-			$this->fetch($item);
+			$this->fetchBefore($item, $deadline);
 		}
 
 		// parentId / url can only be empty on new document, meaning owner cannot be empty here
@@ -114,6 +123,24 @@ class DocumentInterface extends AbstractActivityPubInterface implements IActivit
 		if ($isNew) {
 			$this->cacheDocumentsRequest->save($item);
 		}
+	}
+
+	/** `fetch()`, held to what is left until `$deadline` (0 for none), skipped past it. */
+	private function fetchBefore(Document $item, int $deadline): void {
+		if ($deadline === 0) {
+			$this->fetch($item);
+
+			return;
+		}
+
+		$left = $deadline - time();
+		if ($left < 1) {
+			return;
+		}
+
+		$this->configService->withRequestTimeout($left, function () use ($item): void {
+			$this->fetch($item);
+		});
 	}
 
 	/**

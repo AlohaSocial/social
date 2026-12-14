@@ -237,6 +237,22 @@ class AiContentServiceTest extends TestCase {
 		$this->assertFalse($this->service->hides('bob'));
 	}
 
+	public function testForgettingReadsTheSwitchAgainFromFreshSettings(): void {
+		$forgotten = [];
+		$this->configService->method('forgetUserValues')
+			->willReturnCallback(function (string $userId) use (&$forgotten): void {
+				$forgotten[] = $userId;
+			});
+		$this->assertFalse($this->service->hides('alice'));
+
+		$this->userValues['alice/' . AiContentService::USER_KEY] = '1';
+		$this->assertFalse($this->service->hides('alice'), 'read once per request');
+
+		$this->service->forget();
+		$this->assertSame(['alice'], $forgotten, 'the settings cache is dropped too');
+		$this->assertTrue($this->service->hides('alice'));
+	}
+
 	public function testNobodyHidesNothing(): void {
 		$this->userValues['/' . AiContentService::USER_KEY] = '1';
 

@@ -291,6 +291,44 @@ class LocalControllerTest extends TestCase {
 		}
 	}
 
+	/**
+	 * A suspended account is refused every route that changes it or acts as
+	 * it, before anything is stored or sent, with the client API's refusal.
+	 */
+	public function testTheOwnAccountRoutesRefuseASuspendedAccount(): void {
+		$this->actorForUser();
+		$this->clientService = $this->createStub(\OCA\Social\Service\ClientService::class);
+		$this->clientService->method('isSuspendedAccount')->willReturn(true);
+		$this->clientService->method('isSuspendedUser')->willReturn(true);
+		$this->streamService->expects($this->never())->method('deleteLocalItem');
+		$this->followService->expects($this->never())->method('followAccount');
+		$this->followService->expects($this->never())->method('unfollowAccount');
+		$this->accountService->expects($this->never())->method('setFields');
+		$this->accountService->expects($this->never())->method('deleteOwnAccount');
+		$this->bannerService->expects($this->never())->method('setFromTempFile');
+		$this->cacheDocumentService->expects($this->never())->method('retrieveContent');
+		$this->configService->method('isLocalNetworkAllowed')->willReturn(true);
+		$_FILES['file'] = ['tmp_name' => '/tmp/php-upload-1', 'error' => UPLOAD_ERR_OK];
+
+		foreach ([
+			'postDelete' => fn () => $this->controller()->postDelete('https://cloud.example/@alice/1'),
+			'actionFollow' => fn () => $this->controller()->actionFollow('bob@remote.example'),
+			'actionUnfollow' => fn () => $this->controller()->actionUnfollow('bob@remote.example'),
+			'accountFields' => fn () => $this->controller()->accountFields([['name' => 'a', 'value' => 'b']]),
+			'uploadBanner' => fn () => $this->controller()->uploadBanner(),
+			'uploadBannerByUrl' => fn () => $this->controller()->uploadBannerByUrl('https://cdn.example/banner.png'),
+			'accountDelete' => fn () => $this->controller()->accountDelete('alice'),
+		] as $route => $call) {
+			$response = $call();
+			$this->assertSame(Http::STATUS_FORBIDDEN, $response->getStatus(), $route);
+			$this->assertSame(
+				['status' => -1, 'error' => 'Your login is currently disabled', 'code' => 'account-suspended'],
+				$response->getData(),
+				$route
+			);
+		}
+	}
+
 	// postDelete()
 
 	public function testPostDeleteRemovesTheUsersOwnNote(): void {

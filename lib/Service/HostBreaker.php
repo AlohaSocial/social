@@ -12,15 +12,26 @@ namespace OCA\Social\Service;
 use OCA\Social\Db\HostBreakerRequest;
 
 /**
- * The circuit breaker on remote hosts, as one drain sees it.
+ * The circuit breaker on the remote servers deliveries go to, as one drain
+ * sees it.
  *
- * The state is `social_host_breaker`, shared by the cron, the async worker,
- * every `social:worker` process and both queues, so one of them finding a
- * host down spares all of them. An instance of this is what one drain loaded,
- * plus what it learnt since. A host that keeps failing is held back longer
- * each time, up to an hour; strikes older than `STRIKE_WINDOW` no longer count.
+ * The state is `social_host_breaker`, shared by the cron, the async worker
+ * and every `social:worker` process, so one of them finding a server down
+ * spares all of them. An instance of this is what one drain loaded, plus what
+ * it learnt since. A server that keeps failing is held back longer each time,
+ * up to an hour; strikes older than `STRIKE_WINDOW` no longer count.
+ *
+ * A server is named by its authority (`ConfigService::authorityOf()`): host,
+ * plus the port when it is not the scheme's default. Only deliveries open this
+ * breaker; what this instance fetches is held to `FetchHostBreaker`, whose
+ * rows in the same table carry a prefix of their own, because the address of
+ * a fetch is often one a remote server named and a failed fetch does not
+ * prove the server down for deliveries.
  */
 class HostBreaker {
+	/** What the keys of this breaker's rows in the table start with. */
+	protected const PREFIX = '';
+
 	/** How long a host that has just failed is left alone, in seconds. */
 	public const BASE = 60;
 
@@ -61,6 +72,7 @@ class HostBreaker {
 	 * because what is addressed to the host is held back until then.
 	 */
 	public function openUntil(string $host): int {
+		$host = static::PREFIX . $host;
 		if (isset($this->failing[$host])) {
 			return $this->failing[$host];
 		}
@@ -78,6 +90,7 @@ class HostBreaker {
 	 * @param int $atLeast the seconds the peer asked for, 0 where it did not
 	 */
 	public function open(string $host, int $atLeast = 0): void {
+		$host = static::PREFIX . $host;
 		$now = time();
 		$state = $this->state();
 		$strikes = (($state[$host]['last_failure'] ?? 0) > $now - self::STRIKE_WINDOW)
@@ -99,6 +112,7 @@ class HostBreaker {
 	 * host this drain knows to have failed costs a write.
 	 */
 	public function close(string $host): void {
+		$host = static::PREFIX . $host;
 		if (!isset($this->state()[$host])) {
 			return;
 		}

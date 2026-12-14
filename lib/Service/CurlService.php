@@ -448,7 +448,8 @@ class CurlService {
 	/**
 	 * Several ActivityPub documents at once, each signed for its own URL, as
 	 * `retrieveObject()` but without the unsigned retry: a batch is a
-	 * best-effort read.
+	 * best-effort read. Each document carries the media type it was served
+	 * as in `_contentType`, for `servedAsActivityPub()`.
 	 *
 	 * @param string[] $ids
 	 * @param array{timeout?: int} $options
@@ -468,13 +469,22 @@ class CurlService {
 			$perUrl[$id] = ['headers' => $this->httpSignatureService->signFetch($id)];
 		}
 
-		return $this->retrieveJsonMany(
+		$contentTypes = [];
+		$documents = $this->retrieveJsonMany(
 			array_keys($perUrl),
 			$this->mergeOptions($options, ['headers' => ['Accept' => 'application/activity+json'], 'same_host' => true]),
 			$perUrl,
 			$statuses,
-			$failed
+			$failed,
+			contentTypes: $contentTypes
 		);
+		foreach ($documents as $id => $document) {
+			if ($document !== null) {
+				$documents[$id]['_contentType'] = $contentTypes[$id] ?? '';
+			}
+		}
+
+		return $documents;
 	}
 
 	/**
@@ -494,13 +504,15 @@ class CurlService {
 	 * @param ?array<string, int> $statuses set to url => the HTTP status of its answer, for the URLs that were answered
 	 * @param list<string>|null $failed set to the URLs that got no answer
 	 * @param ?array<string, int> $retryAfters set to url => the requested wait in seconds, for answered URLs
+	 * @param ?array<string, string> $contentTypes set to url => the media type of the document, for the URLs that gave one
 	 *
 	 * @return array<string, array<string, mixed>|null> url => the document, or null
 	 */
-	public function retrieveJsonMany(array $urls, array $options = [], array $perUrl = [], ?array &$statuses = null, ?array &$failed = null, ?array &$retryAfters = null): array {
+	public function retrieveJsonMany(array $urls, array $options = [], array $perUrl = [], ?array &$statuses = null, ?array &$failed = null, ?array &$retryAfters = null, ?array &$contentTypes = null): array {
 		$statuses = [];
 		$failed = [];
 		$retryAfters = [];
+		$contentTypes = [];
 		$urls = array_values(array_unique(array_filter($urls)));
 		if ($urls === []) {
 			return [];
@@ -539,9 +551,13 @@ class CurlService {
 				if ($response === null || in_array($response->getStatusCode(), [408, 429], true) || $response->getStatusCode() >= 500) {
 					$failed[] = $url;
 				}
+				$contentType = '';
 				$answers[$url] = ($response !== null)
-					? $this->decodeOrFollow($url, $response, $this->mergeOptions($options, $perUrl[$url] ?? []))
+					? $this->decodeOrFollow($url, $response, $this->mergeOptions($options, $perUrl[$url] ?? []), $contentType)
 					: null;
+				if ($answers[$url] !== null) {
+					$contentTypes[$url] = $contentType;
+				}
 			} catch (Throwable $e) {
 				$failed[] = $url;
 				$this->logger->debug('[CurlService] no answer from ' . $url, ['exception' => $e]);
@@ -829,14 +845,20 @@ class CurlService {
 	 * One parallel answer as JSON, or the single-URL path where it redirected.
 	 *
 	 * @param array<string, mixed> $options
+	 * @param string $contentType set to the media type the document was served as
 	 *
 	 * @return array<string, mixed>|null
 	 */
-	private function decodeOrFollow(string $url, IResponse $response, array $options): ?array {
+	private function decodeOrFollow(string $url, IResponse $response, array $options, string &$contentType = ''): ?array {
 		if ($this->redirectTarget($response, $url) !== '') {
 			// each hop is checked before it is followed, one request at a time
 			try {
-				return $this->retrieveJson('get', $url, $options);
+				$status = 0;
+				$followed = '';
+				$document = $this->retrieveJson('get', $url, $options, $status, $followed);
+				$contentType = $followed;
+
+				return $document;
 			} catch (Throwable $e) {
 				return null;
 			}
@@ -846,6 +868,7 @@ class CurlService {
 			return null;
 		}
 
+		$contentType = $response->getHeader('Content-Type');
 		$decoded = json_decode($this->body($response), true);
 
 		return is_array($decoded) ? $decoded : null;

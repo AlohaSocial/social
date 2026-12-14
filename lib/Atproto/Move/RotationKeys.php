@@ -11,10 +11,11 @@ namespace OCA\Social\Atproto\Move;
 
 /**
  * The rotation keys of the operations this server signs. A DID moving here
- * (§13.1) lists the person's own keys first and this server's last; later
- * operations keep the head's order and change only this server's key and the
- * recovery key (§4.5). A higher-ranked key can undo, for 72 hours, an
- * operation a lower one signed.
+ * (§13.1) lists the person's own keys first and this server's after them;
+ * listed keys that cannot be told apart from the old server's rank below
+ * this server's. Later operations keep the head's order and change only this
+ * server's key and the recovery key (§4.5). A higher-ranked key can undo, for
+ * 72 hours, an operation a lower one signed.
  */
 final class RotationKeys {
 	/** the most rotation keys a did:plc may list */
@@ -22,21 +23,28 @@ final class RotationKeys {
 
 	/**
 	 * @param mixed $listed the DID's rotation keys now, as the directory has them
-	 * @param list<string> $oldServer the old server's own keys, left out
+	 * @param list<string>|null $oldServer the old server's own keys, left out;
+	 *                                     null when they cannot be told, and then
+	 *                                     every listed key ranks below this server's
 	 * @param string $recovery the person's recovery key here, '' for none
 	 * @param string $here this server's rotation key
 	 * @return list<string>
 	 */
-	public static function forMoveHere(mixed $listed, array $oldServer, string $recovery, string $here): array {
+	public static function forMoveHere(mixed $listed, ?array $oldServer, string $recovery, string $here): array {
 		$own = $recovery !== '' ? [$recovery] : [];
-		foreach (is_array($listed) ? $listed : [] as $key) {
-			if (is_string($key) && str_starts_with($key, 'did:key:') && $key !== $here
-				&& !in_array($key, $oldServer, true) && !in_array($key, $own, true)) {
+		$unknown = [];
+		foreach (self::didKeys($listed) as $key) {
+			if ($key === $here || in_array($key, $own, true) || in_array($key, $unknown, true) || in_array($key, $oldServer ?? [], true)) {
+				continue;
+			}
+			if ($oldServer === null) {
+				$unknown[] = $key;
+			} else {
 				$own[] = $key;
 			}
 		}
 
-		return [...array_slice($own, 0, self::MAX - 1), $here];
+		return array_slice([...array_slice($own, 0, self::MAX - 1), $here, ...$unknown], 0, self::MAX);
 	}
 
 	/**

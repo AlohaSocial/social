@@ -187,6 +187,13 @@ class ActorCascadeService {
 					$this->fileCommentsRequest->deleteByUser($userId);
 				}
 			},
+			// The uploads still waiting for their import, before the rows that name
+			// them; resolved lazily because of a service cycle.
+			'importUploads' => function () use ($userId): void {
+				if ($userId !== '') {
+					$this->container?->get(ImportQueueService::class)->forgetUploads($userId);
+				}
+			},
 			'imports' => function () use ($userId): void {
 				if ($userId !== '') {
 					$this->importsRequest->deleteByUser($userId);

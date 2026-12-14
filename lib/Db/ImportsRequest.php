@@ -118,6 +118,16 @@ class ImportsRequest extends CoreRequestBuilder {
 		return $this->rows($qb);
 	}
 
+	/** @return ImportJob[] one account's imports that still keep an upload */
+	public function getKeepingFile(string $userId): array {
+		$qb = $this->getQueryBuilder();
+		$this->select($qb)
+			->where($qb->expr()->eq('user_id', $qb->createNamedParameter($userId)));
+
+		// filtered here: Oracle stores the empty name as NULL, which no comparison matches
+		return array_values(array_filter($this->rows($qb), static fn (ImportJob $job): bool => $job->getFile() !== ''));
+	}
+
 	public function delete(int $id): bool {
 		$qb = $this->getQueryBuilder();
 		$qb->delete(self::TABLE_IMPORTS)

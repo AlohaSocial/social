@@ -45,8 +45,10 @@ use OCA\Social\Interfaces\Object\NoteInterface;
 use OCA\Social\Interfaces\Object\StoryInterface;
 use OCA\Social\Model\ActivityPub\Activity\Create;
 use OCA\Social\Model\ActivityPub\Actor\Person;
+use OCA\Social\Model\ActivityPub\Object\Document;
 use OCA\Social\Model\ActivityPub\Object\Follow;
 use OCA\Social\Model\ActivityPub\Object\Note;
+use OCA\Social\Model\ActivityPub\Stream;
 use OCA\Social\Service\ConfigService;
 use OCA\Social\Service\ImportService;
 use OCA\Social\Service\MiscService;
@@ -88,7 +90,7 @@ class ImportServiceTest extends TestCase {
 	}
 
 	/** A real AP dispatcher over mocked persistence interfaces, so JSON is parsed into the real models. */
-	private function useRealActivityPub(): AP {
+	private function useRealActivityPub(?DocumentInterface $documents = null): AP {
 		$configService = $this->createStub(ConfigService::class);
 		$configService->method('getCloudUrl')->willReturn(self::CLOUD_URL);
 		// Stream::import resolves the URL generator statically for attachment links
@@ -102,7 +104,7 @@ class ImportServiceTest extends TestCase {
 			$this->createStub(BlockInterface::class),
 			$this->createStub(CreateInterface::class),
 			$this->createStub(DeleteInterface::class),
-			$this->createStub(DocumentInterface::class),
+			$documents ?? $this->createStub(DocumentInterface::class),
 			$this->createStub(FlagInterface::class),
 			$this->createStub(FollowInterface::class),
 			$this->createStub(ImageInterface::class),
@@ -202,6 +204,57 @@ class ImportServiceTest extends TestCase {
 		$this->assertSame('nested', $item->getObject()->getContent());
 		$this->assertSame($item, $item->getObject()->getParent());
 		$this->assertSame('https://remote.example/notes/1', $item->getObjectId());
+	}
+
+	/**
+	 * A delivered post is stored with the files of its attachments, so a
+	 * client never reads it with a picture that has no `url`; the downloads
+	 * share one budget, so the sender does not choose how long the request
+	 * holds a PHP worker.
+	 */
+	public function testADeliveredPictureArrivesWithAUrlWithinTheBudget(): void {
+		$deadlines = [];
+		$documents = $this->createMock(DocumentInterface::class);
+		$documents->method('save')
+			->willReturnCallback(static function (Document $document, bool $defer = false, int $deadline = 0) use (&$deadlines): void {
+				$deadlines[] = $deadline;
+				if (!$defer) {
+					$document->setLocalCopy('a0a962e5-7e98-433b-80e2-09106a0b074' . count($deadlines));
+				}
+			});
+		$this->useRealActivityPub($documents);
+		$urlGenerator = $this->createStub(IURLGenerator::class);
+		$urlGenerator->method('linkToRouteAbsolute')->willReturnCallback(
+			static fn (string $route, array $parameters): string => self::CLOUD_URL . '/apps/social/media/' . $parameters['uuid']
+		);
+		\OC::$server->register(IURLGenerator::class, $urlGenerator);
+
+		$before = time();
+		$item = $this->service->importFromJson((string)json_encode([
+			'id' => 'https://remote.example/activities/1',
+			'type' => 'Create',
+			'actor' => 'https://remote.example/users/bob',
+			'object' => [
+				'id' => 'https://remote.example/notes/1',
+				'type' => 'Note',
+				'attributedTo' => 'https://remote.example/users/bob',
+				'content' => 'two pictures',
+				'attachment' => [
+					['type' => 'Document', 'mediaType' => 'image/jpeg', 'url' => 'https://remote.example/media/1.jpg'],
+					['type' => 'Document', 'mediaType' => 'image/png', 'url' => 'https://remote.example/media/2.png'],
+				],
+			],
+		]));
+		Stream::releaseAttachments($item);
+		$attachments = $item->getObject()->getAttachments();
+
+		$this->assertCount(2, $attachments);
+		foreach ($attachments as $attachment) {
+			$this->assertNotSame('', $attachment->getUrl(), 'the picture has nothing to show');
+		}
+		$this->assertCount(1, array_unique($deadlines), 'the attachments of one post share one budget');
+		$this->assertGreaterThanOrEqual($before + Stream::INLINE_DOWNLOAD_SECONDS, $deadlines[0]);
+		$this->assertLessThanOrEqual(time() + Stream::INLINE_DOWNLOAD_SECONDS, $deadlines[0]);
 	}
 
 	public function testImportFromJsonKeepsAnObjectReferenceAsId(): void {

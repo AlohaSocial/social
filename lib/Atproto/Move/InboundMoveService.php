@@ -549,8 +549,9 @@ class InboundMoveService {
 
 	/**
 	 * `com.atproto.identity.getRecommendedDidCredentials`: the rotation keys
-	 * (the person's recovery key, the DID's current keys except the old
-	 * server's, then this server's), the handle, the key made here and this PDS.
+	 * (the person's recovery key, this server's, then the DID's current keys,
+	 * which may be the old server's, except Bridgy Fed's), the handle, the key
+	 * made here and this PDS.
 	 *
 	 * @throws XrpcException
 	 */
@@ -577,13 +578,13 @@ class InboundMoveService {
 
 	/**
 	 * The old server's own rotation keys, as far as they can be told: only
-	 * Bridgy Fed's are known, so for any other server every key the DID lists
-	 * is kept.
+	 * Bridgy Fed's are known, so for any other server null, and every key
+	 * the DID lists ranks below this server's.
 	 *
-	 * @return list<string>
+	 * @return list<string>|null
 	 */
-	private function oldServerKeys(Move $move, array $state): array {
-		return BridgyTwin::hosts($move->pds) ? RotationKeys::didKeys($state['rotationKeys'] ?? null) : [];
+	private function oldServerKeys(Move $move, array $state): ?array {
+		return BridgyTwin::hosts($move->pds) ? RotationKeys::didKeys($state['rotationKeys'] ?? null) : null;
 	}
 
 	/**

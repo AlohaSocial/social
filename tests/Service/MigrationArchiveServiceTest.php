@@ -138,6 +138,54 @@ class MigrationArchiveServiceTest extends TestCase {
 		$this->service->export('nobody');
 	}
 
+	/**
+	 * One cron run writes the backups of many accounts, and the temp manager
+	 * removes its files only when the process ends.
+	 */
+	public function testTheTemporaryCopiesOfStreamedFilesAreRemovedOnceTheArchiveIsClosed(): void {
+		$this->alice();
+		$this->migrator->method('export')->willReturnCallback(
+			static function (IUser $user, IExportDestination $destination): void {
+				$stream = fopen('php://temp', 'r+');
+				fwrite($stream, 'video bytes');
+				rewind($stream);
+				$destination->addFileAsStream('social/media_attachments/files/1/original.mp4', $stream);
+				fclose($stream);
+			}
+		);
+
+		$path = $this->service->export('alice');
+
+		$zip = new ZipArchive();
+		$zip->open($path);
+		$this->assertSame('video bytes', $zip->getFromName('social/media_attachments/files/1/original.mp4'));
+		$zip->close();
+		$this->assertSame([$path], array_values(array_filter($this->temporary, 'is_file')));
+	}
+
+	public function testAFailedExportLeavesNoTemporaryFileBehind(): void {
+		$this->alice();
+		$this->migrator->method('export')->willReturnCallback(
+			static function (IUser $user, IExportDestination $destination): void {
+				$stream = fopen('php://temp', 'r+');
+				fwrite($stream, 'video bytes');
+				rewind($stream);
+				$destination->addFileAsStream('social/media_attachments/files/1/original.mp4', $stream);
+				fclose($stream);
+
+				throw new \RuntimeException('the database went away');
+			}
+		);
+
+		try {
+			$this->service->export('alice');
+			$this->fail('the export went through');
+		} catch (UserMigrationException) {
+		}
+
+		$this->assertSame([], array_values(array_filter($this->temporary, 'is_file')));
+	}
+
 	public function testAFailingMigratorIsReportedRatherThanLeavingAHalfArchive(): void {
 		$this->alice();
 		$this->migrator->method('export')->willThrowException(new \RuntimeException('the database went away'));
@@ -210,6 +258,40 @@ class MigrationArchiveServiceTest extends TestCase {
 			$this->assertStringContainsString('not a readable archive', $e->getMessage());
 			$this->assertSame('archive-unreadable', $e->errorCode);
 		}
+	}
+
+	public function testAnUploadIsCheckedToBeAnArchiveBeforeItIsKept(): void {
+		$this->service->assertArchive($this->archiveWith(['social/actor.json' => '{}']));
+
+		try {
+			$this->service->assertArchive($this->archiveWith(['photos/holiday.jpg' => 'not really a photo']));
+			$this->fail('an archive without social/actor.json was taken');
+		} catch (MoveErrorException $e) {
+			$this->assertSame('archive-not-social', $e->errorCode);
+		}
+	}
+
+	/** The background import's row shows how far the follows got, and only that import's. */
+	public function testTheImportHandsTheMigratorItsProgressAndTakesItBackAfter(): void {
+		$this->alice();
+		$migrator = $this->createMock(SocialMigrator::class);
+		$progress = static function (int $done, int $total): void {
+		};
+		$handed = [];
+		$migrator->expects($this->exactly(2))->method('reportProgressTo')
+			->willReturnCallback(static function (?callable $callable) use (&$handed): void {
+				$handed[] = $callable;
+			});
+		$migrator->method('import')->willThrowException(new \RuntimeException('half of it was unreadable'));
+		$config = $this->createStub(ConfigService::class);
+		$service = new MigrationArchiveService($migrator, $this->userManager, $this->tempManager, $config, new NullLogger());
+
+		try {
+			$service->import('alice', $this->archiveWith(['social/actor.json' => '{}']), $progress);
+		} catch (UserMigrationException) {
+		}
+
+		$this->assertSame([$progress, null], $handed);
 	}
 
 	public function testAFailingImportIsReported(): void {

@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace OCA\Social\Command;
 
+use OCA\Social\Exceptions\SocialAppConfigException;
 use OCA\Social\Model\RequestQueue;
 use OCA\Social\Security\AsyncRequestSigner;
 use OCA\Social\Service\ActivityService;
@@ -28,16 +29,17 @@ use Throwable;
  * minutes.
  *
  * `Cron\Queue` reads 200 rows every 12 minutes with a 30-second timeout each
- * inside a 300-second budget, so ten unresponsive peers fill a whole pass, and
- * Nextcloud runs one `cron.php` at a time. This is the same delivery in a
- * loop. Claiming a row is atomic (`setAsRunning()` is an
- * `UPDATE … WHERE status = standby` that throws when it loses the race), so
- * several workers may run at once, e.g. under systemd.
+ * inside a 300-second budget, and Nextcloud runs one `cron.php` at a time.
+ * This is the same delivery in a loop: each batch goes out in waves through
+ * `ActivityService::manageRequests()`. Claiming a row is atomic
+ * (`setAsRunning()` is an `UPDATE … WHERE status = standby` that throws when
+ * it loses the race), so several workers may run at once, e.g. under systemd.
  *
  * A row whose attempt ends outside `ActivityService`'s own error handling is
- * put back on standby, and the loop reaps stale rows. An empty pass sleeps,
+ * put back on standby, and the loop reaps stale rows and forgets the breaker
+ * rows of recovered hosts. An empty pass sleeps,
  * growing up to `IDLE_MAX`. `--once` drains and returns, `--max-seconds` gives
- * systemd something to restart around, and SIGTERM finishes the row in hand
+ * systemd something to restart around, and SIGTERM finishes the wave in hand
  * first. The cron job is unchanged.
  */
 class Worker extends SocialCommand {
@@ -106,6 +108,7 @@ class Worker extends SocialCommand {
 				$this->requestQueueService->reapStaleRunning();
 				$this->streamQueueService->reapStaleRunning();
 				$this->requestQueueService->purgeFinished();
+				$this->activityService->forgetRecoveredHosts();
 				$reapedAt = time();
 			}
 
@@ -113,7 +116,7 @@ class Worker extends SocialCommand {
 			// per-request memo, so it is emptied between batches
 			$this->cacheActorService->forgetMemoised();
 
-			$did = $this->deliverBatch() + $this->cacheBatch();
+			$did = $this->deliverBatch($deadline) + $this->cacheBatch();
 			$delivered += $did;
 
 			if ($did > 0) {
@@ -140,44 +143,31 @@ class Worker extends SocialCommand {
 	}
 
 	/**
-	 * One batch of deliveries. A row whose host has an open circuit breaker is
-	 * not attempted and does not count, or a batch of only those would keep
-	 * the loop from ever sleeping.
+	 * One batch of deliveries, several servers at a time. A row whose host has
+	 * an open circuit breaker is not attempted and does not count, or a batch
+	 * of only those would keep the loop from ever sleeping.
 	 *
+	 * @param int $deadline when to start no more waves, or 0 for none
 	 * @return int how many rows were attempted
 	 */
-	private function deliverBatch(): int {
+	private function deliverBatch(int $deadline): int {
 		$requests = $this->requestQueueService->getRequestStandby();
 		if ($requests === []) {
 			return 0;
 		}
 
-		$this->activityService->manageInit();
-		$done = 0;
-
 		foreach ($requests as $request) {
-			if ($this->stopping) {
-				break;
-			}
-
 			$request->setTimeout(ActivityService::TIMEOUT_SERVICE);
-			try {
-				if ($this->activityService->manageRequest($request)) {
-					$done++;
-				}
-			} catch (Throwable $e) {
-				// one row costs that row and no more; without this the rest of
-				// the batch went with it and the row stayed `running`
-				$token = AsyncRequestSigner::fingerprint($request->getToken());
-				$this->logger->warning('[social:worker] delivery of ' . $token . ' failed', [
-					'exception' => $e, 'token' => $token,
-				]);
-				$this->release($request);
-				$done++;
-			}
 		}
 
-		return $done;
+		$this->activityService->manageInit();
+
+		return $this->activityService->manageRequests(
+			$requests,
+			$deadline,
+			fn (RequestQueue $request, Throwable $e) => $this->failed($request, $e),
+			fn (): bool => $this->stopping,
+		);
 	}
 
 	/**
@@ -209,6 +199,19 @@ class Worker extends SocialCommand {
 		return $done;
 	}
 
+	/**
+	 * A row whose delivery ended in a way `ActivityService` does not handle
+	 * itself: logged, and handed back to standby.
+	 */
+	private function failed(RequestQueue $request, Throwable $e): void {
+		$token = AsyncRequestSigner::fingerprint($request->getToken());
+		$reason = ($e instanceof SocialAppConfigException) ? ': the Social app is not configured' : ' failed';
+		$this->logger->warning('[social:worker] delivery of ' . $token . $reason, [
+			'exception' => $e, 'token' => $token,
+		]);
+		$this->release($request);
+	}
+
 	private function release(RequestQueue $request): void {
 		try {
 			$this->requestQueueService->endRequest($request, false);
@@ -221,7 +224,7 @@ class Worker extends SocialCommand {
 	}
 
 	/**
-	 * Finish the row in hand, then stop: a delivery abandoned halfway may
+	 * Finish the wave in hand, then stop: a delivery abandoned halfway may
 	 * already have been taken by the peer. Without `pcntl` a worker runs
 	 * until it is killed.
 	 */
