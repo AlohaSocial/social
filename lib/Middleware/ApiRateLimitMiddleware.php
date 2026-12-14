@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace OCA\Social\Middleware;
 
+use OCA\Social\Controller\AtprotoXrpcController;
 use OCA\Social\Service\RateLimitService;
 use OCP\AppFramework\Controller;
 use OCP\AppFramework\Http;
@@ -17,6 +18,7 @@ use OCP\AppFramework\Http\Response;
 use OCP\AppFramework\Middleware;
 use OCP\IRequest;
 use OCP\Security\RateLimiting\ILimiter;
+use OCP\Security\RateLimiting\IRateLimitExceededException;
 
 /**
  * The app's default rate limit for routes without a `UserRateLimit` of their
@@ -34,6 +36,9 @@ use OCP\Security\RateLimiting\ILimiter;
  * `UserRateLimit` for a token, and applies the routes' `AnonymousRateLimit`
  * (in place of Nextcloud's `AnonRateLimit`, which would apply to the token
  * as well) only to callers who are not an account.
+ *
+ * An XRPC call past its budget, this app's or Nextcloud's, is answered in
+ * the shape Bluesky apps read (`AtprotoXrpcController::rateLimited()`).
  */
 class ApiRateLimitMiddleware extends Middleware {
 	public function __construct(
@@ -87,6 +92,18 @@ class ApiRateLimitMiddleware extends Middleware {
 	public function afterException(
 		Controller $controller, string $methodName, \Exception $exception,
 	): Response {
+		if ($controller instanceof AtprotoXrpcController) {
+			if ($exception instanceof RateLimitedException) {
+				return AtprotoXrpcController::rateLimited($exception->getLimit(), $exception->getPeriod(), $exception->getResetAt(), time());
+			}
+			if ($exception instanceof IRateLimitExceededException) {
+				// Nextcloud's limiter keeps a sliding window and says nothing of
+				// when it frees up: a whole period from now it surely has
+				[$limit, $period] = $this->rateLimitService->anonRouteBudget($controller, $methodName) ?? [0, 60];
+
+				return AtprotoXrpcController::rateLimited($limit, $period, time() + $period, time());
+			}
+		}
 		if (!($exception instanceof RateLimitedException)) {
 			throw $exception;
 		}

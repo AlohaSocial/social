@@ -25,6 +25,7 @@ use OCP\AppFramework\Http;
 use OCP\AppFramework\Http\Attribute\FrontpageRoute;
 use OCP\AppFramework\Http\Attribute\NoCSRFRequired;
 use OCP\AppFramework\Http\Attribute\PublicPage;
+use OCP\AppFramework\Http\Attribute\UserRateLimit;
 use OCP\AppFramework\Http\DataDisplayResponse;
 use OCP\AppFramework\Http\DataResponse;
 use OCP\AppFramework\Http\Response;
@@ -39,6 +40,10 @@ use Throwable;
  * firehose (`subscribeRepos`) is served by the daemon behind a proxy. Answers
  * are JSON (`{error, message}` on failure), a CAR or a blob, always with
  * CORS headers.
+ *
+ * A Bluesky app's calls are limited per account, by the DID of its access
+ * token (`XrpcCaller`), everybody else's per address; a refusal is
+ * `rateLimited()`.
  */
 class AtprotoXrpcController extends Controller {
 	public function __construct(
@@ -57,6 +62,7 @@ class AtprotoXrpcController extends Controller {
 	#[PublicPage]
 	#[NoCSRFRequired]
 	#[AnonymousRateLimit(limit: 600, period: 60)]
+	#[UserRateLimit(limit: 600, period: 60)]
 	#[FrontpageRoute(verb: 'GET', url: '/xrpc/{method}', requirements: ['method' => '[a-zA-Z0-9._-]+'])]
 	public function query(string $method): Response {
 		try {
@@ -81,6 +87,7 @@ class AtprotoXrpcController extends Controller {
 	#[PublicPage]
 	#[NoCSRFRequired]
 	#[AnonymousRateLimit(limit: 300, period: 60)]
+	#[UserRateLimit(limit: 300, period: 60)]
 	#[FrontpageRoute(verb: 'POST', url: '/xrpc/{method}', requirements: ['method' => '[a-zA-Z0-9._-]+'], postfix: 'procedure')]
 	public function procedure(string $method): Response {
 		try {
@@ -258,6 +265,33 @@ class AtprotoXrpcController extends Controller {
 		return $this->cors(new DataResponse($result));
 	}
 
+	/**
+	 * A caller past its budget, answered as the reference PDS answers it:
+	 * an XRPC error with the `RateLimit-*` headers, readable by a browser app.
+	 *
+	 * @param int $resetAt when the next budget starts, in seconds since the epoch
+	 */
+	public static function rateLimited(int $limit, int $period, int $resetAt, int $now): Response {
+		$response = new DataResponse(['error' => 'RateLimitExceeded', 'message' => 'Rate Limit Exceeded'], Http::STATUS_TOO_MANY_REQUESTS);
+		foreach (self::rateLimitHeaders($limit, 0, $resetAt, $period) + ['Retry-After' => (string)max(1, $resetAt - $now)] as $name => $value) {
+			$response->addHeader($name, $value);
+		}
+
+		return self::corsHeaders($response);
+	}
+
+	/**
+	 * The `RateLimit-*` headers of the reference PDS (`@atproto/xrpc-server`):
+	 * the reset in seconds since the epoch, the policy as `limit;w=seconds`.
+	 *
+	 * @return array<string, string>
+	 */
+	public static function rateLimitHeaders(int $limit, ?int $remaining, int $resetAt, int $period): array {
+		return ['RateLimit-Limit' => (string)$limit]
+			+ ($remaining === null ? [] : ['RateLimit-Remaining' => (string)max(0, $remaining), 'RateLimit-Reset' => (string)$resetAt])
+			+ ['RateLimit-Policy' => $limit . ';w=' . $period];
+	}
+
 	private function refuse(XrpcException $e): Response {
 		$response = new DataResponse($e->toArray(), $e->status);
 		foreach ($e->headers as $name => $value) {
@@ -273,14 +307,20 @@ class AtprotoXrpcController extends Controller {
 	 * current one.
 	 */
 	private function cors(Response $response): Response {
-		$response->addHeader('Access-Control-Allow-Origin', '*');
-		$response->addHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-		$response->addHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type, DPoP, X-Atproto-Session-Id, X-Atproto-Device-Id, X-Atproto-Bsky-Topics, X-Bsky-Topics, atproto-accept-labelers, atproto-proxy');
-		$response->addHeader('Access-Control-Expose-Headers', 'DPoP-Nonce, WWW-Authenticate, atproto-content-labelers, atproto-repo-rev, Content-Language, Retry-After');
-		$response->addHeader('Access-Control-Max-Age', '600');
+		self::corsHeaders($response);
 		if ($this->request->getHeader('DPoP') !== '' && !isset($response->getHeaders()['DPoP-Nonce'])) {
 			$response->addHeader('DPoP-Nonce', $this->dpopNonce->current());
 		}
+
+		return $response;
+	}
+
+	private static function corsHeaders(Response $response): Response {
+		$response->addHeader('Access-Control-Allow-Origin', '*');
+		$response->addHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+		$response->addHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type, DPoP, X-Atproto-Session-Id, X-Atproto-Device-Id, X-Atproto-Bsky-Topics, X-Bsky-Topics, atproto-accept-labelers, atproto-proxy');
+		$response->addHeader('Access-Control-Expose-Headers', 'DPoP-Nonce, WWW-Authenticate, atproto-content-labelers, atproto-repo-rev, Content-Language, RateLimit-Limit, RateLimit-Remaining, RateLimit-Reset, RateLimit-Policy, Retry-After');
+		$response->addHeader('Access-Control-Max-Age', '600');
 
 		return $response;
 	}

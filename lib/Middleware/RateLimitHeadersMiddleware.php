@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace OCA\Social\Middleware;
 
+use OCA\Social\Controller\AtprotoXrpcController;
 use OCA\Social\Service\RateLimitService;
 use OCP\AppFramework\Controller;
 use OCP\AppFramework\Http\Attribute\UserRateLimit;
@@ -19,7 +20,8 @@ use Throwable;
 
 /**
  * Adds the `X-RateLimit-Limit`, `-Remaining` and `-Reset` headers Mastodon
- * clients expect, so they can pace themselves.
+ * clients expect, so they can pace themselves, and on XRPC answers the
+ * `RateLimit-*` headers of the reference PDS as well.
  *
  * The count is advisory: Nextcloud's limiter enforces the limits (through
  * `ApiRateLimitMiddleware` for `AnonymousRateLimit`, and that middleware
@@ -49,6 +51,7 @@ class RateLimitHeadersMiddleware extends Middleware {
 
 			[$bucket, $limit, $period] = $route;
 			$response->addHeader('X-RateLimit-Limit', (string)$limit);
+			$xrpc = $controller instanceof AtprotoXrpcController;
 
 			// A bucket the app enforces reads the enforcing middleware's own
 			// count, so the header never disagrees with it. One Nextcloud
@@ -58,6 +61,12 @@ class RateLimitHeadersMiddleware extends Middleware {
 				|| $this->rateLimitService->tokenRouteBudget($controller, $methodName) !== null)
 				? $this->rateLimitService->used($bucket, $period)
 				: $this->rateLimitService->countInMemory($bucket, $period);
+			$resetAt = $this->rateLimitService->windowEnd($period);
+			if ($xrpc) {
+				foreach (AtprotoXrpcController::rateLimitHeaders($limit, $used === null ? null : $limit - $used, $resetAt, $period) as $name => $value) {
+					$response->addHeader($name, $value);
+				}
+			}
 			if ($used === null) {
 				return $response;
 			}
@@ -65,7 +74,7 @@ class RateLimitHeadersMiddleware extends Middleware {
 			$response->addHeader('X-RateLimit-Remaining', (string)max(0, $limit - $used));
 			// seconds since the epoch, as Mastodon sends it: the moment the
 			// window this request fell in runs out
-			$response->addHeader('X-RateLimit-Reset', (string)$this->rateLimitService->windowEnd($period));
+			$response->addHeader('X-RateLimit-Reset', (string)$resetAt);
 		} catch (Throwable $e) {
 			// a header is not worth failing a response over
 		}

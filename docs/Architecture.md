@@ -120,7 +120,18 @@ token it counts the route's `UserRateLimit` for the token's account, and the
 app's default budget for routes without a limit of their own is the account's
 too (`RateLimitService` resolves the token once per request, through
 `ClientService::getFromTokenOfRequest()`, which the controller then reuses).
-A route without `#[PublicPage]` is refused
+A Bluesky app's access token on `/xrpc/` — an app-password session's or an
+OAuth one — is such a token too: `Atproto\Client\XrpcCaller` checks its
+signature, scope and expiry and counts the call against its DID (600
+queries and 300 procedures a minute), so people behind one address keep
+their own budgets; the session behind it is checked when the call is
+answered. An XRPC call past its budget, the app's or Nextcloud's, is
+answered as the reference PDS answers it, `429 {"error":
+"RateLimitExceeded", "message"}` with `RateLimit-Limit`, `-Remaining`,
+`-Reset` (seconds since the epoch) and `-Policy` (`limit;w=seconds`)
+and `Retry-After`, CORS-readable (`AtprotoXrpcController::rateLimited()`);
+every XRPC answer carries the `RateLimit-*` headers beside the
+`X-RateLimit-*` ones. A route without `#[PublicPage]` is refused
 to a caller who is not signed in before any limit is read, so `UserRateLimit`
 alone is enough there. `RateLimitAttributesTest` holds every controller to it.
 
