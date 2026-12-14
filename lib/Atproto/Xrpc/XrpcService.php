@@ -155,9 +155,8 @@ class XrpcService {
 		if (!Syntax::isHandle($handle)) {
 			throw XrpcException::invalidRequest('Not a handle');
 		}
-		try {
-			$identity = $this->identities->getByHandle($handle);
-		} catch (AtprotoIdentityNotFoundException) {
+		$identity = $this->localByHandle($handle);
+		if ($identity === null) {
 			$did = $this->lookup('handle', $handle, fn (): ?string => $this->handles->resolve($handle));
 			if ($did === null) {
 				throw new XrpcException(404, 'HandleNotFound', 'Unable to resolve handle');
@@ -172,6 +171,35 @@ class XrpcService {
 		return ['did' => $identity->did];
 	}
 
+	/**
+	 * The identity here a handle names; null when the handle is resolved
+	 * like any other: it is nobody's here, or it is a custom handle that
+	 * failed its last checks, whose domain may name another DID now.
+	 */
+	private function localByHandle(string $handle): ?Identity {
+		try {
+			$identity = $this->identities->getByHandle($handle);
+		} catch (AtprotoIdentityNotFoundException) {
+			return null;
+		}
+
+		return $handle === $identity->customHandle && $identity->customHandleBroken() ? null : $identity;
+	}
+
+	/**
+	 * The identity here of a DID; null when it is not here or moved away,
+	 * so the directory's document is the one that counts.
+	 */
+	private function localByDid(string $did): ?Identity {
+		try {
+			$identity = $this->identities->getByDid($did);
+		} catch (AtprotoIdentityNotFoundException) {
+			return null;
+		}
+
+		return $identity->state === Identity::STATE_MOVED_AWAY ? null : $identity;
+	}
+
 	/** Resolve a managed identity or a PLC DID without trusting its handle claim. */
 	private function resolveDid(string $did): array {
 		if (!Syntax::isDid($did)) {
@@ -180,9 +208,8 @@ class XrpcService {
 		if ($did === $this->config->serviceDid()) {
 			return ['didDoc' => $this->identities->instanceDocument()];
 		}
-		try {
-			$identity = $this->identities->getByDid($did);
-		} catch (AtprotoIdentityNotFoundException) {
+		$identity = $this->localByDid($did);
+		if ($identity === null) {
 			try {
 				$document = $this->lookup('did', $did, fn (): ?array => match (true) {
 					Syntax::isDidPlc($did) => $this->plc->document($did),
@@ -213,24 +240,16 @@ class XrpcService {
 		$identity = null;
 		$handle = '';
 		if (Syntax::isDid($identifier)) {
-			try {
-				$identity = $this->identities->getByDid($identifier);
-			} catch (AtprotoIdentityNotFoundException) {
-			}
+			$identity = $this->localByDid($identifier);
 		} elseif (Syntax::isResolvableHandle($identifier)) {
 			$handle = Syntax::normalizeHandle($identifier);
-			try {
-				$identity = $this->identities->getByHandle($handle);
-			} catch (AtprotoIdentityNotFoundException) {
+			$identity = $this->localByHandle($handle);
+			if ($identity === null) {
 				$did = $this->lookup('handle', $handle, fn (): ?string => $this->handles->resolve($handle));
 				if ($did === null) {
 					throw new XrpcException(404, 'HandleNotFound', 'Could not resolve handle');
 				}
-				try {
-					$identity = $this->identities->getByDid($did);
-				} catch (AtprotoIdentityNotFoundException) {
-					$identity = null;
-				}
+				$identity = $this->localByDid($did);
 				$identifier = $did;
 			}
 		} else {
@@ -477,13 +496,15 @@ class XrpcService {
 			$collections[explode('/', $path, 2)[0]] = true;
 		}
 		ksort($collections);
+		$document = $this->identities->document($identity);
 
 		return [
 			'handle' => $identity->handle,
 			'did' => $identity->did,
-			'didDoc' => $this->identities->document($identity),
+			'didDoc' => $document,
 			'collections' => array_keys($collections),
-			'handleIsCorrect' => true,
+			// the DID document names the handle, and a custom one passed its last checks
+			'handleIsCorrect' => !$identity->customHandleBroken() && in_array('at://' . $identity->handle, $document['alsoKnownAs'] ?? [], true),
 		];
 	}
 

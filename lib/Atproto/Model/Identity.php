@@ -22,6 +22,11 @@ final class Identity {
 	public const STATE_DEACTIVATED = 'deactivated';
 	public const STATE_MOVED_AWAY = 'moved_away';
 	public const STATE_TOMBSTONED = 'tombstoned';
+	/**
+	 * The states in which a custom handle is no longer the account's here:
+	 * the domain resolves like any other and may become another account's.
+	 */
+	public const HANDLE_RELEASED = [self::STATE_MOVED_AWAY, self::STATE_TOMBSTONED];
 
 	public function __construct(
 		public readonly int $id,

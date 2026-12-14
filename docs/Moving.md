@@ -129,6 +129,10 @@ follow you there without doing anything.
   call the move off. The account made at the new server stays there,
   switched off; delete it there. Once the switch happened, the move can only
   be finished: *Try again* goes on from where it stopped.
+- **A handle on your own domain** is released here once the account moved:
+  this server no longer answers for that domain, so it resolves through its
+  DNS record or web address like anyone else's, and you can set it as your
+  handle on the new server.
 - **Telling your other followers.** You can ask for one public post, or a
   profile field *Also at*, saying where your Bluesky account went. Both are
   ordinary posts and fields, yours to edit or delete.

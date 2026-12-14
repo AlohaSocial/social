@@ -261,7 +261,7 @@ The tables are created by `lib/Migration/Version1000Date20221118000002.php` — 
 | `social_place` | Places: one row per distinct place this instance has seen, deduplicated on (name, country). No geocoder — see the migration |
 | `social_import_post` | What an account has brought over from another server: one row per (account, original id), unique on the pair, naming the local post it became |
 | `social_import` | The imports an account asked for — a kept upload or a server to pull from — with where the run got to and what it came to; `Cron\RunImport` works a row off and the Migration page polls it |
-| `social_atproto_identity` | One row per local account that is also a Bluesky account: its `did:plc`, its handle (`alice.<host>`, stored, never recomputed), a custom handle on the person's own domain when they set one (`custom_handle`, with when it was last checked and how many checks in a row failed), its signing key sealed with the instance secret, the public halves, and its state (`active`, `deactivated` — switched off by its owner, `moved_away`, `tombstoned`) |
+| `social_atproto_identity` | One row per local account that is also a Bluesky account: its `did:plc`, its handle (`alice.<host>`, stored, never recomputed), a custom handle on the person's own domain when they set one (`custom_handle`, with when it was last checked and how many checks in a row failed; the account's only while it is here: in `moved_away` and `tombstoned`, `Identity::HANDLE_RELEASED`, handle lookups and the uniqueness check pass it over, while the assigned handle stays the row's for good), its signing key sealed with the instance secret, the public halves, and its state (`active`, `deactivated` — switched off by its owner, `moved_away`, `tombstoned`) |
 | `social_atproto_instance_key` | The instance's own keys: the rotation key listed first on every account's DID and the service key its `did:web` names, sealed; a rotated rotation key stays, retired, for the PLC's 72-hour window |
 | `social_atproto_repo` | Each repository's signed head: the commit CID and revision, the record count and the blob bytes — written last in a commit, so a failure half-way leaves the previous commit as the repository |
 | `social_atproto_record` | The live records of every repository with their DAG-CBOR bytes, the collection and rkey (unique by the hash of the path), and the Social object each came from (`local_id`), so a post maps to its record and back in one lookup |
@@ -644,6 +644,17 @@ handle suffix the instance issues (`.<handleHost>`) and the upload ceiling
 enforced by `ClientXrpc` (100,000,000 bytes, the video ceiling). Open registration stays disabled because local
 Bluesky identities are Nextcloud accounts; the app page is not advertised as
 a privacy policy.
+
+`com.atproto.identity.resolveHandle` and `resolveIdentity` answer a handle
+from `social_atproto_identity` when it is an account's here, and otherwise
+resolve it through DNS and `/.well-known/atproto-did` like any other
+handle; so is a custom handle that failed its last two daily checks
+(`Identity::customHandleBroken()`), whose domain may name another DID now.
+`resolveDid` and `resolveIdentity` take the document of an account that
+moved away from the directory, as for any DID that is not here.
+`com.atproto.repo.describeRepo` reports `handleIsCorrect` when the account's
+DID document names its handle and a custom handle has not failed its last
+checks.
 
 App passwords are made and revoked in the account's Bluesky settings
 (`AtprotoAccountController`), never by an app: `ClientXrpc` refuses
