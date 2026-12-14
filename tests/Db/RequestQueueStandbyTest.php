@@ -33,8 +33,13 @@ use Psr\Log\NullLogger;
  */
 #[AllowMockObjectsWithoutExpectations]
 class RequestQueueStandbyTest extends TestCase {
-	/** @var list<array{string, string}> one entry per orderBy()/addOrderBy() */
+	/** @var list<array{string, string}> one entry per orderBy()/addOrderBy() of the statement being built */
 	private array $order = [];
+	/** @var list<array{where: list<string>, order: list<array{string, string}>, limit: ?int}> every SELECT, in the order they ran */
+	private array $selects = [];
+	private ?int $limit = null;
+	/** @var list<int> how many rows each SELECT answers, in turn; none once empty */
+	private array $answers = [];
 	/** @var list<list<string>> the predicates of each statement, in the order they ran */
 	private array $statements = [];
 	/** @var list<string> the predicates of the statement being built */
@@ -56,6 +61,8 @@ class RequestQueueStandbyTest extends TestCase {
 
 	private function builder(): IQueryBuilder {
 		$this->where = [];
+		$this->order = [];
+		$this->limit = null;
 		$qb = $this->createMock(IQueryBuilder::class);
 		$qb->method('expr')->willReturn(new FakeExpressions());
 		$qb->method('createNamedParameter')->willReturnCallback(
@@ -91,15 +98,25 @@ class RequestQueueStandbyTest extends TestCase {
 
 			return 0;
 		});
+		$qb->method('setMaxResults')->willReturnCallback(function ($limit) use ($qb): IQueryBuilder {
+			$this->limit = $limit;
+
+			return $qb;
+		});
 		$qb->method('executeQuery')->willReturnCallback(function (): IResult {
 			$this->statements[] = $this->where;
+			$this->selects[] = ['where' => $this->where, 'order' => $this->order, 'limit' => $this->limit];
+			$count = (int)array_shift($this->answers);
+			$rows = ($count > 0) ? array_map(static fn (int $id): array => ['id' => $id], range(1, $count)) : [];
 			$result = $this->createStub(IResult::class);
-			$result->method('fetch')->willReturn(false);
+			$result->method('fetch')->willReturnCallback(static function () use (&$rows): array|false {
+				return array_shift($rows) ?? false;
+			});
 			$result->method('fetchOne')->willReturn(false);
 
 			return $result;
 		});
-		foreach (['select', 'from', 'update', 'set', 'setMaxResults', 'selectAlias', 'addSelect'] as $method) {
+		foreach (['select', 'from', 'update', 'set', 'selectAlias', 'addSelect'] as $method) {
 			$qb->method($method)->willReturn($qb);
 		}
 
@@ -108,18 +125,56 @@ class RequestQueueStandbyTest extends TestCase {
 
 	/**
 	 * Most urgent first, then never attempted, then whatever has waited
-	 * longest; the never-attempted rows are told apart explicitly because
-	 * NULL sorts first on MySQL and last on PostgreSQL.
+	 * longest. Each priority is read on its own and its rows without a `last`
+	 * apart from the others: one ORDER BY over everything mixes directions,
+	 * and NULL sorts first on MySQL and last on PostgreSQL, so no index could
+	 * give the order and every drain sorted all the due rows.
 	 */
 	public function testTheDrainTakesTheRowThatHasWaitedLongestNotTheOneTriedLeast(): void {
 		$this->request->getStandby();
 
-		$this->assertSame([
-			['rq.priority', 'desc'],
-			['CASE WHEN rq.last IS NULL THEN 0 ELSE 1 END', 'asc'],
-			['rq.last', 'asc'],
-			['rq.id', 'asc'],
-		], $this->order);
+		$this->assertCount(10, $this->selects, 'five priorities, two reads each');
+		$priorities = [4, 4, 3, 3, 2, 2, 1, 1, 0, 0];
+		foreach ($this->selects as $i => $select) {
+			$this->assertContains('rq.priority = ' . $priorities[$i], $select['where']);
+			if ($i % 2 === 0) {
+				$this->assertContains('rq.last IS NULL', $select['where']);
+				$this->assertSame([['rq.id', 'asc']], $select['order']);
+			} else {
+				$this->assertNotContains('rq.last IS NULL', $select['where']);
+				$this->assertSame([['rq.last', 'asc'], ['rq.id', 'asc']], $select['order']);
+			}
+			$this->assertSame(RequestQueueRequest::STANDBY_BATCH, $select['limit']);
+		}
+	}
+
+	/**
+	 * The rows that have a `last` are read up to now: a postponed row sorts
+	 * after them and is not due, so the index walk ends before it.
+	 */
+	public function testTheRowsWithALastAreReadUpToNow(): void {
+		$this->request->getStandby();
+
+		$bound = null;
+		foreach ($this->selects[1]['where'] as $predicate) {
+			if (preg_match('/^rq\.last <= @(\d+)$/', $predicate, $m) === 1) {
+				$bound = (int)$m[1];
+			}
+		}
+		$this->assertNotNull($bound);
+		$this->assertEqualsWithDelta(time(), $bound, 2);
+	}
+
+	/** Each read asks for what the batch still lacks, and the reads stop once it is full. */
+	public function testTheReadsStopOnceTheBatchIsFull(): void {
+		$this->answers = [150, 0, 30, RequestQueueRequest::STANDBY_BATCH - 180];
+
+		$this->assertCount(RequestQueueRequest::STANDBY_BATCH, $this->request->getStandby());
+
+		$this->assertSame(
+			[RequestQueueRequest::STANDBY_BATCH, 50, 50, 20],
+			array_column($this->selects, 'limit')
+		);
 	}
 
 	/**

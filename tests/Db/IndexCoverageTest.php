@@ -102,7 +102,7 @@ class IndexCoverageTest extends TestCase {
 			'social_follow', ['actor_id_prim', 'accepted', 'type', 'follow_id_prim'],
 		];
 		yield 'the deliveries that are due, most urgent first' => [
-			'social_req_queue', ['status', 'priority', 'tries', 'last'],
+			'social_req_queue', ['status', 'priority', 'last', 'id'],
 		];
 	}
 

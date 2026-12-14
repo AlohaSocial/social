@@ -11,6 +11,7 @@ namespace OCA\Social\Db;
 
 use DateTime;
 use OCA\Social\Exceptions\QueueStatusException;
+use OCA\Social\Model\InstancePath;
 use OCA\Social\Model\RequestQueue;
 use OCA\Social\Service\RequestQueueService;
 use OCA\Social\Tools\DbTime;
@@ -25,6 +26,15 @@ use OCP\DB\QueryBuilder\IQueryBuilder;
 class RequestQueueRequest extends RequestQueueRequestBuilder {
 	/** How many standby requests a single cron pass hydrates. */
 	public const STANDBY_BATCH = 200;
+
+	/** The priorities a row can have, the order the drain takes them in. */
+	private const PRIORITIES = [
+		InstancePath::PRIORITY_TOP,
+		InstancePath::PRIORITY_HIGH,
+		InstancePath::PRIORITY_MEDIUM,
+		InstancePath::PRIORITY_LOW,
+		InstancePath::PRIORITY_NONE,
+	];
 
 	/** How many rows one fan-out transaction writes before committing. */
 	public const INSERT_CHUNK = 500;
@@ -112,32 +122,71 @@ class RequestQueueRequest extends RequestQueueRequestBuilder {
 	}
 
 	/**
-	 * Return Queue from database based on the status=0
+	 * Up to `STANDBY_BATCH` due standby rows: most urgent first, then never
+	 * attempted, then longest waiting since the last attempt or hold (a held
+	 * row keeps `tries = 0`, so tries do not measure waiting).
+	 *
+	 * Read one priority at a time, and within it the rows without a `last`
+	 * apart from the others, so each read is a walk of `social_rq_spli`
+	 * (`status, priority, last, id`) that stops at the batch. One ORDER BY
+	 * over all of it mixes directions (priority descending, `last`
+	 * ascending) and NULL sorts first on MySQL and SQLite but last on
+	 * PostgreSQL, so no index gives that order and the database would sort
+	 * every due row.
 	 *
 	 * @return list<RequestQueue>
 	 * @throws Exception
 	 */
 	public function getStandby(): array {
 		$backoff = Backoff::outbound();
+		$now = time();
 		// Mark what the drain gave up on first, so the author sees that a server
 		// never got their post rather than the row vanishing.
-		$this->abandonExhausted($backoff->maxTries(), time() - RequestQueueService::MAX_AGE);
+		$this->abandonExhausted($backoff->maxTries(), $now - RequestQueueService::MAX_AGE);
 
+		$requests = [];
+		foreach (self::PRIORITIES as $priority) {
+			foreach ([true, false] as $withoutLast) {
+				$left = self::STANDBY_BATCH - count($requests);
+				if ($left <= 0) {
+					return $requests;
+				}
+				array_push($requests, ...$this->getStandbyOf($backoff, $priority, $withoutLast, $now, $left));
+			}
+		}
+
+		return $requests;
+	}
+
+	/**
+	 * The due standby rows of one priority: those without a `last` by id, or
+	 * the others by `last` and id.
+	 *
+	 * @return list<RequestQueue>
+	 * @throws Exception
+	 */
+	private function getStandbyOf(Backoff $backoff, int $priority, bool $withoutLast, int $now, int $limit): array {
 		$qb = $this->getRequestQueueSelectSql();
+		$expr = $qb->expr();
 		$qb->limitToStatus(RequestQueue::STATUS_STANDBY);
+		$qb->andWhere($expr->eq('rq.priority', $qb->createNamedParameter($priority, IQueryBuilder::PARAM_INT)));
+		if ($withoutLast) {
+			$qb->andWhere($expr->isNull('rq.last'));
+		} else {
+			// implied by the schedule below; stated so the index range ends at
+			// now and the postponed rows are not walked
+			$qb->andWhere($expr->lte('rq.last', $qb->createNamedParameter(
+				new DateTime('@' . $now), IQueryBuilder::PARAM_DATE
+			)));
+		}
 		// Backoff and give-up threshold in the query, so one dead instance cannot
 		// fill the window with rows that are not due.
 		$this->limitToQueueDue($qb, $backoff);
-		// Most urgent first, then never attempted, then longest waiting since the
-		// last attempt or hold (a held row keeps `tries = 0`, so tries do not
-		// measure waiting). NULL sorts first on MySQL and SQLite and last on
-		// PostgreSQL, so never-attempted rows are told apart explicitly.
-		$last = $qb->getColumnName('last', 'rq');
-		$qb->orderBy('rq.priority', 'desc');
-		$qb->addOrderBy($qb->createFunction('CASE WHEN ' . $last . ' IS NULL THEN 0 ELSE 1 END'), 'asc');
-		$qb->addOrderBy('rq.last', 'asc');
+		if (!$withoutLast) {
+			$qb->orderBy('rq.last', 'asc');
+		}
 		$qb->addOrderBy('rq.id', 'asc');
-		$qb->setMaxResults(self::STANDBY_BATCH);
+		$qb->setMaxResults($limit);
 
 		$requests = [];
 		$cursor = $qb->executeQuery();
