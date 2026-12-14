@@ -354,6 +354,13 @@ class ConfigService {
 	public const SOCIAL_MEDIA_USAGE = 'media_usage';
 
 	/**
+	 * When the streaming daemon last said it was serving, as a timestamp, `0`
+	 * once it stopped (bookkeeping, written by the daemon). See
+	 * `MastodonStreamingStatus`.
+	 */
+	public const SOCIAL_MASTODON_STREAM_HEARTBEAT = 'mastodon_stream_heartbeat';
+
+	/**
 	 * Days a cached copy of another server's media is kept before the daily
 	 * purge removes it; it is fetched again when somebody next looks at it.
 	 * 0 disables the age limit. See `MediaPurgeService::purgeCache()`.

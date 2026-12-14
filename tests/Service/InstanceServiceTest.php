@@ -22,6 +22,7 @@ use OCA\Social\Service\CacheDocumentService;
 use OCA\Social\Service\ConfigService;
 use OCA\Social\Service\ExternalUserService;
 use OCA\Social\Service\InstanceService;
+use OCA\Social\Service\MastodonStreamingStatus;
 use OCA\Social\Service\PostService;
 use OCA\Social\Service\TranslationService;
 use OCA\Social\Service\VapidService;
@@ -51,6 +52,8 @@ class InstanceServiceTest extends TestCase {
 	private string $signupMode = ExternalUserService::MODE_APPROVAL;
 	private bool $usersMayInvite = false;
 	private bool $signupHasRoom = false;
+	/** whether the streaming daemon's heartbeat is fresh */
+	private bool $streaming = true;
 
 	protected function setUp(): void {
 		$this->instancesRequest = $this->createMock(InstancesRequest::class);
@@ -77,6 +80,9 @@ class InstanceServiceTest extends TestCase {
 		$urlGenerator->method('linkToRouteAbsolute')
 			->willReturnCallback(static fn (string $route): string => $route === 'social.Signup.page' ? 'https://cloud.example.org/apps/social/signup' : 'https://cloud.example.org/apps/social/');
 
+		$streamingStatus = $this->createStub(MastodonStreamingStatus::class);
+		$streamingStatus->method('isAlive')->willReturnCallback(fn (): bool => $this->streaming);
+
 		$this->service = new InstanceService(
 			$this->instancesRequest,
 			$this->configService,
@@ -89,6 +95,7 @@ class InstanceServiceTest extends TestCase {
 			$this->accountService,
 			$this->vapidService,
 			$this->externalUserService,
+			$streamingStatus,
 		);
 	}
 
@@ -225,6 +232,24 @@ class InstanceServiceTest extends TestCase {
 		$this->assertSame(0, $json->stats->domain_count);
 		$this->assertSame('instance-vapid-key', $json->vapid_key);
 		$this->assertSame('instance-vapid-key', $json->configuration->vapid->public_key);
+	}
+
+	/**
+	 * Without the daemon there is no streaming address to give: apps that
+	 * find none poll, where a `wss://`
+	 * address sent them to a WebSocket that answered 404. Still a string, for
+	 * apps that decode it as one.
+	 */
+	public function testNoStreamingUrlIsAdvertisedWhileTheDaemonIsNotRunning(): void {
+		$this->theming([]);
+		$this->configService->method('getSocialAddress')->willReturn('social.example.org');
+		$this->streaming = false;
+
+		$instance = $this->service->createLocal();
+
+		$this->assertSame(['streaming_api' => ''], $instance->getUrls());
+		$v2 = json_decode((string)json_encode($instance->asV2()), false);
+		$this->assertSame('', $v2->configuration->urls->streaming);
 	}
 
 	/** The optional streaming daemon uses the public host advertised to clients. */

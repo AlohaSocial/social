@@ -34,6 +34,7 @@ use OCA\Social\Service\ConversationService;
 use OCA\Social\Service\FeedDisplayService;
 use OCA\Social\Service\FilterService;
 use OCA\Social\Service\MastodonStreamingDaemon;
+use OCA\Social\Service\MastodonStreamingStatus;
 use OCA\Social\Service\ModerationService;
 use OCA\Social\Service\NotificationPolicyService;
 use OCA\Social\Service\PostDecorationService;
@@ -66,6 +67,7 @@ class MastodonStreamingDaemonTest extends TestCase {
 	private FeedDisplayService&MockObject $feedDisplay;
 	private MastodonStreamingDaemon $daemon;
 	private int $now = 1_800_000_000;
+	private MastodonStreamingStatus&MockObject $status;
 
 	#[\Override]
 	protected function setUp(): void {
@@ -89,6 +91,7 @@ class MastodonStreamingDaemonTest extends TestCase {
 		$this->timelineRevisions = $this->createMock(TimelineRevisionService::class);
 		$this->moderation = $this->createMock(ModerationService::class);
 		$this->feedDisplay = $this->createMock(FeedDisplayService::class);
+		$this->status = $this->createMock(MastodonStreamingStatus::class);
 		$notificationPolicy = $this->createMock(NotificationPolicyService::class);
 		$notificationPolicy->method('partition')->willReturnCallback(
 			static fn (Person $viewer, array $page): array => ['shown' => $page, 'held' => []]
@@ -118,7 +121,39 @@ class MastodonStreamingDaemonTest extends TestCase {
 			$this->moderation,
 			$this->time,
 			new NullLogger(),
+			$this->status,
 		);
+	}
+
+	/**
+	 * The heartbeat the instance entity reads before it advertises a
+	 * streaming address: renewed while the daemon serves, and cleared when it
+	 * stops, so apps are not sent to a WebSocket nothing answers.
+	 */
+	public function testTheDaemonKeepsAHeartbeatWhileItServesAndClearsItWhenItStops(): void {
+		$started = $this->now;
+		$clock = $this->createMock(ITimeFactory::class);
+		$clock->method('getTime')->willReturnCallback(fn (): int => $this->now += 10);
+		$daemon = new MastodonStreamingDaemon(
+			$this->clients, $this->accounts, $this->requests, $this->statusRevisions,
+			$this->statusDeletionEvents, $this->follows, $this->filterRows, $this->announcements,
+			$this->streams, $this->conversations, $this->lists, $this->postDecoration,
+			$this->filters, $this->feedDisplay, $this->createMock(NotificationPolicyService::class),
+			$this->timelineRevisions, $this->moderation, $clock, new NullLogger(), $this->status,
+		);
+		$beats = [];
+		$this->status->method('beat')->willReturnCallback(function (int $now) use (&$beats): void {
+			$beats[] = $now;
+		});
+		$this->status->expects(self::once())->method('stopped');
+
+		$daemon->run('127.0.0.1:0', 100, static function (string $line): void {
+		});
+
+		$this->assertNotEmpty($beats, 'the daemon never said it was serving');
+		$this->assertLessThan($started + MastodonStreamingStatus::BEAT_INTERVAL + 20, $beats[0], 'the first beat comes at once');
+		$this->assertGreaterThanOrEqual(2, count($beats), 'the heartbeat is renewed while the daemon runs');
+		$this->assertGreaterThanOrEqual(MastodonStreamingStatus::BEAT_INTERVAL, $beats[1] - $beats[0], 'but not on every pass');
 	}
 
 	public function testAuthorizationUsesBearerTokenAndInitializesUserStream(): void {

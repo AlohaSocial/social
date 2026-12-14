@@ -428,6 +428,11 @@ Once per second it asks whether anything new was stored and reads the same
 filtered timelines used by the REST API only when something was, and every 30
 seconds regardless. Run it under a process supervisor; the
 streaming health path returns `OK` while the process is accepting requests.
+Every 30 seconds it renews a heartbeat in the app config
+(`mastodon_stream_heartbeat`, cleared when it stops), and the instance entity
+advertises the streaming address (`urls.streaming_api`,
+`configuration.urls.streaming`) only while that heartbeat is less than 90
+seconds old; otherwise the address is empty and apps poll.
 
 ### `social:atproto:identities`
 

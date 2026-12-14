@@ -1587,6 +1587,24 @@ class ApiControllerTest extends TestCase {
 
 	// instance / emojis
 
+	/**
+	 * A streaming request that reaches PHP has no daemon behind it: the web
+	 * server's rules hand `/api/v1/streaming` to `social:mastodon:stream`.
+	 * Mastodon's health check answers `OK` (docs.joinmastodon.org/methods/streaming/#health);
+	 * anything else tells an app to poll, where the catch-all's 404 reads as
+	 * "stream from this host".
+	 */
+	public function testStreamingThatReachesPhpIsUnavailable(): void {
+		$this->userSession->method('getUser')->willReturn(null);
+
+		foreach (['health', 'user', ''] as $path) {
+			$response = $this->controller()->streamingUnavailable($path);
+
+			$this->assertSame(Http::STATUS_SERVICE_UNAVAILABLE, $response->getStatus());
+			$this->assertSame(['error' => \OCA\Social\Controller\InstanceApiController::STREAMING_UNAVAILABLE], $response->getData());
+		}
+	}
+
 	public function testInstanceReturnsTheLocalInstanceInLocalFormat(): void {
 		$instance = new Instance();
 		$this->instanceService->expects($this->once())->method('getLocal')->with(Stream::FORMAT_LOCAL)->willReturn($instance);

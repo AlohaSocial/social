@@ -49,6 +49,15 @@ Streaming](API.md). If the daemon or proxy is unavailable, clients
 should use REST polling; a successful REST request does not prove that the
 stream is connected.
 
+The instance entity advertises the streaming address (`urls.streaming_api`,
+`configuration.urls.streaming`) only while the daemon runs, judged by a
+heartbeat it renews every 30 seconds; otherwise the address is an empty string,
+which an app that checks for an address reads as "no streaming", so it polls. A streaming
+request that reaches PHP instead of the daemon, the health check included, is
+answered 503 rather than with the 404 Mastodon's documentation reads as
+"stream from this host". Mastodon always sends a `wss://` address here; an app
+that requires one may not cope with the empty string.
+
 The daemon checks each connection's access token again every minute and closes
 the connection when the token was revoked or has expired, or the account was
 suspended; it also closes every connection after 24 hours by default
