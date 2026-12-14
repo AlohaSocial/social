@@ -215,6 +215,26 @@ class PeerTubeService {
 	}
 
 	/**
+	 * Whether the video takes no comments at all: PeerTube's `commentsPolicy`
+	 * `2` (disabled), plain or as `{id, label}`, or, from a PeerTube older than
+	 * 6.2 that sends no policy, `commentsEnabled: false`. PeerTube drops a
+	 * comment on such a video without answering.
+	 *
+	 * @param array $data the wire `Video`
+	 */
+	public function commentsClosed(array $data): bool {
+		$policy = $data['commentsPolicy'] ?? null;
+		if (is_array($policy)) {
+			$policy = $policy['id'] ?? null;
+		}
+		if (is_numeric($policy)) {
+			return (int)$policy === 2;
+		}
+
+		return ($data['commentsEnabled'] ?? null) === false;
+	}
+
+	/**
 	 * How long it runs, in whole seconds, from the `PT113S` xsd:duration form
 	 * PeerTube writes; only the time half is read.
 	 *

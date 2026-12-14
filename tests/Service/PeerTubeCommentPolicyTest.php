@@ -76,6 +76,24 @@ class PeerTubeCommentPolicyTest extends TestCase {
 		]));
 	}
 
+	/**
+	 * `commentsPolicy: 2` is "disabled": PeerTube drops a comment on such a
+	 * video without a word, so a reply written here was lost silently. A
+	 * PeerTube older than 6.2 says it only as `commentsEnabled: false`.
+	 */
+	public function testCommentsTurnedOffAreReadInEitherSpelling(): void {
+		$this->assertTrue($this->service->commentsClosed(['commentsPolicy' => 2]));
+		$this->assertTrue($this->service->commentsClosed(['commentsPolicy' => ['id' => 2, 'label' => 'Disabled']]));
+		$this->assertTrue($this->service->commentsClosed(['commentsEnabled' => false]));
+
+		$this->assertFalse($this->service->commentsClosed(['type' => 'Video']));
+		$this->assertFalse($this->service->commentsClosed(['commentsEnabled' => true]));
+		$this->assertFalse($this->service->commentsClosed(['commentsPolicy' => 1]));
+		$this->assertFalse($this->service->commentsClosed(['commentsPolicy' => 3]), 'approval is not closed');
+		// the policy is the newer field and wins where both are sent
+		$this->assertFalse($this->service->commentsClosed(['commentsPolicy' => 1, 'commentsEnabled' => false]));
+	}
+
 	/** The one PeerTube actually sends wins over the FEP's general field. */
 	public function testThePolicyIsReadBeforeCanReply(): void {
 		$this->assertFalse($this->service->repliesNeedApproval([

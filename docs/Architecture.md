@@ -1199,6 +1199,13 @@ whole point is a file to play. PeerTube writes four things where an ordinary
   channel). One from any other account is refused. Both are
   local, derived facts, which is what the details column is for: neither is a
   property of the wire object, and the second is about somebody else's document.
+- **Whether replies are taken at all.** `commentsPolicy` 2 (disabled), or a
+  plain `commentsEnabled: false` from a PeerTube older than 6.2, means
+  PeerTube drops a comment without answering. `PeerTubeService::commentsClosed()`
+  reads it and `Stream::closeReplies()` stores it as the reply policy an
+  `interactionPolicy.canReply` naming nobody leaves, so the client gets
+  `interaction_policy.reply: false` and `StreamService` refuses a reply when
+  it is written (422) instead of sending it to be lost.
 - **`Dislike`**, which Mastodon has never had and which therefore had no model
   here at all: every one that arrived was logged as an unknown type and
   dropped, so a video whose author cared about the number showed none of them.

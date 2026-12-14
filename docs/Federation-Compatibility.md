@@ -82,6 +82,15 @@ Commons short forms or the number. Text that matches none of them is left out
 of the `Video`, because PeerTube refuses a video with a malformed category or
 licence.
 
+### PeerTube comment policies
+
+A PeerTube video whose comments need approval (`commentsPolicy` 3) takes a
+reply that is marked pending until PeerTube's `ApproveReply` arrives. A video
+with comments turned off (`commentsPolicy` 2, or `commentsEnabled: false` from
+PeerTube before 6.2) takes no replies: the status carries
+`interaction_policy.reply: false`, and a reply written here is refused with a
+422 instead of being sent, since PeerTube drops it without answering.
+
 ## Emoji reactions
 
 Misskey's `Like` activities carrying `_misskey_reaction` are mapped to the

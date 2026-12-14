@@ -183,10 +183,11 @@ class PeerTube extends RestClient {
 	/**
 	 * Uploads a video to one of PeerTube's own channels, public at once.
 	 *
+	 * @param array<string, string> $fields more of PeerTube's upload fields
 	 * @return array{id: int, uuid: string, shortUUID: string}
 	 */
-	public function uploadVideo(int $channelId, string $file, string $name, string $description): array {
-		$answer = $this->upload('/api/v1/videos/upload', [
+	public function uploadVideo(int $channelId, string $file, string $name, string $description, array $fields = []): array {
+		$answer = $this->upload('/api/v1/videos/upload', $fields + [
 			'channelId' => (string)$channelId,
 			'name' => $name,
 			'description' => $description,

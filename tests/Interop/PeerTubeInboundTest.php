@@ -120,6 +120,25 @@ class PeerTubeInboundTest extends TestCase {
 		$this->assertNotNull($notification, 'the answer on PeerTube raised no notification here');
 	}
 
+	/**
+	 * A video with comments turned off (`commentsPolicy` 2): PeerTube drops
+	 * a comment on it without answering, so the client is told it takes no
+	 * replies and a reply written here is refused instead of being lost.
+	 */
+	public function testAVideoWithCommentsOffRefusesAReplyHere(): void {
+		$video = $this->upload($this->unique('video'), $this->unique(), ['commentsPolicy' => '2']);
+		$status = $this->awaitVideoHere($video['uuid']);
+		$this->assertNotNull($status, 'the video never reached this side');
+		$this->assertSame(['reply' => false], $status['interaction_policy'] ?? null, 'the client is not told that the video takes no replies');
+
+		try {
+			$this->here->publish($this->unique('comment'), ['visibility' => 'public', 'in_reply_to_id' => $status['id']]);
+			$this->fail('a reply to a video with comments off was accepted here');
+		} catch (\RuntimeException $e) {
+			$this->assertStringContainsString('422', $e->getMessage());
+		}
+	}
+
 	public function testOurLikeIsCountedThere(): void {
 		$video = $this->upload($this->unique('video'), $this->unique());
 		$status = $this->awaitVideoHere($video['uuid']);
@@ -223,11 +242,14 @@ class PeerTubeInboundTest extends TestCase {
 		return $this->channelName . '@' . $host;
 	}
 
-	/** @return array{id: int, uuid: string, shortUUID: string} */
-	private function upload(string $title, string $description): array {
+	/**
+	 * @param array<string, string> $fields more of PeerTube's upload fields
+	 * @return array{id: int, uuid: string, shortUUID: string}
+	 */
+	private function upload(string $title, string $description, array $fields = []): array {
 		$channel = $this->peertube->channel($this->channelName);
 
-		return $this->peertube->uploadVideo((int)$channel['id'], $this->sample, $title, $description);
+		return $this->peertube->uploadVideo((int)$channel['id'], $this->sample, $title, $description, $fields);
 	}
 
 	/**
