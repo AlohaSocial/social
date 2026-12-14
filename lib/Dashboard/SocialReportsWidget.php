@@ -134,7 +134,7 @@ class SocialReportsWidget implements IAPIWidgetV2, IIconWidget, IButtonWidget, I
 					$account,
 					$this->describe($report->getCategory(), $report->getComment()),
 					$link,
-					$target?->getAvatar() ?? '',
+					$target?->servedAvatar($this->urlGenerator) ?? '',
 					(string)$report->getId()
 				);
 			}

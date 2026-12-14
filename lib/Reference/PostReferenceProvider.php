@@ -200,7 +200,8 @@ class PostReferenceProvider implements IReferenceProvider, IPublicReferenceProvi
 		$reference->setAccessible(true);
 		$reference->setTitle($this->l10n->t('%1$s (@%2$s) on Aloha Social', [$person->getDisplayName(), $person->getAccount()]));
 		$reference->setDescription(self::excerpt($person->getDescription()));
-		$reference->setImageUrl($person->getAvatar() !== '' ? $person->getAvatar() : null);
+		$avatar = $person->servedAvatar($this->urlGenerator);
+		$reference->setImageUrl($avatar !== '' ? $avatar : null);
 		$reference->setUrl($this->urlGenerator->linkToRouteAbsolute(
 			'social.ActivityPub.actorAlias', ['username' => $person->getAccount()]
 		));
@@ -228,8 +229,9 @@ class PostReferenceProvider implements IReferenceProvider, IPublicReferenceProvi
 	}
 
 	/**
-	 * The first photo attached, else the author's portrait. Behind a content
-	 * warning it is the portrait: the attachment is what is warned about.
+	 * The first photo attached, else the author's portrait where this
+	 * instance serves it. Behind a content warning it is the portrait: the
+	 * attachment is what is warned about.
 	 */
 	private function pictureOf(Stream $post, Person $author): ?string {
 		if (!$post->isSensitive()) {
@@ -244,7 +246,9 @@ class PostReferenceProvider implements IReferenceProvider, IPublicReferenceProvi
 			}
 		}
 
-		return ($author->getAvatar() !== '') ? $author->getAvatar() : null;
+		$avatar = $author->servedAvatar($this->urlGenerator);
+
+		return ($avatar !== '') ? $avatar : null;
 	}
 
 	/**

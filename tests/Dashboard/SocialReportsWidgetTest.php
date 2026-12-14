@@ -111,6 +111,7 @@ class SocialReportsWidgetTest extends TestCase {
 		$target = $this->createStub(Person::class);
 		$target->method('getAccount')->willReturn('spammer@remote.example');
 		$target->method('getAvatar')->willReturn('https://remote.example/spammer.png');
+		$target->method('servedAvatar')->willReturn('https://cloud.example/apps/social/media/spammer-thumb');
 		$this->reportService->method('getReports')->willReturn([
 			$this->report(7, 'spam', 'posting casino links', $target),
 			$this->report(8, 'other', '', null),
@@ -125,7 +126,7 @@ class SocialReportsWidgetTest extends TestCase {
 		$this->assertCount(2, $list);
 		$this->assertSame('spammer@remote.example', $list[0]->getTitle());
 		$this->assertSame('spam – posting casino links', $list[0]->getSubtitle());
-		$this->assertSame('https://remote.example/spammer.png', $list[0]->getIconUrl());
+		$this->assertSame('https://cloud.example/apps/social/media/spammer-thumb', $list[0]->getIconUrl(), 'the copy served here, never the origin');
 		$this->assertSame('/settings/admin/social#reports', $list[0]->getLink());
 		$this->assertSame('7', $list[0]->getSinceId());
 		$this->assertSame(

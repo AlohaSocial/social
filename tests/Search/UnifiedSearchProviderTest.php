@@ -134,17 +134,22 @@ class UnifiedSearchProviderTest extends TestCase {
 		return $query;
 	}
 
-	/** @return Person&MockObject */
-	private function account(string $username, string $account, ?string $iconUrl = null): Person {
+	/**
+	 * @param ?string $servedUrl where this instance serves the icon; the
+	 *                           icon's own address is always the origin
+	 * @return Person&MockObject
+	 */
+	private function account(string $username, string $account, ?string $servedUrl = null): Person {
 		$person = $this->createMock(Person::class);
 		$person->method('getPreferredUsername')->willReturn($username);
 		$person->method('getAccount')->willReturn($account);
-		$person->method('hasIcon')->willReturn($iconUrl !== null);
-		if ($iconUrl !== null) {
+		$person->method('hasIcon')->willReturn($servedUrl !== null);
+		if ($servedUrl !== null) {
 			$icon = $this->createStub(Document::class);
-			$icon->method('getUrl')->willReturn($iconUrl);
+			$icon->method('getUrl')->willReturn('https://remote.example/' . $username . '.png');
 			$person->method('getIcon')->willReturn($icon);
 		}
+		$person->method('servedAvatar')->willReturn($servedUrl ?? '');
 
 		return $person;
 	}
@@ -169,7 +174,7 @@ class UnifiedSearchProviderTest extends TestCase {
 	}
 
 	public function testAccountsBecomeEntriesLinkingToTheActorPage(): void {
-		$this->searchService->method('searchUri')->willReturn([$this->account('bob', 'bob@remote.example', 'https://remote.example/bob.png')]);
+		$this->searchService->method('searchUri')->willReturn([$this->account('bob', 'bob@remote.example', 'https://cloud.example/apps/social/media/bob-thumb')]);
 		$this->searchService->method('searchAccounts')->willReturn([$this->account('alice', 'alice@cloud.example')]);
 		$this->searchService->method('searchHashtags')->willReturn([]);
 		$this->urlGenerator->method('linkToRoute')->willReturnCallback(
@@ -184,8 +189,8 @@ class UnifiedSearchProviderTest extends TestCase {
 		$this->assertSame('bob', $bob->getTitle());
 		$this->assertSame('@bob@remote.example', $bob->getSubline());
 		$this->assertSame('social.ActivityPub.actorAlias?username=bob@remote.example', $bob->getResourceUrl());
-		$this->assertSame('https://remote.example/bob.png', $bob->getThumbnailUrl());
-		$this->assertSame('https://remote.example/bob.png', $bob->getIcon());
+		$this->assertSame('https://cloud.example/apps/social/media/bob-thumb', $bob->getThumbnailUrl(), 'the copy served here, never the origin');
+		$this->assertSame('https://cloud.example/apps/social/media/bob-thumb', $bob->getIcon());
 		$this->assertSame('alice', $alice->getTitle());
 		$this->assertSame('', $alice->getThumbnailUrl(), 'accounts without icon have no thumbnail');
 	}

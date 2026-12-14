@@ -1710,6 +1710,22 @@ class Person extends ACore implements IQueryRow, JsonSerializable {
 	}
 
 	/**
+	 * Where this instance serves the account's picture, its thumbnail where
+	 * there is one, or `''` while it serves none: never the origin of a remote
+	 * icon, which the content policy blocks and which would tell the origin
+	 * who is looking.
+	 */
+	public function servedAvatar(IURLGenerator $urlGenerator): string {
+		if (!$this->hasIcon()) {
+			return '';
+		}
+
+		$avatar = $this->iconUrl($this->getIcon(), $urlGenerator);
+
+		return ($avatar === '') ? '' : $this->smallIconUrl($urlGenerator, $avatar);
+	}
+
+	/**
 	 * @return array
 	 */
 	#[\Override]

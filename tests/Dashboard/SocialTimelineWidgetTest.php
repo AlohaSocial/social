@@ -89,12 +89,17 @@ class SocialTimelineWidgetTest extends TestCase {
 		return $note;
 	}
 
-	/** @return Person&MockObject */
+	/**
+	 * @param string $avatar where this instance serves the picture; the
+	 *                       origin is always somewhere else
+	 * @return Person&MockObject
+	 */
 	private function author(string $name, string $username, string $avatar): Person {
 		$author = $this->createMock(Person::class);
 		$author->method('getName')->willReturn($name);
 		$author->method('getPreferredUsername')->willReturn($username);
-		$author->method('getAvatar')->willReturn($avatar);
+		$author->method('getAvatar')->willReturn('https://remote.example/' . $username . '.png');
+		$author->method('servedAvatar')->willReturn($avatar);
 
 		return $author;
 	}
@@ -158,7 +163,7 @@ class SocialTimelineWidgetTest extends TestCase {
 			];
 		});
 		$this->cacheActorService->method('getFromId')->willReturnMap([
-			['https://remote.example/users/bob', false, $this->author('Bob B.', 'bob', 'https://remote.example/bob.png')],
+			['https://remote.example/users/bob', false, $this->author('Bob B.', 'bob', 'https://cloud.example/apps/social/media/bob-thumb')],
 			['https://remote.example/users/carol', false, $this->author('', 'carol', '')],
 		]);
 		$this->urlGenerator->method('linkToRoute')->with('social.Navigation.timeline', ['path' => 'home'])->willReturn('/apps/social/timeline/home');
@@ -181,7 +186,7 @@ class SocialTimelineWidgetTest extends TestCase {
 		);
 		$this->assertSame(120, mb_strlen($list[0]->getTitle()));
 		$this->assertSame('Bob B.', $list[0]->getSubtitle());
-		$this->assertSame('https://remote.example/bob.png', $list[0]->getIconUrl());
+		$this->assertSame('https://cloud.example/apps/social/media/bob-thumb', $list[0]->getIconUrl());
 		$this->assertSame('/apps/social/timeline/home', $list[0]->getLink());
 		$this->assertSame(
 			'4001',
@@ -202,7 +207,7 @@ class SocialTimelineWidgetTest extends TestCase {
 		$announce->method('getNid')->willReturn(4100);
 		$this->streamService->method('getTimeline')->willReturn([$announce]);
 		$this->cacheActorService->method('getFromId')->willReturnMap([
-			['https://remote.example/users/bob', false, $this->author('Bob B.', 'bob', 'https://remote.example/bob.png')],
+			['https://remote.example/users/bob', false, $this->author('Bob B.', 'bob', 'https://cloud.example/apps/social/media/bob-thumb')],
 			['https://remote.example/users/carol', false, $this->author('Carol C.', 'carol', '')],
 		]);
 		$list = $this->widget->getItemsV2('alice')->getItems();
@@ -211,7 +216,7 @@ class SocialTimelineWidgetTest extends TestCase {
 		$this->assertSame('the original', $list[0]->getTitle());
 		$this->assertSame('Carol C. boosted Bob B.', $list[0]->getSubtitle());
 		$this->assertSame(
-			'https://remote.example/bob.png',
+			'https://cloud.example/apps/social/media/bob-thumb',
 			$list[0]->getIconUrl(),
 			'the avatar belongs to whoever wrote what is shown'
 		);

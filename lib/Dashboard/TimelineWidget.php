@@ -190,7 +190,7 @@ abstract class TimelineWidget implements IAPIWidgetV2, IIconWidget, IButtonWidge
 			$content !== '' ? $content : $this->l10n->t('(no content)'),
 			$this->subtitleFor($stream, $status, $author),
 			$link,
-			$author?->getAvatar() ?? '',
+			$author?->servedAvatar($this->urlGenerator) ?? '',
 			(string)$stream->getNid()
 		);
 	}
