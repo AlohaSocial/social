@@ -1189,8 +1189,9 @@ class ActivityPubController extends Controller {
 	 * A post that is one video, fetched by a server whose software is known,
 	 * in that server's shape, as the delivery queue sends it there: PeerTube
 	 * fetches the object it was sent and drops it as a `Note`. Decided by the
-	 * host of whoever signed the fetch, from the NodeInfo cache alone; an
-	 * unsigned fetch or an unknown server gets the configured default.
+	 * server (host and port) of whoever signed the fetch, from the NodeInfo
+	 * cache alone; an unsigned fetch or an unknown server gets the configured
+	 * default.
 	 */
 	private function shapeVideoForReader(Note $post): void {
 		if ($this->fediverseDirectory === null
@@ -1200,12 +1201,12 @@ class ActivityPubController extends Controller {
 		}
 
 		$reader = $this->reader();
-		$host = ($reader === null) ? '' : strtolower((string)parse_url($reader->getId(), PHP_URL_HOST));
-		if ($host === '') {
+		$authority = ($reader === null) ? '' : strtolower(ConfigService::authorityOf($reader->getId()));
+		if ($authority === '') {
 			return;
 		}
 
-		$video = FediverseDirectoryService::videoRepresentationOf($this->fediverseDirectory->knownSoftware($host));
+		$video = FediverseDirectoryService::videoRepresentationOf($this->fediverseDirectory->knownSoftware($authority));
 		if ($video !== null) {
 			$post->setVideoRepresentationOverride($video);
 		}

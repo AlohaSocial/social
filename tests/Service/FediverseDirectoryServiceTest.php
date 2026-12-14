@@ -904,6 +904,37 @@ class FediverseDirectoryServiceTest extends TestCase {
 	}
 
 	/**
+	 * A server on a port of its own (PeerTube at `http://localhost:9000` in a
+	 * test setup) is asked on that port and remembered under host and port:
+	 * the same host on the default port is another server.
+	 */
+	public function testAServerOnItsOwnPortIsAskedOnThatPort(): void {
+		$rows = [];
+		$this->answers['http://tube.local:9000/.well-known/nodeinfo'] = [
+			'links' => [['rel' => 'http://nodeinfo.diaspora.software/ns/schema/2.1', 'href' => 'http://tube.local:9000/nodeinfo/2.1.json']],
+		];
+		$this->answers['http://tube.local:9000/nodeinfo/2.1.json'] = ['software' => ['name' => 'peertube']];
+		$service = $this->withLearned($rows);
+
+		$this->assertSame('peertube', $service->lookupSoftware('tube.local:9000', 'http'));
+		$this->assertSame('http://tube.local:9000/.well-known/nodeinfo', $this->asked[0]);
+		$this->assertSame(['peertube', 604800], $rows['social.peer-software/tube.local:9000']);
+		$this->assertSame('peertube', $this->withLearned($rows)->knownSoftware('tube.local:9000'));
+		$this->assertNull($this->withLearned($rows)->cachedSoftware('tube.local'));
+	}
+
+	/** The access list and the own-host check go by the host, whatever the port. */
+	public function testAServerNotTalkedToIsNotAskedOnAnyPort(): void {
+		$rows = [];
+		$this->blocked = ['blocked.example'];
+		$service = $this->withLearned($rows);
+
+		$this->assertSame('', $service->lookupSoftware('blocked.example:9000', 'http'));
+		$this->assertSame('', $service->lookupSoftware(self::LOCAL_HOST . ':8443'));
+		$this->assertSame([], $this->asked);
+	}
+
+	/**
 	 * At most `LOOKUPS_PER_DELIVERY` servers a process, each costing two
 	 * requests on a delivery worker's clock; past that, null says "not
 	 * known yet" rather than a guess.

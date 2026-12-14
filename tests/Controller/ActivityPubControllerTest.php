@@ -1280,13 +1280,16 @@ class ActivityPubControllerTest extends TestCase {
 	}
 
 	/**
-	 * The controller with a directory that knows what tube.example and
-	 * pixelfed.example run, and `publish_video_objects` at `$mode`.
+	 * The controller with a directory that knows what tube.example,
+	 * tube.local:9000 and pixelfed.example run, and `publish_video_objects`
+	 * at `$mode`.
 	 */
 	private function controllerKnowingSoftware(string $mode): AsyncFreeActivityPubController {
 		$directory = $this->createStub(FediverseDirectoryService::class);
 		$directory->method('knownSoftware')->willReturnCallback(
-			static fn (string $host): string => ['tube.example' => 'peertube', 'pixelfed.example' => 'pixelfed'][$host] ?? ''
+			static fn (string $server): string => [
+				'tube.example' => 'peertube', 'tube.local:9000' => 'peertube', 'pixelfed.example' => 'pixelfed',
+			][$server] ?? ''
 		);
 		$config = $this->createStub(ConfigService::class);
 		$config->method('getSocialUrl')->willReturn(self::SOCIAL_URL);
@@ -1327,6 +1330,16 @@ class ActivityPubControllerTest extends TestCase {
 	public function testAVideoFetchedByPeerTubeIsServedAsAVideo(): void {
 		$this->acceptHeader('application/activity+json');
 		$this->signedBy('https://tube.example/accounts/peertube');
+		$video = $this->servedVideo();
+		$video->expects($this->once())->method('setVideoRepresentationOverride')->with(true);
+
+		$this->controllerKnowingSoftware(ConfigService::VIDEO_OBJECTS_AUTO)->displayPost('alice', 'abc123');
+	}
+
+	/** A PeerTube on a port of its own is known by host and port. */
+	public function testAVideoFetchedByPeerTubeOnItsOwnPortIsServedAsAVideo(): void {
+		$this->acceptHeader('application/activity+json');
+		$this->signedBy('http://tube.local:9000/accounts/peertube');
 		$video = $this->servedVideo();
 		$video->expects($this->once())->method('setVideoRepresentationOverride')->with(true);
 

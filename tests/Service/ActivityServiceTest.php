@@ -1338,8 +1338,12 @@ class ActivityServiceTest extends TestCase {
 	 * The service under `publish_video_objects` = `$mode`, with a directory
 	 * that knows `$cached` about tube.example and finds `$found` when asked
 	 * (null: no lookup left); `$lookups` counts the times it was asked.
+	 * `$server` and `$scheme` are what the directory is asked about.
 	 */
-	private function deliveringVideos(string $mode, ?string $cached, ?string $found, int &$lookups): ActivityService {
+	private function deliveringVideos(
+		string $mode, ?string $cached, ?string $found, int &$lookups,
+		string $server = 'tube.example', string $scheme = 'https',
+	): ActivityService {
 		$config = $this->createStub(ConfigService::class);
 		$config->method('getCloudHost')->willReturn(self::CLOUD_HOST);
 		$config->method('getSocialUrl')->willReturn('https://social.example/');
@@ -1348,12 +1352,10 @@ class ActivityServiceTest extends TestCase {
 		$directory = $this->createStub(FediverseDirectoryService::class);
 		$directory->method('cachedSoftware')->willReturn($cached);
 		$directory->method('lookupSoftware')->willReturnCallback(
-			function (string $host, string $scheme) use ($found, &$lookups): ?string {
-				$this->assertSame('tube.example', $host);
-				$this->assertSame('https', $scheme);
+			function (string $asked, string $askedScheme) use ($found, &$lookups, $server, $scheme): ?string {
 				$lookups++;
-
-				return $found;
+				// a server asked at the wrong address does not answer
+				return ($asked === $server && $askedScheme === $scheme) ? $found : '';
 			}
 		);
 		$container = $this->createStub(ContainerInterface::class);
@@ -1396,15 +1398,15 @@ class ActivityServiceTest extends TestCase {
 		return $note;
 	}
 
-	/** The row a video post's `Create` is queued as for tube.example, in its `Note` shape. */
-	private function videoRow(): RequestQueue {
+	/** The row a video post's `Create` is queued as for `$inbox`, in its `Note` shape. */
+	private function videoRow(string $inbox = self::TUBE_INBOX): RequestQueue {
 		$create = new Create();
 		$create->setId(self::NOTE_ID . '/activity');
 		$create->setObject($this->videoNote());
 		$create->setActor($this->alice());
 		$row = new RequestQueue(
 			(string)json_encode($create, JSON_UNESCAPED_SLASHES),
-			new InstancePath(self::TUBE_INBOX, InstancePath::TYPE_INBOX, InstancePath::PRIORITY_MEDIUM),
+			new InstancePath($inbox, InstancePath::TYPE_INBOX, InstancePath::PRIORITY_MEDIUM),
 			self::ALICE_ID
 		);
 		$row->setToken(self::TOKEN);
@@ -1450,6 +1452,75 @@ class ActivityServiceTest extends TestCase {
 		$this->assertSame(self::NOTE_ID, $sent['object']['id']);
 		$this->assertSame('signed-as-video', $sent['signature']['signatureValue']);
 		$this->assertSame($released, (string)json_encode($sent, JSON_UNESCAPED_SLASHES));
+	}
+
+	/**
+	 * A PeerTube on a port of its own (`http://localhost:9000` in a test
+	 * setup) is asked on that port: on the scheme's default port nothing
+	 * answers, and the post would go out as a `Note` it drops.
+	 */
+	public function testAPeerTubeOnItsOwnPortIsAskedThereAndGetsAVideo(): void {
+		$lookups = 0;
+		$service = $this->deliveringVideos(ConfigService::VIDEO_OBJECTS_AUTO, null, 'peertube', $lookups, 'tube.example:9000', 'http');
+		$sent = [];
+		$this->curlService->method('retrieveJson')->willReturnCallback(
+			function (string $method, string $url, array $options) use (&$sent): array {
+				$sent = json_decode((string)$options['body'], true);
+
+				return [];
+			}
+		);
+		$this->requestQueueService->expects($this->once())->method('releaseRequest')->willReturnCallback(
+			static function (RequestQueue $queue, string $body): bool {
+				$queue->setActivity($body);
+
+				return true;
+			}
+		);
+
+		$service->manageInit();
+		$this->assertTrue($service->manageRequest($this->videoRow('http://tube.example:9000/inbox')));
+
+		$this->assertSame(1, $lookups);
+		$this->assertSame('Video', $sent['object']['type']);
+	}
+
+	/** What is known about a server on its own port shapes the post when it is queued. */
+	public function testAKnownPeerTubeOnItsOwnPortGetsAVideoWhenQueued(): void {
+		$directory = $this->createStub(FediverseDirectoryService::class);
+		$directory->method('knownSoftware')->willReturnCallback(
+			static fn (string $server): string => ($server === 'tube.example:9000') ? 'peertube' : ''
+		);
+		$container = $this->createStub(ContainerInterface::class);
+		$container->method('get')->with(FediverseDirectoryService::class)->willReturn($directory);
+		$service = new ActivityService(
+			$this->followsRequest, $this->cacheActorsRequest, $this->signatureService,
+			$this->requestQueueService, $this->curlService, $this->configService,
+			$this->actorsRequest, $this->relayRequest, $this->hostBreakerRequest,
+			$this->logger, $this->streamRequest, $container
+		);
+		$channel = $this->createStub(ChannelService::class);
+		$channel->method('attributionOf')->willReturn([
+			['type' => 'Group', 'id' => 'https://social.example/@alice_channel'],
+			['type' => 'Person', 'id' => self::ALICE_ID],
+		]);
+		\OC::$server->register(ChannelService::class, $channel);
+		$create = new Create();
+		$create->setId(self::NOTE_ID . '/activity');
+		$create->setObject($this->videoNote());
+		$create->setActor($this->alice());
+		$create->setToArray([ACore::CONTEXT_PUBLIC]);
+		$create->setInstancePaths([new InstancePath('http://tube.example:9000/inbox', InstancePath::TYPE_INBOX, InstancePath::PRIORITY_LOW)]);
+		$variants = [];
+		$this->requestQueueService->expects($this->once())->method('generateRequestQueueWithVariants')
+			->willReturnCallback(function (array $paths, string $default, array $perInbox) use (&$variants): string {
+				$variants = $perInbox;
+
+				return self::TOKEN;
+			});
+
+		$this->assertSame(self::TOKEN, $service->request($create, time() + 600));
+		$this->assertSame('Video', json_decode($variants['http://tube.example:9000/inbox'], true)['object']['type']);
 	}
 
 	/** Any other server keeps the `Note`, and what is cached is not asked again. */

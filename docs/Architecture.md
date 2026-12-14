@@ -2145,6 +2145,11 @@ just before it sends it (`ActivityService::settleVideoRepresentation()`, in
 `softwareName()`, at most `LOOKUPS_PER_DELIVERY` hosts a process, and keeps the
 answer in the shared `DurableCache` table for a week (no answer for a day),
 since the delivery queue meets more hosts than the directory's own list holds.
+A server is known by its authority (`InstancePath::getAuthority()`, the host
+with its port when that is not the scheme's default), so a PeerTube on
+`http://host:9000` is asked at `http://host:9000/.well-known/nodeinfo` and
+remembered apart from the host's default port; the access list and the
+own-host check go by the bare host.
 A PeerTube host gets the post built again from the stored post and signed as a
 `Video`, as `releaseHeld()` builds one, and the body is written back onto the
 row (`RequestQueueService::releaseRequest()`) so a retry sends the same. The
@@ -2153,8 +2158,8 @@ for the worker the token is handed to. A process with no lookup left
 postpones the row by `SOFTWARE_LOOKUP_WAIT` rather than guess. Every variant
 keeps the same post and activity IDs. The object endpoint
 (`ActivityPubController::displayPost()`) answers PeerTube's fetch of the post
-with the `Video` as well, chosen by the host of the actor that signed the
-fetch, from the cache alone. The round trip — a published `Video` returning
+with the `Video` as well, chosen by the authority (host and port) of the
+actor that signed the fetch, from the cache alone. The round trip — a published `Video` returning
 through the reader in the same class — is covered by `PeerTubePublishTest`.
 
 What is **not** done: `Audio` (Funkwhale), `Article`, `Page` and `Event` are

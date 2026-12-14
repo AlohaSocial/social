@@ -62,12 +62,14 @@ This is `publish_video_objects` = `auto`, the default. A server's software
 comes from a fresh NodeInfo result in the directory cache, or, when there is
 none, from a NodeInfo lookup the delivery job makes just before it sends the
 post (bounded per worker run, through the same outbound guard and access list
-as the delivery; answers are kept for a week, failures for a day). Posting
+as the delivery; answers are kept for a week, failures for a day). A server
+on a port of its own is asked on that port. Posting
 never waits for a lookup: the inline delivery leaves such a row to the queue
 worker. A PeerTube host gets the post built again and signed as a `Video`,
 and the row keeps that body for retries. The stored post and its ActivityPub
 IDs stay the same. When PeerTube fetches the post's address, the response is
-the `Video` too, decided by the host of the actor that signed the fetch. `on`
+the `Video` too, decided by the server (host and port) of the actor that
+signed the fetch. `on`
 sends `Video` to every server not known to be Pixelfed; `off` sends `Note`
 everywhere. If a video is waiting for conversion, the queued representation
 is retained when the row is released after the cache entry expires.

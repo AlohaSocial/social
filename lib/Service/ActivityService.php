@@ -232,7 +232,7 @@ class ActivityService {
 	private function rebuiltBody(RequestQueue $queue, Stream $post, array &$built): string {
 		$decoded = json_decode($queue->getActivity(), true);
 		$type = is_array($decoded) ? (string)($decoded['type'] ?? '') : '';
-		$video = $this->videoRepresentationForHost($queue->getInstance()?->getAddress() ?? '');
+		$video = $this->videoRepresentationForHost($queue->getInstance()?->getAuthority() ?? '');
 		if ($video === null && is_array($decoded['object'] ?? null)) {
 			$queuedType = (string)($decoded['object']['type'] ?? '');
 			if (in_array($queuedType, ['Note', 'Video'], true)) {
@@ -441,11 +441,11 @@ class ActivityService {
 		if ($this->isVideoActivity($activity)) {
 			$videoByHost = [];
 			foreach ($instancePaths as $instancePath) {
-				$host = $instancePath->getAddress();
-				if (!array_key_exists($host, $videoByHost)) {
-					$videoByHost[$host] = $this->videoRepresentationForHost($host);
+				$authority = $instancePath->getAuthority();
+				if (!array_key_exists($authority, $videoByHost)) {
+					$videoByHost[$authority] = $this->videoRepresentationForHost($authority);
 				}
-				$video = $videoByHost[$host];
+				$video = $videoByHost[$authority];
 				if ($video === null) {
 					continue;
 				}
@@ -483,13 +483,16 @@ class ActivityService {
 	 * A cached peer classification: `Video` for PeerTube, `Note` for Pixelfed,
 	 * and null (the configured default) for anybody else, unknown peers
 	 * included. Null for everybody where `Video` is turned off.
+	 *
+	 * @param string $authority the host, with its port when that is not the
+	 *                          scheme's default (`InstancePath::getAuthority()`)
 	 */
-	private function videoRepresentationForHost(string $host): ?bool {
+	private function videoRepresentationForHost(string $authority): ?bool {
 		if ($this->configService->videoObjectMode() === ConfigService::VIDEO_OBJECTS_OFF) {
 			return null;
 		}
 
-		return FediverseDirectoryService::videoRepresentationOf($this->directory()?->knownSoftware($host) ?? '');
+		return FediverseDirectoryService::videoRepresentationOf($this->directory()?->knownSoftware($authority) ?? '');
 	}
 
 	private function directory(): ?FediverseDirectoryService {
@@ -527,20 +530,21 @@ class ActivityService {
 		}
 
 		$instance = $queue->getInstance();
-		$host = $instance?->getAddress() ?? '';
+		// the server as it is delivered to, its port included: NodeInfo is asked there
+		$authority = $instance?->getAuthority() ?? '';
 		$directory = $this->directory();
-		if ($host === '' || $directory === null) {
+		if ($authority === '' || $directory === null) {
 			return true;
 		}
 
-		$software = $directory->cachedSoftware($host);
+		$software = $directory->cachedSoftware($authority);
 		if ($software === null) {
 			if ($live) {
 				return false;
 			}
 
 			$scheme = strtolower((string)parse_url($instance?->getUri() ?? '', PHP_URL_SCHEME));
-			$software = $directory->lookupSoftware($host, ($scheme === 'http') ? 'http' : 'https');
+			$software = $directory->lookupSoftware($authority, ($scheme === 'http') ? 'http' : 'https');
 		}
 
 		if ($software === null) {

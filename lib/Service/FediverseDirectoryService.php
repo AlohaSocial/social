@@ -119,7 +119,9 @@ class FediverseDirectoryService {
 	private const KNOWN_MAX = 100;
 
 	/**
-	 * Where `lookupSoftware()` keeps what a delivery found out, per host, in
+	 * Where `lookupSoftware()` keeps what a delivery found out, per server
+	 * (`ConfigService::authorityOf()`: the host, with its port when that is not
+	 * the scheme's default), in
 	 * the shared table rather than in `CONFIG_KNOWN`: the delivery queue meets
 	 * more servers than that list holds.
 	 */
@@ -398,9 +400,12 @@ class FediverseDirectoryService {
 	/**
 	 * Software name from the bounded NodeInfo cache, without network I/O; ''
 	 * for a peer that is unknown, stale or says nothing.
+	 *
+	 * @param string $authority the host, with its port when that is not the
+	 *                          scheme's default (`ConfigService::authorityOf()`)
 	 */
-	public function knownSoftware(string $host): string {
-		return $this->cachedSoftware($host) ?? '';
+	public function knownSoftware(string $authority): string {
+		return $this->cachedSoftware($authority) ?? '';
 	}
 
 	/**
@@ -421,26 +426,29 @@ class FediverseDirectoryService {
 	 * What a server runs, as far as it is known without asking: what
 	 * `refresh()` or `lookupSoftware()` found out within the last week. '' for
 	 * a server that was asked and said nothing, null for one nobody asked.
+	 *
+	 * @param string $authority the host, with its port when that is not the
+	 *                          scheme's default (`ConfigService::authorityOf()`)
 	 */
-	public function cachedSoftware(string $host): ?string {
-		$host = strtolower(trim($host));
-		if ($host === '') {
+	public function cachedSoftware(string $authority): ?string {
+		$authority = strtolower(trim($authority));
+		if ($authority === '') {
 			return null;
 		}
 
-		$entry = $this->known()['software'][$host] ?? null;
+		$entry = $this->known()['software'][$authority] ?? null;
 		$fresh = is_array($entry) && (int)($entry['checked'] ?? 0) >= time() - self::SOFTWARE_TTL;
 		$name = $fresh ? strtolower(trim((string)($entry['name'] ?? ''))) : '';
 		if ($name !== '') {
 			return $name;
 		}
 
-		if (!array_key_exists($host, $this->learned)) {
-			$stored = $this->durableCache?->getShared(self::LEARNED_CACHE, $host);
-			$this->learned[$host] = is_string($stored) ? $stored : null;
+		if (!array_key_exists($authority, $this->learned)) {
+			$stored = $this->durableCache?->getShared(self::LEARNED_CACHE, $authority);
+			$this->learned[$authority] = is_string($stored) ? $stored : null;
 		}
 
-		return $this->learned[$host] ?? ($fresh ? '' : null);
+		return $this->learned[$authority] ?? ($fresh ? '' : null);
 	}
 
 	/**
@@ -451,19 +459,24 @@ class FediverseDirectoryService {
 	 * `LOOKUPS_PER_DELIVERY` a process, and only from the delivery queue's
 	 * own runs (the worker, cron, the queue's async request), never from the
 	 * request that posts. An answer is kept a week, a server that said
-	 * nothing (or did not answer) a day.
+	 * nothing (or did not answer) a day. Kept and asked per server, port
+	 * included: a server on a port of its own is asked there.
 	 *
+	 * @param string $authority the host, with its port when that is not the
+	 *                          scheme's default (`ConfigService::authorityOf()`)
 	 * @param string $scheme the scheme the server is delivered to over
 	 *
 	 * @return ?string null when it is not known and no lookup is left
 	 */
-	public function lookupSoftware(string $host, string $scheme = 'https'): ?string {
-		$host = strtolower(trim($host));
-		$cached = $this->cachedSoftware($host);
+	public function lookupSoftware(string $authority, string $scheme = 'https'): ?string {
+		$authority = strtolower(trim($authority));
+		$cached = $this->cachedSoftware($authority);
 		if ($cached !== null) {
 			return $cached;
 		}
 
+		// The access list and the own-host check go by the host alone.
+		$host = (string)(parse_url('//' . $authority, PHP_URL_HOST) ?? '');
 		if ($host === '' || !$this->allowed($host)) {
 			return '';
 		}
@@ -473,11 +486,11 @@ class FediverseDirectoryService {
 		}
 
 		$this->deliveryLookups++;
-		$name = $this->softwareName($host, $scheme);
+		$name = $this->softwareName($authority, $scheme);
 		$this->durableCache->setShared(
-			self::LEARNED_CACHE, $host, $name, ($name === '') ? self::SOFTWARE_MISS_TTL : self::SOFTWARE_TTL
+			self::LEARNED_CACHE, $authority, $name, ($name === '') ? self::SOFTWARE_MISS_TTL : self::SOFTWARE_TTL
 		);
-		$this->learned[$host] = $name;
+		$this->learned[$authority] = $name;
 
 		return $name;
 	}
@@ -522,6 +535,9 @@ class FediverseDirectoryService {
 	 * What software a server says it runs, from its NodeInfo, or '' when it
 	 * does not say. Over https unless the caller knows the server speaks
 	 * plain http, as a development instance does.
+	 *
+	 * @param string $host the host, with its port when the server listens
+	 *                     on one that is not the scheme's default
 	 */
 	public function softwareName(string $host, string $scheme = 'https'): string {
 		$name = '';
