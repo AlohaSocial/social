@@ -122,6 +122,13 @@ final class Details {
 	/** When this actor last posted, as a date, for pruning what nobody uses. */
 	public const LAST_POST = 'last_post_creation';
 
+	/**
+	 * The copy this instance cached of a remote actor's banner: `url`, the
+	 * banner it is a copy of, and `copy`, the stored name `/media/{uuid}`
+	 * serves it under (`Person::servedHeader()`).
+	 */
+	public const HEADER_COPY = 'header_copy';
+
 	/** Profile links this actor's own pages vouched for, and when that was checked. */
 	public const FIELDS_VERIFIED = 'fields_verified';
 	public const FIELDS_CHECKED = 'fields_checked';

@@ -53,6 +53,9 @@ class Person extends ACore implements IQueryRow, JsonSerializable {
 	 */
 	private const BOT_TYPES = [Service::TYPE, Application::TYPE];
 
+	/** what marks the id of the document caching a remote banner (`bannerDocumentId()`) */
+	private const BANNER_FRAGMENT = '#banner-';
+
 	public const LINK_VIEWER = 'viewer';
 	public const LINK_REMOTE = 'remote';
 	public const LINK_LOCAL = 'local';
@@ -262,6 +265,62 @@ class Person extends ACore implements IQueryRow, JsonSerializable {
 		}
 
 		return $this->header;
+	}
+
+	/**
+	 * Where this instance serves the banner, or `''` while it serves none. A
+	 * local account's banner is stored here already; a remote account's is
+	 * the copy cached here (`Details::HEADER_COPY`), never its address on its
+	 * own server, which the web interface's content policy will not load and
+	 * which would learn who is looking.
+	 */
+	public function servedHeader(IURLGenerator $urlGenerator): string {
+		$header = $this->getHeader();
+		if ($header === '' || $this->isLocal()) {
+			return $header;
+		}
+
+		$copy = $this->getDetails(Details::HEADER_COPY);
+		$name = $copy['copy'] ?? '';
+		if (($copy['url'] ?? '') !== $header || !is_string($name) || !Document::isStoredName($name)) {
+			return '';
+		}
+
+		return $urlGenerator->linkToRouteAbsolute('social.MediaApi.mediaOpen', ['uuid' => $name]);
+	}
+
+	/**
+	 * The id of the document that caches a remote account's banner: the
+	 * account's own with a fragment naming the picture, so it is found again
+	 * by the indexed id, and a new banner is a new document.
+	 */
+	public static function bannerDocumentId(string $actorId, string $banner): string {
+		return $actorId . self::BANNER_FRAGMENT . md5($banner);
+	}
+
+	public static function isBannerDocumentId(string $id): bool {
+		return str_contains($id, self::BANNER_FRAGMENT);
+	}
+
+	/**
+	 * Notes a stored copy of this remote account's banner in its details, so
+	 * `servedHeader()` hands it out.
+	 *
+	 * @return bool whether the document is a copy of the banner the account
+	 *              has now, and was noted
+	 */
+	public function recordBannerCopy(Document $document): bool {
+		$header = $this->getHeader();
+		if ($this->isLocal() || $header === '' || $document->getParentId() !== $this->getId()
+			|| $document->getId() !== self::bannerDocumentId($this->getId(), $header)
+			|| $document->getError() > 0 || !Document::isStoredName($document->getLocalCopy())
+			|| !str_starts_with($document->getMediaType(), 'image/')) {
+			return false;
+		}
+
+		$this->setDetailArray(Details::HEADER_COPY, ['url' => $header, 'copy' => $document->getLocalCopy()]);
+
+		return true;
 	}
 
 	/**
@@ -1750,7 +1809,7 @@ class Person extends ACore implements IQueryRow, JsonSerializable {
 		$avatar ??= $this->getAvatar();
 		$avatarSmall = $avatarDefault ? $avatar : $this->smallIconUrl(Server::get(IURLGenerator::class), $avatar);
 
-		$headerUrl = $this->getHeader();
+		$headerUrl = $this->servedHeader(Server::get(IURLGenerator::class));
 		$headerDefault = ($headerUrl === '');
 		if ($headerDefault) {
 			$headerUrl = $this->placeholderHeader(Server::get(IURLGenerator::class));
