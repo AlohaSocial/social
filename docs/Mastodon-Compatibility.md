@@ -179,14 +179,22 @@ Pixelfed, PeerTube, GoToSocial, Akkoma and other implementations share
 ActivityPub but have different client APIs and extensions. Aloha Social
 supports interoperability for common posts and interactions; it does not
 implement each product's entire server API. For concrete behavior, see the
-[integration matrix](Integrations.md) and
-[remote profile compatibility](Federation-Compatibility.md).
+[integrations overview](Integrations.md) for Pixelfed, PeerTube and community
+software, and [remote profile and content compatibility](Federation-Compatibility.md)
+for the per-server details such as Misskey and Akkoma emoji reactions and
+GoToSocial's conditional replies.
 
 ## Verification
 
-Unit and integration tests validate local behavior. The optional
-[`tests/Interop/`](../tests/Interop/) suite exercises real Mastodon and
-PeerTube instances when configured; a skipped test is not evidence of a live
-exchange. For production issues, record the remote host, activity or request,
+Unit and integration tests validate local behavior. The
+[`tests/Interop/`](../tests/Interop/) suite exercises real servers in
+containers, each through its own API: Mastodon (4.3, and 4.5 on the scheduled
+run) and PeerTube (`interop.yml`), Pixelfed (`interop-pixelfed.yml`),
+GoToSocial (`interop-gotosocial.yml`), Loops (`interop-loops.yml`) and
+Bluesky (`interop-atproto.yml`) on pull requests that touch federation and
+nightly, and Misskey (`interop-misskey.yml`) and Akkoma
+(`interop-akkoma.yml`) weekly. [tests/Interop/README.md](../tests/Interop/README.md)
+lists what each suite covers and what it cannot prove. A test that skips
+because its peer is not configured is not evidence of a live exchange. For production issues, record the remote host, activity or request,
 delivery state, response status and relevant time before deciding whether the
 problem is local or remote.
