@@ -1864,7 +1864,7 @@ class Person extends ACore implements IQueryRow, JsonSerializable {
 				// Mastodon's public roles, always a list; the credentials
 				// routes put the account's own highlighted role in it
 				'roles' => [],
-				'emojis' => $this->getEmojis(),
+				'emojis' => $this->servedEmojis($this->getEmojis()),
 				'fields' => $fields,
 				// the pronoun and support rows as their own keys, so a client
 				// need not know the spellings; still left in `fields` for other

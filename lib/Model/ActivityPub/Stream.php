@@ -2546,7 +2546,7 @@ class Stream extends ACore implements IQueryRow, JsonSerializable {
 			// the video read on its own, null everywhere else
 			'watch_progress' => $this->getWatchProgress(),
 			'mentions' => $this->exportMentionsAsLocal(),
-			'emojis' => $this->getEmojis(),
+			'emojis' => $this->servedEmojis($this->getEmojis()),
 			'tags' => $this->exportTagsAsLocal(),
 			// Aloha Social's own: whether the post says it was made with AI, by
 			// a hashtag or by a photo's metadata. A label, not a judgement.

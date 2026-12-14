@@ -16,10 +16,12 @@ use OCA\Social\Exceptions\CacheContentMimeTypeException;
 use OCA\Social\Exceptions\CacheContentSizeException;
 use OCA\Social\Exceptions\CacheDocumentDoesNotExistException;
 use OCA\Social\Model\ActivityPub\Object\Document;
+use OCA\Social\Model\RemoteEmoji;
 use OCA\Social\Service\BlurService;
 use OCA\Social\Service\CacheDocumentService;
 use OCA\Social\Service\ConfigService;
 use OCA\Social\Service\CurlService;
+use OCA\Social\Service\EmojiService;
 use OCA\Social\Service\ImageConversionService;
 use OCA\Social\Service\ImageMetadataService;
 use OCA\Social\Service\VideoThumbnailService;
@@ -1351,6 +1353,37 @@ class CacheDocumentServiceTest extends TestCase {
 
 		$this->expectException(RequestResultSizeException::class);
 		$this->service->saveRemoteFileToCache($document);
+	}
+
+	/**
+	 * Another server's emoji is fetched up to what a local one may weigh, not
+	 * up to the ceiling for an attachment of its type.
+	 */
+	public function testAnEmojiPictureIsCutOffAtTheEmojiCeiling(): void {
+		$picture = 'https://remote.example/emoji/blob.png';
+		$emoji = new Document();
+		$emoji->setId(RemoteEmoji::documentId('remote.example', 'blob', $picture));
+		$emoji->setUrl($picture);
+		$attachment = new Document();
+		$attachment->setUrl($picture);
+
+		$this->assertSame(EmojiService::MAX_SIZE, $this->service->downloadPlan($emoji)['max']);
+		$this->assertGreaterThan(EmojiService::MAX_SIZE, $this->service->downloadPlan($attachment)['max']);
+
+		$this->origin(str_repeat('x', EmojiService::MAX_SIZE + 1));
+		$this->appData->expects($this->never())->method($this->anything());
+		$this->expectException(RequestResultSizeException::class);
+		$this->service->saveRemoteFileToCache($emoji);
+	}
+
+	/** A file an attachment may be is not a picture an emoji may be. */
+	public function testAnEmojiThatIsNotAnEmojiPictureIsRefused(): void {
+		$emoji = new Document();
+		$emoji->setId(RemoteEmoji::documentId('remote.example', 'blob', 'https://remote.example/emoji/blob.mp4'));
+		$this->appData->expects($this->never())->method($this->anything());
+
+		$this->expectException(CacheContentMimeTypeException::class);
+		$this->storeBytes($emoji, $this->mp4Bytes());
 	}
 
 	public function testAVideoMayBeFetchedPastTheDocumentCeiling(): void {

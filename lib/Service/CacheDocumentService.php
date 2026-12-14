@@ -23,6 +23,7 @@ use OCA\Social\Exceptions\UnauthorizedFediverseException;
 use OCA\Social\Model\ActivityPub\Object\Document;
 use OCA\Social\Model\Client\AttachmentMeta;
 use OCA\Social\Model\Client\AttachmentMetaDim;
+use OCA\Social\Model\RemoteEmoji;
 use OCA\Social\Tools\Exceptions\MalformedArrayException;
 use OCA\Social\Tools\Exceptions\RequestContentException;
 use OCA\Social\Tools\Exceptions\RequestNetworkException;
@@ -348,7 +349,9 @@ class CacheDocumentService {
 
 		return [
 			'url' => $document->getUrl(),
-			'max' => $this->sizeLimit($document->getMediaType()),
+			// an emoji's picture: Mastodon's ceiling, which a local one is held to too
+			'max' => RemoteEmoji::isDocumentId($document->getId())
+				? EmojiService::MAX_SIZE : $this->sizeLimit($document->getMediaType()),
 			'on_behalf_of' => self::referringHost($document),
 		];
 	}
@@ -389,6 +392,10 @@ class CacheDocumentService {
 		$mime = mime_content_type($tmpPath);
 
 		$this->filterMimeTypes($mime);
+		// an emoji's picture is held to what a local one may be (`EmojiService::add()`)
+		if (RemoteEmoji::isDocumentId($document->getId()) && !in_array($mime, EmojiService::ALLOWED_TYPES, true)) {
+			throw new CacheContentMimeTypeException();
+		}
 		$size = (int)filesize($tmpPath);
 		$this->filterSize($mime, $size);
 		$this->filterQuota($document, $mime, $size);

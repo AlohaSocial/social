@@ -25,6 +25,7 @@ use OCA\Social\Model\Details;
 use OCA\Social\Model\StreamAction;
 use OCA\Social\Service\AiContentService;
 use OCA\Social\Service\ConfigService;
+use OCA\Social\Service\RemoteEmojiService;
 use OCA\Social\Tests\Model\TActivityPubMocks;
 use OCP\IURLGenerator;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -858,7 +859,32 @@ class StreamTest extends TestCase {
 		]);
 
 		$this->assertSame('party', $stream->getEmojis()[0]['shortcode']);
-		$this->assertSame($stream->getEmojis(), $stream->exportAsLocal()['emojis']);
+		$served = [['shortcode' => 'party', 'url' => 'https://cloud.example.org/apps/social/media/c0b1', 'static_url' => 'https://cloud.example.org/apps/social/media/c0b1', 'visible_in_picker' => false]];
+		$emojis = $this->createMock(RemoteEmojiService::class);
+		$emojis->expects($this->once())->method('served')
+			->with('https://remote.example/notes/1', $stream->getEmojis())
+			->willReturn($served);
+		\OC::$server->register(RemoteEmojiService::class, $emojis);
+
+		$this->assertSame($served, $stream->exportAsLocal()['emojis'], 'the copies served here, never the pictures on remote.example');
+	}
+
+	public function testALocalPostHandsOutItsOwnEmojiAsTheyAre(): void {
+		$emoji = ['shortcode' => 'wave', 'url' => 'https://cloud.example.org/apps/social/emoji/wave', 'static_url' => 'https://cloud.example.org/apps/social/emoji/wave', 'visible_in_picker' => true];
+		$stream = new Stream();
+		$stream->setId('https://cloud.example.org/apps/social/@alice/1');
+		$stream->setLocal(true);
+		$stream->setEmojis([$emoji]);
+
+		$this->assertSame([$emoji], $stream->exportAsLocal()['emojis']);
+	}
+
+	public function testARemotePostHasNoEmojiWhereNoCopyCanBeAskedFor(): void {
+		$stream = new Stream();
+		$stream->setId('https://remote.example/notes/1');
+		$stream->setEmojis([['shortcode' => 'party', 'url' => 'https://remote.example/emoji/party.gif']]);
+
+		$this->assertSame([], $stream->exportAsLocal()['emojis']);
 	}
 
 	/**

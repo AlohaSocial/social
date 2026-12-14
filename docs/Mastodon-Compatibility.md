@@ -96,6 +96,9 @@ the push provider. Nextcloud's own notification channel is a separate feature.
   A remote account's `header` and `header_static` are this instance's copy
   of the banner, and the placeholder (with `header_default: true`) until
   that copy has been fetched in the background.
+  A remote status's or account's `emojis` point at this instance's copies of
+  the custom emoji; one whose copy has not been fetched yet, or that the
+  administrator disabled, is left out, so its shortcode reads as text.
 - Some Aloha features have no Mastodon equivalent, and some Mastodon client
   features have no Aloha web interface.
 - Public client API compatibility does not imply that Aloha can take over an

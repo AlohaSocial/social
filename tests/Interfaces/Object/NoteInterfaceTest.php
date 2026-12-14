@@ -39,6 +39,7 @@ use OCA\Social\Service\ForwardService;
 use OCA\Social\Service\LinkPreviewService;
 use OCA\Social\Service\PollService;
 use OCA\Social\Service\PushService;
+use OCA\Social\Service\RemoteEmojiService;
 use OCA\Social\Service\ReplyRuleService;
 use OCA\Social\Service\SignatureService;
 use OCA\Social\Service\StatusRevisionService;
@@ -508,6 +509,46 @@ class NoteInterfaceTest extends ActivityPubTestCase {
 		$this->streamQueueService->expects($this->never())->method('queueMedia');
 
 		$this->handler->activity($this->wrap(Create::TYPE, $note), $note);
+	}
+
+	/** A handler that hands what a note says about its custom emoji to `$emojis`. */
+	private function handlerWithEmoji(RemoteEmojiService $emojis): NoteInterface {
+		return new NoteInterface(
+			$this->streamRequest, $this->cacheActorsRequest, $this->pollService, $this->pushService,
+			$this->streamQueueService, $this->linkPreviewService, $this->forwardService,
+			$this->createStub(\OCA\Social\Service\NotificationService::class), $this->revisionService,
+			$this->fileCommentsService, $this->replyRules, null, $emojis,
+		);
+	}
+
+	/** @return array<string, mixed> the wire object of a note naming one custom emoji */
+	private static function wireWithEmoji(string $picture): array {
+		return ['id' => self::NOTE, 'type' => 'Note', 'tag' => [
+			['type' => 'Emoji', 'name' => ':blobcat:', 'icon' => ['type' => 'Image', 'url' => $picture]],
+		]];
+	}
+
+	public function testTheCustomEmojiOfANewNoteAreStoredToBeServedFromHere(): void {
+		$this->nothingStored();
+		$note = $this->incomingNote();
+		$wire = self::wireWithEmoji(self::REMOTE_URL . '/emoji/blobcat.png');
+		$note->setSource((string)json_encode($wire));
+		$emojis = $this->createMock(RemoteEmojiService::class);
+		$emojis->expects($this->once())->method('register')->with(self::NOTE, $wire);
+
+		$this->handlerWithEmoji($emojis)->activity($this->wrap(Create::TYPE, $note), $note);
+	}
+
+	public function testAnEditMayGiveACustomEmojiAnotherPicture(): void {
+		$note = $this->incomingNote();
+		$note->setContent('<p>edited</p>');
+		$wire = self::wireWithEmoji(self::REMOTE_URL . '/emoji/blobcat2.png');
+		$note->setSource((string)json_encode($wire));
+		$this->streamRequest->method('getStreamById')->with(self::NOTE)->willReturn($this->storedCopy());
+		$emojis = $this->createMock(RemoteEmojiService::class);
+		$emojis->expects($this->once())->method('register')->with(self::NOTE, $wire);
+
+		$this->handlerWithEmoji($emojis)->activity($this->wrap(Update::TYPE, $note), $note);
 	}
 
 	public function testAnEditThatBringsAnAttachmentStillWaitingIsQueuedForItsMedia(): void {

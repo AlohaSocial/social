@@ -40,6 +40,7 @@ use OCA\Social\Service\LinkPreviewService;
 use OCA\Social\Service\NotificationService;
 use OCA\Social\Service\PollService;
 use OCA\Social\Service\PushService;
+use OCA\Social\Service\RemoteEmojiService;
 use OCA\Social\Service\ReplyRuleService;
 use OCA\Social\Service\SignatureService;
 use OCA\Social\Service\StatusRevisionService;
@@ -68,6 +69,7 @@ class NoteInterface extends AbstractActivityPubInterface implements IActivityPub
 		private FileCommentsService $fileCommentsService,
 		private ?ReplyRuleService $replyRules = null,
 		private ?DurableCache $durableCache = null,
+		private ?RemoteEmojiService $remoteEmojiService = null,
 	) {
 	}
 
@@ -148,6 +150,7 @@ class NoteInterface extends AbstractActivityPubInterface implements IActivityPub
 			}
 			$this->streamRequest->update($item);
 			$this->queueMedia($item);
+			$this->registerEmojis($item);
 			if ($stored->getSubType() === 'Event' || $item->getSubType() === 'Event') {
 				// Event facts live in a dedicated key in `details`, which the general
 				// stream update leaves alone; merge just this key so a Gancio date or
@@ -383,6 +386,7 @@ class NoteInterface extends AbstractActivityPubInterface implements IActivityPub
 			$this->notificationService->onNewStatus($note);
 			$this->pushService->onNewStream($note->getId());
 			$this->queueMedia($note);
+			$this->registerEmojis($note);
 			$this->queueLinkPreview($note);
 			$this->fileCommentsService->onReply($note);
 			if ($fetchParent || $fetchQuote) {
@@ -478,6 +482,17 @@ class NoteInterface extends AbstractActivityPubInterface implements IActivityPub
 
 				return;
 			}
+		}
+	}
+
+	/**
+	 * The custom emoji a remote post's tags describe, stored for their
+	 * pictures to be cached and served from here (`RemoteEmojiService`).
+	 */
+	private function registerEmojis(Stream $note): void {
+		$wire = json_decode($note->getSource(), true);
+		if (!$note->isLocal() && is_array($wire)) {
+			$this->remoteEmojiService?->register($note->getId(), $wire);
 		}
 	}
 

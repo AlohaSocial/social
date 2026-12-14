@@ -16,6 +16,7 @@ use OCA\Social\Db\StreamCardsRequest;
 use OCA\Social\Db\StreamRequest;
 use OCA\Social\Model\ActivityPub\ACore;
 use OCA\Social\Model\ActivityPub\Actor\Person;
+use OCA\Social\Model\ActivityPub\Object\Announce;
 use OCA\Social\Model\ActivityPub\Object\Note;
 use OCA\Social\Model\Client\Place;
 use OCA\Social\Model\StreamCard;
@@ -26,6 +27,7 @@ use OCA\Social\Service\LinkPreviewService;
 use OCA\Social\Service\PlaceService;
 use OCA\Social\Service\PostDecorationService;
 use OCA\Social\Service\ReactionSummaryService;
+use OCA\Social\Service\RemoteEmojiService;
 use OCA\Social\Service\RemoteFetchQueue;
 use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
 use PHPUnit\Framework\MockObject\MockObject;
@@ -154,5 +156,39 @@ class PostDecorationServiceTest extends TestCase {
 		$this->cacheActorService->expects($this->never())->method('getCachedFromIds');
 
 		$this->service->decorate([], self::ALICE);
+	}
+
+	public function testTheEmojiOfAPageAreReadTogether(): void {
+		$emojis = [['shortcode' => 'blobcat', 'url' => 'https://remote.example/blobcat.png']];
+		$author = (new Person())->setId('https://remote.example/users/carol');
+		$author->setEmojis($emojis);
+		$remote = $this->post(1)->setId('https://remote.example/notes/1');
+		$remote->setEmojis($emojis);
+		$remote->setActor($author);
+		$boost = new Announce();
+		$boost->setId('https://cloud.example/boosts/2');
+		$boost->setLocal(true);
+		$boost->setObject($remote);
+		$local = $this->post(3);
+		$local->setLocal(true);
+		$local->setEmojis([['shortcode' => 'wave', 'url' => 'https://cloud.example/apps/social/emoji/wave']]);
+
+		$remoteEmoji = $this->createMock(RemoteEmojiService::class);
+		$remoteEmoji->expects($this->once())->method('prefetch')->with([
+			['https://remote.example/notes/1', $emojis],
+			['https://remote.example/users/carol', $emojis],
+		]);
+		$service = new PostDecorationService(
+			new LinkPreviewService($this->cards, $this->createStub(CurlService::class), new NullLogger(), $this->createStub(\OCA\Social\Db\CacheDocumentsRequest::class), $this->createStub(\OCP\IURLGenerator::class)),
+			new PlaceService($this->places, $this->createStub(StreamRequest::class)),
+			new ReactionSummaryService($this->reactions, $this->createStub(EmojiService::class)),
+			$this->mediaTags,
+			$this->cacheActorService,
+			$this->queue,
+			null,
+			$remoteEmoji,
+		);
+
+		$service->decorate([$boost, $local]);
 	}
 }
