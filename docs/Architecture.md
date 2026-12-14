@@ -640,6 +640,14 @@ A record's `langs` is the post's language, then the other languages a Bluesky
 app named when it wrote or edited the post (`Details::ATPROTO_LANGS`, at most
 three in all); a post whose language was changed since names only its own.
 
+Sensitive media carries a self-label: the one its author chose
+(`bluesky_label` on `POST /api/v1/statuses`, kept in the post's
+`Details::ATPROTO_SELF_LABELS`; the composer offers it beside the content
+warning of a public post with media from an account on Bluesky), otherwise
+`porn` (`RecordMapper::DEFAULT_MEDIA_LABEL`), the one Bluesky apps hide by
+default. A media label goes with the sensitive mark: taken off in an edit, the
+record loses it.
+
 The AT Protocol admin checks compare the public relay and AppView views with a sampled local DID and post. If a relay cannot find the PDS host, the diagnostic distinguishes a crawl that has not happened yet from a private/reserved endpoint that cannot be crawled from a public relay; the latter requires public DNS, HTTPS and an externally reachable web server before retrying.
 
 The public `com.atproto.server.describeServer` answer advertises the same

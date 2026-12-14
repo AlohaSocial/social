@@ -232,6 +232,15 @@ class StatusAssemblyServiceTest extends TestCase {
 		$this->assertSame(['!warn', 'custom-label'], $post->getAtprotoSelfLabels());
 	}
 
+	public function testTheBlueskyLabelWaitsWithTheScheduledPost(): void {
+		$this->assertArrayNotHasKey('atproto_self_labels', $this->service->paramsOf(new Status(), Stream::TYPE_PUBLIC));
+		$params = $this->service->paramsOf((new Status())->import(['status' => 'x', 'bluesky_label' => 'graphic-media']), Stream::TYPE_PUBLIC);
+
+		$post = $this->service->fromParams($this->actor(), $this->params($params));
+		$this->assertSame(['graphic-media'], $post->getAtprotoSelfLabels());
+		$this->assertTrue($post->isSensitive());
+	}
+
 	public function testWhoMayReplyWaitsWithTheScheduledPost(): void {
 		$this->assertArrayNotHasKey('reply_policy', $this->service->paramsOf(new Status(), Stream::TYPE_PUBLIC));
 		$params = $this->service->paramsOf((new Status())->setReplyRule(Stream::REPLY_RULE_MENTIONED), Stream::TYPE_PUBLIC);

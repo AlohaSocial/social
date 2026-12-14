@@ -43,6 +43,12 @@ describe('statusPayload', () => {
 		})
 	})
 
+	it('names the Bluesky label of the media only when one was chosen', () => {
+		expect(statusPayload(post())).not.toHaveProperty('bluesky_label')
+		expect(statusPayload(post({ blueskyLabel: '' }))).not.toHaveProperty('bluesky_label')
+		expect(statusPayload(post({ warning: 'cw', blueskyLabel: 'graphic-media' })).bluesky_label).toBe('graphic-media')
+	})
+
 	it('marks a post with a warning as sensitive', () => {
 		const body = statusPayload(post({ warning: 'Spoiler' }))
 

@@ -42,7 +42,8 @@ use Throwable;
  * that decides what leaves for Bluesky.
  *
  * A public post's text with facets, split into a thread when it does not
- * fit; a content warning as a line and a `!warn` self-label; a poll as its
+ * fit; a content warning as a line and a `!warn` self-label; sensitive media
+ * with the self-label its author chose, `porn` when they chose none; a poll as its
  * question and options; up to ten pictures as blobs; a reply to or quote of
  * a post on Bluesky as a reply or record embed, any other as a link; a link
  * preview as an external card.
@@ -58,6 +59,13 @@ class RecordMapper {
 	public const THREADGATE = 'app.bsky.feed.threadgate';
 	/** how many languages a post record names at most (`langs`) */
 	public const MAX_LANGS = 3;
+	/** Bluesky's self-labels for sensitive media, which its apps hide or blur */
+	public const MEDIA_LABELS = ['porn', 'sexual', 'nudity', 'graphic-media'];
+	/**
+	 * The label of sensitive media whose author chose none: the one Bluesky
+	 * apps hide by default, also from people who allowed adult content.
+	 */
+	public const DEFAULT_MEDIA_LABEL = 'porn';
 
 	public function __construct(
 		private TextMapper $text,
@@ -168,14 +176,17 @@ class RecordMapper {
 		if ($dropped > 0) {
 			$extra[] = $l10n->n('+%n more photo', '+%n more photos', $dropped);
 		}
-		if (($images !== [] || $videoEmbed !== null) && $post->isSensitive()) {
-			$labels[] = ['val' => 'graphic-media'];
-		}
 		foreach (is_array($atproto[Details::ATPROTO_SELF_LABELS] ?? null) ? $atproto[Details::ATPROTO_SELF_LABELS] : [] as $value) {
+			// a media label goes with the sensitive mark: taken off, the label goes too
 			if (is_string($value) && $value !== '' && mb_strlen($value) <= 128
+				&& ($post->isSensitive() || !in_array($value, self::MEDIA_LABELS, true))
 				&& !in_array($value, array_column($labels, 'val'), true)) {
 				$labels[] = ['val' => $value];
 			}
+		}
+		if (($images !== [] || $videoEmbed !== null) && $post->isSensitive()
+			&& array_intersect(array_column($labels, 'val'), self::MEDIA_LABELS) === []) {
+			$labels[] = ['val' => self::DEFAULT_MEDIA_LABEL];
 		}
 
 		$extra = array_values(array_filter($extra, static fn (string $line): bool => $line !== ''));

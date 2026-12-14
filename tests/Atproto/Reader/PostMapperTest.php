@@ -110,6 +110,19 @@ class PostMapperTest extends TestCase {
 		$this->assertArrayNotHasKey('quote', $note);
 	}
 
+	/** Each self-label Bluesky's composer offers for media makes the post sensitive here, named. */
+	public function testEveryMediaSelfLabelMarksThePostSensitive(): void {
+		foreach (['porn' => 'Pornography', 'sexual' => 'Sexual content', 'nudity' => 'Nudity', 'graphic-media' => 'Graphic media'] as $label => $named) {
+			$view = $this->postView();
+			$view['record']['labels'] = ['$type' => 'com.atproto.label.defs#selfLabels', 'values' => [['val' => $label]]];
+
+			$note = (new PostMapper($this->resolver()))->note($view);
+
+			$this->assertTrue($note['sensitive'], $label);
+			$this->assertSame($named, $note['summary']);
+		}
+	}
+
 	public function testPostRecordSelfLabelsAreRetainedAndAffectVisibilityAndWarnings(): void {
 		$view = $this->postView();
 		$view['record']['labels'] = [

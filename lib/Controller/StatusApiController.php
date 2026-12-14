@@ -240,6 +240,9 @@ class StatusApiController extends MastodonApiController {
 			$post->setQuotePolicy($status->getQuotePolicy());
 			$post->setReplyRule($status->getReplyRule());
 			$post->setVideoMeta($status->getVideoMeta());
+			if ($status->getBlueskyLabel() !== '') {
+				$post->setAtprotoSelfLabels([$status->getBlueskyLabel()]);
+			}
 
 			// A moved account may not post; checked before review would hold the post.
 			$this->moderationService->assertNotMoved($author);

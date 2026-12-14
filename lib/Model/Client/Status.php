@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace OCA\Social\Model\Client;
 
+use OCA\Social\Atproto\Publisher\RecordMapper;
 use OCA\Social\Model\ActivityPub\Stream;
 use OCA\Social\Tools\ActivityPubEvent;
 use OCA\Social\Tools\Traits\TArrayTools;
@@ -33,6 +34,8 @@ class Status implements \JsonSerializable {
 	private string $quotePolicy = '';
 	/** who may reply to the post being written (`Stream::normalizeReplyRule()`), or '' when not said */
 	private string $replyRule = '';
+	/** the Bluesky self-label of the post's sensitive media (`RecordMapper::MEDIA_LABELS`), or '' when not said */
+	private string $blueskyLabel = '';
 
 	/**
 	 * What the composer said about the video: its title, category and licence.
@@ -155,6 +158,17 @@ class Status implements \JsonSerializable {
 		return $this->replyRule;
 	}
 
+	/** A label Bluesky does not know for sensitive media is not said. */
+	public function setBlueskyLabel(string $label): self {
+		$this->blueskyLabel = in_array($label, RecordMapper::MEDIA_LABELS, true) ? $label : '';
+
+		return $this;
+	}
+
+	public function getBlueskyLabel(): string {
+		return $this->blueskyLabel;
+	}
+
 	/**
 	 * @return array<string, string>
 	 */
@@ -233,6 +247,14 @@ class Status implements \JsonSerializable {
 		// `following`, `mentioned` or `nobody`
 		$rule = $data['reply_policy'] ?? '';
 		$this->setReplyRule(is_scalar($rule) ? (string)$rule : '');
+
+		// what Bluesky is to call the sensitive media: this app's own field;
+		// naming a label marks the media sensitive
+		$label = $data['bluesky_label'] ?? '';
+		$this->setBlueskyLabel(is_string($label) ? $label : '');
+		if ($this->blueskyLabel !== '') {
+			$this->setSensitive(true);
+		}
 
 		// the video's title, category and licence, so a video's title need not
 		// be guessed from the first line of the post

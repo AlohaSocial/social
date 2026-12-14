@@ -57,7 +57,8 @@ class StatusAssemblyService {
 			'spoiler_text' => $status->getSpoilerText(),
 			'visibility' => $visibility,
 			'language' => $status->getLanguage(),
-		] + ($status->getReplyRule() !== '' ? ['reply_policy' => $status->getReplyRule()] : []);
+		] + ($status->getReplyRule() !== '' ? ['reply_policy' => $status->getReplyRule()] : [])
+			+ ($status->getBlueskyLabel() !== '' ? ['atproto_self_labels' => [$status->getBlueskyLabel()]] : []);
 	}
 
 	/**

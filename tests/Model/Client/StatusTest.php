@@ -36,6 +36,19 @@ class StatusTest extends TestCase {
 		$this->assertSame('de', $status->getLanguage());
 	}
 
+	public function testABlueskyLabelMarksTheMediaSensitiveAndAnUnknownOneIsNotSaid(): void {
+		foreach (['porn', 'sexual', 'nudity', 'graphic-media'] as $label) {
+			$status = (new Status())->import(['status' => 'x', 'bluesky_label' => $label]);
+			$this->assertSame($label, $status->getBlueskyLabel());
+			$this->assertTrue($status->isSensitive());
+		}
+
+		$status = (new Status())->import(['status' => 'x', 'bluesky_label' => '!hide']);
+		$this->assertSame('', $status->getBlueskyLabel(), 'not a label an author may give their media');
+		$this->assertFalse($status->isSensitive());
+		$this->assertSame('', (new Status())->import(['bluesky_label' => ['porn']])->getBlueskyLabel());
+	}
+
 	public function testImportAcceptsJsonEncodedMediaIdsAndBooleanSensitive(): void {
 		$status = new Status();
 
