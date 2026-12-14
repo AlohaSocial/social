@@ -1853,10 +1853,11 @@ covers fewer, 30 to 90 a pass. Past those sizes the cycle stretches and the
 stalest still go first; a key that rotated in between is fetched again the
 first time a signature fails to verify.
 
-**Remote media** is fetched in the background. A post that arrives in the
-inbox, is fetched from its server or is brought in by a remote timeline sync
-is stored without downloading its attachments, and is queued and its files
-fetched by the queue drain — `Cron\Queue` or `occ social:worker` — eight at a
+**Remote media** is fetched in the background where it cannot be fetched at
+once. A post that arrives in the inbox has its attachments downloaded before
+it is stored, all of them within ten seconds. Its files not here by then, and
+those of a post fetched from its server or brought in by a remote timeline
+sync, are queued and fetched by the queue drain — `Cron\Queue` or `occ social:worker` — eight at a
 time, at most four from one server, with up to 120 seconds per wave.
 `Cron\Cache` sweeps whatever still waits, newest first, for up to 90 seconds a
 pass. A server behind the fetch circuit breaker is not asked, and one whose

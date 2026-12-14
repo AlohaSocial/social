@@ -207,16 +207,29 @@ class ImportServiceTest extends TestCase {
 	}
 
 	/**
-	 * The files of a delivered post are left to the media queue: downloaded
-	 * here, a sender could hold the request open for as long as its slowest
-	 * attachment takes, times ten.
+	 * A delivered post is stored with the files of its attachments, so a
+	 * client never reads it with a picture that has no `url`; the downloads
+	 * share one budget, so the sender does not choose how long the request
+	 * holds a PHP worker.
 	 */
-	public function testImportFromJsonLeavesTheAttachmentDownloadsToTheQueue(): void {
+	public function testADeliveredPictureArrivesWithAUrlWithinTheBudget(): void {
+		$deadlines = [];
 		$documents = $this->createMock(DocumentInterface::class);
-		$documents->expects($this->once())->method('save')
-			->with($this->isInstanceOf(Document::class), true);
+		$documents->method('save')
+			->willReturnCallback(static function (Document $document, bool $defer = false, int $deadline = 0) use (&$deadlines): void {
+				$deadlines[] = $deadline;
+				if (!$defer) {
+					$document->setLocalCopy('a0a962e5-7e98-433b-80e2-09106a0b074' . count($deadlines));
+				}
+			});
 		$this->useRealActivityPub($documents);
+		$urlGenerator = $this->createStub(IURLGenerator::class);
+		$urlGenerator->method('linkToRouteAbsolute')->willReturnCallback(
+			static fn (string $route, array $parameters): string => self::CLOUD_URL . '/apps/social/media/' . $parameters['uuid']
+		);
+		\OC::$server->register(IURLGenerator::class, $urlGenerator);
 
+		$before = time();
 		$item = $this->service->importFromJson((string)json_encode([
 			'id' => 'https://remote.example/activities/1',
 			'type' => 'Create',
@@ -225,14 +238,23 @@ class ImportServiceTest extends TestCase {
 				'id' => 'https://remote.example/notes/1',
 				'type' => 'Note',
 				'attributedTo' => 'https://remote.example/users/bob',
-				'content' => 'a picture',
+				'content' => 'two pictures',
 				'attachment' => [
-					['type' => 'Document', 'mediaType' => 'image/png', 'url' => 'https://remote.example/media/1.png'],
+					['type' => 'Document', 'mediaType' => 'image/jpeg', 'url' => 'https://remote.example/media/1.jpg'],
+					['type' => 'Document', 'mediaType' => 'image/png', 'url' => 'https://remote.example/media/2.png'],
 				],
 			],
 		]));
 		Stream::releaseAttachments($item);
-		$item->getObject()->getAttachments();
+		$attachments = $item->getObject()->getAttachments();
+
+		$this->assertCount(2, $attachments);
+		foreach ($attachments as $attachment) {
+			$this->assertNotSame('', $attachment->getUrl(), 'the picture has nothing to show');
+		}
+		$this->assertCount(1, array_unique($deadlines), 'the attachments of one post share one budget');
+		$this->assertGreaterThanOrEqual($before + Stream::INLINE_DOWNLOAD_SECONDS, $deadlines[0]);
+		$this->assertLessThanOrEqual(time() + Stream::INLINE_DOWNLOAD_SECONDS, $deadlines[0]);
 	}
 
 	public function testImportFromJsonKeepsAnObjectReferenceAsId(): void {
