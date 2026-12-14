@@ -2410,6 +2410,17 @@ class ApiControllerTest extends TestCase {
 		$this->assertSame('https://mastodon.social/users/bob/statuses/111', $created->getQuotedId());
 	}
 
+	/**
+	 * Mastodon 4.5 clients (the official apps, Ivory, Ice Cubes) name the
+	 * quoted post `quoted_status_id`; read under `quote_id` only, their quote
+	 * was dropped and the post went out as a plain post.
+	 */
+	public function testStatusNewCarriesTheQuoteAMastodonClientNames(): void {
+		$created = $this->postWith(['status' => 'look at this', 'quoted_status_id' => '111']);
+
+		$this->assertSame('111', $created->getQuotedId());
+	}
+
 	public function testAStatusThatQuotesNothingCarriesNoQuote(): void {
 		$this->assertSame('', $this->postWith(['status' => 'just a post'])->getQuotedId());
 	}

@@ -212,6 +212,31 @@ class MastodonOutboundTest extends TestCase {
 		$this->assertSame((string)$theirs['id'], (string)($threaded['in_reply_to_id'] ?? ''));
 	}
 
+	/**
+	 * A quote written the way a Mastodon 4.5 app writes one: the quoted post
+	 * named by `quoted_status_id`, the parameter Mastodon documents for
+	 * `POST /api/v1/statuses`. Mastodon shows quotes from 4.4 on.
+	 */
+	public function testAQuoteWrittenLikeAMastodonAppArrivesAsAQuote(): void {
+		$version = (string)($this->mastodon->get('/api/v1/instance')['version'] ?? '');
+		if (version_compare(preg_replace('/[^0-9.].*$/', '', $version) ?? '', '4.4', '<')) {
+			$this->markTestSkipped('Mastodon ' . $version . ' shows no quotes: quote posts arrived in Mastodon 4.4');
+		}
+
+		$theirs = $this->mastodon->publish($this->unique(), ['visibility' => 'public']);
+		$ourCopy = $this->here->awaitResolvedStatus((string)$theirs['uri']);
+		$this->assertNotNull($ourCopy, 'this side could not fetch the Mastodon post');
+
+		$quote = $this->here->publish($this->unique('quote'), ['visibility' => 'public', 'quoted_status_id' => $ourCopy['id']]);
+		// `pending` until Mastodon's approval arrives, but a quote all the same
+		$this->assertNotNull($quote['quote'] ?? null, 'the quote was dropped from the post');
+		$this->drainQueue();
+
+		$arrived = $this->mastodon->awaitResolvedStatus((string)$quote['uri']);
+		$this->assertNotNull($arrived, 'Mastodon could not fetch the quote written here');
+		$this->assertNotNull($arrived['quote'] ?? null, 'Mastodon does not see the post as a quote');
+	}
+
 	/** A favourite, a boost and the undoing of both, as Mastodon counts them. */
 	public function testOurFavouriteAndBoostAreCountedThereAndCanBeUndone(): void {
 		$theirs = $this->mastodon->publish($this->unique(), ['visibility' => 'public']);

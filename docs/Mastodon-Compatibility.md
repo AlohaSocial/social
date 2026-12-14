@@ -55,6 +55,16 @@ Mastodon Web Push subscription endpoints are part of the API, but delivery also
 depends on client subscription, VAPID configuration, outbound connectivity and
 the push provider. Nextcloud's own notification channel is a separate feature.
 
+### Quote posts
+
+Apps quote the way Mastodon 4.5 documents it: `quoted_status_id` on
+`POST /api/v1/statuses` (also for a scheduled post). `quote_id`, which this
+app's own web, Apple and Android clients send, is the same parameter under
+another name. A post that may not be quoted is refused with a 422 and an
+`error` saying why, rather than published without its quote; Mastodon's
+documentation names no status code for this case. As on Mastodon, an edit
+(`PUT /api/v1/statuses/:id`) cannot add, change or remove a quote.
+
 ### Intentional differences
 
 - Registration and core account credentials belong to Nextcloud. Social does

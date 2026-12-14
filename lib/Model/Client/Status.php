@@ -219,9 +219,10 @@ class Status implements \JsonSerializable {
 		$this->setSpoilerText($this->get('spoiler_text', $data));
 		$this->setMediaIds($this->getArray('media_ids', $data));
 		$this->setInReplyToId($this->getInt('in_reply_to_id', $data));
-		// `quote_id` is what a Mastodon 4.5 client sends to quote a post; a
-		// client that sends something that is not a scalar quotes nothing
-		$quotedId = $data['quote_id'] ?? '';
+		// `quoted_status_id` is what a Mastodon 4.5 client sends to quote a
+		// post, `quote_id` what this app's own clients send; a value that is
+		// not a scalar quotes nothing
+		$quotedId = $data['quoted_status_id'] ?? $data['quote_id'] ?? '';
 		$this->setQuotedId(is_scalar($quotedId) ? (string)$quotedId : '');
 
 		// who may quote the post being written; Mastodon 4.5's composer sends
