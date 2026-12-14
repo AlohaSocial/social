@@ -286,20 +286,20 @@ class RepositoryService {
 		$known ??= $tree->loaded();
 		$newMst = array_diff_key($built->blocks, $known);
 
+		$rev = Tid::after($head?->rev ?? '');
 		foreach ($change['records'] as [$write, $cid, $bytes]) {
 			if ($write->action === RepoWrite::DELETE) {
 				$this->repoRequest->deleteRecord($did, $write->collection, $write->rkey);
 			} else {
-				$this->repoRequest->putRecord($did, $write->collection, $write->rkey, $cid, $bytes, $write->localId);
+				$this->repoRequest->putRecord($did, $write->collection, $write->rkey, $cid, $bytes, $write->localId, $rev);
 			}
 		}
-		$rev = Tid::after($head?->rev ?? '');
 		$commit = Commit::sign($did, $built->root, $rev, $signingKey);
 		$commitBytes = $commit->toBytes();
 		$commitCid = $commit->cid();
 
-		$this->repoRequest->putBlocks($did, AtprotoRepoRequest::BLOCK_MST, $newMst);
-		$this->repoRequest->putBlocks($did, AtprotoRepoRequest::BLOCK_COMMIT, [$commitCid->toString() => $commitBytes]);
+		$this->repoRequest->putBlocks($did, AtprotoRepoRequest::BLOCK_MST, $newMst, $rev);
+		$this->repoRequest->putBlocks($did, AtprotoRepoRequest::BLOCK_COMMIT, [$commitCid->toString() => $commitBytes], $rev);
 		$this->repoRequest->deleteBlocks($did, [...array_keys(array_diff_key($known, $built->blocks)), ...$oldCommitCids]);
 		$this->repoRequest->setHead($did, $commitCid, $rev, $change['count']);
 
@@ -420,6 +420,8 @@ class RepositoryService {
 		}
 		$this->connection->beginTransaction();
 		try {
+			$follows = Tid::isValid($afterRev) && Tid::decode($afterRev)[0] <= (time() + self::REV_AHEAD) * 1000000;
+			$rev = Tid::after($follows ? $afterRev : '');
 			$leaves = [];
 			foreach ($records as $path => $bytes) {
 				[$collection, $rkey] = explode('/', (string)$path, 2) + [1 => ''];
@@ -427,15 +429,13 @@ class RepositoryService {
 					throw new AtprotoException('Not a record path: ' . $path);
 				}
 				$cid = Cid::forDagCbor($bytes);
-				$this->repoRequest->putRecord($did, $collection, $rkey, $cid, $bytes, '');
+				$this->repoRequest->putRecord($did, $collection, $rkey, $cid, $bytes, '', $rev);
 				$leaves[(string)$path] = $cid;
 			}
 			$tree = (new Mst($leaves))->build();
-			$follows = Tid::isValid($afterRev) && Tid::decode($afterRev)[0] <= (time() + self::REV_AHEAD) * 1000000;
-			$rev = Tid::after($follows ? $afterRev : '');
 			$commit = Commit::sign($did, $tree->root, $rev, $signingKey);
-			$this->repoRequest->putBlocks($did, AtprotoRepoRequest::BLOCK_MST, $tree->blocks);
-			$this->repoRequest->putBlocks($did, AtprotoRepoRequest::BLOCK_COMMIT, [$commit->cid()->toString() => $commit->toBytes()]);
+			$this->repoRequest->putBlocks($did, AtprotoRepoRequest::BLOCK_MST, $tree->blocks, $rev);
+			$this->repoRequest->putBlocks($did, AtprotoRepoRequest::BLOCK_COMMIT, [$commit->cid()->toString() => $commit->toBytes()], $rev);
 			$this->repoRequest->setHead($did, $commit->cid(), $rev, count($leaves));
 			$this->connection->commit();
 		} catch (Throwable $e) {
@@ -517,10 +517,16 @@ class RepositoryService {
 	 * the tree and the records as they are read, so a large repository is
 	 * never whole in memory. What a relay backfills from.
 	 *
+	 * With `$since`, a revision, only what the commits after it wrote, as
+	 * the reference PDS answers `getRepo` with `since`: the head commit
+	 * unless it is that revision or older, and the tree nodes and records
+	 * written after it. What was written before revisions were kept is
+	 * always in it.
+	 *
 	 * @return Generator<int, string> the CAR's bytes, in order
 	 * @throws AtprotoException when there is no repository
 	 */
-	public function streamCar(string $did): Generator {
+	public function streamCar(string $did, string $since = ''): Generator {
 		$head = $this->repoRequest->getHead($did);
 		if ($head === null) {
 			throw new AtprotoException('No repository for ' . $did);
@@ -530,7 +536,7 @@ class RepositoryService {
 			throw new AtprotoException('The head commit of ' . $did . ' is missing');
 		}
 
-		return $this->carPieces($did, Cid::parse($head->commitCid), $commitBytes);
+		return $this->carPieces($did, Cid::parse($head->commitCid), ($since === '' || strcmp($head->rev, $since) > 0) ? $commitBytes : null, $since);
 	}
 
 	/**
@@ -574,17 +580,17 @@ class RepositoryService {
 	/**
 	 * @return Generator<int, string> pieces of about PIECE bytes
 	 */
-	private function carPieces(string $did, Cid $commitCid, string $commitBytes): Generator {
-		yield Car::header([$commitCid]) . Car::block($commitCid, $commitBytes);
+	private function carPieces(string $did, Cid $commitCid, ?string $commitBytes, string $since): Generator {
+		yield Car::header([$commitCid]) . ($commitBytes === null ? '' : Car::block($commitCid, $commitBytes));
 		$piece = '';
-		foreach ($this->repoRequest->blocks($did, AtprotoRepoRequest::BLOCK_MST) as [$cid, , $bytes]) {
+		foreach ($this->repoRequest->blocks($did, AtprotoRepoRequest::BLOCK_MST, $since) as [$cid, , $bytes]) {
 			$piece .= Car::block($cid, $bytes);
 			if (strlen($piece) >= self::PIECE) {
 				yield $piece;
 				$piece = '';
 			}
 		}
-		foreach ($this->repoRequest->recordBytes($did) as [$cid, $bytes]) {
+		foreach ($this->repoRequest->recordBytes($did, $since) as [$cid, $bytes]) {
 			$piece .= Car::block($cid, $bytes);
 			if (strlen($piece) >= self::PIECE) {
 				yield $piece;

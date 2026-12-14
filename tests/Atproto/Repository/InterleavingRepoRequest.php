@@ -32,9 +32,9 @@ class InterleavingRepoRequest extends InMemoryRepoRequest {
 	}
 
 	#[\Override]
-	public function putRecord(string $did, string $collection, string $rkey, Cid $cid, string $bytes, string $localId): void {
+	public function putRecord(string $did, string $collection, string $rkey, Cid $cid, string $bytes, string $localId, string $rev = ''): void {
 		$this->runOther();
-		parent::putRecord($did, $collection, $rkey, $cid, $bytes, $localId);
+		parent::putRecord($did, $collection, $rkey, $cid, $bytes, $localId, $rev);
 	}
 
 	private function runOther(): void {

@@ -323,7 +323,7 @@ class XrpcServiceTest extends TestCase {
 	}
 
 	public function testGetRepoIsTheCarInPieces(): void {
-		$this->repositories->method('streamCar')->with(self::DID)->willReturnCallback(static function (): \Generator {
+		$this->repositories->method('streamCar')->with(self::DID, '')->willReturnCallback(static function (): \Generator {
 			yield 'CA';
 			yield 'R';
 		});
@@ -333,6 +333,27 @@ class XrpcServiceTest extends TestCase {
 		$this->assertSame('application/vnd.ipld.car', $answer->contentType);
 		$this->assertSame('', $answer->bytes);
 		$this->assertSame('CAR', implode('', iterator_to_array($answer->pieces ?? [], false)));
+	}
+
+	public function testGetRepoSinceARevisionAsksForWhatCameAfterIt(): void {
+		$this->repositories->expects($this->once())->method('streamCar')->with(self::DID, '3kznmn7xqxl22')->willReturnCallback(static function (): \Generator {
+			yield 'CAR';
+		});
+		$answer = $this->xrpc->query('com.atproto.sync.getRepo', ['did' => self::DID, 'since' => '3kznmn7xqxl22']);
+
+		$this->assertInstanceOf(XrpcBytes::class, $answer);
+		$this->assertSame('CAR', implode('', iterator_to_array($answer->pieces ?? [], false)));
+	}
+
+	public function testGetRepoSinceSomethingThatIsNoRevisionIsInvalid(): void {
+		$this->repositories->expects($this->never())->method('streamCar');
+		try {
+			$this->xrpc->query('com.atproto.sync.getRepo', ['did' => self::DID, 'since' => 'yesterday']);
+			$this->fail();
+		} catch (XrpcException $e) {
+			$this->assertSame(400, $e->status);
+			$this->assertSame('InvalidRequest', $e->error);
+		}
 	}
 
 	public function testAnUnknownRepoIsRepoNotFound(): void {
