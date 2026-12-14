@@ -68,6 +68,18 @@ class InMemoryRepoRequest extends AtprotoRepoRequest {
 	}
 
 	#[\Override]
+	public function getCollections(string $did): array {
+		$collections = [];
+		foreach ($this->records[$did] ?? [] as $record) {
+			$collections[$record->collection] = true;
+		}
+		$collections = array_keys($collections);
+		sort($collections, SORT_STRING);
+
+		return $collections;
+	}
+
+	#[\Override]
 	public function getRecord(string $did, string $collection, string $rkey): ?StoredRecord {
 		return $this->records[$did][$collection . '/' . $rkey] ?? null;
 	}
