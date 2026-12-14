@@ -399,8 +399,11 @@ one WebSocket to the Jetstream set on the admin page (`atproto_jetstream`),
 naming the followed accounts (at most 10,000) and nothing else — a listener
 with nobody to listen for does not connect at all, since an empty list would be
 the whole network. A post or a repost makes it read that account's feed the way
-the poller does; a deleted post is deleted here at once; a changed profile or
-handle is read again. Where it got to is kept, and a restart picks up from a few
+the poller does; a changed profile or handle is read again. Jetstream sends
+no signatures, so nothing is taken from an event as it is: a deleted post is
+deleted here once the AppView, or the author's PDS, no longer has it; a block
+of somebody here is recorded once the AppView says so; an account's status
+change is asked of the account's own PDS. Where it got to is kept, and a restart picks up from a few
 seconds before. The poller keeps running beside it, so the listener being down
 costs latency and nothing else. Run it under systemd beside the firehose daemon
 (see [Admin.md](Admin.md#bluesky)).

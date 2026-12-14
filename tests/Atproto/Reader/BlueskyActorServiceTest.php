@@ -138,6 +138,18 @@ class BlueskyActorServiceTest extends TestCase {
 		$this->assertSame('', $this->service->pdsEndpoint('did:plc:aaaaaaaaaaaaaaaaaaaaaaaa'), 'a private IP is never used as a blob origin');
 	}
 
+	/** A long-running listener asks where an account lives now, after it moved. */
+	public function testAFreshPdsEndpointReadsTheDidDocumentAgain(): void {
+		$this->plc->expects($this->exactly(2))->method('document')->willReturnOnConsecutiveCalls(
+			['service' => [['id' => '#atproto_pds', 'serviceEndpoint' => 'https://old.example']]],
+			['service' => [['id' => '#atproto_pds', 'serviceEndpoint' => 'https://new.example']]],
+		);
+
+		$this->assertSame('https://old.example', $this->service->pdsEndpoint(self::DID));
+		$this->assertSame('https://new.example', $this->service->pdsEndpoint(self::DID, true));
+		$this->assertSame('https://new.example', $this->service->pdsEndpoint(self::DID), 'and kept for the next one');
+	}
+
 	public function testAnAdminAllowedLocalDevelopmentPdsCanBeUsedForDeletionChecks(): void {
 		$config = $this->createMock(IConfig::class);
 		$config->method('getSystemValueBool')->with('allow_local_remote_servers', false)->willReturn(true);
