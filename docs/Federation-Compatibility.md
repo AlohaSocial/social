@@ -150,6 +150,14 @@ protocol path; verification against a live GoToSocial instance remains an
 interop check rather than a claim that every GoToSocial interaction policy is
 supported.
 
+GoToSocial types each attachment by its file: `Image`, `Video`, `Audio`, and
+`Document` for anything else, where Mastodon says `Document` for all of them.
+A `Video` or `Audio` attachment with a `video/*` or `audio/*` media type and a
+link is read as the file it is, so it shows as a video or a sound. Its polls
+(`oneOf`/`anyOf` with the counts in `replies.totalItems`), its `Move` and its
+`Flag`, which it sends as the instance actor `/users/<host>`, are read like
+Mastodon's.
+
 These gaps are distinct from an implemented endpoint returning a remote-service
 error. PDS, AppView, Chat, ActivityPub delivery and background jobs require their
 own failure evidence when diagnosing a live instance.

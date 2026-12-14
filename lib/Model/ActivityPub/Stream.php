@@ -1992,6 +1992,10 @@ class Stream extends ACore implements IQueryRow, JsonSerializable {
 			// the type is checked before parsing, so an attachment that is
 			// itself a post does not import attachments of its own
 			$type = $this->get('type', $item);
+			if (self::isTypedMediaFile($item)) {
+				$item['type'] = Document::TYPE;
+				$type = Document::TYPE;
+			}
 			if ($type !== Document::TYPE && $type !== Image::TYPE) {
 				$dropped[] = ['reason' => 'not a document or image', 'type' => $type];
 				continue;
@@ -2045,6 +2049,23 @@ class Stream extends ACore implements IQueryRow, JsonSerializable {
 		$this->pendingAttachments = function () use ($documents, $dropped, $arrived, $defer): array {
 			return $this->storeAttachments($documents, $dropped, $arrived, $defer);
 		};
+	}
+
+	/**
+	 * An attachment typed by its file, as GoToSocial types a video `Video` and
+	 * a sound `Audio` where Mastodon says `Document`: a file with its media
+	 * type and a link, not a post of that type.
+	 *
+	 * @param array<array-key, mixed> $item
+	 */
+	private static function isTypedMediaFile(array $item): bool {
+		$type = $item['type'] ?? '';
+		$mediaType = $item['mediaType'] ?? '';
+
+		return in_array($type, ['Video', 'Audio'], true)
+			&& is_string($mediaType)
+			&& (str_starts_with($mediaType, 'video/') || str_starts_with($mediaType, 'audio/'))
+			&& is_string($item['url'] ?? null);
 	}
 
 	/**

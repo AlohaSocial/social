@@ -183,6 +183,25 @@ class WireCompatibilityTest extends TestCase {
 	}
 
 	/**
+	 * GoToSocial types each attachment by its file (`Image`, `Video`, `Audio`,
+	 * else `Document`; internal/typeutils/internaltoas.go), where Mastodon
+	 * sends `Document` for all of them. Every one is kept, the alt text in
+	 * `name` with it.
+	 */
+	public function testAGoToSocialPostKeepsEveryKindOfAttachment(): void {
+		/** @var Create $item */
+		$item = AP::instance()->getItemFromData($this->fixture('gotosocial-note-with-media'));
+		/** @var Note $note */
+		$note = $item->getObject();
+
+		$attachments = $note->getAttachments();
+		$this->assertSame(['image', 'video', 'audio', 'unknown'], array_map(static fn ($a): string => $a->getType(), $attachments));
+		$this->assertSame('the bean rows in the morning', $attachments[0]->getDescription());
+		$this->assertSame('the beans in the wind', $attachments[1]->getDescription());
+		$this->assertSame('the bees in the beans', $attachments[2]->getDescription());
+	}
+
+	/**
 	 * Pixelfed is the peer this app most resembles, and until this fixture
 	 * existed it was the only major one with no test at all -- which is exactly
 	 * why a one-line regression that emptied `mediaType` on the way out

@@ -1,0 +1,10 @@
+{
+  "@context": "https://www.w3.org/ns/activitystreams",
+  "actor": "https://gts.example/users/erin",
+  "cc": "https://www.w3.org/ns/activitystreams#Public",
+  "id": "https://gts.example/users/erin/moves/01J0GTS0000000000000000020",
+  "object": "https://gts.example/users/erin",
+  "target": "https://new.example/users/erin",
+  "to": "https://gts.example/users/erin/followers",
+  "type": "Move"
+}

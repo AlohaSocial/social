@@ -179,4 +179,27 @@ class GoToSocialInboundTest extends TestCase {
 			'the favourite was not counted here'
 		);
 	}
+
+	/**
+	 * GoToSocial sends a video attachment typed `Video`, where Mastodon says
+	 * `Document`; it arrives here as a video with its description.
+	 */
+	public function testAVideoAttachmentArrivesAsAVideo(): void {
+		$mediaId = $this->gts->uploadMedia(__DIR__ . '/fixtures/shorts-landscape.mp4', 'video/mp4', 'a short clip, described');
+		[, $ourCopy] = $this->gtsPostsAndWeHoldIt($this->unique('with a video'), ['media_ids' => [$mediaId]]);
+
+		$media = $ourCopy['media_attachments'][0] ?? null;
+		$this->assertIsArray($media, 'the video GoToSocial attached did not arrive');
+		$this->assertSame('video', $media['type'] ?? '');
+		$this->assertSame('a short clip, described', $media['description'] ?? '');
+	}
+
+	/** A GoToSocial poll arrives with its options. */
+	public function testAPollArrivesWithItsOptions(): void {
+		[, $ourCopy] = $this->gtsPostsAndWeHoldIt($this->unique('a poll'), [
+			'poll' => ['options' => ['beans', 'peas'], 'expires_in' => 3600],
+		]);
+
+		$this->assertSame(['beans', 'peas'], array_column($ourCopy['poll']['options'] ?? [], 'title'), 'the poll did not arrive with its options');
+	}
 }
