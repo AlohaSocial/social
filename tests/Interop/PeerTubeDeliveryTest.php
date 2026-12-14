@@ -143,6 +143,23 @@ class PeerTubeDeliveryTest extends TestCase {
 		$this->assertNotSame([], $video['files'] ?? [], 'the file link was dropped');
 	}
 
+	/**
+	 * A category and a licence as the composer takes them, free text, reach
+	 * PeerTube as its own ids: PeerTube's validator wants
+	 * `{identifier, name}` with a numeric identifier, and refuses the whole
+	 * video over a bare string.
+	 */
+	public function testCategoryAndLicenceArriveAsPeerTubesOwn(): void {
+		$post = $this->publishVideo('interop ' . bin2hex(random_bytes(4)), ['category' => 'Science', 'licence' => 'CC BY-SA 4.0']);
+
+		$found = $this->peertube->awaitVideo($this->channelHandle, $post->getId());
+		$this->assertNotNull($found, 'PeerTube never took the video in');
+
+		$video = $this->peertube->video((string)$found['uuid']);
+		$this->assertSame(15, (int)($video['category']['id'] ?? 0), 'the category was lost: ' . json_encode($video['category'] ?? null));
+		$this->assertSame(2, (int)($video['licence']['id'] ?? 0), 'the licence was lost: ' . json_encode($video['licence'] ?? null));
+	}
+
 	/** An edit reaches PeerTube as an `Update` of the video, and its title follows the text. */
 	public function testAnEditReachesPeerTube(): void {
 		$words = 'interop ' . bin2hex(random_bytes(4));
@@ -188,12 +205,15 @@ class PeerTubeDeliveryTest extends TestCase {
 	 * every field PeerTube's validator reads is a real one: the duration, the
 	 * poster and the byte size all have to be there or `asVideo()` refuses to
 	 * make a `Video` at all.
+	 *
+	 * @param array<string, string> $videoMeta what the composer would say about the video
 	 */
-	private function publishVideo(string $words): Stream {
+	private function publishVideo(string $words, array $videoMeta = []): Stream {
 		$post = new Post($this->actor);
 		$post->setContent($words);
 		$post->setType(Stream::TYPE_PUBLIC);
 		$post->setMedias([$this->videoAttachment()]);
+		$post->setVideoMeta($videoMeta);
 
 		$token = '';
 		// the Create activity comes back; the note is read back the way the

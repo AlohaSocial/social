@@ -171,8 +171,8 @@ class PeerTubeApiService {
 			'updatedAt' => $this->when($post->getPublishedTime()),
 			'originallyPublishedAt' => ($meta['originally_published_at'] ?? '') !== ''
 				? (string)$meta['originally_published_at'] : null,
-			'category' => $this->constant($meta['category'] ?? ''),
-			'licence' => $this->constant($meta['licence'] ?? ''),
+			'category' => $this->constant($meta['category'] ?? '', PeerTubeService::categoryId(...)),
+			'licence' => $this->constant($meta['licence'] ?? '', PeerTubeService::licenceId(...)),
 			'language' => $this->constant($meta['language'] ?? $post->getLanguage()),
 			// only what this app publishes reaches here, and this app publishes
 			// public and unlisted; a private post is not in any of these lists
@@ -372,15 +372,19 @@ class PeerTubeApiService {
 
 	/**
 	 * PeerTube's `{id, label}` for a category, a licence or a language. The id
-	 * is always 0, as PeerTube's ids index its own lists; the label is what
-	 * this app stores.
+	 * is PeerTube's own where the label names one of its fixed categories or
+	 * licences (`$idOf`), and 0 otherwise; the label is what this app stores.
 	 *
+	 * @param (callable(string): ?int)|null $idOf
 	 * @return array{id: int, label: string}|null
 	 */
-	private function constant(string $label): ?array {
+	private function constant(string $label, ?callable $idOf = null): ?array {
 		$label = trim($label);
+		if ($label === '') {
+			return null;
+		}
 
-		return ($label === '') ? null : ['id' => 0, 'label' => $label];
+		return ['id' => (($idOf === null) ? null : $idOf($label)) ?? 0, 'label' => $label];
 	}
 
 	/**

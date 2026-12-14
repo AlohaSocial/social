@@ -1227,10 +1227,14 @@ whole point is a file to play. PeerTube writes four things where an ordinary
   one block on the post's details (`Stream::DETAIL_VIDEO`) rather than spread
   over a dozen columns — it is local, derived data about somebody else's
   document, and a watch page wants all of it or none — and reaches a client as
-  `video` on the status, null for every post that is not one. The `{id, label}`
-  pairs PeerTube sends are read as their **label**: the id means nothing off
-  its own instance. An absent `downloadEnabled` is PeerTube's own default of
-  "yes", so only a stated refusal is recorded.
+  `video` on the status, null for every post that is not one. Category,
+  licence and language arrive as `{identifier, name}` (PeerTube's ActivityPub
+  shape) and are read as their **name**; `{id, label}`, PeerTube's REST shape
+  that its archives carry, as its label. A category or licence identifier
+  without a name is looked up in `PeerTubeService::CATEGORIES` and `LICENCES`,
+  as PeerTube's ids for those are the same on every instance. An absent
+  `downloadEnabled` is PeerTube's own default of "yes", so only a stated
+  refusal is recorded.
 - **HLS.** An instance transcoding to HLS — the default — publishes an `.m3u8`
   that only Safari opens, so those videos showed a poster and a player that did
   nothing. The client now loads **hls.js**, lazily and only when such a video is
@@ -1948,10 +1952,11 @@ video's **uuid is the one this app already publishes on the wire**, so a video
 seen through this API and the same video seen over ActivityPub carry one uuid
 rather than two nothing can tell apart — and because that uuid is a one-way hash
 of the post's address, a video is addressable here by its numeric id only, which
-a client that lists before it fetches already has. A category, licence or
-language is `{id: 0, label}`: PeerTube's ids are indexes into its own lists,
-which this app does not have and must not guess at, and a wrong id is a client
-showing the wrong category with confidence. And `total` on every list is the
+a client that lists before it fetches already has. A category or licence is
+`{id, label}` with PeerTube's own id where the label names one of PeerTube's
+fixed categories or licences (`PeerTubeService::CATEGORIES`, `LICENCES`), and
+`{id: 0, label}` otherwise, as is a language: a guessed id is a client showing
+the wrong category with confidence. And `total` on every list is the
 size of **that page**, because these timelines are keyed on a cursor and have no
 count to give — a number invented for the shape's sake is one a client would
 draw a pager from.
@@ -2091,6 +2096,14 @@ Three things about it worth knowing:
   `Video`. (`name` on a Note means the option a poll vote chose — see
   `PollService::handleIncomingVote` — so nothing reads *that*.) An explicit
   title field is the obvious next step and is not here yet.
+- **Category and licence go out as PeerTube's own ids.** The composer takes
+  them as free text; `PeerTubeService::categoryId()` and `licenceId()` find
+  PeerTube's fixed id for what was typed (the English name, a common other
+  word, a Creative Commons short form such as `CC BY-SA 4.0`, or the number)
+  and the `Video` carries `{"identifier": "15", "name": "Science &
+  Technology"}`, the shape PeerTube's validator requires. Text that names
+  none of them is left off the `Video`, as PeerTube refuses a whole video over
+  a malformed category.
 - **There is one file rendition**: the stored file — the upload itself, or
   where the server has ffmpeg the H.264 MP4 the transcoder replaced it with —
   rather than one file per resolution. A shorter list than PeerTube publishes,

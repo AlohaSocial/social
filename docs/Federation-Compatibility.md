@@ -70,6 +70,18 @@ FEP-3b86 `Follow` relation for both local users and the instance actor. Opening
 the intent does not follow an account automatically; the person confirms the
 action in Social.
 
+### PeerTube video metadata
+
+Category, licence and language on a PeerTube `Video` are read from PeerTube's
+ActivityPub shape, `{"identifier": "15", "name": "Science & Technology"}`, as
+their name; the REST shape `{id, label}` found in PeerTube archives is read as
+its label. A local video's category and licence are typed as free text in the
+composer and published as PeerTube's fixed numeric identifiers (categories
+1–18, licences 1–7), matched from the English name, common synonyms, Creative
+Commons short forms or the number. Text that matches none of them is left out
+of the `Video`, because PeerTube refuses a video with a malformed category or
+licence.
+
 ## Emoji reactions
 
 Misskey's `Like` activities carrying `_misskey_reaction` are mapped to the
