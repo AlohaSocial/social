@@ -25,6 +25,7 @@
         "can_hide": null,
         "reply_approval": null,
         "interaction_policy": null,
+        "interaction_requests": null,
         "dislikes_count": null,
         "disliked": null,
         "video": null,

@@ -118,7 +118,8 @@ class ActionService {
 	 * Refuses an interaction the post's author has said no to in its
 	 * `interactionPolicy` (GoToSocial, Mastodon 4.5, Loops): no reply, boost or
 	 * like. Only a peer's statement about its own post counts; local posts and
-	 * posts without a policy are untouched.
+	 * posts without a policy are untouched. One the author would approve on
+	 * request is let through, and asked for (`InteractionRequestService`).
 	 *
 	 * @throws InvalidActionException
 	 */
@@ -131,14 +132,14 @@ class ActionService {
 
 		// taking one back is always allowed: the author's policy is about what
 		// may be sent, and an Undo is how this instance stops having sent it
-		if ($interaction === '' || $post->allowsInteraction($interaction, $actorId)) {
+		if ($interaction === '') {
 			return;
 		}
 
-		throw new InvalidActionException(
-			'the author of this post does not allow it to be '
-			. ($interaction === Stream::INTERACTION_LIKE ? 'favourited' : 'boosted')
-		);
+		$refusal = InteractionRequestService::refusalOf($post, $interaction, $actorId);
+		if ($refusal !== '') {
+			throw new InvalidActionException($refusal);
+		}
 	}
 
 	/**

@@ -168,6 +168,26 @@ issued that authorization for exactly that reply, even if the reply rule
 would refuse its author by now. An authorization from anywhere else approves
 nothing: the reply rule decides, as for a reply that claims none.
 
+The other direction: a GoToSocial post whose policy lists the reader under
+`manualApproval` (by name, as the public collection, or as the author's
+followers or following collection the reader is in) is no longer refused here.
+The like, boost or reply is asked for with a `LikeRequest`, `AnnounceRequest`
+or `ReplyRequest` to the author alone, the interaction embedded as
+`instrument`, and waits: the like is stored here, the boost and the reply go
+to nobody else until the author's server sends its `Accept`. Then the boost is
+published and the reply delivered, carrying the authorization from the
+`Accept`'s `result` as `announceAuthorization` / `replyAuthorization`, which
+other GoToSocial servers check before they show it. A `Reject` takes the like
+or boost back and marks the reply rejected. The client sees the state as the
+status's `interaction_requests` (and `reply_approval` for a reply). GoToSocial
+before 0.21, which wrote `always` / `approvalRequired` and knew no requests,
+is sent a like as it is and holds it as pending; a boost or reply it would
+have to approve is refused, since it would reach everybody else before the
+approval. A follower whom `automaticApproval` lets in through the author's
+followers collection still interacts without asking, so GoToSocial servers
+other than the author's may drop that reply or boost for want of an
+authorization.
+
 This covers the request/authorization protocol path; verification against a
 live GoToSocial instance remains an interop check rather than a claim that
 every GoToSocial interaction policy is supported.

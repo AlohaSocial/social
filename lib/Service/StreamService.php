@@ -439,11 +439,16 @@ class StreamService {
 		$parent ??= $this->streamRequest->getStreamById($replyTo, true);
 
 		// what the author said may be done with their post: a reply their server
-		// will not take is refused here, before anything is written or addressed
-		if (!$parent->allowsInteraction(Stream::INTERACTION_REPLY, $note->getAttributedTo())) {
-			throw new InvalidActionException(
-				'the author of this post does not allow replies to it'
-			);
+		// will not take is refused here, before anything is written or
+		// addressed, and one it takes on approval waits for it (PostService
+		// sends nothing until InteractionApprovalService has the answer)
+		$refusal = InteractionRequestService::refusalOf($parent, Stream::INTERACTION_REPLY, $note->getAttributedTo());
+		if ($refusal !== '') {
+			throw new InvalidActionException($refusal);
+		}
+		if (InteractionRequestService::mustAsk($parent, Stream::INTERACTION_REPLY, $note->getAttributedTo())) {
+			$note->setReplyState(Stream::REPLY_PENDING);
+			$note->setApprovalRequest($parent->approvalProtocol());
 		}
 
 		$author = $this->cacheActorService->getFromId($parent->getAttributedTo());

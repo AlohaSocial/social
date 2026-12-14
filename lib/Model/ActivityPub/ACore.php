@@ -998,6 +998,12 @@ class ACore extends Item implements JsonSerializable, IQueryRow {
 		if ($object instanceof \OCA\Social\Model\ActivityPub\Activity\InteractionRequest) {
 			$extensions[$object->getType()] = 'gts:' . $object->getType();
 		}
+		foreach ([$this, $object] as $item) {
+			$key = ($item instanceof Stream) ? $item->approvalKey() : '';
+			if ($key !== '') {
+				$extensions[$key] = ['@id' => 'gts:' . $key, '@type' => '@id'];
+			}
+		}
 
 		return $extensions;
 	}

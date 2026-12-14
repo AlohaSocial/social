@@ -824,6 +824,55 @@ class StreamServiceTest extends TestCase {
 		$this->assertNotContains($alice->getId(), $note->getCcArray());
 	}
 
+	/**
+	 * A reply GoToSocial's author approves on request (`manualApproval`)
+	 * waits for that approval; one the policy does not let through at all is
+	 * refused before anything is written.
+	 */
+	public function testAReplyTheAuthorApprovesOnRequestWaitsForIt(): void {
+		$parentId = 'https://remote.example/notes/parent';
+		$bob = $this->remoteActor();
+		$parent = new Note();
+		$parent->import([
+			'id' => $parentId,
+			'type' => 'Note',
+			'attributedTo' => $bob->getId(),
+			'to' => [ACore::CONTEXT_PUBLIC],
+			'interactionPolicy' => [
+				'canReply' => ['automaticApproval' => [$bob->getId()], 'manualApproval' => [ACore::CONTEXT_PUBLIC]],
+			],
+		]);
+		$this->streamRequest->method('getStreamById')->willReturn($parent);
+		$this->cacheActorService->method('getFromId')->willReturn($bob);
+
+		$note = new Note();
+		$note->setAttributedTo(self::ACTOR_ID);
+		$note->setVisibility(Stream::TYPE_PUBLIC);
+		$this->service->replyTo($note, $parentId);
+
+		$this->assertSame(Stream::REPLY_PENDING, $note->getReplyState());
+		$this->assertTrue($note->awaitsReplyApproval());
+	}
+
+	public function testAReplyThePolicyLeavesNobodyToApproveIsRefused(): void {
+		$parentId = 'https://remote.example/notes/parent';
+		$bob = $this->remoteActor();
+		$parent = new Note();
+		$parent->import([
+			'id' => $parentId,
+			'type' => 'Note',
+			'attributedTo' => $bob->getId(),
+			'to' => [ACore::CONTEXT_PUBLIC],
+			'interactionPolicy' => ['canReply' => ['automaticApproval' => [$bob->getId()]]],
+		]);
+		$this->streamRequest->method('getStreamById')->willReturn($parent);
+
+		$note = new Note();
+		$note->setAttributedTo(self::ACTOR_ID);
+		$this->expectException(\OCA\Social\Exceptions\InvalidActionException::class);
+		$this->service->replyTo($note, $parentId);
+	}
+
 	public function testReplyToWithoutParentIsANoop(): void {
 		$this->streamRequest->expects($this->never())->method('getStreamById');
 

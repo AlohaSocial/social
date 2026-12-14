@@ -1,0 +1,13 @@
+{
+  "@context": [
+    "https://gotosocial.org/ns",
+    "https://www.w3.org/ns/activitystreams"
+  ],
+  "actor": "https://gts.example/users/erin",
+  "id": "https://gts.example/users/erin/accepts/01J0GTS0000000000000000063",
+  "object": "{{INTERACTION}}",
+  "result": "https://gts.example/users/erin/authorizations/01J0GTS0000000000000000064",
+  "target": "https://gts.example/users/erin/statuses/01J0GTS0000000000000000050",
+  "to": "{{REQUESTER}}",
+  "type": "Accept"
+}

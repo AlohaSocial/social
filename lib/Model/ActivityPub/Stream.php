@@ -190,6 +190,16 @@ class Stream extends ACore implements IQueryRow, JsonSerializable {
 	public const INTERACTION_BOOST = 'boost';
 	public const INTERACTION_LIKE = 'like';
 
+	/** GoToSocial's names, before 0.21, for the two lists of a policy clause. */
+	private const LEGACY_APPROVAL_NAMES = [
+		'automaticApproval' => 'always',
+		'manualApproval' => 'approvalRequired',
+	];
+
+	/** How the approval of an interaction is asked for; see `Details::APPROVAL_REQUEST`. */
+	public const APPROVAL_POLITE = 'polite';
+	public const APPROVAL_LEGACY = 'legacy';
+
 	/** Which `interactionPolicy` clause each of them is. */
 	public const INTERACTION_CLAUSES = [
 		self::INTERACTION_REPLY => 'canReply',
@@ -1896,6 +1906,7 @@ class Stream extends ACore implements IQueryRow, JsonSerializable {
 	private function importInteractionPolicies(array $data): void {
 		$policies = [];
 		$grantees = [];
+		$manual = [];
 		foreach (self::INTERACTION_CLAUSES as $interaction => $clause) {
 			$policy = self::policyOf($data, $clause);
 			if ($policy !== '') {
@@ -1903,6 +1914,11 @@ class Stream extends ACore implements IQueryRow, JsonSerializable {
 			}
 			if ($policy === self::QUOTE_POLICY_NOBODY) {
 				$grantees[$interaction] = self::granteesOf($data, $clause);
+			}
+			$stated = $data['interactionPolicy'][$clause] ?? null;
+			$asked = is_array($stated) ? self::approvalList($stated, 'manualApproval') : [];
+			if ($asked !== []) {
+				$manual[$interaction] = array_slice($asked, 0, 200);
 			}
 		}
 
@@ -1912,6 +1928,36 @@ class Stream extends ACore implements IQueryRow, JsonSerializable {
 		if ($grantees !== []) {
 			$this->setDetailArray(Details::POLICY_GRANTEES, $grantees);
 		}
+		if ($manual !== []) {
+			$this->setDetailArray(Details::POLICY_MANUAL, $manual);
+		}
+		if (self::isLegacyPolicy($data)) {
+			$this->setDetailBool(Details::POLICY_LEGACY, true);
+		}
+	}
+
+	/**
+	 * Whether a policy comes from a GoToSocial older than 0.21, which knew no
+	 * interaction requests: before 0.20 it wrote only the old names
+	 * (`always`, `approvalRequired`), 0.20 wrote them beside the current
+	 * ones, and from 0.21 on only the current ones are written. Any old name
+	 * marks it (GoToSocial's docs/federation/interaction_controls.md).
+	 *
+	 * @param array<string, mixed> $data the wire object
+	 */
+	private static function isLegacyPolicy(array $data): bool {
+		$policy = $data['interactionPolicy'] ?? null;
+		if (!is_array($policy)) {
+			return false;
+		}
+		foreach ($policy as $clause) {
+			if (is_array($clause)
+				&& (array_key_exists('always', $clause) || array_key_exists('approvalRequired', $clause))) {
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	/**
@@ -1921,10 +1967,25 @@ class Stream extends ACore implements IQueryRow, JsonSerializable {
 	 * @return string[]
 	 */
 	private static function granteesOf(array $data, string $clause): array {
-		$automatic = $data['interactionPolicy'][$clause]['automaticApproval'] ?? [];
-		$automatic = is_array($automatic) ? $automatic : [$automatic];
+		$stated = $data['interactionPolicy'][$clause] ?? null;
 
-		return array_values(array_filter($automatic, static fn ($id): bool => is_string($id) && $id !== ''));
+		return is_array($stated) ? self::approvalList($stated, 'automaticApproval') : [];
+	}
+
+	/**
+	 * One list of a policy clause, `automaticApproval` or `manualApproval`,
+	 * under the name GoToSocial before 0.21 gave it (`always`,
+	 * `approvalRequired`) where the current one is missing. A single id is a
+	 * list of one.
+	 *
+	 * @param array<array-key, mixed> $stated the clause
+	 * @return list<string>
+	 */
+	private static function approvalList(array $stated, string $list): array {
+		$ids = $stated[$list] ?? $stated[self::LEGACY_APPROVAL_NAMES[$list]] ?? [];
+		$ids = is_array($ids) ? $ids : [$ids];
+
+		return array_values(array_filter($ids, static fn ($id): bool => is_string($id) && $id !== ''));
 	}
 
 	/**
@@ -2438,6 +2499,7 @@ class Stream extends ACore implements IQueryRow, JsonSerializable {
 			$this->exportQuoteAsActivityPub(),
 			$this->exportRepliesAsActivityPub(),
 			$this->exportInteractionPolicy(),
+			$this->exportApprovalAsActivityPub(),
 			$this->exportLanguageMaps(),
 			$this->exportPageAsActivityPub()
 		);
@@ -2584,6 +2646,9 @@ class Stream extends ACore implements IQueryRow, JsonSerializable {
 			// rather than offer an action that will be refused; absent on a
 			// local post
 			'interaction_policy' => $this->exportAllowedInteractions(),
+			// where the reader stands with the author's approval of a like,
+			// a boost or a reply that needs one; null for most posts
+			'interaction_requests' => $this->exportInteractionRequests($actions),
 			// PeerTube's other counter; null for anything that is not a video,
 			// so no client draws a dislike button on a post
 			'dislikes_count' => $this->isVideo() ? $this->getDetailInt(Details::DISLIKES) : null,
@@ -2830,6 +2895,28 @@ class Stream extends ACore implements IQueryRow, JsonSerializable {
 	}
 
 	/**
+	 * The name the approval of this interaction of ours goes out under, or ''
+	 * where it has none: `replyAuthorization` or `announceAuthorization`, as
+	 * GoToSocial reads them. Only a server that takes interaction requests
+	 * issues one; a boost or reply that an older one would have to approve is
+	 * refused before it is made (`InteractionRequestService::refusalOf()`).
+	 */
+	public function approvalKey(): string {
+		if (!$this->isLocal() || $this->getApprovalAuthorization() === '') {
+			return '';
+		}
+
+		return ($this->getType() === Announce::TYPE) ? 'announceAuthorization' : 'replyAuthorization';
+	}
+
+	/** @return array<string, string> */
+	private function exportApprovalAsActivityPub(): array {
+		$key = $this->approvalKey();
+
+		return ($key === '') ? [] : [$key => $this->getApprovalAuthorization()];
+	}
+
+	/**
 	 * Who the author lets reply, as GoToSocial's `interactionPolicy.canReply`:
 	 * the author always, beside the collection or the accounts the rule names.
 	 * Null for everybody.
@@ -2934,11 +3021,41 @@ class Stream extends ACore implements IQueryRow, JsonSerializable {
 		$policy = [];
 		foreach (array_keys(self::INTERACTION_CLAUSES) as $interaction) {
 			if ($this->getInteractionPolicy($interaction) !== '') {
-				$policy[$interaction] = $this->allowsInteraction($interaction);
+				$policy[$interaction] = $this->allowsInteraction($interaction) || $this->interactionNeedsApproval($interaction);
 			}
 		}
 
 		return ($policy === []) ? null : $policy;
+	}
+
+	/**
+	 * Where the reader stands with the author's approval of an interaction
+	 * with somebody else's post, as `interaction => state`: `required` (doing
+	 * it asks the author), `pending` (asked, not answered) or `rejected` (the
+	 * author refused, and it was taken back here). Null where there is none.
+	 *
+	 * @param array<string, mixed> $actions the reader's actions on the post
+	 * @return array<string, string>|null
+	 */
+	private function exportInteractionRequests(array $actions): ?array {
+		if ($this->isLocal()) {
+			return null;
+		}
+
+		$states = [];
+		foreach (array_keys(self::INTERACTION_CLAUSES) as $interaction) {
+			if ($this->interactionNeedsApproval($interaction)) {
+				$states[$interaction] = 'required';
+			}
+		}
+		foreach ([self::INTERACTION_LIKE => StreamAction::LIKE_REQUEST, self::INTERACTION_BOOST => StreamAction::BOOST_REQUEST] as $interaction => $key) {
+			$state = $actions[$key] ?? '';
+			if (is_string($state) && $state !== '') {
+				$states[$interaction] = $state;
+			}
+		}
+
+		return ($states === []) ? null : $states;
 	}
 
 	/**
@@ -3078,15 +3195,9 @@ class Stream extends ACore implements IQueryRow, JsonSerializable {
 			return '';
 		}
 
-		$automatic = $stated['automaticApproval'] ?? [];
-		$automatic = is_array($automatic) ? $automatic : [$automatic];
-		foreach ($automatic as $allowed) {
-			if (is_string($allowed) && $allowed === self::CONTEXT_PUBLIC) {
-				return self::QUOTE_POLICY_PUBLIC;
-			}
-		}
-
-		return self::QUOTE_POLICY_NOBODY;
+		return in_array(self::CONTEXT_PUBLIC, self::approvalList($stated, 'automaticApproval'), true)
+			? self::QUOTE_POLICY_PUBLIC
+			: self::QUOTE_POLICY_NOBODY;
 	}
 
 	/**
@@ -3138,6 +3249,92 @@ class Stream extends ACore implements IQueryRow, JsonSerializable {
 
 		return ($followers !== '' && in_array($followers, $grantees, true) && self::viewerFollows($viewerId, $author))
 			|| ($following !== '' && in_array($following, $grantees, true) && self::viewerFollows($author, $viewerId));
+	}
+
+	/**
+	 * Whether one reader may do this only once the author approves it: the
+	 * author's policy names them, a collection they are in, or the public
+	 * collection under `manualApproval`, and nothing grants it outright.
+	 * Named there by id, they are asked even where `automaticApproval` names
+	 * the public collection, as the more specific entry wins. Never for a
+	 * local post, whose policy is this instance's own.
+	 *
+	 * @param string|null $viewerId the reader's actor id; the reader the
+	 *                              stream reads were scoped for when null
+	 */
+	public function interactionNeedsApproval(string $interaction, ?string $viewerId = null): bool {
+		$manual = $this->getDetailsAll()[Details::POLICY_MANUAL][$interaction] ?? [];
+		if ($this->isLocal() || !is_array($manual) || $manual === []) {
+			return false;
+		}
+
+		$viewerId ??= self::currentViewerId();
+		$author = $this->getAttributedTo();
+		if ($viewerId === '' || $viewerId === $author) {
+			return false;
+		}
+		if (in_array($viewerId, $manual, true)) {
+			$grantees = $this->getDetailsAll()[Details::POLICY_GRANTEES][$interaction] ?? [];
+
+			return !is_array($grantees) || !in_array($viewerId, $grantees, true);
+		}
+		if ($this->allowsInteraction($interaction, $viewerId)) {
+			return false;
+		}
+
+		[$followers, $following] = $this->authorCollections();
+
+		return in_array(self::CONTEXT_PUBLIC, $manual, true)
+			|| ($followers !== '' && in_array($followers, $manual, true) && self::viewerFollows($viewerId, $author))
+			|| ($following !== '' && in_array($following, $manual, true) && self::viewerFollows($author, $viewerId));
+	}
+
+	/**
+	 * How this post's author is asked to approve an interaction: with a
+	 * GoToSocial interaction request, or, for a GoToSocial older than 0.21
+	 * (`isLegacyPolicy()`), by sending it the interaction alone.
+	 */
+	public function approvalProtocol(): string {
+		return ($this->getDetailsAll()[Details::POLICY_LEGACY] ?? false) === true
+			? self::APPROVAL_LEGACY
+			: self::APPROVAL_POLITE;
+	}
+
+	/**
+	 * Whether this post of ours waits for the author of the post it answers
+	 * to approve it, and so has not been sent to anybody else yet.
+	 */
+	public function awaitsReplyApproval(): bool {
+		return $this->getReplyState() === self::REPLY_PENDING && $this->getApprovalRequest() !== '';
+	}
+
+	/**
+	 * How the approval of this interaction of ours was asked for, one of
+	 * `APPROVAL_POLITE` and `APPROVAL_LEGACY`, or '' where nobody was asked.
+	 */
+	public function getApprovalRequest(): string {
+		$asked = $this->getDetailsAll()[Details::APPROVAL_REQUEST] ?? '';
+
+		return is_string($asked) ? $asked : '';
+	}
+
+	public function setApprovalRequest(string $protocol): self {
+		$this->setDetail(Details::APPROVAL_REQUEST, $protocol);
+
+		return $this;
+	}
+
+	/** The authorization the author's server returned for this interaction of ours, or ''. */
+	public function getApprovalAuthorization(): string {
+		$authorization = $this->getDetailsAll()[Details::APPROVAL_AUTHORIZATION] ?? '';
+
+		return is_string($authorization) ? $authorization : '';
+	}
+
+	public function setApprovalAuthorization(string $authorization): self {
+		$this->setDetail(Details::APPROVAL_AUTHORIZATION, $authorization);
+
+		return $this;
 	}
 
 	/**
