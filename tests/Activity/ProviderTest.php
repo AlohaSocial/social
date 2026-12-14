@@ -103,6 +103,15 @@ class ProviderTest extends TestCase {
 		$this->assertSame('Tea or coffee?', $this->told['parsedMessage']);
 	}
 
+	public function testAnExcerptWithBracesIsNoRichMessage(): void {
+		$event = $this->event('mention', ['account' => 'Carol', 'user' => 'carol', 'acct' => 'carol@cloud.example', 'excerpt' => '@alice use {name} in the template']);
+
+		$this->provider->parse('de', $event);
+
+		$this->assertSame('@alice use {name} in the template', $this->told['parsedMessage']);
+		$this->assertArrayNotHasKey('richMessage', $this->told, 'a rich message would read {name} as a placeholder without a parameter');
+	}
+
 	public function testTheMailGetsABitmap(): void {
 		$this->activityManager->method('getRequirePNG')->willReturn(true);
 
