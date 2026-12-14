@@ -314,6 +314,21 @@ class WireCompatibilityTest extends TestCase {
 		}
 	}
 
+	/**
+	 * Pixelfed's `location` (`CreateNote` at 472b4c4) is read as the place
+	 * the post was taken at.
+	 */
+	public function testAPixelfedLocationIsRead(): void {
+		/** @var Create $item */
+		$item = AP::instance()->getItemFromData($this->fixture('pixelfed-create-note-place'));
+		/** @var Note $note */
+		$note = $item->getObject();
+
+		$this->assertSame('Ordino, Andorra', $note->getPlace()?->getName());
+		$this->assertSame('42.55623', $note->getPlace()?->getLat());
+		$this->assertSame('1.53319', $note->getPlace()?->getLon());
+	}
+
 	/** A hashtag from Pixelfed is a hashtag here. */
 	public function testAPixelfedHashtagIsRead(): void {
 		/** @var Create $item */

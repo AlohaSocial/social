@@ -130,6 +130,20 @@ class PixelfedInboundTest extends TestCase {
 		$this->assertSame(['reply' => false], $ours['interaction_policy'] ?? null, 'the post still offers a reply');
 	}
 
+	/** The place a Pixelfed post was taken at (its `location`) is shown here. */
+	public function testAPixelfedPostKeepsItsPlace(): void {
+		$placeId = $this->pixelfed->placeId('Berlin');
+		if ($placeId === '') {
+			$this->markTestSkipped('this Pixelfed has no places (php artisan import:cities was not run)');
+		}
+		$words = $this->words();
+		$theirs = $this->pixelfedPostsPhotos($words, 1, ['place_id' => $placeId]);
+
+		$ours = $this->awaitHere($theirs, fn (): array => $this->aloha->photos());
+
+		$this->assertStringStartsWith('Berlin', (string)($ours['place']['name'] ?? ''), 'the place was lost');
+	}
+
 	/** A Pixelfed album arrives as one post with every picture, in order. */
 	public function testAPixelfedAlbumArrivesWithEveryPicture(): void {
 		$words = $this->words();

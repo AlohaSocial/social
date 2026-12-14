@@ -17,6 +17,7 @@ use OCA\Social\AP;
 use OCA\Social\Atproto\Reader\BlueskyIds;
 use OCA\Social\Db\CacheActorsRequest;
 use OCA\Social\Db\FollowsRequest;
+use OCA\Social\Db\PlacesRequest;
 use OCA\Social\Db\StreamRequest;
 use OCA\Social\Exceptions\InvalidResourceEntryException;
 use OCA\Social\Exceptions\ItemUnknownException;
@@ -1855,6 +1856,11 @@ class Stream extends ACore implements IQueryRow, JsonSerializable {
 		$this->setUpdated($this->validate(self::AS_DATE, 'updated', $data, ''));
 		$this->importAttachments(self::listOf('attachment', $data));
 		$this->convertPublished();
+		// resolved to a row of its own by `NoteInterface` when the post is kept
+		$location = Place::fromActivityPub($data['location'] ?? null);
+		if ($location !== null && $this->getPlaceId() === 0) {
+			$this->setPlace($location);
+		}
 
 		$remoteLikes = self::statedCount($data, 'likes');
 		if ($remoteLikes !== null) {
@@ -2435,6 +2441,7 @@ class Stream extends ACore implements IQueryRow, JsonSerializable {
 			$this->exportRepliesAsActivityPub(),
 			$this->exportInteractionPolicy(),
 			$this->exportCommentsEnabled(),
+			$this->exportLocation(),
 			$this->exportLanguageMaps(),
 			$this->exportPageAsActivityPub()
 		);
@@ -2836,6 +2843,28 @@ class Stream extends ACore implements IQueryRow, JsonSerializable {
 	#[\Override]
 	public function wireContextTerms(): array {
 		return $this->commentsOffOnTheWire() ? self::CONTEXT_COMMENTS_ENABLED : [];
+	}
+
+	/**
+	 * Where one of our own posts was taken, as its `location`, when the
+	 * author named a place; Pixelfed sends its own the same way. The place
+	 * is looked up once when the post was read without it.
+	 *
+	 * @return array<string, array<string, string|float>>
+	 */
+	private function exportLocation(): array {
+		if (!$this->isLocal() || $this->getPlaceId() === 0) {
+			return [];
+		}
+		if ($this->getPlace() === null) {
+			try {
+				$this->setPlace(Server::get(PlacesRequest::class)->getById($this->getPlaceId()));
+			} catch (\Throwable) {
+				return [];
+			}
+		}
+
+		return ['location' => $this->getPlace()?->asActivityPub() ?? []];
 	}
 
 	/**

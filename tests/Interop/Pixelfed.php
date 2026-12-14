@@ -194,6 +194,20 @@ class Pixelfed extends ApiClient {
 	}
 
 	/**
+	 * The id of a place Pixelfed knows by that name, or '' when it knows none
+	 * (its places come from `php artisan import:cities`).
+	 */
+	public function placeId(string $name): string {
+		foreach ($this->get('/api/v1.1/compose/search/location', ['q' => $name]) as $place) {
+			if (is_array($place) && ($place['id'] ?? '') !== '') {
+				return (string)$place['id'];
+			}
+		}
+
+		return '';
+	}
+
+	/**
 	 * Writes a status.
 	 *
 	 * @param array<string, mixed> $fields Mastodon's `POST /api/v1/statuses`

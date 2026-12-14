@@ -124,6 +124,21 @@ does not keep. A rule changed after posting is not sent again. Pixelfed
 handles a `Reject` only for a `Follow`, so a reply from elsewhere that the rule
 keeps out is not answered with one.
 
+### Places and licences
+
+A Pixelfed post with a place carries `location`, a `Place` with `name`,
+`latitude`, `longitude` and the country's English name. It is kept as one of
+this instance's places and shown on the post. The `country` column holds
+two-letter codes only, so a country given by name stays in the place's name
+("Ordino, Andorra"), as Pixelfed shows it. One of our own posts with a place
+(which only its author sets) sends it as `location`, an ActivityStreams `Place`
+with `name` and the coordinates. Pixelfed itself reads no incoming `location`.
+
+Pixelfed keeps a licence per picture but sends none: `MediaService::activitypub()`
+leaves it out of every attachment. It reads an incoming attachment's `license`
+by its title ("CC BY", ...), but this app has no per-post or per-picture
+licence to send, so licences are not exchanged either way.
+
 ## Emoji reactions
 
 Misskey's `Like` activities carrying `_misskey_reaction` are mapped to the

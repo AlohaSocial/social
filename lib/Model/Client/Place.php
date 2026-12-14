@@ -101,6 +101,47 @@ class Place implements IQueryRow, JsonSerializable {
 		return $this->lat !== '' && $this->lon !== '';
 	}
 
+	/**
+	 * A post's `location` as Pixelfed sends it: a `Place` with `name`,
+	 * `latitude`, `longitude` and the country's English name (not its code),
+	 * which is kept in the name, as Pixelfed shows it, since the country
+	 * column holds codes only. Null for anything without a name.
+	 */
+	public static function fromActivityPub(mixed $location): ?self {
+		if (!is_array($location) || ($location['type'] ?? 'Place') !== 'Place' || !is_string($location['name'] ?? null)) {
+			return null;
+		}
+
+		$place = (new self())->setName(strip_tags($location['name']));
+		$country = is_string($location['country'] ?? null) ? trim(strip_tags($location['country'])) : '';
+		$place->setCountry($country);
+		if ($place->getCountry() === '' && $country !== '' && $place->getName() !== '') {
+			$place->setName($place->getName() . ', ' . $country);
+		}
+		$lat = $location['latitude'] ?? '';
+		$lon = $location['longitude'] ?? '';
+		$place->setCoordinates(is_numeric($lat) ? (string)$lat : '', is_numeric($lon) ? (string)$lon : '');
+
+		return ($place->getName() === '') ? null : $place;
+	}
+
+	/**
+	 * The place as a post's `location`: an ActivityStreams `Place`, whose
+	 * terms the ActivityStreams context defines. The country code has no
+	 * term there and is left out.
+	 *
+	 * @return array<string, string|float>
+	 */
+	public function asActivityPub(): array {
+		$place = ['type' => 'Place', 'name' => $this->getName()];
+		if ($this->hasCoordinates()) {
+			$place['latitude'] = (float)$this->getLat();
+			$place['longitude'] = (float)$this->getLon();
+		}
+
+		return $place;
+	}
+
 	#[\Override]
 	public function importFromDatabase(array $data): void {
 		$this->setId($this->getInt('id', $data));
