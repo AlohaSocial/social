@@ -433,6 +433,9 @@ class FediverseDirectoryService {
 	 * What software a server says it runs, from its NodeInfo, or '' when it
 	 * does not say. Over https unless the caller knows the server speaks
 	 * plain http, as a development instance does.
+	 *
+	 * @param string $host the host, with its port when the server listens
+	 *                     on one that is not the scheme's default
 	 */
 	public function softwareName(string $host, string $scheme = 'https'): string {
 		$name = '';

@@ -57,16 +57,17 @@ class MoveFinishService {
 
 	/**
 	 * Whether the old account's server is this app, which is what makes the
-	 * last step doable from here. Asked of NodeInfo, so it costs two requests.
+	 * last step doable from here. Asked of NodeInfo, so it costs two requests,
+	 * on the server's own port when it has one.
 	 */
 	public function canFinish(Person $old): bool {
-		$host = (string)parse_url($old->getId(), PHP_URL_HOST);
+		$authority = ConfigService::authorityOf($old->getId());
 		$scheme = (string)parse_url($old->getId(), PHP_URL_SCHEME);
-		if ($host === '' || !in_array($scheme, ['https', 'http'], true)) {
+		if ($authority === '' || !in_array($scheme, ['https', 'http'], true)) {
 			return false;
 		}
 
-		return Application::isSocialSoftwareName($this->directoryService->softwareName($host, $scheme));
+		return Application::isSocialSoftwareName($this->directoryService->softwareName($authority, $scheme));
 	}
 
 	/**
