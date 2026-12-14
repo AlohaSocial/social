@@ -16,6 +16,7 @@ use OCA\Social\Exceptions\InvalidResourceException;
 use OCA\Social\Exceptions\MoveErrorException;
 use OCA\Social\Middleware\AnonymousRateLimit;
 use OCA\Social\Model\ImportJob;
+use OCA\Social\Response\StreamedPiecesResponse;
 use OCA\Social\Service\AccountService;
 use OCA\Social\Service\ClientService;
 use OCA\Social\Service\ImportQueueService;
@@ -63,6 +64,8 @@ class MigrationController extends ClientApiController {
 	 * (`MigrationService::MAX_IMPORT_ENTRIES`) fit in a fraction of this.
 	 */
 	private const LIST_MAX_SIZE = 10 * 1024 * 1024;
+	/** What one read of an export takes, and therefore the ceiling on memory for it. */
+	private const EXPORT_CHUNK = 1024 * 1024;
 
 	public function __construct(
 		IRequest $request,
@@ -98,29 +101,48 @@ class MigrationController extends ClientApiController {
 
 		try {
 			$path = $this->archiveService->export($userId);
-			$contents = file_get_contents($path);
-			if ($contents === false) {
+			$size = filesize($path);
+			if ($size === false) {
 				throw new \RuntimeException('the finished archive could not be read back');
 			}
 
-			// Read into memory because the temp file is removed at the end of the
-			// request, which a stream response outlives. `DataDisplayResponse` instead
-			// of `DataDownloadResponse`, which needs Symfony's HeaderUtils that this
-			// app does not depend on; `filename()` reduces the name to
-			// `[A-Za-z0-9._-]`, so it cannot break out of the quotes.
-			$response = new DataDisplayResponse($contents, Http::STATUS_OK, [
+			// `filename()` reduces the name to `[A-Za-z0-9._-]`, so it cannot
+			// break out of the quotes
+			return new StreamedPiecesResponse(self::chunksOf($path), Http::STATUS_OK, [
 				'Content-Type' => 'application/zip',
+				'Content-Length' => (string)$size,
+				'Content-Disposition' => 'attachment; filename="' . $this->archiveService->filename($userId) . '"',
 			]);
-			// after construction, not as a constructor header: the constructor
-			// sets `inline; filename=""` itself, and does it last
-			$response->addHeader(
-				'Content-Disposition',
-				'attachment; filename="' . $this->archiveService->filename($userId) . '"'
-			);
-
-			return $response;
 		} catch (Throwable $e) {
 			return $this->refused($e, Http::STATUS_INTERNAL_SERVER_ERROR, 'Social export failed', ['userId' => $userId]);
+		}
+	}
+
+	/**
+	 * A finished archive a chunk at a time, removed once it is sent: an
+	 * account with videos makes one larger than a request's memory.
+	 *
+	 * @return \Generator<int, string>
+	 */
+	private static function chunksOf(string $path): \Generator {
+		$stream = fopen($path, 'rb');
+		if ($stream === false) {
+			throw new \RuntimeException('the finished archive could not be read back');
+		}
+
+		try {
+			while (!feof($stream)) {
+				$chunk = fread($stream, self::EXPORT_CHUNK);
+				if ($chunk === false) {
+					return;
+				}
+				if ($chunk !== '') {
+					yield $chunk;
+				}
+			}
+		} finally {
+			fclose($stream);
+			unlink($path);
 		}
 	}
 

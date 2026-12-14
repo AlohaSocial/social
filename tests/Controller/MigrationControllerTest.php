@@ -26,6 +26,8 @@ use OCA\Social\Service\SwitchService;
 use OCP\AppFramework\Http;
 use OCP\AppFramework\Http\DataDisplayResponse;
 use OCP\AppFramework\Http\DataResponse;
+use OCP\AppFramework\Http\ICallbackResponse;
+use OCP\AppFramework\Http\IOutput;
 use OCP\AppFramework\Http\RedirectResponse;
 use OCP\AppFramework\Http\Response;
 use OCP\IURLGenerator;
@@ -205,15 +207,57 @@ class MigrationControllerTest extends TestCase {
 
 		$response = $this->controller()->export();
 
-		$this->assertInstanceOf(DataDisplayResponse::class, $response);
 		$this->assertSame(Http::STATUS_OK, $response->getStatus());
-		$this->assertSame('PK-not-really-a-zip', $response->render());
+		$this->assertSame('PK-not-really-a-zip', $this->sent($response));
 		$this->assertSame(
 			'attachment; filename="social-alice-2026-09-13.zip"',
 			$response->getHeaders()['Content-Disposition'] ?? ''
 		);
 		$this->assertSame('application/zip', $response->getHeaders()['Content-Type'] ?? '');
+		$this->assertSame('19', $response->getHeaders()['Content-Length'] ?? '');
 		@unlink($path);
+	}
+
+	/**
+	 * An account with videos makes an archive larger than a request's memory:
+	 * it is sent from the file a piece at a time, and the file goes after.
+	 */
+	public function testTheExportIsStreamedFromItsFileAndTheFileRemoved(): void {
+		$path = tempnam(sys_get_temp_dir(), 'social-export-test');
+		$contents = str_repeat('0123456789abcdef', 200000);
+		file_put_contents($path, $contents);
+		$this->archiveService->method('export')->willReturn($path);
+		$this->archiveService->method('filename')->willReturn('social-alice-2026-09-13.zip');
+
+		$response = $this->controller()->export();
+
+		$this->assertInstanceOf(ICallbackResponse::class, $response);
+		$this->assertFileExists($path, 'the archive stays until it is sent');
+		$pieces = [];
+		$this->assertSame($contents, $this->sent($response, $pieces));
+		$this->assertGreaterThan(1, count($pieces));
+		$this->assertLessThan(strlen($contents), max(array_map('strlen', $pieces)));
+		$this->assertFileDoesNotExist($path);
+	}
+
+	/**
+	 * What a callback response writes, as the framework would send it.
+	 *
+	 * @param string[] $pieces each write, in order
+	 */
+	private function sent(Response $response, array &$pieces = []): string {
+		$this->assertInstanceOf(ICallbackResponse::class, $response);
+		$output = $this->createStub(IOutput::class);
+		$output->method('setOutput')->willReturnCallback(static function (string $piece) use (&$pieces): void {
+			$pieces[] = $piece;
+		});
+		$level = ob_get_level();
+		$response->callback($output);
+		while (ob_get_level() < $level) {
+			ob_start();
+		}
+
+		return implode('', $pieces);
 	}
 
 	public function testExportWithoutAnAccountIsUnauthorized(): void {
