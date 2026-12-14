@@ -496,6 +496,8 @@ class ConfigService {
 	public const ATPROTO_OPAQUE_RECORDS = 'atproto_opaque_records';
 	/** the most megabytes those records take; 0 is no limit */
 	public const ATPROTO_OPAQUE_MB = 'atproto_opaque_mb';
+	/** the largest repository, in megabytes, a Bluesky account moving here may bring; 0 is no limit but memory's */
+	public const ATPROTO_MOVE_REPO_MB = 'atproto_move_repo_mb';
 
 	/**
 	 * The local account this instance verifies people in the name of
@@ -528,6 +530,7 @@ class ConfigService {
 		self::ATPROTO_OAUTH_TRUSTED => '[]',
 		self::ATPROTO_OPAQUE_RECORDS => '10000',
 		self::ATPROTO_OPAQUE_MB => '50',
+		self::ATPROTO_MOVE_REPO_MB => '256',
 		self::VERIFICATION_ACCOUNT => '',
 		self::CLOUD_URL => '',
 		self::SOCIAL_URL => '',

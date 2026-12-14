@@ -491,7 +491,7 @@ class MoveInService {
 			return;
 		}
 		$signing = (string)($this->didState($move->did)['verificationMethods']['atproto'] ?? '');
-		$car = $this->pds->bytes($move->pds, 'com.atproto.sync.getRepo', ['did' => $move->did], RepoArchive::MAX_BYTES);
+		$car = $this->pds->bytes($move->pds, 'com.atproto.sync.getRepo', ['did' => $move->did], $this->config->moveRepoMaxBytes());
 		try {
 			if ($car['status'] !== 200 || $signing === '') {
 				throw new MoveFailure('repo-unavailable', 'The old server did not hand out the repository (' . $car['status'] . ')');

@@ -58,6 +58,39 @@ class RepoArchiveTest extends TestCase {
 		return ['car' => Car::encode([$commit->cid()], $blocks), 'records' => $records, 'rev' => $rev];
 	}
 
+	/**
+	 * The administrator's limit, within a quarter of PHP's memory limit: the
+	 * archive is read whole and takes about three times its size.
+	 */
+	public function testTheLargestRepositoryTakenIsTheSettingWithinTheMemoryLimit(): void {
+		$mb = 1024 * 1024;
+		$this->assertSame(256 * $mb, RepoArchive::maxBytes(256, '-1'), 'no memory limit: the setting');
+		$this->assertSame(256 * $mb, RepoArchive::maxBytes(256, '2G'));
+		$this->assertSame(128 * $mb, RepoArchive::maxBytes(256, '512M'), 'Nextcloud\'s recommended memory limit');
+		$this->assertSame(64 * $mb, RepoArchive::maxBytes(0, (string)(256 * $mb)), '0: only memory bounds it');
+		$this->assertSame(PHP_INT_MAX, RepoArchive::maxBytes(0, '-1'));
+		$this->assertSame(32 * $mb, RepoArchive::maxBytes(32, '131072k'));
+	}
+
+	/** A large repository has more blocks than a firehose message may; only its size bounds it. */
+	public function testARepositoryOfMoreThanAHundredThousandBlocksIsRead(): void {
+		$records = [];
+		for ($i = 0; $i < 100001; $i++) {
+			$records['app.bsky.feed.like/' . Tid::next()] = DagCbor::encode(['$type' => 'app.bsky.feed.like', 'subject' => ['uri' => 'at://did:plc:x/app.bsky.feed.post/' . $i, 'cid' => 'bafy'], 'createdAt' => '2026-01-01T00:00:00.000Z']);
+		}
+		$leaves = array_map(static fn (string $bytes): Cid => Cid::forDagCbor($bytes), $records);
+		$tree = (new Mst($leaves))->build();
+		$commit = Commit::sign(self::DID, $tree->root, Tid::next(), $this->key);
+		$blocks = [$commit->cid()->toString() => $commit->toBytes()] + $tree->blocks;
+		foreach ($records as $bytes) {
+			$blocks[Cid::forDagCbor($bytes)->toString()] = $bytes;
+		}
+
+		$archive = RepoArchive::read(Car::encode([$commit->cid()], $blocks), self::DID, $this->key->publicKey());
+
+		$this->assertCount(100001, $archive['records']);
+	}
+
 	public function testEveryRecordComesOutAsItWasEvenOfAnUnknownApplication(): void {
 		$repository = $this->repository(300);
 

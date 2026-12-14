@@ -225,6 +225,6 @@ class AtprotoXrpcControllerTest extends TestCase {
 		$request->method('getParams')->willReturn($params ?? ['did' => self::DID, 'cid' => Cid::forRaw('bytes')->toString()]);
 		$request->method('getHeader')->willReturnCallback(static fn (string $name): string => $headers[strtolower($name)] ?? '');
 
-		return new AtprotoXrpcController($request, $xrpc, $client, $this->createMock(DpopNonce::class), $this->createMock(LoggerInterface::class));
+		return new AtprotoXrpcController($request, $xrpc, $client, $this->createMock(DpopNonce::class), $this->createMock(LoggerInterface::class), $config);
 	}
 }

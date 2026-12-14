@@ -151,6 +151,17 @@ Settings' Bluesky section lists, under *Who controls your Bluesky identifier*,
 every key the account has in rank order, a key this server does not know
 included.
 
+**Bringing a Bluesky account here** works the same way the other round,
+from *Migration → Bring your Bluesky account here*, or driven by a migration tool on the
+other side. The account's repository (its posts, likes and follows, without
+the pictures, which come one by one) may be as large as the administrator
+allows: 256 MB by default (`atproto_move_repo_mb`, see
+[Admin.md](Admin.md#server-settings)), and no more than the server's PHP
+memory allows, since it is read whole. An account of 100,000 posts and likes
+is roughly 30 to 50 MB. A larger one stops the move with *Your account is larger
+than this server takes*; once the administrator has raised the limit, try
+again.
+
 **Following the same people without moving.** If your Bluesky account lives
 elsewhere and stays there, you can still follow from here everyone it
 follows: give its handle, and the people it follows are followed from your

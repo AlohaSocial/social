@@ -11,8 +11,8 @@ namespace OCA\Social\Controller;
 
 use OCA\Social\AppInfo\Application;
 use OCA\Social\Atproto\Client\ClientXrpc;
-use OCA\Social\Atproto\Move\RepoArchive;
 use OCA\Social\Atproto\OAuth\DpopNonce;
+use OCA\Social\Atproto\Service\AtprotoConfig;
 use OCA\Social\Atproto\Xrpc\XrpcBytes;
 use OCA\Social\Atproto\Xrpc\XrpcException;
 use OCA\Social\Atproto\Xrpc\XrpcService;
@@ -47,6 +47,7 @@ class AtprotoXrpcController extends Controller {
 		private ClientXrpc $client,
 		private DpopNonce $dpopNonce,
 		private LoggerInterface $logger,
+		private AtprotoConfig $config,
 	) {
 		parent::__construct(Application::APP_ID, $request);
 	}
@@ -137,7 +138,7 @@ class AtprotoXrpcController extends Controller {
 	 */
 	private function importRepo(): Response {
 		$accept = $this->client->importer($this->headers());
-		$path = $this->received(RepoArchive::MAX_BYTES, new XrpcException(413, 'PayloadTooLarge', 'This repository is too large to move here'));
+		$path = $this->received($this->config->moveRepoMaxBytes(), new XrpcException(413, 'PayloadTooLarge', 'This repository is larger than this server takes (atproto_move_repo_mb)'));
 		try {
 			return $this->answer($accept($path));
 		} finally {
