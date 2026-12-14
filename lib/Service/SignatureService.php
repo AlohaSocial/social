@@ -823,10 +823,20 @@ class SignatureService {
 	}
 
 	/**
+	 * Attaches a Linked Data signature to a public or unlisted activity, as
+	 * Mastodon does. An activity addressed more narrowly (followers-only,
+	 * direct, a like sent to one author) stays HTTP-signed only: an LD
+	 * signature lets any recipient or relay pass the document on as the
+	 * author's own, which only an activity meant for everybody may be.
+	 *
 	 * @param Person $actor
 	 * @param ACore $object
 	 */
 	public function signObject(Person $actor, ACore &$object) {
+		if (!self::isDistributable($object)) {
+			return;
+		}
+
 		$signature = new LinkedDataSignature();
 		$signature->setPrivateKey($actor->getPrivateKey());
 		$signature->setType('RsaSignature2017');
@@ -839,6 +849,20 @@ class SignatureService {
 			$object->setSignature($signature);
 		} catch (Exception $e) {
 		}
+	}
+
+	/**
+	 * Whether an activity, or the object it carries, is addressed to the
+	 * public collection (`to` for public, `cc` for unlisted). An activity
+	 * that names no audience of its own, such as an `Undo`, is judged by its
+	 * object.
+	 */
+	public static function isDistributable(ACore $activity): bool {
+		if ($activity->isPublic()) {
+			return true;
+		}
+
+		return $activity->hasObject() && $activity->getObject()->isPublic();
 	}
 
 	/**
