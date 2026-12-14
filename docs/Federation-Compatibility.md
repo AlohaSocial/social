@@ -139,6 +139,18 @@ leaves it out of every attachment. It reads an incoming attachment's `license`
 by its title ("CC BY", ...), but this app has no per-post or per-picture
 licence to send, so licences are not exchanged either way.
 
+### Stories
+
+Our stories reach Pixelfed followers: the `Add` carries a bearcap that
+Pixelfed's `StoryFetch` follows. Pixelfed's own stories never arrive here.
+`StoryFanout` sends them only to followers on instances whose NodeInfo
+`software.name` is `pixelfed`, and this one says `aloha-social`. The incoming
+side still reads Pixelfed's shape for any sender that delivers it: an `Add`
+whose `Story` names only a bearcap (`bear:?t=<token>&u=<url>`) is fetched with
+the token as a bearer token, when somebody here follows the author, from the
+story's own origin, and kept only when the answer is that story by that author
+with a picture. Pixelfed answers such a fetch for 20 minutes after posting.
+
 ## Emoji reactions
 
 Misskey's `Like` activities carrying `_misskey_reaction` are mapped to the

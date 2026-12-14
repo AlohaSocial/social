@@ -18,6 +18,7 @@ use OCA\Social\Model\ActivityPub\Actor\Person;
 use OCA\Social\Model\ActivityPub\Object\Announce;
 use OCA\Social\Model\ActivityPub\Object\Follow;
 use OCA\Social\Model\ActivityPub\Object\Note;
+use OCA\Social\Model\ActivityPub\Object\Story;
 use OCA\Social\Model\ActivityPub\Stream;
 use OCA\Social\Tests\Model\TActivityPubMocks;
 use PHPUnit\Framework\TestCase;
@@ -327,6 +328,21 @@ class WireCompatibilityTest extends TestCase {
 		$this->assertSame('Ordino, Andorra', $note->getPlace()?->getName());
 		$this->assertSame('42.55623', $note->getPlace()?->getLat());
 		$this->assertSame('1.53319', $note->getPlace()?->getLon());
+	}
+
+	/**
+	 * Pixelfed's story `Add` (`CreateStory` at 472b4c4) carries nothing but
+	 * the story's id and a bearcap to fetch it with; the bearcap is kept for
+	 * `StoryService` to follow.
+	 */
+	public function testAPixelfedStoryAddKeepsItsBearcap(): void {
+		$item = AP::instance()->getItemFromData($this->fixture('pixelfed-add-story'));
+		$story = $item->getObject();
+
+		$this->assertInstanceOf(Story::class, $story);
+		$this->assertSame('https://pixelfed.social/stories/carol/712000000000000077', $story->getId());
+		$this->assertStringStartsWith('bear:?t=Xq3vN8', $story->getBearcap());
+		$this->assertNull($story->getAttachment());
 	}
 
 	/** A hashtag from Pixelfed is a hashtag here. */
