@@ -49,8 +49,17 @@ class ConfigService {
 	public const SOCIAL_MAX_SIZE = 'max_size';
 	/** The size limit for a video, separate from the one for a photo. */
 	public const SOCIAL_MAX_VIDEO_SIZE = 'max_video_size';
-	/** Whether a post that is a video is federated as a `Video` object. */
+	/**
+	 * Whether a post that is a video is federated as a `Video` object:
+	 * `auto`, `on` or `off` (`videoObjectMode()`).
+	 */
 	public const SOCIAL_PUBLISH_VIDEO = 'publish_video_objects';
+	/** `Video` to servers known or found to be PeerTube, `Note` to the rest. */
+	public const VIDEO_OBJECTS_AUTO = 'auto';
+	/** `Video` to every server not known to be Pixelfed. */
+	public const VIDEO_OBJECTS_ON = 'on';
+	/** `Note` to every server, PeerTube included. */
+	public const VIDEO_OBJECTS_OFF = 'off';
 	public const SOCIAL_ACCESS_TYPE = 'access_type';
 	public const SOCIAL_ACCESS_LIST = 'access_list';
 
@@ -535,7 +544,7 @@ class ConfigService {
 		self::SOCIAL_SERVICE => 1,
 		self::SOCIAL_MAX_SIZE => 10,
 		self::SOCIAL_MAX_VIDEO_SIZE => 2048,
-		self::SOCIAL_PUBLISH_VIDEO => '0',
+		self::SOCIAL_PUBLISH_VIDEO => self::VIDEO_OBJECTS_AUTO,
 		self::SOCIAL_ACCESS_TYPE => 'all_but',
 		self::SOCIAL_ACCESS_LIST => '[]',
 		self::SOCIAL_SELF_SIGNED => '0',
@@ -694,6 +703,21 @@ class ConfigService {
 		}
 
 		return (int)$this->appConfig->getValueString(Application::APP_ID, $key, (string)$defaultValue);
+	}
+
+	/**
+	 * How a post that is one video goes onto the wire (`SOCIAL_PUBLISH_VIDEO`):
+	 * `on` for `1`, `true`, `yes` or `on`, `off` for `0`, `false`, `no` or
+	 * `off`, and `auto` for anything else, the default included.
+	 */
+	public function videoObjectMode(): string {
+		$value = strtolower(trim((string)$this->getAppValue(self::SOCIAL_PUBLISH_VIDEO)));
+
+		return match (true) {
+			in_array($value, ['1', 'true', 'yes', 'on'], true) => self::VIDEO_OBJECTS_ON,
+			in_array($value, ['0', 'false', 'no', 'off'], true) => self::VIDEO_OBJECTS_OFF,
+			default => self::VIDEO_OBJECTS_AUTO,
+		};
 	}
 
 	/**

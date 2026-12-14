@@ -2131,15 +2131,31 @@ Three things about it worth knowing:
   rather than one file per resolution. A shorter list than PeerTube publishes,
   the same shape, and a reader takes the best playable link it finds.
 
-The default is `Note` and an admin can choose `Video` for unknown peers with
-`occ config:app:set social publish_video_objects --value 1`. Where a fresh
-NodeInfo result is already cached, outbound delivery selects `Video` for
-PeerTube and `Note` for Pixelfed per inbox; it does not make a network lookup in
-the post request. Unknown or stale peers use the configured default. Both
-variants retain the same post and activity IDs, and each changed activity is
-signed again before it enters the delivery queue. The round trip — a published
-`Video` returning through the reader in the same class — is covered by
-`PeerTubePublishTest`.
+Which shape goes where is `publish_video_objects` (`ConfigService::videoObjectMode()`):
+**`auto`**, the default, sends `Video` to PeerTube and `Note` to everybody
+else; `on` sends `Video` to every server not known to be Pixelfed; `off` sends
+`Note` everywhere and makes no channel. At queue time, `ActivityService::request()`
+gives a host whose software the NodeInfo cache knows its own signed variant
+(`FediverseDirectoryService::knownSoftware()`, `videoRepresentationOf()`); it
+makes no network lookup in the post request. A row for a host nobody has
+asked about is queued as the `Note`, and under `auto` the delivery job decides
+just before it sends it (`ActivityService::settleVideoRepresentation()`, in
+`manageRequest()` and the batched `deliverWave()`, after the breaker check):
+`FediverseDirectoryService::lookupSoftware()` asks the host's NodeInfo through
+`softwareName()`, at most `LOOKUPS_PER_DELIVERY` hosts a process, and keeps the
+answer in the shared `DurableCache` table for a week (no answer for a day),
+since the delivery queue meets more hosts than the directory's own list holds.
+A PeerTube host gets the post built again from the stored post and signed as a
+`Video`, as `releaseHeld()` builds one, and the body is written back onto the
+row (`RequestQueueService::releaseRequest()`) so a retry sends the same. The
+inline delivery in the web request never asks: it leaves the row on standby
+for the worker the token is handed to. A process with no lookup left
+postpones the row by `SOFTWARE_LOOKUP_WAIT` rather than guess. Every variant
+keeps the same post and activity IDs. The object endpoint
+(`ActivityPubController::displayPost()`) answers PeerTube's fetch of the post
+with the `Video` as well, chosen by the host of the actor that signed the
+fetch, from the cache alone. The round trip — a published `Video` returning
+through the reader in the same class — is covered by `PeerTubePublishTest`.
 
 What is **not** done: `Audio` (Funkwhale), `Article`, `Page` and `Event` are
 still read by `fillNoteLikeContent()` alone — title and link, no media. The

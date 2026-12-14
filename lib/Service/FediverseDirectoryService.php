@@ -119,6 +119,25 @@ class FediverseDirectoryService {
 	private const KNOWN_MAX = 100;
 
 	/**
+	 * Where `lookupSoftware()` keeps what a delivery found out, per host, in
+	 * the shared table rather than in `CONFIG_KNOWN`: the delivery queue meets
+	 * more servers than that list holds.
+	 */
+	private const LEARNED_CACHE = 'social.peer-software';
+
+	/** How many servers one process asks for their NodeInfo for the delivery queue, at most. */
+	public const LOOKUPS_PER_DELIVERY = 8;
+
+	/** How long a server that said nothing is taken at its word before it is asked again. */
+	private const SOFTWARE_MISS_TTL = 86400;
+
+	/** How many NodeInfo lookups this process has made for the delivery queue. */
+	private int $deliveryLookups = 0;
+
+	/** @var array<string, ?string> what the shared table said, per host, for this process */
+	private array $learned = [];
+
+	/**
 	 * What a server calls its software, and which of the APIs above that is;
 	 * everything Mastodon-compatible is asked as Mastodon.
 	 */
@@ -152,6 +171,7 @@ class FediverseDirectoryService {
 		ICacheFactory $cacheFactory,
 		private ?BlueskySearch $bluesky = null,
 		private ?DirectoryLists $alohaLists = null,
+		private ?DurableCache $durableCache = null,
 	) {
 		$this->cache = $cacheFactory->createDistributed('social.directories');
 	}
@@ -376,21 +396,90 @@ class FediverseDirectoryService {
 	}
 
 	/**
-	 * Software name from the bounded NodeInfo cache, without network I/O; an
-	 * unknown or stale peer falls back to the instance-wide publishing setting.
+	 * Software name from the bounded NodeInfo cache, without network I/O; ''
+	 * for a peer that is unknown, stale or says nothing.
 	 */
 	public function knownSoftware(string $host): string {
+		return $this->cachedSoftware($host) ?? '';
+	}
+
+	/**
+	 * What shape a local video post takes for a server running this software:
+	 * `Video` (true) for PeerTube, which drops a `Note`; `Note` (false) for
+	 * Pixelfed, which drops a `Video`; null for anything else, which leaves
+	 * it to `publish_video_objects`.
+	 */
+	public static function videoRepresentationOf(string $software): ?bool {
+		return match ($software) {
+			'peertube' => true,
+			'pixelfed' => false,
+			default => null,
+		};
+	}
+
+	/**
+	 * What a server runs, as far as it is known without asking: what
+	 * `refresh()` or `lookupSoftware()` found out within the last week. '' for
+	 * a server that was asked and said nothing, null for one nobody asked.
+	 */
+	public function cachedSoftware(string $host): ?string {
 		$host = strtolower(trim($host));
 		if ($host === '') {
-			return '';
+			return null;
 		}
 
 		$entry = $this->known()['software'][$host] ?? null;
-		if (!is_array($entry) || (int)($entry['checked'] ?? 0) < time() - self::SOFTWARE_TTL) {
+		$fresh = is_array($entry) && (int)($entry['checked'] ?? 0) >= time() - self::SOFTWARE_TTL;
+		$name = $fresh ? strtolower(trim((string)($entry['name'] ?? ''))) : '';
+		if ($name !== '') {
+			return $name;
+		}
+
+		if (!array_key_exists($host, $this->learned)) {
+			$stored = $this->durableCache?->getShared(self::LEARNED_CACHE, $host);
+			$this->learned[$host] = is_string($stored) ? $stored : null;
+		}
+
+		return $this->learned[$host] ?? ($fresh ? '' : null);
+	}
+
+	/**
+	 * What a server runs, asking its NodeInfo when that is not known yet:
+	 * for the delivery queue, which has to know whether a host is PeerTube
+	 * before it sends a video there. Through `softwareName()`, so the request
+	 * is held to the same guard and access list as every other; at most
+	 * `LOOKUPS_PER_DELIVERY` a process, and only from the delivery queue's
+	 * own runs (the worker, cron, the queue's async request), never from the
+	 * request that posts. An answer is kept a week, a server that said
+	 * nothing (or did not answer) a day.
+	 *
+	 * @param string $scheme the scheme the server is delivered to over
+	 *
+	 * @return ?string null when it is not known and no lookup is left
+	 */
+	public function lookupSoftware(string $host, string $scheme = 'https'): ?string {
+		$host = strtolower(trim($host));
+		$cached = $this->cachedSoftware($host);
+		if ($cached !== null) {
+			return $cached;
+		}
+
+		if ($host === '' || !$this->allowed($host)) {
 			return '';
 		}
 
-		return strtolower(trim((string)($entry['name'] ?? '')));
+		if ($this->durableCache === null || $this->deliveryLookups >= self::LOOKUPS_PER_DELIVERY) {
+			return null;
+		}
+
+		$this->deliveryLookups++;
+		$name = $this->softwareName($host, $scheme);
+		$this->durableCache->setShared(
+			self::LEARNED_CACHE, $host, $name, ($name === '') ? self::SOFTWARE_MISS_TTL : self::SOFTWARE_TTL
+		);
+		$this->learned[$host] = $name;
+
+		return $name;
 	}
 
 	/**

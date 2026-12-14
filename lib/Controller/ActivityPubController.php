@@ -37,6 +37,7 @@ use OCA\Social\Model\ActivityPub\Activity\Delete;
 use OCA\Social\Model\ActivityPub\Activity\Update;
 use OCA\Social\Model\ActivityPub\Actor\Person;
 use OCA\Social\Model\ActivityPub\Object\Announce;
+use OCA\Social\Model\ActivityPub\Object\Note;
 use OCA\Social\Model\ActivityPub\Object\QuoteAuthorization;
 use OCA\Social\Model\ActivityPub\Object\ReplyAuthorization;
 use OCA\Social\Model\ActivityPub\OrderedCollection;
@@ -47,6 +48,7 @@ use OCA\Social\Service\AccountService;
 use OCA\Social\Service\AuthorizedFetchService;
 use OCA\Social\Service\CacheActorService;
 use OCA\Social\Service\ConfigService;
+use OCA\Social\Service\FediverseDirectoryService;
 use OCA\Social\Service\FediverseService;
 use OCA\Social\Service\FeedService;
 use OCA\Social\Service\FollowService;
@@ -54,6 +56,7 @@ use OCA\Social\Service\HiddenCollectionsService;
 use OCA\Social\Service\ImportService;
 use OCA\Social\Service\InboxLimiter;
 use OCA\Social\Service\InstanceActorService;
+use OCA\Social\Service\PeerTubeService;
 use OCA\Social\Service\PinService;
 use OCA\Social\Service\SignatureService;
 use OCA\Social\Service\StoryService;
@@ -123,6 +126,7 @@ class ActivityPubController extends Controller {
 		ConfigService $configService,
 		LoggerInterface $logger,
 		private ?HiddenCollectionsService $hiddenCollections = null,
+		private ?FediverseDirectoryService $fediverseDirectory = null,
 	) {
 		parent::__construct(Application::APP_ID, $request);
 
@@ -1169,6 +1173,9 @@ class ActivityPubController extends Controller {
 			}
 
 			$stream->setCompleteDetails(false);
+			if ($stream instanceof Note) {
+				$this->shapeVideoForReader($stream);
+			}
 
 			return $this->activityPubSuccess($stream);
 		}
@@ -1176,6 +1183,32 @@ class ActivityPubController extends Controller {
 		// a browser: who is reading decides between the app and the public page,
 		// and the public controller knows both
 		return $this->socialPubController->displayPost($username, $token);
+	}
+
+	/**
+	 * A post that is one video, fetched by a server whose software is known,
+	 * in that server's shape, as the delivery queue sends it there: PeerTube
+	 * fetches the object it was sent and drops it as a `Note`. Decided by the
+	 * host of whoever signed the fetch, from the NodeInfo cache alone; an
+	 * unsigned fetch or an unknown server gets the configured default.
+	 */
+	private function shapeVideoForReader(Note $post): void {
+		if ($this->fediverseDirectory === null
+			|| PeerTubeService::soleVideo($post->getAttachments()) === null
+			|| $this->configService->videoObjectMode() === ConfigService::VIDEO_OBJECTS_OFF) {
+			return;
+		}
+
+		$reader = $this->reader();
+		$host = ($reader === null) ? '' : strtolower((string)parse_url($reader->getId(), PHP_URL_HOST));
+		if ($host === '') {
+			return;
+		}
+
+		$video = FediverseDirectoryService::videoRepresentationOf($this->fediverseDirectory->knownSoftware($host));
+		if ($video !== null) {
+			$post->setVideoRepresentationOverride($video);
+		}
 	}
 
 	/**

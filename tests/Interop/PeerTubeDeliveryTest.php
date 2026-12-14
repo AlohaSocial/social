@@ -49,6 +49,8 @@ class PeerTubeDeliveryTest extends TestCase {
 	private PeerTube $peertube;
 	private Person $actor;
 	private string $channelHandle = '';
+	/** what `publish_video_objects` was before the test, put back after it */
+	private string $previousVideoObjectMode = ConfigService::VIDEO_OBJECTS_AUTO;
 
 	/** @var string[] the posts this test wrote */
 	private array $written = [];
@@ -63,9 +65,13 @@ class PeerTubeDeliveryTest extends TestCase {
 
 		$this->peertube = $peertube;
 
-		// the shape has to be turned on: it is off by default because
-		// Pixelfed's inbox drops anything that is not a `Note`
-		Server::get(ConfigService::class)->setAppValue(ConfigService::SOCIAL_PUBLISH_VIDEO, '1');
+		// the default, `auto`, is what is tested: the delivery job asks the
+		// PeerTube's NodeInfo and sends it the `Video`, as nobody here has
+		// told this instance what it runs
+		$config = Server::get(ConfigService::class);
+		$this->previousVideoObjectMode = (string)$config->getAppValue(ConfigService::SOCIAL_PUBLISH_VIDEO);
+		$config->deleteAppValue(ConfigService::SOCIAL_PUBLISH_VIDEO);
+		$this->assertSame(ConfigService::VIDEO_OBJECTS_AUTO, $config->videoObjectMode());
 
 		$this->actor = $this->localActor();
 		$channel = Server::get(ChannelService::class)->defaultFor($this->actor);
@@ -87,6 +93,10 @@ class PeerTubeDeliveryTest extends TestCase {
 	}
 
 	protected function tearDown(): void {
+		if ($this->previousVideoObjectMode !== ConfigService::VIDEO_OBJECTS_AUTO) {
+			Server::get(ConfigService::class)->setAppValue(ConfigService::SOCIAL_PUBLISH_VIDEO, $this->previousVideoObjectMode);
+		}
+
 		$streamRequest = Server::get(StreamRequest::class);
 		foreach ($this->written as $id) {
 			try {

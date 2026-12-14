@@ -68,6 +68,12 @@ class ActivityService {
 	public const BREAKER_BASE = HostBreaker::BASE;
 	public const BREAKER_MAX = HostBreaker::MAX;
 
+	/**
+	 * How long a video row waits when this process has asked as many servers
+	 * for their NodeInfo as it may (`FediverseDirectoryService::LOOKUPS_PER_DELIVERY`).
+	 */
+	public const SOFTWARE_LOOKUP_WAIT = 60;
+
 	/** How recently a server must have answered to be sent an activity addressed to everybody. */
 	public const ALL_SEEN_DAYS = 90;
 
@@ -473,8 +479,20 @@ class ActivityService {
 		return $token;
 	}
 
-	/** A cached peer classification; unknown peers keep the configured default. */
+	/**
+	 * A cached peer classification: `Video` for PeerTube, `Note` for Pixelfed,
+	 * and null (the configured default) for anybody else, unknown peers
+	 * included. Null for everybody where `Video` is turned off.
+	 */
 	private function videoRepresentationForHost(string $host): ?bool {
+		if ($this->configService->videoObjectMode() === ConfigService::VIDEO_OBJECTS_OFF) {
+			return null;
+		}
+
+		return FediverseDirectoryService::videoRepresentationOf($this->directory()?->knownSoftware($host) ?? '');
+	}
+
+	private function directory(): ?FediverseDirectoryService {
 		if ($this->fediverseDirectoryService === null && $this->container !== null) {
 			try {
 				$service = $this->container->get(FediverseDirectoryService::class);
@@ -483,13 +501,128 @@ class ActivityService {
 				// A missing optional directory cache must not prevent video delivery.
 			}
 		}
-		$software = $this->fediverseDirectoryService?->knownSoftware($host) ?? '';
 
-		return match ($software) {
-			'peertube' => true,
-			'pixelfed' => false,
-			default => null,
-		};
+		return $this->fediverseDirectoryService;
+	}
+
+	/**
+	 * Decides, just before it is sent, what shape a queued video post goes to
+	 * its host in, where `publish_video_objects` is `auto` and the host's
+	 * software was not known when the post was queued: the post was queued as
+	 * a `Note`, which PeerTube drops. The host's NodeInfo is asked here, in
+	 * the delivery job (`FediverseDirectoryService::lookupSoftware()`, bounded
+	 * per process), and a PeerTube host gets the post built again as a signed
+	 * `Video`, written back onto the row so a retry sends the same.
+	 *
+	 * @param bool $live the inline delivery inside the web request, which
+	 *                   never asks: the row is left to the queue worker
+	 *
+	 * @return bool whether the row may be sent now; false leaves it on
+	 *              standby, postponed when this process has no lookup left
+	 */
+	private function settleVideoRepresentation(RequestQueue $queue, bool $live): bool {
+		if ($this->configService->videoObjectMode() !== ConfigService::VIDEO_OBJECTS_AUTO
+			|| !$this->isLocalVideoNote($queue)) {
+			return true;
+		}
+
+		$instance = $queue->getInstance();
+		$host = $instance?->getAddress() ?? '';
+		$directory = $this->directory();
+		if ($host === '' || $directory === null) {
+			return true;
+		}
+
+		$software = $directory->cachedSoftware($host);
+		if ($software === null) {
+			if ($live) {
+				return false;
+			}
+
+			$scheme = strtolower((string)parse_url($instance?->getUri() ?? '', PHP_URL_SCHEME));
+			$software = $directory->lookupSoftware($host, ($scheme === 'http') ? 'http' : 'https');
+		}
+
+		if ($software === null) {
+			$this->requestQueueService->postponeRequest($queue, time() + self::SOFTWARE_LOOKUP_WAIT);
+
+			return false;
+		}
+
+		if (FediverseDirectoryService::videoRepresentationOf($software) !== true) {
+			return true;
+		}
+
+		$body = $this->videoBody($queue);
+		if ($body !== null && $body !== $queue->getActivity()) {
+			$this->requestQueueService->releaseRequest($queue, $body);
+		}
+
+		return true;
+	}
+
+	/**
+	 * Whether a queued row is this instance's own `Create` or `Update` of a
+	 * post that is one video, in its `Note` shape: the rows whose shape
+	 * depends on the host.
+	 */
+	private function isLocalVideoNote(RequestQueue $queue): bool {
+		$activity = $queue->getActivity();
+		// cheap refusals first: most rows are not about a video at all
+		if (!str_contains($activity, '"Note"') || !str_contains($activity, '"video')) {
+			return false;
+		}
+
+		$decoded = json_decode($activity, true);
+		$object = is_array($decoded) ? ($decoded['object'] ?? null) : null;
+		if (!is_array($object) || !in_array($decoded['type'] ?? '', [Create::TYPE, Update::TYPE], true)
+			|| ($object['type'] ?? '') !== Note::TYPE || !$this->isLocalAuthor($queue->getAuthor())) {
+			return false;
+		}
+
+		$attachments = $object['attachment'] ?? [];
+		$attachments = (is_array($attachments) && array_is_list($attachments)) ? $attachments : [$attachments];
+		$first = $attachments[0] ?? null;
+
+		return count($attachments) === 1 && is_array($first)
+			&& str_starts_with(strtolower((string)($first['mediaType'] ?? '')), 'video/');
+	}
+
+	/**
+	 * The `Video` a queued `Create` or `Update` becomes, built again from the
+	 * post as it is now and signed, as `releaseHeld()` builds one; null when
+	 * the post or its author is gone, which leaves the row as it was queued.
+	 */
+	private function videoBody(RequestQueue $queue): ?string {
+		$decoded = json_decode($queue->getActivity(), true);
+		$type = (string)($decoded['type'] ?? '');
+		$objectId = (string)($decoded['object']['id'] ?? '');
+
+		try {
+			$post = $this->streamRequest->getStreamById($objectId);
+			$actor = $this->actorsRequest->getFromId($queue->getAuthor());
+		} catch (Exception $e) {
+			return null;
+		}
+
+		if (!$post instanceof Note) {
+			return null;
+		}
+
+		try {
+			$copy = clone $post;
+			$copy->setVideoRepresentationOverride(true);
+			$activity = ($type === Create::TYPE) ? $this->buildCreate($actor, $copy) : $this->buildUpdate($actor, $copy);
+		} catch (Exception $e) {
+			// sent as it was queued rather than not at all
+			$this->logger->warning('a video delivery could not be built as a Video and goes out as queued', [
+				'object' => $objectId, 'exception' => $e,
+			]);
+
+			return null;
+		}
+
+		return (string)json_encode($activity, JSON_UNESCAPED_SLASHES);
 	}
 
 	private function isVideoActivity(ACore $activity): bool {
@@ -637,6 +770,10 @@ class ActivityService {
 			return false;
 		}
 
+		if (!$this->settleVideoRepresentation($queue, $live)) {
+			return false;
+		}
+
 		try {
 			$this->requestQueueService->initRequest($queue);
 		} catch (QueueStatusException $e) {
@@ -730,6 +867,10 @@ class ActivityService {
 				$openUntil = $this->breaker()->openUntil($queue->getInstance()->getAuthority());
 				if ($openUntil > 0) {
 					$this->requestQueueService->postponeRequest($queue, $openUntil);
+					continue;
+				}
+
+				if (!$this->settleVideoRepresentation($queue, false)) {
 					continue;
 				}
 

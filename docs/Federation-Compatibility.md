@@ -55,15 +55,22 @@ update expires without creating a standalone post.
 
 ### Outbound video representation
 
-A local post with exactly one video attachment is serialized as an ActivityPub
-`Video` for peers identified as PeerTube and as a `Note` with its video
-attachment for peers identified as Pixelfed. This selection uses only a fresh
-NodeInfo result already in the bounded directory cache; publishing does not
-make a discovery request. Unknown or stale peers use the administrator's
-`publish_video_objects` default. Each per-inbox representation is separately
-signed, while the stored post and its ActivityPub IDs remain the same. If a
-video is waiting for conversion, the queued representation is retained when
-the row is released after the cache entry expires.
+A local post with exactly one video attachment goes to each server in the
+shape it accepts: an ActivityPub `Video` for PeerTube, which drops a `Note`,
+and a `Note` with its video attachment for everybody else, Pixelfed included.
+This is `publish_video_objects` = `auto`, the default. A server's software
+comes from a fresh NodeInfo result in the directory cache, or, when there is
+none, from a NodeInfo lookup the delivery job makes just before it sends the
+post (bounded per worker run, through the same outbound guard and access list
+as the delivery; answers are kept for a week, failures for a day). Posting
+never waits for a lookup: the inline delivery leaves such a row to the queue
+worker. A PeerTube host gets the post built again and signed as a `Video`,
+and the row keeps that body for retries. The stored post and its ActivityPub
+IDs stay the same. When PeerTube fetches the post's address, the response is
+the `Video` too, decided by the host of the actor that signed the fetch. `on`
+sends `Video` to every server not known to be Pixelfed; `off` sends `Note`
+everywhere. If a video is waiting for conversion, the queued representation
+is retained when the row is released after the cache entry expires.
 
 WebFinger advertises the existing remote-follow confirmation page using the
 FEP-3b86 `Follow` relation for both local users and the instance actor. Opening
