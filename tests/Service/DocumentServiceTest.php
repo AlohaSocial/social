@@ -11,6 +11,7 @@ namespace OCA\Social\Tests\Service;
 
 use OCA\Social\AP;
 use OCA\Social\Db\ActorsRequest;
+use OCA\Social\Db\CacheActorsRequest;
 use OCA\Social\Db\CacheDocumentsRequest;
 use OCA\Social\Db\StreamRequest;
 use OCA\Social\Exceptions\CacheContentDecodeException;
@@ -27,6 +28,7 @@ use OCA\Social\Model\ActivityPub\Object\Image;
 use OCA\Social\Model\ActivityPub\Object\Note;
 use OCA\Social\Model\ActivityPub\Stream;
 use OCA\Social\Model\Client\MediaAttachment;
+use OCA\Social\Model\Details;
 use OCA\Social\Service\CacheDocumentService;
 use OCA\Social\Service\ConfigService;
 use OCA\Social\Service\DocumentService;
@@ -53,6 +55,7 @@ class DocumentServiceTest extends TestCase {
 
 	private IURLGenerator|MockObject $urlGenerator;
 	private CacheDocumentsRequest|MockObject $cacheDocumentsRequest;
+	private CacheActorsRequest|MockObject $cacheActorsRequest;
 	private ActorsRequest|MockObject $actorsRequest;
 	private StreamRequest|MockObject $streamRequest;
 	private CacheDocumentService|MockObject $cacheService;
@@ -66,6 +69,7 @@ class DocumentServiceTest extends TestCase {
 	protected function setUp(): void {
 		$this->urlGenerator = $this->createMock(IURLGenerator::class);
 		$this->cacheDocumentsRequest = $this->createMock(CacheDocumentsRequest::class);
+		$this->cacheActorsRequest = $this->createMock(CacheActorsRequest::class);
 		$this->actorsRequest = $this->createMock(ActorsRequest::class);
 		$this->streamRequest = $this->createMock(StreamRequest::class);
 		$this->cacheService = $this->createMock(CacheDocumentService::class);
@@ -86,6 +90,7 @@ class DocumentServiceTest extends TestCase {
 		$this->service = new DocumentService(
 			$this->urlGenerator,
 			$this->cacheDocumentsRequest,
+			$this->cacheActorsRequest,
 			$this->createStub(\OCA\Social\Db\RenditionsRequest::class),
 			$this->actorsRequest,
 			$this->streamRequest,
@@ -773,6 +778,46 @@ class DocumentServiceTest extends TestCase {
 			$this->document(),
 			static fn (Document $document): string => throw new RequestNetworkException('timeout')
 		));
+	}
+
+	/** A remote banner just stored is noted on its account, whose entity then serves it. */
+	public function testAStoredBannerIsNotedOnItsAccount(): void {
+		$bob = new Person();
+		$bob->setId('https://remote.example/users/bob');
+		$bob->setHeader('https://remote.example/banners/bob.jpg');
+		$banner = new Image();
+		$banner->setId(Person::bannerDocumentId($bob->getId(), $bob->getHeader()));
+		$banner->setUrl($bob->getHeader());
+		$banner->setParentId($bob->getId());
+		$this->cacheActorsRequest->method('getFromId')->with($bob->getId())->willReturn($bob);
+		$this->cacheActorsRequest->expects($this->once())->method('updateDetails')->with($this->identicalTo($bob));
+
+		$this->assertSame(DocumentService::STORED, $this->service->storeRemoteDocument(
+			$banner,
+			static function (Document $document): string {
+				$document->setLocalCopy('aaaaaaaa-1111-4111-8111-111111111111');
+
+				return 'image/jpeg';
+			}
+		));
+
+		$this->assertSame(
+			['url' => 'https://remote.example/banners/bob.jpg', 'copy' => 'aaaaaaaa-1111-4111-8111-111111111111'],
+			$bob->getDetails(Details::HEADER_COPY)
+		);
+	}
+
+	public function testAStoredAttachmentAsksForNoAccount(): void {
+		$this->cacheActorsRequest->expects($this->never())->method('getFromId');
+
+		$this->service->storeRemoteDocument(
+			$this->document(),
+			static function (Document $document): string {
+				$document->setLocalCopy('local-1');
+
+				return 'image/webp';
+			}
+		);
 	}
 
 	public function testGetFromCacheReturnsTheLocalCopyAndItsMimeType(): void {
