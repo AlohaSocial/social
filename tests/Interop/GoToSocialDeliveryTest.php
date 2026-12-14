@@ -307,7 +307,9 @@ class GoToSocialDeliveryTest extends TestCase {
 	 * A post whose author approves favourites by hand (`manual_approval`):
 	 * the favourite is asked for with a `LikeRequest`, shows here as waiting,
 	 * and counts on GoToSocial once its author authorizes it, after which it
-	 * waits no longer here.
+	 * waits no longer here: the favourite stays given, and a new one would
+	 * be asked for again (`required`), since the author's policy still says
+	 * so.
 	 */
 	public function testAFavouriteGoToSocialsAuthorApprovesIsAskedForAndCountedOnceApproved(): void {
 		[$theirs, $ourCopy] = $this->gtsPostsAndWeHoldIt($this->unique('ask first'), [
@@ -335,9 +337,14 @@ class GoToSocialDeliveryTest extends TestCase {
 			$this->gts->awaitStatusThat((string)$theirs['id'], static fn (array $s): bool => (int)($s['favourites_count'] ?? 0) === 1),
 			'the approved favourite does not count on GoToSocial'
 		);
-		$this->assertNotNull(
-			$this->here->await(fn (): ?array => (($this->here->status((string)$ourCopy['id'])['interaction_requests']['like'] ?? null) === null) ? [] : null),
-			'the favourite still waits here after GoToSocial approved it'
-		);
+		$approved = $this->here->await(function () use ($ourCopy): ?array {
+			$this->drainQueue();
+			$status = $this->here->status((string)$ourCopy['id']);
+
+			return (($status['interaction_requests']['like'] ?? null) !== 'pending') ? $status : null;
+		});
+		$this->assertNotNull($approved, 'the favourite still waits here after GoToSocial approved it');
+		$this->assertSame('required', $approved['interaction_requests']['like'] ?? null, 'a new favourite is no longer asked for after one was approved');
+		$this->assertTrue((bool)($approved['favourited'] ?? false), 'the approved favourite is not given here');
 	}
 }
