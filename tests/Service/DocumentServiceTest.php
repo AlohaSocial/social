@@ -901,7 +901,7 @@ class DocumentServiceTest extends TestCase {
 		$this->expectException(NotFoundException::class);
 		$this->expectExceptionMessage('document is not streamed');
 
-		$this->service->openStreamed('42');
+		$this->service->openStreamed('42', null);
 	}
 
 	public function testANidThatIsNotANumberIsNotLookedUp(): void {
@@ -909,12 +909,91 @@ class DocumentServiceTest extends TestCase {
 
 		foreach (['abc', '12abc', '', '0'] as $nid) {
 			try {
-				$this->service->openStreamed($nid);
+				$this->service->openStreamed($nid, null);
 				$this->fail('opened ' . var_export($nid, true));
 			} catch (NotFoundException $e) {
 				$this->assertSame('invalid document', $e->getMessage());
 			}
 		}
+	}
+
+	private function streamedVideo(string $parentId): Document {
+		$video = new Document();
+		$video->setUrl('https://peer.example/static/video.mp4');
+		$video->setMediaType('video/mp4');
+		$video->setLocalCopy(Document::COPY_STREAMED);
+		$video->setParentId($parentId);
+		$this->cacheDocumentsRequest->method('getByNid')->with('42')->willReturn($video);
+
+		return $video;
+	}
+
+	/**
+	 * The streaming routes take a sequential id, so counting up through them
+	 * must not play the video of a post the caller may not read: it is
+	 * answered as an unknown id, and the origin is never asked.
+	 */
+	public function testAStreamedVideoOfAPostTheViewerMayNotReadIsNotOpened(): void {
+		$this->streamedVideo('https://peer.example/videos/followers-only');
+		$viewer = $this->viewer();
+		$this->streamRequest->expects($this->once())->method('setViewer')->with($viewer);
+		$this->streamRequest->expects($this->once())->method('getStreamById')
+			->with('https://peer.example/videos/followers-only', true)
+			->willThrowException(new StreamNotFoundException());
+		$this->cacheService->expects($this->never())->method('openRemoteFile');
+
+		$this->expectException(NotFoundException::class);
+		$this->expectExceptionMessage('unknown document');
+
+		$this->service->openStreamed('42', $viewer);
+	}
+
+	/**
+	 * An anonymous caller is held to public posts: the viewer an earlier read
+	 * left on the shared request object is cleared first.
+	 */
+	public function testAnAnonymousCallerPlaysTheVideoOfAPublicPost(): void {
+		$this->streamedVideo('https://peer.example/videos/public');
+		$this->streamRequest->expects($this->once())->method('resetViewer');
+		$this->streamRequest->expects($this->never())->method('setViewer');
+		$this->streamRequest->expects($this->once())->method('getStreamById')
+			->with('https://peer.example/videos/public', true)
+			->willReturn(new Stream());
+		$this->cacheService->expects($this->once())->method('openRemoteFile')
+			->willReturn(['stream' => fopen('php://memory', 'r'), 'status' => 206, 'headers' => []]);
+
+		$this->assertSame(206, $this->service->openStreamed('42', null, 'bytes=0-')['status']);
+	}
+
+	/** A streamed row that hangs off no post is no post anybody may read. */
+	public function testAStreamedVideoWithoutAPostIsNotOpened(): void {
+		$this->streamedVideo('');
+		$this->streamRequest->method('getStreamById')->with('', true)->willThrowException(new StreamNotFoundException());
+		$this->cacheService->expects($this->never())->method('openRemoteFile');
+
+		$this->expectException(NotFoundException::class);
+
+		$this->service->openStreamed('42', null);
+	}
+
+	/** The playlist and each of its files are held to the same post. */
+	public function testAPlaylistOfAPostTheViewerMayNotReadIsNotRead(): void {
+		$opened = $this->streamedPlaylist();
+		$this->streamRequest->method('getStreamById')->willThrowException(new StreamNotFoundException());
+		$this->cacheService->expects($this->never())->method('readRemoteFile');
+
+		foreach ([
+			fn () => $this->service->openPlaylist('42', null, static fn (string $url): string => $url),
+			fn () => $this->service->openPlaylistFile('42', null, 'https://peer.example/static/seg-1.ts'),
+		] as $open) {
+			try {
+				$open();
+				$this->fail('a playlist of a post the caller may not read was opened');
+			} catch (NotFoundException $e) {
+				$this->assertSame('unknown document', $e->getMessage());
+			}
+		}
+		$this->assertSame([], $opened());
 	}
 
 	// applyMediaAttributes()
@@ -1086,7 +1165,7 @@ class DocumentServiceTest extends TestCase {
 		$opened = $this->streamedPlaylist();
 
 		try {
-			$this->service->openPlaylistFile('42', $url);
+			$this->service->openPlaylistFile('42', null, $url);
 			$this->fail($url . ' was accepted as part of the playlist');
 		} catch (NotFoundException $e) {
 			$this->assertSame('that file is not part of this playlist', $e->getMessage());
@@ -1098,7 +1177,7 @@ class DocumentServiceTest extends TestCase {
 		$opened = $this->streamedPlaylist();
 		$segment = 'https://PEER.example/static/streaming-playlists/hls/720-fragmented.ts';
 
-		$answer = $this->service->openPlaylistFile('42', $segment);
+		$answer = $this->service->openPlaylistFile('42', null, $segment);
 
 		$this->assertSame('video/mp2t', $answer['type']);
 		$this->assertSame(200, $answer['status']);
@@ -1115,7 +1194,7 @@ class DocumentServiceTest extends TestCase {
 		$this->cacheService->expects($this->once())->method('readRemoteFile')
 			->willReturn("#EXTM3U\n720.m3u8\n");
 
-		$answer = $this->service->openPlaylist('42', static fn (string $url): string => '/proxy?u=' . rawurlencode($url));
+		$answer = $this->service->openPlaylist('42', null, static fn (string $url): string => '/proxy?u=' . rawurlencode($url));
 
 		$this->assertSame([], $opened());
 		$this->assertStringContainsString(
@@ -1138,7 +1217,7 @@ class DocumentServiceTest extends TestCase {
 			->with($this->anything(), 'bytes=0-', null, true)
 			->willReturn(['stream' => fopen('php://memory', 'r'), 'status' => 200, 'headers' => []]);
 
-		$this->service->openPlaylistFile('42', 'https://peer.example/static/seg-1.ts', 'bytes=0-');
+		$this->service->openPlaylistFile('42', null, 'https://peer.example/static/seg-1.ts', 'bytes=0-');
 	}
 
 	public function testAFileIsOnlyServedThroughADocumentThatIsAPlaylist(): void {
@@ -1152,7 +1231,7 @@ class DocumentServiceTest extends TestCase {
 
 		$this->expectException(NotFoundException::class);
 
-		$this->service->openPlaylistFile('42', 'https://peer.example/static/other.mp4');
+		$this->service->openPlaylistFile('42', null, 'https://peer.example/static/other.mp4');
 	}
 
 	// a video's subtitle tracks, passed through from their origin

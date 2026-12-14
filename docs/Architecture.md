@@ -2029,7 +2029,10 @@ because widening that policy would also mean every reader who pressed play
 announcing themselves to a server they never chose to talk to. The cost is that
 this instance carries the bandwidth. What keeps the route from being an open
 proxy is that it takes a **row id, not a url**: only a `social_cache_doc` row
-this app itself wrote as streamed answers, and the request still goes out
+this app itself wrote as streamed answers. Row ids are sequential, so
+`DocumentService::streamedDocument()` also reads the row's post as the caller
+(public posts only for an anonymous one) and answers a post they may not read
+as an unknown row; the playlist routes go through the same check. The request still goes out
 through `CurlService`, so the domain access list and the local-address refusal
 apply as they do to every other outbound request. The reader's `Range` header is
 forwarded and the origin's `206` comes back untouched, which is what makes

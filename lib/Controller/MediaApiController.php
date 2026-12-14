@@ -474,7 +474,7 @@ class MediaApiController extends MastodonApiController {
 	 *
 	 * Unauthenticated like `mediaOpen()`, being a media URL handed out with its
 	 * post. It takes a row id this app wrote as streamed, never a URL, so it is
-	 * no open proxy.
+	 * no open proxy, and answers only for a post the caller may read.
 	 */
 	#[PublicPage]
 	#[NoCSRFRequired]
@@ -485,8 +485,9 @@ class MediaApiController extends MastodonApiController {
 	#[FrontpageRoute(verb: 'GET', url: '/media/stream/{nid}')]
 	public function mediaStream(int|string $nid): Response {
 		try {
+			$this->initViewer(false);
 			$opened = $this->documentService->openStreamed(
-				$nid, $this->request->getHeader('Range')
+				$nid, $this->viewer, $this->request->getHeader('Range')
 			);
 			$document = $opened['document'];
 			$downloadOnly = self::isDownloadOnly($document);
@@ -542,7 +543,7 @@ class MediaApiController extends MastodonApiController {
 	 * PeerTube publishes HLS by default, which only Safari plays natively.
 	 *
 	 * Unauthenticated like the other media routes: a media URL handed out with
-	 * its post, taking a row id rather than a URL.
+	 * its post, taking a row id rather than a URL, for a post the caller may read.
 	 */
 	#[PublicPage]
 	#[NoCSRFRequired]
@@ -551,8 +552,10 @@ class MediaApiController extends MastodonApiController {
 	#[FrontpageRoute(verb: 'GET', url: '/media/playlist/{nid}')]
 	public function mediaPlaylist(int|string $nid): Response {
 		try {
+			$this->initViewer(false);
 			$opened = $this->documentService->openPlaylist(
 				$nid,
+				$this->viewer,
 				fn (string $url): string => $this->urlGenerator->linkToRouteAbsolute(
 					'social.MediaApi.mediaPlaylistFile', ['nid' => $nid, 'u' => $url]
 				)
@@ -729,7 +732,7 @@ class MediaApiController extends MastodonApiController {
 	/**
 	 * One file out of such a playlist: a segment, a key, or a nested playlist.
 	 * The URL must be on the host of the playlist the nid names, so this is no
-	 * open proxy.
+	 * open proxy, and the playlist's post one the caller may read.
 	 */
 	#[PublicPage]
 	#[NoCSRFRequired]
@@ -739,8 +742,9 @@ class MediaApiController extends MastodonApiController {
 	#[FrontpageRoute(verb: 'GET', url: '/media/playlist/{nid}/file')]
 	public function mediaPlaylistFile(int|string $nid, string $u = ''): Response {
 		try {
+			$this->initViewer(false);
 			$opened = $this->documentService->openPlaylistFile(
-				$nid, $u, $this->request->getHeader('Range')
+				$nid, $this->viewer, $u, $this->request->getHeader('Range')
 			);
 
 			$headers = [

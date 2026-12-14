@@ -25,6 +25,7 @@ use OCA\Social\Exceptions\ItemAlreadyExistsException;
 use OCA\Social\Exceptions\ItemUnknownException;
 use OCA\Social\Exceptions\RefusalException;
 use OCA\Social\Exceptions\SocialAppConfigException;
+use OCA\Social\Exceptions\StreamNotFoundException;
 use OCA\Social\Exceptions\UnauthorizedFediverseException;
 use OCA\Social\Exceptions\UrlCloudException;
 use OCA\Social\Model\ActivityPub\ACore;
@@ -501,6 +502,7 @@ class DocumentService {
 	 * Only a row this app wrote as streamable answers, so this cannot be used as
 	 * an open proxy; anything with a local copy is served by `/media/{uuid}`.
 	 *
+	 * @param ?Person $viewer who asks; null for an anonymous caller
 	 * @param string $range the client's own `Range` header, forwarded verbatim
 	 *
 	 * @return array{document: Document, stream: resource, status: int, headers: array<string, string[]>}
@@ -512,8 +514,8 @@ class DocumentService {
 	 * @throws SocialAppConfigException
 	 * @throws UnauthorizedFediverseException
 	 */
-	public function openStreamed(int|string $nid, string $range = ''): array {
-		$document = $this->streamedDocument($nid);
+	public function openStreamed(int|string $nid, ?Person $viewer, string $range = ''): array {
+		$document = $this->streamedDocument($nid, $viewer);
 		$opened = $this->cacheService->openRemoteFile($document, $range);
 
 		return array_merge(['document' => $document], $opened);
@@ -521,10 +523,13 @@ class DocumentService {
 
 	/**
 	 * The streamable row a nid names, without opening anything at its origin.
+	 * Nids are sequential, so the post the row belongs to has to be one the
+	 * viewer may read, as its timeline would show it (public ones only for an
+	 * anonymous caller); otherwise the row is as unknown as a nid never used.
 	 *
 	 * @throws NotFoundException
 	 */
-	private function streamedDocument(int|string $nid): Document {
+	private function streamedDocument(int|string $nid, ?Person $viewer): Document {
 		if (!ctype_digit((string)$nid) || Nid::compare($nid, '0') < 1) {
 			throw new NotFoundException('invalid document');
 		}
@@ -539,6 +544,17 @@ class DocumentService {
 			throw new NotFoundException('document is not streamed');
 		}
 
+		if ($viewer === null) {
+			$this->streamRequest->resetViewer();
+		} else {
+			$this->streamRequest->setViewer($viewer);
+		}
+		try {
+			$this->streamRequest->getStreamById($document->getParentId(), true);
+		} catch (StreamNotFoundException) {
+			throw new NotFoundException('unknown document');
+		}
+
 		return $document;
 	}
 
@@ -548,11 +564,13 @@ class DocumentService {
 	 * Nested playlists are rewritten the same way, which is why the rewrite is
 	 * on URIs rather than file extensions.
 	 *
+	 * @param ?Person $viewer who asks; null for an anonymous caller
+	 *
 	 * @return array{document: Document, playlist: string}
 	 * @throws NotFoundException
 	 */
-	public function openPlaylist(int|string $nid, callable $proxyUrl): array {
-		$document = $this->streamedDocument($nid);
+	public function openPlaylist(int|string $nid, ?Person $viewer, callable $proxyUrl): array {
+		$document = $this->streamedDocument($nid, $viewer);
 		if (!self::isPlaylist($document->getMediaType())) {
 			throw new NotFoundException('document is not a playlist');
 		}
@@ -569,11 +587,13 @@ class DocumentService {
 	 * One file out of a playlist, fetched from the origin and streamed on. The
 	 * url must be on the playlist's host, so this is not a general proxy.
 	 *
+	 * @param ?Person $viewer who asks; null for an anonymous caller
+	 *
 	 * @return array{type: string, stream: resource, status: int, headers: array}
 	 * @throws NotFoundException
 	 */
-	public function openPlaylistFile(int|string $nid, string $url, string $range = ''): array {
-		$document = $this->streamedDocument($nid);
+	public function openPlaylistFile(int|string $nid, ?Person $viewer, string $url, string $range = ''): array {
+		$document = $this->streamedDocument($nid, $viewer);
 		if (!self::isPlaylist($document->getMediaType())) {
 			throw new NotFoundException('document is not a playlist');
 		}
