@@ -94,6 +94,16 @@ opens a reaction bar. When reacting with a shortcode that this instance
 publishes, Aloha attaches its own locally served `Emoji` tag, so the receiving
 server can render it without a bare shortcode or a remote image request.
 
+## Conversations
+
+Opening a conversation reads the posts this server is missing from where they
+live. Where a post names a `context` collection for its whole conversation
+(FEP-7888, served by Mastodon 4.5), that collection is read, which also finds
+replies nested deeper than the reply climb reaches. Otherwise, and where the
+`context` is not a collection anyone serves (Pleroma and Akkoma name their
+conversations with ids that are not), the post's `replies` collection is read
+and followed three levels deep. Both reads are bounded by the same budget.
+
 ## Bluesky client writes
 
 The existing PDS surface already supports sessions, OAuth, repository writes,

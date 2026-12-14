@@ -96,6 +96,34 @@ class MastodonInboundTest extends TestCase {
 		$this->assertContains((string)$reply['uri'], array_column($descendants, 'uri'), 'the stranger\'s reply is not in the conversation here');
 	}
 
+	/**
+	 * Replies to replies by strangers, four levels down, deeper than the
+	 * `replies` climb goes: Mastodon 4.5 names the conversation's `context`
+	 * collection, which lists them all.
+	 */
+	public function testTheWholeConversationIsReadFromItsContextCollection(): void {
+		$version = (string)($this->mastodon->get('/api/v1/instance')['version'] ?? '');
+		if (version_compare(preg_replace('/[^0-9.].*$/', '', $version) ?? '', '4.5', '<')) {
+			$this->markTestSkipped('Mastodon ' . $version . ' has no context collections: they arrived in Mastodon 4.5');
+		}
+		$stranger = Mastodon::fromEnvironment('MASTODON_TOKEN_STRANGER', 'stranger');
+		if ($stranger === null) {
+			$this->markTestSkipped('no token for Mastodon\'s stranger: set MASTODON_TOKEN_STRANGER');
+		}
+		$sent = $this->mastodon->publish($this->unique(), ['visibility' => 'public']);
+		$status = $this->here->awaitOnTimeline('home', (string)$sent['uri']);
+		$this->assertNotNull($status, 'the post never reached the home timeline of a follower here');
+		$parent = $sent;
+		for ($depth = 0; $depth < 4; $depth++) {
+			$parent = $stranger->publish($this->unique('reply'), ['visibility' => 'public', 'in_reply_to_id' => (string)$parent['id']]);
+		}
+
+		Server::get(ThreadService::class)->fill((string)$sent['uri']);
+
+		$descendants = $this->here->get('/api/v1/statuses/' . $status['id'] . '/context')['descendants'] ?? [];
+		$this->assertContains((string)$parent['uri'], array_column($descendants, 'uri'), 'the deepest reply is not in the conversation here');
+	}
+
 	/** A content warning travels as `summary`, the field most easily dropped. */
 	public function testAContentWarningArrivesAsOne(): void {
 		$sent = $this->mastodon->publish($this->unique(), [

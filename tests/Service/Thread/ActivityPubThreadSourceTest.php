@@ -70,6 +70,80 @@ class ActivityPubThreadSourceTest extends TestCase {
 		$this->assertSame(['https://other.example/notes/a', 'https://third.example/notes/c', 'https://other.example/notes/a2'], $this->fetched, 'the one held is not fetched again');
 	}
 
+	/**
+	 * Mastodon 4.5 names the whole conversation in `context` (FEP-7888). The
+	 * collection, `tests/Federation/fixtures/mastodon-context-collection.json`,
+	 * is shaped as its `/contexts/{account}-{status}` endpoint serves it: an
+	 * OrderedCollection whose first page lists post ids, the root included.
+	 * It finds a reply nested deeper than the `replies` climb reaches, and the
+	 * `replies` collection is not read.
+	 */
+	public function testTheConversationsContextCollectionIsReadInsteadOfReplies(): void {
+		$context = json_decode((string)file_get_contents(__DIR__ . '/../../Federation/fixtures/mastodon-context-collection.json'), true);
+		$root = 'https://mastodon.example/users/bob/statuses/115000000000000001';
+		$post = $this->held[$root] = $this->note($root, [
+			'context' => 'https://mastodon.example/contexts/109-115000000000000001',
+			'replies' => 'https://mastodon.example/users/bob/statuses/115000000000000001/replies',
+		]);
+		$this->remote[$context['id']] = $context;
+		$this->remote[$context['first']['next']] = ['type' => 'OrderedCollectionPage', 'orderedItems' => []];
+		$this->remote['https://mastodon.example/users/carol/statuses/115000000000000002'] = [];
+		$this->remote['https://gts.example/users/dave/statuses/01JREPLYDEEP000000000000'] = [];
+
+		$this->assertTrue($this->source->supports($post));
+		$this->assertSame(2, $this->source->fill($post, 10));
+		$this->assertSame([
+			'https://mastodon.example/users/carol/statuses/115000000000000002',
+			'https://gts.example/users/dave/statuses/01JREPLYDEEP000000000000',
+		], $this->fetched, 'the post itself is held and the replies collection is not needed');
+		$this->assertFalse($this->source->hasReadFailures());
+	}
+
+	public function testAContextIsReadWithinTheBudget(): void {
+		$post = $this->note('https://remote.example/notes/1', ['context' => [
+			'type' => 'OrderedCollection', 'orderedItems' => ['https://a.example/1', 'https://a.example/2', 'https://a.example/3'],
+		]]);
+		$this->remote = ['https://a.example/1' => [], 'https://a.example/2' => [], 'https://a.example/3' => []];
+
+		$this->assertTrue($this->source->supports($post));
+		$this->assertSame(2, $this->source->fill($post, 2));
+	}
+
+	/**
+	 * Pleroma and Akkoma name a conversation in `context` with an id nothing
+	 * serves as a collection (a tag URI, or an address answering with
+	 * something else): the `replies` collection is read instead, and the
+	 * failed `context` does not count as a failed read.
+	 */
+	public function testAContextThatIsNotACollectionFallsBackToReplies(): void {
+		$replies = ['type' => 'Collection', 'items' => ['https://a.example/reply']];
+		$this->remote['https://a.example/reply'] = [];
+
+		$tagged = $this->note('https://remote.example/notes/1', [
+			'context' => 'tag:remote.example,2026-12-01:objectId=1:objectType=Conversation',
+			'replies' => $replies,
+		]);
+		$this->assertSame(1, $this->source->fill($tagged, 10));
+
+		$this->fetched = [];
+		unset($this->held['https://a.example/reply']);
+		$this->remote['https://pleroma.example/contexts/abc'] = ['id' => 'https://pleroma.example/contexts/abc', 'type' => 'Object'];
+		$pleroma = $this->note('https://pleroma.example/objects/1', [
+			'context' => 'https://pleroma.example/contexts/abc',
+			'replies' => $replies,
+		]);
+		$this->assertSame(1, $this->source->fillVisible($pleroma, 20));
+		$this->assertSame(['https://a.example/reply'], $this->fetched);
+
+		unset($this->held['https://a.example/reply']);
+		$gone = $this->note('https://remote.example/notes/2', [
+			'context' => 'https://remote.example/contexts/gone',
+			'replies' => $replies,
+		]);
+		$this->assertSame(1, $this->source->fillVisible($gone, 20));
+		$this->assertFalse($this->source->hasReadFailures());
+	}
+
 	public function testNoMoreThanTheBudgetIsFetched(): void {
 		$post = $this->note('https://remote.example/notes/1', ['replies' => ['type' => 'Collection', 'items' => ['https://a.example/1', 'https://a.example/2', 'https://a.example/3']]]);
 		$this->remote = ['https://a.example/1' => [], 'https://a.example/2' => [], 'https://a.example/3' => []];

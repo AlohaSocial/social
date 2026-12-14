@@ -2205,7 +2205,15 @@ the first page of replies inline from its network under a shared three-second
 network budget; the background fill continues paging and following replies
 deeper into the conversation, with one budget of 150 replies:
 
-- `ActivityPubThreadSource` reads the post's `replies` collection as its
+- `ActivityPubThreadSource` reads the conversation's `context` collection
+  when the post names one (FEP-7888; Mastodon 4.5 serves it at
+  `/contexts/{account}-{status}`): its first four pages, at most 150 posts
+  looked at, each one this server does not hold fetched as below and counted
+  against the same budget. It is flat, so it reaches replies deeper than the
+  climb below. A `context` that is not an `http(s)` address (a tag URI), or
+  that does not answer with a collection — Pleroma and Akkoma name
+  conversations nothing serves as one — is not a failed read: the `replies`
+  path is taken instead. Otherwise it reads the post's `replies` collection as its
   server described it, a few pages, fetches each reply this server does not
   hold from its own server (`StreamQueueService::fetchNow()`, held to the
   same fetch breaker as the queue), and the replies of those in turn, three
