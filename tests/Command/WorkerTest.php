@@ -38,16 +38,17 @@ use Symfony\Component\Console\Tester\CommandTester;
 class WorkerTest extends TestCase {
 	private RequestQueueService|MockObject $requestQueueService;
 	private StreamQueueService|Stub $streamQueueService;
-	private ActivityService|Stub $activityService;
+	private ActivityService|MockObject $activityService;
+	private Worker $worker;
 	private CommandTester $tester;
 
 	protected function setUp(): void {
 		$this->requestQueueService = $this->createMock(RequestQueueService::class);
 		$this->streamQueueService = $this->createStub(StreamQueueService::class);
-		$this->activityService = $this->createStub(ActivityService::class);
+		$this->activityService = $this->createMock(ActivityService::class);
 		$this->streamQueueService->method('getRequestStandby')->willReturn([]);
 
-		$this->tester = new CommandTester(new Worker(
+		$this->worker = new Worker(
 			$this->requestQueueService,
 			$this->streamQueueService,
 			$this->activityService,
@@ -55,7 +56,8 @@ class WorkerTest extends TestCase {
 			$this->createStub(CacheActorService::class),
 			$this->createStub(IDBConnection::class),
 			new NullLogger()
-		));
+		);
+		$this->tester = new CommandTester($this->worker);
 	}
 
 	/**
@@ -78,29 +80,71 @@ class WorkerTest extends TestCase {
 		return $this->tester->getDisplay();
 	}
 
-	public function testARowSkippedForAnOpenCircuitBreakerIsNotCountedAsWork(): void {
-		$this->standbyOnce([(new RequestQueue())->setToken('t1')]);
-		$this->activityService->method('manageRequest')->willReturn(false);
+	/** A batch goes out in waves, several servers at a time, never one row after another. */
+	public function testABatchIsDeliveredInWavesWithTheServiceTimeout(): void {
+		$batch = [(new RequestQueue())->setToken('t1'), (new RequestQueue())->setToken('t2')];
+		$this->standbyOnce($batch);
+		$this->activityService->expects($this->never())->method('manageRequest');
+		$this->activityService->expects($this->once())->method('manageRequests')
+			->willReturnCallback(function (array $requests) use ($batch): int {
+				$this->assertSame($batch, $requests);
+				foreach ($requests as $request) {
+					$this->assertSame(ActivityService::TIMEOUT_SERVICE, $request->getTimeout());
+				}
+
+				return count($requests);
+			});
+
+		$this->assertStringContainsString('2 item(s) handled', $this->drain());
+	}
+
+	/** Rows held back by an open circuit breaker are not attempted, so they are not work. */
+	public function testOnlyTheRowsAttemptedAreCountedAsWork(): void {
+		$this->standbyOnce([(new RequestQueue())->setToken('t1'), (new RequestQueue())->setToken('t2')]);
+		$this->activityService->method('manageRequests')->willReturn(0);
 
 		$this->assertStringContainsString('0 item(s) handled', $this->drain());
 	}
 
-	public function testADeliveredRowIsCounted(): void {
-		$this->standbyOnce([(new RequestQueue())->setToken('t1')]);
-		$this->activityService->method('manageRequest')->willReturn(true);
+	/** A row that failed outside the delivery's own handling is handed back to the queue. */
+	public function testARowThatFailedUnexpectedlyIsReleased(): void {
+		$row = (new RequestQueue())->setToken('t1');
+		$this->standbyOnce([$row]);
+		$this->activityService->method('manageRequests')
+			->willReturnCallback(function (array $requests, int $deadline, callable $failed) use ($row): int {
+				$failed($row, new \RuntimeException('boom'));
+
+				return 1;
+			});
+		$this->requestQueueService->expects($this->once())
+			->method('endRequest')
+			->with($row, false);
 
 		$this->assertStringContainsString('1 item(s) handled', $this->drain());
 	}
 
-	/** A row that threw was attempted, and is handed back to the queue. */
-	public function testARowThatFailedUnexpectedlyIsCountedAndReleased(): void {
+	/** A stop request starts no further wave; the rest of the batch stays on standby. */
+	public function testAStopRequestEndsTheBatchBetweenWaves(): void {
 		$this->standbyOnce([(new RequestQueue())->setToken('t1')]);
-		$this->activityService->method('manageRequest')
-			->willThrowException(new \RuntimeException('boom'));
-		$this->requestQueueService->expects($this->once())
-			->method('endRequest')
-			->with($this->isInstanceOf(RequestQueue::class), false);
+		$stops = [];
+		$this->activityService->method('manageRequests')
+			->willReturnCallback(function (array $requests, int $deadline, callable $failed, callable $stop) use (&$stops): int {
+				$stops[] = $stop();
+				(new \ReflectionProperty(Worker::class, 'stopping'))->setValue($this->worker, true);
+				$stops[] = $stop();
 
-		$this->assertStringContainsString('1 item(s) handled', $this->drain());
+				return 1;
+			});
+
+		$this->assertStringContainsString('(stopped)', $this->drain());
+		$this->assertSame([false, true], $stops);
+	}
+
+	/** The breaker rows of hosts that recovered are forgotten, as the cron forgets them. */
+	public function testTheReapStepForgetsRecoveredHosts(): void {
+		$this->standbyOnce([]);
+		$this->activityService->expects($this->once())->method('forgetRecoveredHosts');
+
+		$this->drain();
 	}
 }

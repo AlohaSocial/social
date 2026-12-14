@@ -1555,12 +1555,17 @@ twenty servers at a time, and leaves what fails, and anything past 400 inboxes,
 to the cron. Nextcloud runs one `cron.php` at a time, so past that
 the way to scale is `social:worker`.
 
-`occ social:worker` is the same delivery in a loop that does not stop. Claiming
-a row was already atomic — `setAsRunning()` is an `UPDATE … WHERE status =
-standby` that throws when it loses the race — so several workers may run at once
-and will not collide, which is what makes this scale by adding processes rather
-than by rewriting anything. It finishes the row in hand on `SIGTERM`, because a
-delivery abandoned halfway is one the peer may already have taken.
+`occ social:worker` is the same delivery in a loop that does not stop: each
+batch goes out through `manageRequests()` in the same waves, a row that fails
+outside its error handling is handed back to standby as the cron hands it back,
+and every five minutes it reaps stale rows and calls `forgetRecoveredHosts()`.
+Claiming a row was already atomic — `setAsRunning()` is an `UPDATE … WHERE
+status = standby` that throws when it loses the race — so several workers may
+run at once and will not collide, which is what makes this scale by adding
+processes rather than by rewriting anything. On `SIGTERM` it finishes the wave
+in hand and starts no other (`manageRequests()` asks its `$stop` callback before
+each wave), because a delivery abandoned halfway is one the peer may already
+have taken; the rest of the batch is still on standby.
 
 The circuit breaker used to be per-pass: `manageInit()` emptied it at the start
 of every run, so a dead peer was rediscovered every twelve minutes, one

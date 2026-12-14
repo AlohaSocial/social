@@ -680,14 +680,15 @@ class ActivityService {
 	 * @param callable(RequestQueue, \Throwable): void $failed what to do with a row
 	 *                                                         that failed in a way this does not handle itself — the row is `running`
 	 *                                                         by then, and handing it back is the caller's
+	 * @param (callable(): bool)|null $stop asked before each wave whether to start no more
 	 *
 	 * @return int how many rows were attempted
 	 */
-	public function manageRequests(array $queues, int $deadline, callable $failed): int {
+	public function manageRequests(array $queues, int $deadline, callable $failed, ?callable $stop = null): int {
 		$attempted = 0;
 		$pending = array_values($queues);
 
-		while ($pending !== [] && ($deadline <= 0 || time() < $deadline)) {
+		while ($pending !== [] && ($deadline <= 0 || time() < $deadline) && ($stop === null || !$stop())) {
 			$remaining = [];
 			foreach ($pending as $queue) {
 				$host = $queue->getInstance()->getAddress();
