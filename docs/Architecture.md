@@ -2361,7 +2361,10 @@ which) gets the forced background retry at `VISIBLE_INTERVAL` and the response
 carries `X-Social-Filling`.
 `StatusApiController::statusGet()` uses the same window for a single status
 (`refreshVisibleIfDue()`), and `force_counts=true` bypasses it for a detail-page
-open. A failed or timed-out read leaves stored counts untouched and queues the
+open. Both inline reads are for a signed-in reader only: an anonymous caller of
+`statusGet()` gets the background queue (`seen()`) and `force_counts` is
+ignored, and an anonymous caller of `statusCounts()` gets the stored counts, so
+nobody can make this server fetch from another on demand. A failed or timed-out read leaves stored counts untouched and queues the
 normal background retry; the follow-up status read is read-only, so it cannot
 start another slow request. This keeps reader-facing counts independent of
 Nextcloud's cron cadence; posts outside the viewport still use the queued

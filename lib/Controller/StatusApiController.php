@@ -486,9 +486,12 @@ class StatusApiController extends MastodonApiController {
 			if ($item->getType() === Announce::TYPE && !($item->getObject() instanceof Stream)) {
 				throw new StreamNotFoundException();
 			}
-			// Refresh the post from its origin when opened; the background count
-			// queue is much slower than an interactive read.
-			$refreshed = $refresh_counts && $this->counts->refreshVisibleIfDue($item, $force_counts);
+			// Refresh the post from its origin when a signed-in reader opens it; the
+			// background count queue is much slower than an interactive read. An
+			// anonymous caller gets the queue only, so nobody can make this server
+			// fetch from another on demand.
+			$refreshed = $refresh_counts && $this->viewer !== null
+				&& $this->counts->refreshVisibleIfDue($item, $force_counts);
 			if ($refreshed) {
 				$item = $this->streamService->getStreamByNid(\OCA\Social\Tools\Nid::fromStorage($nid));
 			}
@@ -519,7 +522,8 @@ class StatusApiController extends MastodonApiController {
 	 * The counts of the statuses on a reader's screen, which the web app polls.
 	 * Each id is resolved as `statusGet()` resolves it, unreadable ones left
 	 * out; counts kept on another network are refreshed when due
-	 * (`CountService::refreshVisibleMany()`). Records no view.
+	 * (`CountService::refreshVisibleMany()`), for a signed-in reader only, and
+	 * an anonymous caller gets the stored counts. Records no view.
 	 */
 	#[NoCSRFRequired]
 	#[PublicPage]
@@ -541,7 +545,9 @@ class StatusApiController extends MastodonApiController {
 				$posts[$nid] = $item;
 			}
 
-			$result = $this->counts->refreshVisibleMany($posts);
+			$result = $this->viewer === null
+				? ['refreshed' => [], 'pending' => false]
+				: $this->counts->refreshVisibleMany($posts);
 			$refreshed = array_flip($result['refreshed']);
 			$answer = [];
 			foreach ($posts as $nid => $item) {
