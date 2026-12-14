@@ -36,6 +36,12 @@ class MediaAttachment implements JsonSerializable {
 	/** The values of Mastodon's `MediaAttachment.type`. */
 	public const CLIENT_TYPES = ['unknown', 'image', 'gifv', 'video', 'audio'];
 
+	/**
+	 * The largest `width` or `height` an attachment states: Pixelfed's
+	 * `verifyAttachments()` refuses anything larger and drops the post.
+	 */
+	public const WIRE_MAX_EDGE = 5000;
+
 	private string $id = '';
 	private string $type = '';
 	private string $mediaType = '';
@@ -362,9 +368,11 @@ class MediaAttachment implements JsonSerializable {
 			$document['blurhash'] = $blurhash;
 		}
 
+		// a full-size original past `WIRE_MAX_EDGE` goes without its size
+		// rather than without its post
 		$width = ($original === null) ? 0 : ($original->getWidth() ?? 0);
 		$height = ($original === null) ? 0 : ($original->getHeight() ?? 0);
-		if ($width > 0 && $height > 0) {
+		if ($width > 0 && $height > 0 && $width <= self::WIRE_MAX_EDGE && $height <= self::WIRE_MAX_EDGE) {
 			$document['width'] = $width;
 			$document['height'] = $height;
 		}

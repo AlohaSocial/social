@@ -120,6 +120,22 @@ class PixelfedDeliveryTest extends TestCase {
 		$this->assertSame('a description for ' . $words . ' 1', $media[0]['description'] ?? null, 'the description was lost');
 	}
 
+	/**
+	 * A picture over 5000 pixels on an edge reaches Pixelfed: its
+	 * `verifyAttachments()` drops a post whose attachment states more, so the
+	 * size is left out.
+	 */
+	public function testAPictureWiderThanPixelfedsLimitArrives(): void {
+		$words = $this->words();
+		$media = $this->aloha->uploadPhoto($this->picture(5200, 400), 'a wide one ' . $words);
+		$ours = $this->aloha->publish(['status' => $words, 'media_ids' => [$media], 'visibility' => 'public']);
+		$this->drainQueue();
+
+		$theirs = $this->awaitOnPixelfed($ours);
+
+		$this->assertCount(1, $theirs['media_attachments'] ?? [], 'the picture did not come with the post');
+	}
+
 	/** An album is one post with every picture, in the order it was made. */
 	public function testAnAlbumArrivesWithEveryPictureInOrder(): void {
 		$words = $this->words();

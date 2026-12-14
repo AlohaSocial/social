@@ -89,6 +89,21 @@ Pixelfed sends its `Follow` as `<actor>#follow/<n>` but names it
 the stored follow, so a Pixelfed unfollow, or a withdrawn follow request,
 takes effect here.
 
+### Picture formats and sizes
+
+Pixelfed's `Helpers::verifyAttachments()` drops a whole incoming post when one
+attachment fails it. Two of its rules matter here:
+
+- `width` and `height` may be at most 5000. With `image_max_edge = 0`, the
+  default, a picture is sent at full size, so an attachment over 5000 pixels on
+  either edge is sent without its size. Pixelfed works the size out itself.
+- `mediaType` has to be in the instance's `media_types`. Pixelfed's default is
+  JPEG, PNG and GIF; WebP, AVIF and MP4 are switches its administrator turns
+  on. This app transcodes HEIC to JPEG but keeps WebP and AVIF as uploaded,
+  and keeps no second JPEG copy to send instead. A post with a WebP or AVIF
+  picture, or an MP4 video, therefore does not reach a Pixelfed instance
+  that has not turned that format on, and nothing tells the author.
+
 ## Emoji reactions
 
 Misskey's `Like` activities carrying `_misskey_reaction` are mapped to the
