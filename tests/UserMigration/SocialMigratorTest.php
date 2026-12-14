@@ -647,6 +647,7 @@ class SocialMigratorTest extends TestCase {
 
 		$outbox = json_decode($this->export()->contents('social/outbox.json'), true, 512, JSON_THROW_ON_ERROR);
 
+		$this->assertSame([], array_values(array_filter($this->tempFiles, 'is_file')), 'the outbox\'s temporary file is removed once it is handed over');
 		$this->assertSame('OrderedCollection', $outbox['type']);
 		$this->assertSame('https://www.w3.org/ns/activitystreams', $outbox['@context']);
 		$this->assertSame(2, $outbox['totalItems']);
