@@ -13,6 +13,7 @@ use DateTimeImmutable;
 use DateTimeZone;
 use OCA\Social\Cron\NotificationDigests;
 use OCA\Social\Model\NotificationDelivery;
+use OCA\Social\Service\ConfigService;
 use OCA\Social\Service\NotificationDeliveryService;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\BackgroundJob\TimedJob;
@@ -42,6 +43,8 @@ class NotificationDigestsTest extends TestCase {
 	/** @var array<int, array{string, string}> [user, cut as Berlin local time] of every digest built */
 	private array $digests = [];
 	private bool $digestsAreEmpty = false;
+	/** @var array<string, string> app values written through ConfigService */
+	private array $appValues = [];
 
 	protected function setUp(): void {
 		$this->now = $this->berlin('2026-03-10 18:04')->getTimestamp();
@@ -70,7 +73,19 @@ class NotificationDigestsTest extends TestCase {
 				return $this->digestsAreEmpty ? null : ['counts' => ['favourite' => 1], 'total' => 1, 'link' => ''];
 			});
 
-		$this->job = new NotificationDigests($time, $this->deliveryService, new NullLogger());
+		$this->job = new NotificationDigests($time, $this->deliveryService, $this->configService(), new NullLogger());
+	}
+
+	private function configService(): ConfigService {
+		$config = $this->createStub(ConfigService::class);
+		$config->method('getLazyAppValue')
+			->willReturnCallback(fn (string $key): string => $this->appValues[$key] ?? '');
+		$config->method('setLazyAppValue')
+			->willReturnCallback(function (string $key, string $value): void {
+				$this->appValues[$key] = $value;
+			});
+
+		return $config;
 	}
 
 	private NotificationDigests $job;
@@ -157,13 +172,38 @@ class NotificationDigestsTest extends TestCase {
 		$this->assertSame(0, $this->job->runDue());
 	}
 
+	public function testUsersBeyondOneRunsShareAreReachedByTheNextRun(): void {
+		$users = [];
+		for ($i = 0; $i < NotificationDigests::MAX_USERS + 5; $i++) {
+			$users[] = sprintf('user%05d', $i);
+		}
+		foreach ($users as $userId) {
+			$this->scheduled($userId, ['mode' => 'digest', 'times' => ['18:00']], '2026-03-10 08:00');
+		}
+
+		$this->assertSame(NotificationDigests::MAX_USERS, $this->job->runDue());
+		$this->assertSame(5, $this->job->runDue());
+		$this->assertEqualsCanonicalizing($users, array_column($this->digests, 0));
+	}
+
+	public function testTheNextRunGoesOnAfterTheUserTheLastOneVisitedLastAndWrapsRound(): void {
+		foreach (['carol', self::ALICE, 'bob'] as $userId) {
+			$this->scheduled($userId, ['mode' => 'digest', 'times' => ['18:00']], '2026-03-10 08:00');
+		}
+		$this->appValues[ConfigService::NOTIFICATION_DIGESTS_CURSOR] = 'bob';
+
+		$this->assertSame(3, $this->job->runDue());
+		$this->assertSame(['carol', self::ALICE, 'bob'], array_column($this->digests, 0));
+		$this->assertSame('bob', $this->appValues[ConfigService::NOTIFICATION_DIGESTS_CURSOR]);
+	}
+
 	public function testOneUsersFailureDoesNotStopTheOthers(): void {
-		$this->scheduled('zed', ['mode' => 'digest', 'times' => ['18:00']], '2026-03-10 08:00');
+		$this->scheduled('aaron', ['mode' => 'digest', 'times' => ['18:00']], '2026-03-10 08:00');
 		$this->scheduled(self::ALICE, ['mode' => 'digest', 'times' => ['18:00']], '2026-03-10 08:00');
 		$this->deliveryService = $this->createStub(NotificationDeliveryService::class);
-		$this->deliveryService->method('scheduledUserIds')->willReturn(['zed', self::ALICE]);
+		$this->deliveryService->method('scheduledUserIds')->willReturn(['aaron', self::ALICE]);
 		$this->deliveryService->method('of')->willReturnCallback(function (string $userId): NotificationDelivery {
-			if ($userId === 'zed') {
+			if ($userId === 'aaron') {
 				throw new \RuntimeException('the database went away');
 			}
 
@@ -181,7 +221,7 @@ class NotificationDigestsTest extends TestCase {
 		);
 		$time = $this->createStub(ITimeFactory::class);
 		$time->method('getTime')->willReturnCallback(fn (): int => $this->now);
-		$job = new NotificationDigests($time, $this->deliveryService, new NullLogger());
+		$job = new NotificationDigests($time, $this->deliveryService, $this->configService(), new NullLogger());
 
 		$this->assertSame(1, $job->runDue());
 		$this->assertSame([[self::ALICE, '18:00']], $this->digests);
