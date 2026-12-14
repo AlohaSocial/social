@@ -30,13 +30,14 @@ use OCA\Social\Exceptions\TooManyRequestsException;
 use OCA\Social\Exceptions\UnauthorizedFediverseException;
 use OCA\Social\Exceptions\UrlCloudException;
 use OCA\Social\Interfaces\Activity\QuoteRequestInterface;
-use OCA\Social\Interfaces\Activity\ReplyRequestInterface;
 use OCA\Social\Model\ActivityPub\ACore;
 use OCA\Social\Model\ActivityPub\Activity\Create;
 use OCA\Social\Model\ActivityPub\Activity\Delete;
 use OCA\Social\Model\ActivityPub\Activity\Update;
 use OCA\Social\Model\ActivityPub\Actor\Person;
 use OCA\Social\Model\ActivityPub\Object\Announce;
+use OCA\Social\Model\ActivityPub\Object\AnnounceAuthorization;
+use OCA\Social\Model\ActivityPub\Object\LikeAuthorization;
 use OCA\Social\Model\ActivityPub\Object\QuoteAuthorization;
 use OCA\Social\Model\ActivityPub\Object\ReplyAuthorization;
 use OCA\Social\Model\ActivityPub\OrderedCollection;
@@ -54,6 +55,7 @@ use OCA\Social\Service\HiddenCollectionsService;
 use OCA\Social\Service\ImportService;
 use OCA\Social\Service\InboxLimiter;
 use OCA\Social\Service\InstanceActorService;
+use OCA\Social\Service\InteractionAuthorizationService;
 use OCA\Social\Service\PinService;
 use OCA\Social\Service\SignatureService;
 use OCA\Social\Service\StoryService;
@@ -912,6 +914,37 @@ class ActivityPubController extends Controller {
 	#[PublicPage]
 	#[FrontpageRoute(verb: 'GET', url: '/@{username}/{token}/reply_authorizations/{stamp}')]
 	public function displayReplyAuthorization(string $username, string $token, string $stamp): Response {
+		return $this->interactionAuthorization(InteractionAuthorizationService::KIND_REPLY, $username, $token, $stamp);
+	}
+
+	/**
+	 * The approval of one like of one of our posts, returned in the `Accept`
+	 * of a GoToSocial `LikeRequest` (`InteractionRequestInterface`).
+	 */
+	#[NoCSRFRequired]
+	#[PublicPage]
+	#[FrontpageRoute(verb: 'GET', url: '/@{username}/{token}/like_authorizations/{stamp}')]
+	public function displayLikeAuthorization(string $username, string $token, string $stamp): Response {
+		return $this->interactionAuthorization(InteractionAuthorizationService::KIND_LIKE, $username, $token, $stamp);
+	}
+
+	/**
+	 * The approval of one boost of one of our posts, returned in the `Accept`
+	 * of a GoToSocial `AnnounceRequest` (`InteractionRequestInterface`).
+	 */
+	#[NoCSRFRequired]
+	#[PublicPage]
+	#[FrontpageRoute(verb: 'GET', url: '/@{username}/{token}/announce_authorizations/{stamp}')]
+	public function displayAnnounceAuthorization(string $username, string $token, string $stamp): Response {
+		return $this->interactionAuthorization(InteractionAuthorizationService::KIND_ANNOUNCE, $username, $token, $stamp);
+	}
+
+	/**
+	 * A GoToSocial interaction authorization for one of our posts, rebuilt
+	 * from its stamp (`InteractionAuthorizationService`): only for a public
+	 * or unlisted local post, since it is served to anybody.
+	 */
+	private function interactionAuthorization(string $kind, string $username, string $token, string $stamp): Response {
 		$targetId = $this->configService->getSocialUrl() . '@' . $username . '/' . $token;
 		try {
 			$this->assertReadable();
@@ -920,7 +953,7 @@ class ActivityPubController extends Controller {
 		}
 
 		$secret = $this->systemConfig->getSystemValueString('secret', '');
-		$replyId = $secret === '' ? '' : ReplyRequestInterface::replyFromStamp($stamp, $targetId, $secret);
+		$interactionId = $secret === '' ? '' : InteractionAuthorizationService::interactionOfStamp($kind, $stamp, $targetId, $secret);
 
 		try {
 			$target = $this->streamService->getStreamById($targetId);
@@ -928,18 +961,22 @@ class ActivityPubController extends Controller {
 			return $this->fail($e, ['stream' => $targetId], Http::STATUS_NOT_FOUND);
 		}
 
-		if ($replyId === '' || !$target->isLocal() || !$this->isOpenToAnybody($target)) {
+		if ($interactionId === '' || !$target->isLocal() || !$this->isOpenToAnybody($target)) {
 			return $this->fail(
-				new ItemUnknownException('no such reply authorization'),
+				new ItemUnknownException('no such ' . $kind . ' authorization'),
 				['stream' => $targetId],
 				Http::STATUS_NOT_FOUND
 			);
 		}
 
-		$authorization = new ReplyAuthorization();
-		$authorization->setId($targetId . '/reply_authorizations/' . $stamp);
+		$authorization = match ($kind) {
+			InteractionAuthorizationService::KIND_LIKE => new LikeAuthorization(),
+			InteractionAuthorizationService::KIND_ANNOUNCE => new AnnounceAuthorization(),
+			default => new ReplyAuthorization(),
+		};
+		$authorization->setId(InteractionAuthorizationService::prefix($kind, $targetId) . $stamp);
 		$authorization->setAttributedTo($target->getAttributedTo());
-		$authorization->setInteractingObject($replyId);
+		$authorization->setInteractingObject($interactionId);
 		$authorization->setInteractionTarget($targetId);
 
 		return $this->activityPubSuccess($authorization);

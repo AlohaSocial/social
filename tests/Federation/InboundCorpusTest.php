@@ -193,9 +193,11 @@ class InboundCorpusTest extends TestCase {
 	}
 
 	/**
-	 * GoToSocial's interaction policy is read for quotes (the only clause this
-	 * app acts on): only the author may quote automatically, which is
-	 * "nobody else" here. `approvedBy` is not read.
+	 * GoToSocial's interaction policy is read for quotes: only the author may
+	 * quote automatically, which is "nobody else" here. The approval the
+	 * reply claims (`approvedBy`, as GoToSocial up to 0.20 sends it) is read,
+	 * for NoteInterface to check against the authorizations this instance
+	 * issued, and not sent on as the reply's own.
 	 */
 	public function testAGoToSocialPolicyIsReadForQuotes(): void {
 		/** @var Note $note */
@@ -203,7 +205,18 @@ class InboundCorpusTest extends TestCase {
 
 		$this->assertSame(self::LOCAL_POST, $note->getInReplyTo());
 		$this->assertNotSame(Stream::QUOTE_POLICY_PUBLIC, $note->getQuotePolicy());
+		$this->assertSame(self::LOCAL_POST . '/approvals/01J0GTS', $note->getReplyAuthorization());
 		$this->assertStringNotContainsString('approvedBy', (string)json_encode($note->exportAsActivityPub()));
+	}
+
+	/** GoToSocial from 0.21 names the approval `replyAuthorization`, which wins over `approvedBy`. */
+	public function testAGoToSocialReplyAuthorizationIsRead(): void {
+		$data = self::fixture('gotosocial-create-note');
+		$data['object']['replyAuthorization'] = self::LOCAL_POST . '/reply_authorizations/x';
+		/** @var Note $note */
+		$note = AP::instance()->getItemFromData($data)->getObject();
+
+		$this->assertSame(self::LOCAL_POST . '/reply_authorizations/x', $note->getReplyAuthorization());
 	}
 
 	/**

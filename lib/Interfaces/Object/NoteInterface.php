@@ -36,6 +36,7 @@ use OCA\Social\Model\StreamQueue;
 use OCA\Social\Service\DurableCache;
 use OCA\Social\Service\FileCommentsService;
 use OCA\Social\Service\ForwardService;
+use OCA\Social\Service\InteractionAuthorizationService;
 use OCA\Social\Service\LinkPreviewService;
 use OCA\Social\Service\NotificationService;
 use OCA\Social\Service\PollService;
@@ -68,6 +69,7 @@ class NoteInterface extends AbstractActivityPubInterface implements IActivityPub
 		private FileCommentsService $fileCommentsService,
 		private ?ReplyRuleService $replyRules = null,
 		private ?DurableCache $durableCache = null,
+		private ?InteractionAuthorizationService $authorizations = null,
 	) {
 	}
 
@@ -397,6 +399,9 @@ class NoteInterface extends AbstractActivityPubInterface implements IActivityPub
 	 * Whether the note is a reply the author of one of this instance's own
 	 * posts does not let through (`ReplyRuleService`): not kept, from
 	 * another server or from Bluesky alike, as a reply from here is refused.
+	 * A reply that carries the `ReplyAuthorization` this instance issued for
+	 * it (`ReplyRequestInterface`) was approved and is kept; an authorization
+	 * from anywhere else approves nothing.
 	 */
 	private function refusedReply(Note $note): bool {
 		if ($this->replyRules === null || $note->getInReplyTo() === '') {
@@ -408,7 +413,14 @@ class NoteInterface extends AbstractActivityPubInterface implements IActivityPub
 			return false;
 		}
 
-		return $this->replyRules->refusal($parent, $note->getAttributedTo()) !== '';
+		if ($this->replyRules->refusal($parent, $note->getAttributedTo()) === '') {
+			return false;
+		}
+
+		return $note->getReplyAuthorization() === ''
+			|| $this->authorizations?->issuedHere(
+				InteractionAuthorizationService::KIND_REPLY, $note->getReplyAuthorization(), $note->getId(), $parent->getId()
+			) !== true;
 	}
 
 	/**

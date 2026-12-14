@@ -36,8 +36,9 @@ namespace OCA\Social\AppInfo;
  * returns two files in.
  *
  * `ActivityPubController::displayPost()` also has `/@{username}/{token}/replies`,
- * `/@{username}/{token}/quote_authorizations/{stamp}` and
- * `/@{username}/{token}/reply_authorizations/{stamp}` on its siblings;
+ * `/@{username}/{token}/quote_authorizations/{stamp}` and the
+ * `reply_authorizations`, `like_authorizations` and `announce_authorizations`
+ * of the same shape on its siblings;
  * those carry more segments and cannot match a one-segment path, so they stay
  * as attributes.
  *

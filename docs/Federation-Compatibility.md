@@ -139,16 +139,38 @@ taken-down and unsafe destinations. Link icons are not fetched for this view.
   management are not all ordinary-session handlers. Migration has its own
   restricted activation/status flow; Nextcloud owns the account credentials.
 
-## GoToSocial conditional replies
+## GoToSocial interaction policies
+
+Our posts publish a complete `interactionPolicy`, because GoToSocial reads a
+clause a server leaves out as one that server does not enforce: `canLike`
+names the public collection (whoever can see the post may like it),
+`canReply` names whom the reply rule lets through (the public collection when
+everybody may), `canAnnounce` names the public collection on a public or
+unlisted post and the author alone on any other, and `canQuote` follows the
+quote policy. Nothing is listed under `manualApproval`, since every request is
+answered on arrival.
 
 Incoming GoToSocial `ReplyRequest` activities are checked against the local
 target post and its current reply rules. A permitted request receives an
 `Accept` with a dereferenceable `ReplyAuthorization`; a refused request gets a
-`Reject`. The authorization binds the requesting reply URI to the local target
-using an instance-secret signature. This covers the request/authorization
-protocol path; verification against a live GoToSocial instance remains an
-interop check rather than a claim that every GoToSocial interaction policy is
-supported.
+`Reject`. A `LikeRequest` or `AnnounceRequest` for a public or unlisted post,
+whose embedded instrument is the requester's own `Like` or `Announce` of it,
+is accepted: the like or boost is stored and the `Accept` names a
+`LikeAuthorization` or `AnnounceAuthorization`. Other requests are rejected,
+including any for a followers-only or direct post, because the authorization
+is served to anybody. Each authorization binds the interaction's URI to the
+local post and its kind with an instance-secret signature and is served at its
+own id.
+
+A reply to one of our posts that carries a `replyAuthorization` (or
+`approvedBy`, which GoToSocial sent up to 0.20) is kept when this instance
+issued that authorization for exactly that reply, even if the reply rule
+would refuse its author by now. An authorization from anywhere else approves
+nothing: the reply rule decides, as for a reply that claims none.
+
+This covers the request/authorization protocol path; verification against a
+live GoToSocial instance remains an interop check rather than a claim that
+every GoToSocial interaction policy is supported.
 
 GoToSocial types each attachment by its file: `Image`, `Video`, `Audio`, and
 `Document` for anything else, where Mastodon says `Document` for all of them.

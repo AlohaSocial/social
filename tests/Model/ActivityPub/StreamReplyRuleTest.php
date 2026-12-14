@@ -53,7 +53,12 @@ class StreamReplyRuleTest extends TestCase {
 		$post = $this->post('');
 
 		$this->assertSame(Stream::REPLY_RULE_EVERYONE, $post->getReplyRule());
-		$this->assertArrayNotHasKey('canReply', $post->exportAsActivityPub()['interactionPolicy']);
+		// stated all the same: GoToSocial reads a clause a server leaves out as
+		// one it does not enforce
+		$this->assertSame(
+			['automaticApproval' => [ACore::CONTEXT_PUBLIC, $post->getAttributedTo()]],
+			$post->exportAsActivityPub()['interactionPolicy']['canReply']
+		);
 		$this->assertSame(Stream::REPLY_RULE_EVERYONE, $post->exportAsLocal()['reply_policy']);
 	}
 

@@ -36,6 +36,7 @@ use OCA\Social\Service\DocumentService;
 use OCA\Social\Service\DurableCache;
 use OCA\Social\Service\FileCommentsService;
 use OCA\Social\Service\ForwardService;
+use OCA\Social\Service\InteractionAuthorizationService;
 use OCA\Social\Service\LinkPreviewService;
 use OCA\Social\Service\PollService;
 use OCA\Social\Service\PushService;
@@ -434,6 +435,72 @@ class NoteInterfaceTest extends ActivityPubTestCase {
 		$this->streamRequest->expects($this->never())->method('recountReplies');
 
 		$this->handler->activity($this->wrap(Create::TYPE, $note), $note);
+	}
+
+	private function handlerWithAuthorizations(): NoteInterface {
+		$config = $this->createStub(\OCP\IConfig::class);
+		$config->method('getSystemValueString')->willReturn('test-secret');
+
+		return new NoteInterface(
+			$this->streamRequest, $this->cacheActorsRequest, $this->pollService, $this->pushService,
+			$this->streamQueueService, $this->linkPreviewService, $this->forwardService,
+			$this->createStub(\OCA\Social\Service\NotificationService::class), $this->revisionService,
+			$this->fileCommentsService, $this->replyRules, null,
+			authorizations: new InteractionAuthorizationService(
+				$config,
+				$this->createStub(\OCA\Social\Service\CacheActorService::class),
+				$this->createStub(\OCA\Social\Service\ActivityService::class),
+				new \Psr\Log\NullLogger()
+			),
+		);
+	}
+
+	/**
+	 * A reply GoToSocial sends once this instance accepted its ReplyRequest
+	 * carries the authorization in `replyAuthorization` (`approvedBy` up to
+	 * GoToSocial 0.20); one this instance issued for exactly that reply lets
+	 * it through even when the rule would refuse its author now.
+	 */
+	public function testAReplyApprovedHereIsKeptAgainstTheRule(): void {
+		$parent = $this->note(self::PARENT, $this->alice->getId(), true);
+		$this->streamRequest->method('getStreamById')->willReturnCallback(static fn (string $id): Stream => $id === self::PARENT ? $parent : throw new StreamNotFoundException());
+		$this->replyRules->method('refusal')->willReturn(ReplyRuleService::describe(Stream::REPLY_RULE_FOLLOWERS));
+		$note = $this->incomingNote();
+		$note->setInReplyTo(self::PARENT);
+		$note->setReplyAuthorization(
+			self::PARENT . '/reply_authorizations/'
+			. InteractionAuthorizationService::stamp(InteractionAuthorizationService::KIND_REPLY, self::NOTE, self::PARENT, 'test-secret')
+		);
+
+		$this->streamRequest->expects($this->once())->method('save');
+
+		$this->handlerWithAuthorizations()->activity($this->wrap(Create::TYPE, $note), $note);
+	}
+
+	/** @return iterable<string, array{string}> */
+	public static function authorizationsNotIssuedHere(): iterable {
+		yield 'on the replier\'s own server' => [self::REMOTE_URL . '/approvals/1'];
+		yield 'for another reply' => [self::PARENT . '/reply_authorizations/'
+			. InteractionAuthorizationService::stamp(InteractionAuthorizationService::KIND_REPLY, self::REMOTE_URL . '/notes/2', self::PARENT, 'test-secret')];
+		yield 'for a like' => [self::PARENT . '/like_authorizations/'
+			. InteractionAuthorizationService::stamp(InteractionAuthorizationService::KIND_LIKE, self::NOTE, self::PARENT, 'test-secret')];
+		yield 'under another secret' => [self::PARENT . '/reply_authorizations/'
+			. InteractionAuthorizationService::stamp(InteractionAuthorizationService::KIND_REPLY, self::NOTE, self::PARENT, 'other-secret')];
+	}
+
+	/** An authorization this instance did not issue for the reply approves nothing. */
+	#[\PHPUnit\Framework\Attributes\DataProvider('authorizationsNotIssuedHere')]
+	public function testAReplyClaimingAnApprovalNotIssuedHereIsRefused(string $authorization): void {
+		$parent = $this->note(self::PARENT, $this->alice->getId(), true);
+		$this->streamRequest->method('getStreamById')->willReturnCallback(static fn (string $id): Stream => $id === self::PARENT ? $parent : throw new StreamNotFoundException());
+		$this->replyRules->method('refusal')->willReturn(ReplyRuleService::describe(Stream::REPLY_RULE_FOLLOWERS));
+		$note = $this->incomingNote();
+		$note->setInReplyTo(self::PARENT);
+		$note->setReplyAuthorization($authorization);
+
+		$this->streamRequest->expects($this->never())->method('save');
+
+		$this->handlerWithAuthorizations()->activity($this->wrap(Create::TYPE, $note), $note);
 	}
 
 	/**

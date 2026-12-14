@@ -224,4 +224,20 @@ class GoToSocialInboundTest extends TestCase {
 		$pinned = $this->here->get('/api/v1/accounts/' . rawurlencode($this->interopHere) . '/statuses', ['pinned' => 'true']);
 		$this->assertNotNull(ClientApi::findByUri($pinned, (string)$theirs['uri']), 'the post GoToSocial pinned is not shown pinned here: ' . json_encode(array_column($pinned, 'uri')));
 	}
+
+	/**
+	 * Our posts state every clause of their policy, as GoToSocial reads a
+	 * missing one as unenforced: a public post may be favourited, answered
+	 * and boosted by anybody, a followers-only one boosted by nobody else.
+	 */
+	public function testGoToSocialReadsEveryClauseOfOurPolicy(): void {
+		$public = $this->awaitOnGts($this->here->publish($this->unique('open'), ['visibility' => 'public']));
+		foreach (['can_favourite', 'can_reply', 'can_reblog'] as $clause) {
+			$this->assertContains('public', $public['interaction_policy'][$clause]['automatic_approval'] ?? [], 'GoToSocial does not read ' . $clause . ' of our public post as open: ' . json_encode($public['interaction_policy'] ?? null));
+		}
+
+		$private = $this->awaitOnGts($this->here->publish($this->unique('followers only'), ['visibility' => 'private']));
+		$this->assertNotContains('public', $private['interaction_policy']['can_reblog']['automatic_approval'] ?? ['public'], 'GoToSocial offers a boost of our followers-only post');
+		$this->assertNotContains('public', $private['interaction_policy']['can_reblog']['manual_approval'] ?? [], 'GoToSocial offers to ask for a boost of our followers-only post');
+	}
 }

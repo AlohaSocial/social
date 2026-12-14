@@ -406,6 +406,8 @@ class Stream extends ACore implements IQueryRow, JsonSerializable {
 	private string $quote = '';
 	/** FEP-044f: the quoted author's stamp of approval, once one has been granted */
 	private string $quoteAuthorization = '';
+	/** GoToSocial: the replied-to author's approval of this reply, as it arrived */
+	private string $replyAuthorization = '';
 	private ?bool $hiddenByAuthor = null;
 	private ?bool $readerMayHide = null;
 	/** who the author said may quote this post; '' means the visibility rule decides */
@@ -763,6 +765,21 @@ class Stream extends ACore implements IQueryRow, JsonSerializable {
 
 	public function setQuoteAuthorization(string $quoteAuthorization): self {
 		$this->quoteAuthorization = $quoteAuthorization;
+
+		return $this;
+	}
+
+	/**
+	 * The approval a reply claims from the author of the post it answers:
+	 * GoToSocial's `replyAuthorization`, or `approvedBy`, which GoToSocial up
+	 * to 0.20 sent instead. Read off the wire object and not stored.
+	 */
+	public function getReplyAuthorization(): string {
+		return $this->replyAuthorization;
+	}
+
+	public function setReplyAuthorization(string $replyAuthorization): self {
+		$this->replyAuthorization = $replyAuthorization;
 
 		return $this;
 	}
@@ -1833,6 +1850,8 @@ class Stream extends ACore implements IQueryRow, JsonSerializable {
 		);
 		$this->setQuote($this->quoteIdOf($data));
 		$this->setQuoteAuthorization($this->validate(self::AS_ID, 'quoteAuthorization', $data, ''));
+		$this->setReplyAuthorization($this->validate(self::AS_ID, 'replyAuthorization', $data, '')
+			?: $this->validate(self::AS_ID, 'approvedBy', $data, ''));
 		$this->setQuotePolicy(self::quotePolicyOf($data));
 		$this->importInteractionPolicies($data);
 		// `social_stream` has no column for it, and `details` survives the round
@@ -2767,9 +2786,17 @@ class Stream extends ACore implements IQueryRow, JsonSerializable {
 	}
 
 	/**
-	 * Who may quote this post, for our own posts only. Mastodon 4.5 offers no
-	 * quote button for a post without `interactionPolicy.canQuote`. Mirrors
-	 * what QuoteRequestInterface answers.
+	 * What may be done with this post, for our own posts only, as GoToSocial
+	 * and Mastodon 4.5 read `interactionPolicy`. Every clause this instance
+	 * enforces is stated, as GoToSocial asks of a server that enforces one,
+	 * and each says what the inbox applies: anybody who can see the post may
+	 * like it (`LikeInterface`); a public or unlisted post may be boosted by
+	 * anybody and any other by its author alone (`AnnounceInterface`); the
+	 * reply rule decides who may reply (`ReplyRuleService`); and who may
+	 * quote mirrors what QuoteRequestInterface answers. Mastodon 4.5 offers
+	 * no quote button for a post without `canQuote`. Nothing is under
+	 * `manualApproval`: a request is answered on arrival
+	 * (`InteractionRequestInterface`, `ReplyRequestInterface`).
 	 *
 	 * @return array<string, array<string, array<string, string[]>>>
 	 */
@@ -2779,9 +2806,10 @@ class Stream extends ACore implements IQueryRow, JsonSerializable {
 		}
 
 		$author = array_filter([$this->getAttributedTo()]);
+		$anybody = array_merge([self::CONTEXT_PUBLIC], $author);
 		$allowed = match ($this->effectiveQuotePolicy()) {
 			// the author is always allowed; naming them lets a peer see that
-			self::QUOTE_POLICY_PUBLIC => array_merge([self::CONTEXT_PUBLIC], $author),
+			self::QUOTE_POLICY_PUBLIC => $anybody,
 			// the followers collection, the address FEP-044f expects here.
 			// Derived from the author's id, as `ActorsRequestBuilder` does,
 			// because a post read from the database carries no actor object.
@@ -2791,11 +2819,12 @@ class Stream extends ACore implements IQueryRow, JsonSerializable {
 			default => $author,
 		};
 
-		$policy = ['canQuote' => ['automaticApproval' => $allowed]];
-		$canReply = $this->replyApproval();
-		if ($canReply !== null) {
-			$policy['canReply'] = ['automaticApproval' => $canReply];
-		}
+		$policy = [
+			'canLike' => ['automaticApproval' => $anybody],
+			'canReply' => ['automaticApproval' => $this->replyApproval() ?? $anybody],
+			'canAnnounce' => ['automaticApproval' => ($this->isPublic() || $this->isOpenToAnyone()) ? $anybody : $author],
+			'canQuote' => ['automaticApproval' => $allowed],
+		];
 
 		return ['interactionPolicy' => $policy];
 	}
