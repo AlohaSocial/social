@@ -97,7 +97,12 @@ version is returned, while a different version answers `RecordNotFound` rather
 than silently returning the latest bytes. Older record revisions are not
 retained as a historical read API. An omitted CID reads the latest version.
 Conditional writes are checked against the repository under its write lock.
-Post updates preserve the record URI where supported. External link embeds,
+Post updates preserve the record URI where supported.
+A post's `langs` names its language first. A Bluesky app may name up to three
+languages; Social keeps the first as the post's language and the list with the
+post (`Details::ATPROTO_LANGS`), so a republished record names all of them. An
+edit that changes the language elsewhere (the Mastodon API, the web) publishes
+that language alone. External link embeds,
 record embeds, combined media and supported profile-link records are mapped
 explicitly. The collection mapping is defined in
 `lib/Atproto/Client/WriteService.php` and

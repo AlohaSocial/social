@@ -126,6 +126,7 @@ class AtprotoAppsTest extends TestCase {
 			'collection' => 'app.bsky.feed.post',
 			'record' => [
 				'$type' => 'app.bsky.feed.post', 'text' => $words, 'createdAt' => gmdate('Y-m-d\TH:i:s.000\Z'),
+				'langs' => ['en', 'de'],
 				'embed' => ['$type' => 'app.bsky.embed.images', 'images' => [['alt' => 'A red square', 'image' => $uploaded['blob']]]],
 			],
 		]);
@@ -146,6 +147,7 @@ class AtprotoAppsTest extends TestCase {
 		$this->assertCount(1, $mine[0]['media_attachments'] ?? [], 'with its picture here');
 		$this->assertSame('A red square', $mine[0]['media_attachments'][0]['description'] ?? null);
 		$this->assertSame('app.bsky.embed.images#view', $onAppView['embed']['$type'] ?? null, 'and there');
+		$this->assertSame(['en', 'de'], $onAppView['record']['langs'] ?? null, 'with both languages the app named');
 
 		// a like of a dev user's post, not read here before
 		$this->network->createUser('appsbob' . bin2hex(random_bytes(3)));

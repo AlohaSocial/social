@@ -200,6 +200,7 @@ class StatusAssemblyServiceTest extends TestCase {
 			->setReplyRule(Stream::REPLY_RULE_MENTIONED)
 			->setPoll(['options' => ['yes', 'no']])
 			->setAtprotoSelfLabels(['!warn'])
+			->setAtprotoLangs(['pt', 'en'])
 			->setMedias([(new MediaAttachment())->setId('7')]);
 		$this->document(7, false);
 
@@ -218,6 +219,7 @@ class StatusAssemblyServiceTest extends TestCase {
 		$this->assertSame(Stream::REPLY_RULE_MENTIONED, $post->getReplyRule());
 		$this->assertSame(['options' => ['yes', 'no']], $post->getPoll());
 		$this->assertSame(['!warn'], $post->getAtprotoSelfLabels());
+		$this->assertSame(['pt', 'en'], $post->getAtprotoLangs());
 		$this->assertCount(1, $post->getMedias());
 	}
 

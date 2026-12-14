@@ -92,6 +92,9 @@ class StatusAssemblyService {
 		if ($post->getAtprotoSelfLabels() !== []) {
 			$params['atproto_self_labels'] = $post->getAtprotoSelfLabels();
 		}
+		if ($post->getAtprotoLangs() !== []) {
+			$params['atproto_langs'] = $post->getAtprotoLangs();
+		}
 		if ($post->getLinkCard() !== null) {
 			$params['atproto_card'] = $post->getLinkCard();
 		}
@@ -130,6 +133,14 @@ class StatusAssemblyService {
 			$post->setAtprotoSelfLabels(array_values(array_filter(
 				$labels, static fn (mixed $value): bool => is_string($value) && $value !== '' && mb_strlen($value) <= 128
 			)));
+		}
+
+		$langs = $params->paramArray('atproto_langs');
+		if ($langs !== null) {
+			$post->setAtprotoLangs(array_slice(array_values(array_filter(
+				array_map(static fn (mixed $value): string => is_string($value) ? Stream::normalizeLanguage($value) : '', $langs),
+				static fn (string $value): bool => $value !== ''
+			)), 0, 3));
 		}
 
 		$card = $params->paramArray('atproto_card');

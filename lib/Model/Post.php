@@ -37,6 +37,8 @@ class Post implements JsonSerializable {
 	private ?array $atprotoRecordEmbed = null;
 	/** @var list<string> AT Protocol self-labels to preserve when this post is republished */
 	private array $atprotoSelfLabels = [];
+	/** @var list<string> the languages a Bluesky app named for this post, up to three */
+	private array $atprotoLangs = [];
 	/** @var array{url:string,title:string,description:string,image:string,provider:string}|null */
 	private ?array $linkCard = null;
 	/** who may quote this post: '', 'public', 'followers' or 'nobody' */
@@ -201,6 +203,18 @@ class Post implements JsonSerializable {
 	/** @param list<string> $labels */
 	public function setAtprotoSelfLabels(array $labels): Post {
 		$this->atprotoSelfLabels = array_values(array_unique($labels));
+
+		return $this;
+	}
+
+	/** @return list<string> */
+	public function getAtprotoLangs(): array {
+		return $this->atprotoLangs;
+	}
+
+	/** @param list<string> $langs */
+	public function setAtprotoLangs(array $langs): Post {
+		$this->atprotoLangs = array_values(array_unique($langs));
 
 		return $this;
 	}

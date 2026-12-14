@@ -200,6 +200,11 @@ class PostService {
 			$atproto[Details::ATPROTO_SELF_LABELS] = $post->getAtprotoSelfLabels();
 			$note->setDetailArray(Details::ATPROTO, $atproto);
 		}
+		if ($post->getAtprotoLangs() !== []) {
+			$atproto = $note->getDetails(Details::ATPROTO);
+			$atproto[Details::ATPROTO_LANGS] = $post->getAtprotoLangs();
+			$note->setDetailArray(Details::ATPROTO, $atproto);
+		}
 		$quotedAuthor = $this->applyQuote($note, $post->getQuotedId(), $post->getActor());
 		$this->streamService->addRecipients($note, $post->getType(), $post->getTo());
 		$this->streamService->addChannelFollowers($note);
@@ -478,6 +483,7 @@ class PostService {
 	 * @param list<array<string, mixed>> $mediaAttributes Mastodon's `media_attributes`:
 	 *                                                    the new description and focal
 	 *                                                    point of attachments the post carries
+	 * @param ?list<string> $atprotoLangs the languages a Bluesky app named, null to keep them
 	 *
 	 * @throws \Exception
 	 */
@@ -486,7 +492,7 @@ class PostService {
 		?string $language = null, array $mediaAttributes = [], ?array $event = null, bool $eventProvided = false,
 		?array $mediaIds = null, ?array $linkCard = null, bool $linkCardProvided = false,
 		bool $atprotoEmbedProvided = false, string $quotedId = '', ?array $atprotoRecordEmbed = null,
-		?array $atprotoSelfLabels = null, ?string $replyTo = null,
+		?array $atprotoSelfLabels = null, ?string $replyTo = null, ?array $atprotoLangs = null,
 	): Stream {
 		$this->moderationService->assertNotSuspended($actor->getId());
 		$this->moderationService->assertNotMoved($actor);
@@ -543,6 +549,15 @@ class PostService {
 				unset($details[Details::ATPROTO_RECORD_EMBED]);
 			} else {
 				$details[Details::ATPROTO_RECORD_EMBED] = $atprotoRecordEmbed;
+			}
+			$stream->setDetailArray(Details::ATPROTO, $details);
+		}
+		if ($atprotoLangs !== null) {
+			$details = $stream->getDetails(Details::ATPROTO);
+			if ($atprotoLangs === []) {
+				unset($details[Details::ATPROTO_LANGS]);
+			} else {
+				$details[Details::ATPROTO_LANGS] = array_values(array_unique($atprotoLangs));
 			}
 			$stream->setDetailArray(Details::ATPROTO, $details);
 		}

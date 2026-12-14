@@ -56,6 +56,8 @@ class RecordMapper {
 	public const REPOST = 'app.bsky.feed.repost';
 	public const POSTGATE = 'app.bsky.feed.postgate';
 	public const THREADGATE = 'app.bsky.feed.threadgate';
+	/** how many languages a post record names at most (`langs`) */
+	public const MAX_LANGS = 3;
 
 	public function __construct(
 		private TextMapper $text,
@@ -205,8 +207,9 @@ class RecordMapper {
 		if ($fit['facets'] !== []) {
 			$record['facets'] = array_values($fit['facets']);
 		}
-		if (Syntax::isLanguage($post->getLanguage())) {
-			$record['langs'] = [$post->getLanguage()];
+		$langs = self::langsOf($post, $atproto);
+		if ($langs !== []) {
+			$record['langs'] = $langs;
 		}
 		if ($reply !== null) {
 			$record['reply'] = $reply;
@@ -221,6 +224,31 @@ class RecordMapper {
 
 		return ['record' => $record, 'truncated' => $fit['truncated']]
 			+ ($continuations === [] ? [] : ['continuations' => $continuations]);
+	}
+
+	/**
+	 * The post's language, then the other languages a Bluesky app named for
+	 * it, up to MAX_LANGS. Those are kept only while the post's language is
+	 * among them: an edit that changed the language elsewhere leaves it alone.
+	 *
+	 * @return list<string>
+	 */
+	private static function langsOf(Stream $post, array $atproto): array {
+		$language = $post->getLanguage();
+		if (!Syntax::isLanguage($language)) {
+			return [];
+		}
+		$named = [];
+		foreach (is_array($atproto[Details::ATPROTO_LANGS] ?? null) ? $atproto[Details::ATPROTO_LANGS] : [] as $lang) {
+			if (is_string($lang) && Syntax::isLanguage($lang)) {
+				$named[] = $lang;
+			}
+		}
+		if (!in_array($language, $named, true)) {
+			return [$language];
+		}
+
+		return array_slice(array_values(array_unique([$language, ...$named])), 0, self::MAX_LANGS);
 	}
 
 	/** The post's text as Bluesky publication maps it, without fitting or writing media. */
