@@ -39,12 +39,19 @@ use Throwable;
  * stored and old ones dropped, the head moves, and one firehose frame is
  * appended. The transaction locks the head row first, so commits of one
  * repository run in turn; a record made once per Social object
- * (RepoWrite::createOnce()) is looked for under that lock. The lexicon is
- * checked before anything is signed.
+ * (RepoWrite::createOnce()) is looked for under that lock. The lexicon and
+ * the record sizes are checked before anything is signed.
  */
 class RepositoryService {
 	/** what one commit may change: the firehose caps `ops` at 200 */
 	public const MAX_WRITES = 200;
+	/** the largest record the sync protocol carries, in bytes of DAG-CBOR */
+	public const MAX_RECORD_BYTES = 1_000_000;
+	/**
+	 * what the records of one commit may add up to: a `#commit` frame carries
+	 * at most 2,000,000 bytes of blocks, the commit and its tree nodes included
+	 */
+	public const MAX_COMMIT_RECORD_BYTES = 1_500_000;
 	/** how much of a CAR is handed out at once when a repository is streamed */
 	private const PIECE = 65536;
 	/** how far ahead of this server's clock an imported revision may be, in seconds */
@@ -185,16 +192,24 @@ class RepositoryService {
 		if ($writes === [] || count($writes) > self::MAX_WRITES) {
 			throw new AtprotoException('A commit changes between one and ' . self::MAX_WRITES . ' records');
 		}
+		$total = 0;
 		foreach ($writes as $write) {
 			if ($write->record !== null) {
 				try {
 					$this->lexicon->validateRecord($write->record, $write->validate);
-				} catch (LexiconException $e) {
+					$size = strlen(DagCbor::encode($write->record));
+				} catch (LexiconException|InvalidArgumentException $e) {
 					throw new AtprotoException('Record ' . $write->path() . ' does not fit its lexicon: ' . $e->getMessage(), 0, $e);
 				}
+				if ($size > self::MAX_RECORD_BYTES) {
+					throw new AtprotoException('Record ' . $write->path() . ' is larger than ' . number_format(self::MAX_RECORD_BYTES) . ' bytes');
+				}
+				$total += $size;
 			}
 		}
-
+		if ($total > self::MAX_COMMIT_RECORD_BYTES) {
+			throw new AtprotoException('The records of one commit may not add up to more than ' . number_format(self::MAX_COMMIT_RECORD_BYTES) . ' bytes');
+		}
 	}
 
 	/** @param RepoWrite[] $writes */

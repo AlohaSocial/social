@@ -288,6 +288,46 @@ class RepositoryServiceTest extends TestCase {
 		$this->assertNull($this->store->getHead(self::DID));
 	}
 
+	public function testARecordWithASchemaIsBoundedLikeAnyOther(): void {
+		$list = self::list(str_repeat('x', RepositoryService::MAX_RECORD_BYTES));
+		try {
+			$this->service->write(self::DID, $this->key, [RepoWrite::create('app.bsky.graph.list', $list, '', '3kznmn7xqxl22')]);
+			$this->fail('a record past the protocol\'s limit is refused');
+		} catch (AtprotoException $e) {
+			$this->assertStringContainsString('is larger than 1,000,000 bytes', $e->getMessage());
+		}
+		$this->assertNull($this->store->getHead(self::DID));
+		$this->assertSame([], $this->frames);
+
+		$this->service->write(self::DID, $this->key, [RepoWrite::create('app.bsky.graph.list', self::list(str_repeat('x', 900_000)), '', '3kznmn7xqxl22')]);
+		$this->assertCount(1, $this->frames, 'a record within the limit is written');
+	}
+
+	public function testTheRecordsOfOneCommitAreBoundedTogether(): void {
+		$writes = [
+			RepoWrite::create('app.bsky.graph.list', self::list(str_repeat('x', 800_000)), '', '3kznmn7xqxl22'),
+			RepoWrite::create('app.bsky.graph.list', self::list(str_repeat('y', 800_000)), '', '3kznmn7xqxl23'),
+		];
+		try {
+			$this->service->write(self::DID, $this->key, $writes);
+			$this->fail('a commit whose records do not fit one firehose frame is refused');
+		} catch (AtprotoException $e) {
+			$this->assertStringContainsString('more than 1,500,000 bytes', $e->getMessage());
+		}
+
+		$this->service->beginBatch(self::DID, $this->key);
+		$this->service->write(self::DID, $this->key, [$writes[0]]);
+		$this->service->write(self::DID, $this->key, [$writes[1]]);
+		try {
+			$this->service->commitBatch();
+			$this->fail('a batch is bounded as the one commit it becomes');
+		} catch (AtprotoException $e) {
+			$this->assertStringContainsString('more than 1,500,000 bytes', $e->getMessage());
+		}
+		$this->assertNull($this->store->getHead(self::DID));
+		$this->assertSame([], $this->frames);
+	}
+
 	public function testACreateOverAnExistingRecordIsRefused(): void {
 		$this->service->write(self::DID, $this->key, [RepoWrite::create('app.bsky.feed.post', self::post('one'), '', '3kznmn7xqxl22')]);
 		$this->expectException(AtprotoException::class);
@@ -350,6 +390,11 @@ class RepositoryServiceTest extends TestCase {
 
 	private static function like(): array {
 		return ['$type' => 'app.bsky.feed.like', 'subject' => ['uri' => 'at://' . self::DID . '/app.bsky.feed.post/3kznmn7xqxl22', 'cid' => 'bafyreie5cvv4h45feadgeuwhbcutmh6t2ceseocckahdoe6uat64zmz454'], 'createdAt' => '2026-10-08T10:00:00.000Z'];
+	}
+
+	/** a list with a property its lexicon does not declare */
+	private static function list(string $extra): array {
+		return ['$type' => 'app.bsky.graph.list', 'name' => 'Friends', 'purpose' => 'app.bsky.graph.defs#curatelist', 'createdAt' => '2026-10-08T10:00:00.000Z', 'extra' => $extra];
 	}
 
 	private static function post(string $text): array {

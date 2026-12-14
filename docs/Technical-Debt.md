@@ -61,7 +61,9 @@ repository record. Covering them needs a review path for records (hold,
 approve into the repository, refuse) rather than a call from `WriteService`.
 Records in collections Aloha Social has no role for at all are capped per
 account (`atproto_opaque_records`, `atproto_opaque_mb`) but are not reviewed
-either.
+either. The known collections kept as written count against no per-account
+cap: each record is bounded by the repository's size limits (1,000,000 bytes,
+1,500,000 per commit), but not how many an account keeps.
 
 ### Hidden follower lists and local suggestions (2026-11-13)
 

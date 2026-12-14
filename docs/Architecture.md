@@ -684,7 +684,13 @@ before a write, the account's count and byte total of such records
 (`AtprotoRepoRequest::usageOutside()`) plus what the write adds, less what it
 removes, must stay within `atproto_opaque_records` and `atproto_opaque_mb`.
 The check reads committed rows, so the writes of one mixed `applyWrites`
-batch are each checked against the usage before the batch. Empty objects and objects with numeric string keys retain
+batch are each checked against the usage before the batch. Every record
+written through `RepositoryService`, schema-checked or not and whoever wrote
+it, is at most `MAX_RECORD_BYTES` (1,000,000) bytes of DAG-CBOR, the sync
+protocol's limit, and the records of one commit (a staged batch included) add
+up to at most `MAX_COMMIT_RECORD_BYTES` (1,500,000), which leaves room for the
+commit and tree nodes in a `#commit` frame's 2,000,000 bytes of blocks; both
+are checked before anything is signed and refused as `InvalidRequest`. Empty objects and objects with numeric string keys retain
 their map identity through XRPC JSON parsing, DAG-CBOR storage and readback;
 JSON arrays remain lists, so decoding and re-encoding preserve record CIDs.
 Record reads with an explicit `cid` return only that version of the named
