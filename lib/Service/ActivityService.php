@@ -475,19 +475,26 @@ class ActivityService {
 		return $token;
 	}
 
-	/** A cached peer classification; unknown peers keep the configured default. */
-	private function videoRepresentationForHost(string $host): ?bool {
+	/**
+	 * The NodeInfo software name of a peer, from the bounded directory cache
+	 * and without network I/O; '' when it is not known or no longer fresh.
+	 */
+	public function peerSoftware(string $host): string {
 		if ($this->fediverseDirectoryService === null && $this->container !== null) {
 			try {
 				$service = $this->container->get(FediverseDirectoryService::class);
 				$this->fediverseDirectoryService = $service instanceof FediverseDirectoryService ? $service : null;
 			} catch (\Throwable) {
-				// A missing optional directory cache must not prevent video delivery.
+				// A missing optional directory cache must not prevent delivery.
 			}
 		}
-		$software = $this->fediverseDirectoryService?->knownSoftware($host) ?? '';
 
-		return match ($software) {
+		return $this->fediverseDirectoryService?->knownSoftware($host) ?? '';
+	}
+
+	/** A cached peer classification; unknown peers keep the configured default. */
+	private function videoRepresentationForHost(string $host): ?bool {
+		return match ($this->peerSoftware($host)) {
 			'peertube' => true,
 			'pixelfed' => false,
 			default => null,

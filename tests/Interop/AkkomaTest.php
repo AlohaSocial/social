@@ -154,6 +154,34 @@ class AkkomaTest extends TestCase {
 		);
 	}
 
+	/**
+	 * Our reaction goes to Akkoma as an `EmojiReact`, which Akkoma shows in
+	 * `pleroma.emoji_reactions` on the post. The react answer says whether
+	 * it reaches the author: never `false` for Akkoma.
+	 */
+	public function testOurEmojiReactionIsShownOnAkkoma(): void {
+		$sent = $this->akkoma->publish($this->unique(), ['visibility' => 'public']);
+		$ourCopy = $this->here->awaitOnTimeline('home', (string)$sent['uri']);
+		$this->assertNotNull($ourCopy, 'the post never reached this side');
+
+		$answer = $this->here->post('/api/v1/statuses/' . rawurlencode((string)$ourCopy['id']) . '/react', ['emoji' => self::REACTION]);
+		$this->assertNotFalse($answer['reaction_reaches_author'] ?? null, 'Akkoma shows emoji reactions');
+		$this->drainQueue();
+
+		$this->assertNotNull(
+			$this->akkoma->awaitStatusThat((string)$sent['id'], static function (array $s): bool {
+				foreach (is_array($s['pleroma']['emoji_reactions'] ?? null) ? $s['pleroma']['emoji_reactions'] : [] as $reaction) {
+					if (($reaction['name'] ?? '') === self::REACTION && (int)($reaction['count'] ?? 0) === 1) {
+						return true;
+					}
+				}
+
+				return false;
+			}),
+			'our emoji reaction is not on the post on Akkoma'
+		);
+	}
+
 	public function testAkkomasFavouriteReactionAndBoostAreCountedHere(): void {
 		$ours = $this->here->publish($this->unique(), ['visibility' => 'public']);
 		$this->drainQueue();

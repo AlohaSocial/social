@@ -1927,6 +1927,28 @@ class ApiControllerTest extends TestCase {
 		$this->assertSame(Http::STATUS_OK, $this->controller()->statusGet(42)->getStatus());
 	}
 
+	/**
+	 * The react answer says when the author's server drops emoji reactions,
+	 * so the web app can say the reaction shows on this server only.
+	 */
+	public function testTheReactAnswerSaysWhetherTheReactionReachesTheAuthor(): void {
+		$this->loggedInAs();
+		$this->accountService->method('getActor')->willReturn($this->createStub(Person::class));
+		$item = $this->createStub(Stream::class);
+		$item->method('getId')->willReturn('https://mastodon.example/users/bob/statuses/1');
+		$item->method('jsonSerialize')->willReturn(['id' => '42', 'reactions' => []]);
+		$this->streamService->method('getStreamByNid')->willReturn($item);
+		$reactions = $this->createMock(ReactionService::class);
+		$reactions->expects($this->once())->method('create');
+		$reactions->method('reachesAuthor')->with($item)->willReturn(false);
+		$this->reactionService = $reactions;
+
+		$response = $this->controller()->statusReact(42, '🎉');
+
+		$this->assertSame(Http::STATUS_OK, $response->getStatus());
+		$this->assertSame(['id' => '42', 'reactions' => [], 'reaction_reaches_author' => false], $response->getData());
+	}
+
 	public function testAViewIsCountedForWhoeverIsWatching(): void {
 		$this->userSession->method('getUser')->willReturn(null);
 		$item = $this->createMock(Stream::class);

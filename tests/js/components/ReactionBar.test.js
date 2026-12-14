@@ -8,12 +8,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import axios from '@nextcloud/axios'
 import ReactionBar from '../../../src/components/ReactionBar.vue'
 import eventBus, { REACTION_PICK } from '../../../src/services/eventBus.js'
+import { showInfo } from '../../../src/services/toast.js'
 
 vi.mock('@nextcloud/axios', () => ({ default: { post: vi.fn() } }))
 vi.mock('../../../src/services/logger.js', () => ({
 	default: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }))
-vi.mock('../../../src/services/toast.js', () => ({ showError: vi.fn(), showSuccess: vi.fn() }))
+vi.mock('../../../src/services/toast.js', () => ({ showError: vi.fn(), showInfo: vi.fn(), showSuccess: vi.fn() }))
 
 const stubs = {}
 
@@ -106,6 +107,40 @@ describe('ReactionBar', () => {
 			expect.stringContaining('/statuses/7/react'),
 			{ emoji: '👍' },
 		)
+	})
+
+	/**
+	 * Mastodon and GoToSocial drop an `EmojiReact`; the server keeps the
+	 * reaction here and says so, and the reader is told rather than left to
+	 * think the author saw it.
+	 */
+	it('says so when the author\'s server does not show emoji reactions', async () => {
+		showInfo.mockReset()
+		axios.post.mockResolvedValue({ data: {
+			uri: 'https://mastodon.example/users/bob/statuses/1',
+			reactions: [{ name: '👍', count: 3, me: true }],
+			reaction_reaches_author: false,
+		} })
+		const wrapper = mountBar({ modelValue: bar })
+
+		await wrapper.findAll('.reaction:not(.reaction--add)')[0].trigger('click')
+		await flushPromises()
+
+		expect(showInfo).toHaveBeenCalledWith('mastodon.example does not show emoji reactions, so your reaction is only visible on this server.')
+	})
+
+	it('says nothing when the reaction reaches the author or nobody knows', async () => {
+		showInfo.mockReset()
+		const wrapper = mountBar({ modelValue: bar })
+
+		axios.post.mockResolvedValue({ data: { reactions: [], reaction_reaches_author: true } })
+		await wrapper.findAll('.reaction:not(.reaction--add)')[0].trigger('click')
+		await flushPromises()
+		axios.post.mockResolvedValue({ data: { reactions: [], reaction_reaches_author: null } })
+		await wrapper.findAll('.reaction:not(.reaction--add)')[0].trigger('click')
+		await flushPromises()
+
+		expect(showInfo).not.toHaveBeenCalled()
 	})
 
 	it('takes back one the reader already used', async () => {
