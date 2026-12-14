@@ -31,8 +31,8 @@ use Throwable;
  * The upload is kept in appdata, a row says what was asked, and
  * `Cron\RunImport` works it off with no request to outlive, writing its
  * progress as it goes for the page to poll. One import of a kind at a time
- * per account. The importers are `MigrationService` and `PostImportService`,
- * handed a progress callback.
+ * per account. The importers are `MigrationService`, `PostImportService` and
+ * `MigrationArchiveService`, handed a progress callback.
  */
 class ImportQueueService {
 	/** Where the uploads wait, under this app's appdata. */
@@ -53,6 +53,8 @@ class ImportQueueService {
 	 * otherwise block every later import of its kind.
 	 */
 	public const STALE_SECONDS = 3600;
+	/** How many lines of an archive import's log its report keeps. */
+	public const REPORT_LOG_LINES = 200;
 
 	public function __construct(
 		private ImportsRequest $importsRequest,
@@ -65,6 +67,7 @@ class ImportQueueService {
 		private AccountService $accountService,
 		private LoggerInterface $logger,
 		private FollowFrom $followFrom,
+		private MigrationArchiveService $archiveService,
 	) {
 	}
 
@@ -131,6 +134,16 @@ class ImportQueueService {
 		$this->forget($job);
 
 		return $this->importsRequest->delete($id);
+	}
+
+	/**
+	 * Deletes the uploads an account's imports still keep, before its rows go
+	 * with the account (`ActorCascadeService`): only the rows know their names.
+	 */
+	public function forgetUploads(string $userId): void {
+		foreach ($this->importsRequest->getKeepingFile($userId) as $job) {
+			$this->forget($job);
+		}
 	}
 
 	/** Records every dead run of an account as failed, and deletes what it kept. */
@@ -259,6 +272,16 @@ class ImportQueueService {
 					->setSkipped($report['skipped'] + $report['already'] + $report['posts_skipped'])
 					->setFailed($report['failed'] + $report['posts_failed'])
 					->setReport($report);
+				break;
+
+			case ImportJob::KIND_ARCHIVE:
+				$path = $this->temporaryCopy($job);
+				try {
+					$log = $this->archiveService->import($userId, $path, $progress);
+				} finally {
+					unlink($path);
+				}
+				$job->setReport(['log' => array_slice($log, 0, self::REPORT_LOG_LINES)]);
 				break;
 
 			case ImportJob::KIND_BLUESKY_FOLLOWS:

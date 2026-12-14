@@ -212,6 +212,40 @@ class MigrationArchiveServiceTest extends TestCase {
 		}
 	}
 
+	public function testAnUploadIsCheckedToBeAnArchiveBeforeItIsKept(): void {
+		$this->service->assertArchive($this->archiveWith(['social/actor.json' => '{}']));
+
+		try {
+			$this->service->assertArchive($this->archiveWith(['photos/holiday.jpg' => 'not really a photo']));
+			$this->fail('an archive without social/actor.json was taken');
+		} catch (MoveErrorException $e) {
+			$this->assertSame('archive-not-social', $e->errorCode);
+		}
+	}
+
+	/** The background import's row shows how far the follows got, and only that import's. */
+	public function testTheImportHandsTheMigratorItsProgressAndTakesItBackAfter(): void {
+		$this->alice();
+		$migrator = $this->createMock(SocialMigrator::class);
+		$progress = static function (int $done, int $total): void {
+		};
+		$handed = [];
+		$migrator->expects($this->exactly(2))->method('reportProgressTo')
+			->willReturnCallback(static function (?callable $callable) use (&$handed): void {
+				$handed[] = $callable;
+			});
+		$migrator->method('import')->willThrowException(new \RuntimeException('half of it was unreadable'));
+		$config = $this->createStub(ConfigService::class);
+		$service = new MigrationArchiveService($migrator, $this->userManager, $this->tempManager, $config, new NullLogger());
+
+		try {
+			$service->import('alice', $this->archiveWith(['social/actor.json' => '{}']), $progress);
+		} catch (UserMigrationException) {
+		}
+
+		$this->assertSame([$progress, null], $handed);
+	}
+
 	public function testAFailingImportIsReported(): void {
 		$this->alice();
 		$path = $this->archiveWith(['social/actor.json' => '{}']);

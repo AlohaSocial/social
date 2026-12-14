@@ -127,7 +127,9 @@ class MigrationController extends ClientApiController {
 	/**
 	 * Reads an archive from the export button back into this account. Additive:
 	 * nothing is deleted and the outbox is reported, not re-posted (see
-	 * `SocialMigrator::import()`).
+	 * `SocialMigrator::import()`). Queued like the other imports, as it follows
+	 * every account the archive follows; a file that is not such an archive is
+	 * refused here, before it is kept.
 	 */
 	#[NoCSRFRequired]
 	#[PublicPage]
@@ -135,32 +137,9 @@ class MigrationController extends ClientApiController {
 	#[UserRateLimit(limit: 6, period: 3600)]
 	#[FrontpageRoute(verb: 'POST', url: '/api/v1/migration/import')]
 	public function import(): DataResponse {
-		try {
-			$userId = $this->caller(['write']);
-		} catch (Throwable $e) {
-			return $this->error($e);
-		}
-
-		$file = $_FILES['file'] ?? [];
-		if ($file === [] || ($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
-			return self::refusal('no archive was uploaded', 'no-file', Http::STATUS_BAD_REQUEST);
-		}
-
-		if (($file['size'] ?? 0) > self::IMPORT_MAX_SIZE) {
-			return self::refusal(
-				'this archive is larger than ' . (self::IMPORT_MAX_SIZE / 1024 / 1024) . ' MB',
-				'file-too-large',
-				Http::STATUS_REQUEST_ENTITY_TOO_LARGE
-			);
-		}
-
-		try {
-			$log = $this->archiveService->import($userId, $file['tmp_name']);
-
-			return new DataResponse(['imported' => true, 'log' => $log], Http::STATUS_OK);
-		} catch (Throwable $e) {
-			return $this->refused($e, Http::STATUS_BAD_REQUEST, 'Social import failed', ['userId' => $userId]);
-		}
+		return $this->queueUpload(
+			ImportJob::KIND_ARCHIVE, [], fn (string $path) => $this->archiveService->assertArchive($path)
+		);
 	}
 
 	/**
@@ -581,8 +560,9 @@ class MigrationController extends ClientApiController {
 	 * is a **409**.
 	 *
 	 * @param array<string, mixed> $options what the run should know
+	 * @param (callable(string): void)|null $check refuses an upload that cannot be imported, before it is kept
 	 */
-	private function queueUpload(string $kind, array $options = []): DataResponse {
+	private function queueUpload(string $kind, array $options = [], ?callable $check = null): DataResponse {
 		try {
 			$userId = $this->caller(['write']);
 		} catch (Throwable $e) {
@@ -593,7 +573,7 @@ class MigrationController extends ClientApiController {
 		if ($file === [] || ($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
 			return self::refusal('no file was uploaded', 'no-file', Http::STATUS_BAD_REQUEST);
 		}
-		$maxSize = $kind === ImportJob::KIND_POSTS ? self::IMPORT_MAX_SIZE : self::LIST_MAX_SIZE;
+		$maxSize = in_array($kind, [ImportJob::KIND_POSTS, ImportJob::KIND_ARCHIVE], true) ? self::IMPORT_MAX_SIZE : self::LIST_MAX_SIZE;
 		if (($file['size'] ?? 0) > $maxSize) {
 			return self::refusal(
 				'this file is larger than ' . ($maxSize / 1024 / 1024) . ' MB',
@@ -605,6 +585,14 @@ class MigrationController extends ClientApiController {
 			return self::refusal(
 				'an import of this kind is already running; wait for it to finish', 'import-running', Http::STATUS_CONFLICT
 			);
+		}
+
+		if ($check !== null) {
+			try {
+				$check($file['tmp_name']);
+			} catch (Throwable $e) {
+				return $this->refused($e, Http::STATUS_BAD_REQUEST, 'reading an upload failed', ['userId' => $userId, 'kind' => $kind]);
+			}
 		}
 
 		try {

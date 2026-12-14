@@ -46,6 +46,7 @@ use OCA\Social\Db\WatchRequest;
 use OCA\Social\Model\ActivityPub\Object\Document;
 use OCA\Social\Service\ActorCascadeService;
 use OCA\Social\Service\CacheDocumentService;
+use OCA\Social\Service\ImportQueueService;
 use OCA\Social\Service\VerificationService;
 use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
 use PHPUnit\Framework\MockObject\MockObject;
@@ -184,11 +185,17 @@ class ActorCascadeServiceTest extends TestCase {
 
 	/** @var VerificationService&MockObject|null */
 	private ?VerificationService $verifications = null;
+	/** @var ImportQueueService&MockObject|null */
+	private ?ImportQueueService $importQueue = null;
 
 	private function container(): ContainerInterface {
 		$this->verifications ??= $this->createMock(VerificationService::class);
+		$this->importQueue ??= $this->createMock(ImportQueueService::class);
 		$container = $this->createMock(ContainerInterface::class);
-		$container->method('get')->willReturn($this->verifications);
+		$container->method('get')->willReturnMap([
+			[VerificationService::class, $this->verifications],
+			[ImportQueueService::class, $this->importQueue],
+		]);
 
 		return $container;
 	}
@@ -265,6 +272,23 @@ class ActorCascadeServiceTest extends TestCase {
 		$this->service()->purge(self::BOB, false, 'bob');
 	}
 
+	/** Only the rows name the uploads still waiting for their import, so those go first. */
+	public function testTheUploadsOfQueuedImportsGoBeforeTheirRows(): void {
+		$this->container();
+		$order = [];
+		$this->importQueue->expects($this->once())->method('forgetUploads')->with('bob')
+			->willReturnCallback(static function () use (&$order): void {
+				$order[] = 'uploads';
+			});
+		$this->imports->method('deleteByUser')->willReturnCallback(static function () use (&$order): void {
+			$order[] = 'rows';
+		});
+
+		$this->service()->purge(self::BOB, false, 'bob');
+
+		$this->assertSame(['uploads', 'rows'], $order);
+	}
+
 	public function testRecommendationPreferencesArePurgedOnDeletionButKeptOnSuspension(): void {
 		$this->request(RecommendationPreferenceRequest::class)->expects($this->once())->method('purge')->with('bob');
 
@@ -275,6 +299,8 @@ class ActorCascadeServiceTest extends TestCase {
 	public function testWithoutAUserNothingIsDeletedByUser(): void {
 		$this->files->expects($this->never())->method('deleteByUser');
 		$this->imports->expects($this->never())->method('deleteByUser');
+		$this->container();
+		$this->importQueue->expects($this->never())->method('forgetUploads');
 		$this->request(DeviceAuthorizationRequest::class)->expects($this->never())->method('deleteByUser');
 
 		$this->service()->purge(self::BOB);

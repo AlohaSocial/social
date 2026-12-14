@@ -83,17 +83,56 @@ class MigrationArchiveService {
 	}
 
 	/**
-	 * Reads an archive back into one account.
+	 * Refuses a file that is not this app's archive, before it is kept for
+	 * the background import.
+	 *
+	 * @param string $path the uploaded file
+	 * @throws MoveErrorException archive-unreadable or archive-not-social
+	 */
+	public function assertArchive(string $path): void {
+		[$zip] = $this->open($path, '');
+		$zip->close();
+	}
+
+	/**
+	 * Reads an archive back into one account. Run by `ImportQueueService` in
+	 * the background, as it follows every account the archive follows.
 	 *
 	 * @param string $userId who is importing
-	 * @param string $path the uploaded archive
+	 * @param string $path the archive
+	 * @param callable(int, int): void|null $progress told how far the follows have got
 	 * @return string[] what the migrator said it did, line by line
 	 * @throws MoveErrorException archive-unreadable or archive-not-social for a file that is not this app's archive
 	 * @throws UserMigrationException|ItemUnknownException
 	 */
-	public function import(string $userId, string $path): array {
+	public function import(string $userId, string $path, ?callable $progress = null): array {
 		$user = $this->user($userId);
+		[$zip, $source] = $this->open($path, $userId);
 
+		$output = new BufferedOutput();
+		$this->migrator->reportProgressTo($progress);
+		try {
+			$this->migrator->import($user, $source, $output);
+		} catch (Throwable $e) {
+			$this->logger->warning('Social import failed', ['userId' => $userId, 'exception' => $e]);
+
+			throw new UserMigrationException('the import failed: ' . $e->getMessage(), 0, $e);
+		} finally {
+			$this->migrator->reportProgressTo(null);
+			$zip->close();
+		}
+
+		return array_values(array_filter(
+			array_map('trim', explode("\n", $output->fetch())),
+			static fn (string $line): bool => $line !== ''
+		));
+	}
+
+	/**
+	 * @return array{ZipArchive, ZipImportSource} the open archive, which the caller closes
+	 * @throws MoveErrorException archive-unreadable or archive-not-social
+	 */
+	private function open(string $path, string $userId): array {
 		$zip = new ZipArchive();
 		if ($zip->open($path, ZipArchive::RDONLY) !== true) {
 			throw new MoveErrorException('this file is not a readable archive', 'archive-unreadable');
@@ -110,22 +149,7 @@ class MigrationArchiveService {
 			);
 		}
 
-		$output = new BufferedOutput();
-		try {
-			$this->migrator->import($user, $source, $output);
-		} catch (Throwable $e) {
-			$zip->close();
-			$this->logger->warning('Social import failed', ['userId' => $userId, 'exception' => $e]);
-
-			throw new UserMigrationException('the import failed: ' . $e->getMessage(), 0, $e);
-		}
-
-		$zip->close();
-
-		return array_values(array_filter(
-			array_map('trim', explode("\n", $output->fetch())),
-			static fn (string $line): bool => $line !== ''
-		));
+		return [$zip, $source];
 	}
 
 	/**
