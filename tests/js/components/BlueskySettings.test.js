@@ -1201,12 +1201,14 @@ describe('BlueskySettings', () => {
 
 			expect(settings.vm.publishBlocks).toBe(false)
 			expect(wrapper.text()).toContain('Your blocks stay on this server')
+			expect(wrapper.text()).toContain('A block you make in a Bluesky app is published even so')
 
 			await settings.vm.setPublishBlocks(true)
 			await flushPromises()
 
 			expect(axios.post).toHaveBeenCalledWith(expect.stringContaining('/api/v1/social/bluesky/publish-blocks'), { publish: true })
 			expect(wrapper.text()).toContain('Bluesky blocks are public')
+			expect(wrapper.text()).not.toContain('A block you make in a Bluesky app is published even so')
 		})
 	})
 })

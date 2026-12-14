@@ -30,6 +30,7 @@ use OCA\Social\Atproto\Publisher\PictureService;
 use OCA\Social\Atproto\Publisher\Publisher;
 use OCA\Social\Atproto\Publisher\RecordMapper;
 use OCA\Social\Atproto\Reader\BlueskyListImport;
+use OCA\Social\Atproto\Reader\BlueskyModerationLists;
 use OCA\Social\Atproto\Reader\LocalRecordResolver;
 use OCA\Social\Atproto\Reader\PostStore;
 use OCA\Social\Atproto\Repository\CommitResult;
@@ -38,6 +39,7 @@ use OCA\Social\Atproto\Repository\RepositoryService;
 use OCA\Social\Atproto\Repository\RepoWrite;
 use OCA\Social\Atproto\Xrpc\XrpcException;
 use OCA\Social\Db\AtprotoBlobRequest;
+use OCA\Social\Exceptions\InvalidActionException;
 use OCA\Social\Exceptions\PostHeldException;
 use OCA\Social\Model\ActivityPub\Activity\Create;
 use OCA\Social\Model\ActivityPub\Activity\Undo;
@@ -47,6 +49,7 @@ use OCA\Social\Model\ActivityPub\Object\Document;
 use OCA\Social\Model\ActivityPub\Object\Follow;
 use OCA\Social\Model\ActivityPub\Object\Like;
 use OCA\Social\Model\ActivityPub\Object\Note;
+use OCA\Social\Model\ActorRelation;
 use OCA\Social\Model\HeldPost;
 use OCA\Social\Model\Post;
 use OCA\Social\Service\AccountService;
@@ -59,6 +62,7 @@ use OCA\Social\Service\DocumentService;
 use OCA\Social\Service\FollowService;
 use OCA\Social\Service\IRecommendationSignalRecorder;
 use OCA\Social\Service\LikeService;
+use OCA\Social\Service\ModerationList\ModerationListService;
 use OCA\Social\Service\PostService;
 use OCA\Social\Service\RelationshipService;
 use OCA\Social\Service\ReportService;
@@ -128,6 +132,10 @@ class WriteServiceTest extends TestCase {
 	private ChatDeclaration $declaration;
 	/** @var BlueskyListImport&MockObject */
 	private BlueskyListImport $listImport;
+	/** @var ModerationListService&MockObject */
+	private ModerationListService $moderationLists;
+	/** @var BlueskyModerationLists&MockObject */
+	private BlueskyModerationLists $listBlocks;
 	private ClientSession $session;
 	private Person $alice;
 	/** @var StoredRecord[] */
@@ -179,6 +187,8 @@ class WriteServiceTest extends TestCase {
 		$this->declaration = $this->createMock(ChatDeclaration::class);
 		$this->listImport = $this->createMock(BlueskyListImport::class);
 		$this->activities = $this->createMock(ActivityService::class);
+		$this->moderationLists = $this->createMock(ModerationListService::class);
+		$this->listBlocks = $this->createMock(BlueskyModerationLists::class);
 		$this->writes = new WriteService(
 			$accounts, $this->posts, $this->streams, $this->likes, $this->boosts, $this->follows,
 			$this->cacheActors, $this->createMock(ReportService::class), $this->documents,
@@ -187,6 +197,7 @@ class WriteServiceTest extends TestCase {
 			$this->relationships, $this->blocks, $this->declaration, $this->listImport,
 			$this->activities,
 			$this->streamActions, $this->recommendationSignals, new \OCA\Social\Atproto\Lexicon\Lexicon(), $this->uploads, $this->quota,
+			$this->moderationLists, $this->listBlocks,
 		);
 		$this->session = new ClientSession('alice', new Identity(1, $this->alice->getId(), self::DID, 'alice.social.test', 'sealed', '', '', Identity::STATE_ACTIVE, '', 0), 'jti');
 	}
@@ -701,11 +712,17 @@ class WriteServiceTest extends TestCase {
 		$this->writes->create($this->session, ['repo' => self::DID, 'collection' => 'app.bsky.feed.threadgate', 'record' => $gate('at://' . self::BOB . '/app.bsky.feed.post/3kbob')]);
 	}
 
-	public function testABlockFromAnAppIsABlockHereWhenThePersonPublishesTheirs(): void {
-		$this->publishesBlocks = true;
+	/**
+	 * A block made in a Bluesky app is public there by design: it is a
+	 * block here and its record is kept even for somebody who does not
+	 * publish the blocks they make here.
+	 */
+	public function testABlockFromAnAppIsABlockHereAndPublishedWhateverTheSetting(): void {
+		$this->publishesBlocks = false;
 		$bob = (new Person())->setId('https://bsky.app/profile/' . self::BOB);
 		$this->cacheActors->method('getFromId')->with('https://bsky.app/profile/' . self::BOB)->willReturn($bob);
-		$this->relationships->expects($this->once())->method('block')->with($this->alice, $bob)->willReturnCallback(function (): void {
+		$this->relationships->expects($this->once())->method('block')->with($this->alice, $bob);
+		$this->blocks->expects($this->once())->method('published')->with($this->alice, $bob, self::BOB)->willReturnCallback(function (): void {
 			$bytes = DagCbor::encode(['$type' => BlueskyBlocks::COLLECTION, 'subject' => self::BOB, 'createdAt' => '2026-10-09T10:00:00.000Z']);
 			$this->records[] = new StoredRecord(self::DID, BlueskyBlocks::COLLECTION, '3kblock', Cid::forDagCbor($bytes), $bytes, BlueskyBlocks::localId($this->alice->getId(), 'https://bsky.app/profile/' . self::BOB), 0);
 		});
@@ -736,11 +753,57 @@ class WriteServiceTest extends TestCase {
 		$this->writes->create($this->session, ['repo' => self::DID, 'collection' => ChatDeclaration::COLLECTION, 'rkey' => 'self', 'record' => $record]);
 	}
 
-	public function testAListBlockIsABlockAndRefused(): void {
-		$this->repositories->expects($this->never())->method('write');
+	/**
+	 * Subscribing to a moderation list as a block list in a Bluesky app
+	 * (`app.bsky.graph.listblock`, record shape from the Bluesky lexicon
+	 * `lexicons/app/bsky/graph/listblock.json`): the list is subscribed to
+	 * here, which blocks its members, and the record is kept; deleting the
+	 * record ends the subscription.
+	 */
+	public function testAListBlockFromAnAppSubscribesToTheBlockListAndKeepsItsRecord(): void {
+		$list = 'at://' . self::BOB . '/app.bsky.graph.list/3klist';
+		$subscribed = [];
+		$this->moderationLists->method('list')->willReturnCallback(static function () use (&$subscribed): array {
+			return $subscribed;
+		});
+		$this->moderationLists->expects($this->once())->method('subscribe')->with($this->alice, $list, ActorRelation::TYPE_BLOCK)
+			->willReturnCallback(static function () use (&$subscribed, $list): array {
+				$subscribed = [['uri' => $list, 'name' => 'Spam', 'kind' => ActorRelation::TYPE_BLOCK, 'accounts' => 2]];
 
-		$this->expectException(XrpcException::class);
-		$this->writes->create($this->session, ['repo' => self::DID, 'collection' => 'app.bsky.graph.listblock', 'record' => ['$type' => 'app.bsky.graph.listblock', 'subject' => 'at://x', 'createdAt' => '2026-10-09T10:00:00.000Z']]);
+				return $subscribed[0];
+			});
+		$this->listBlocks->expects($this->once())->method('published')->with($this->alice, $list)->willReturnCallback(function () use ($list): void {
+			$bytes = DagCbor::encode(['$type' => BlueskyModerationLists::LISTBLOCK, 'subject' => $list, 'createdAt' => '2026-10-09T10:00:00.000Z']);
+			$this->records[] = new StoredRecord(self::DID, BlueskyModerationLists::LISTBLOCK, '3klistblock', Cid::forDagCbor($bytes), $bytes, BlueskyModerationLists::localId($this->alice, $list), 0);
+		});
+
+		$made = $this->writes->create($this->session, ['repo' => self::DID, 'collection' => BlueskyModerationLists::LISTBLOCK, 'record' => ['$type' => BlueskyModerationLists::LISTBLOCK, 'subject' => $list, 'createdAt' => '2026-10-09T10:00:00.000Z']]);
+		$this->assertSame('at://' . self::DID . '/' . BlueskyModerationLists::LISTBLOCK . '/3klistblock', $made['uri']);
+
+		// as ModerationListService does once unsubscribed: the record is withdrawn
+		$this->moderationLists->expects($this->once())->method('unsubscribe')->with($this->alice, $list)->willReturnCallback(function (): void {
+			$this->records = [];
+		});
+		$this->repositories->expects($this->never())->method('write');
+		$this->writes->delete($this->session, ['repo' => self::DID, 'collection' => BlueskyModerationLists::LISTBLOCK, 'rkey' => '3klistblock']);
+	}
+
+	public function testAListBlockNamesAListAndOneThatCanBeRead(): void {
+		$this->moderationLists->method('list')->willReturn([]);
+		$this->moderationLists->method('subscribe')->willThrowException(new InvalidActionException('not a list this server can read'));
+		foreach ([
+			['at://x', 'names a list'],
+			['at://' . self::BOB . '/app.bsky.feed.post/3kpost', 'names a list'],
+			['at://' . self::BOB . '/app.bsky.graph.list/3klist', 'not a list this server can read'],
+		] as [$subject, $why]) {
+			try {
+				$this->writes->create($this->session, ['repo' => self::DID, 'collection' => BlueskyModerationLists::LISTBLOCK, 'record' => ['$type' => BlueskyModerationLists::LISTBLOCK, 'subject' => $subject, 'createdAt' => '2026-10-09T10:00:00.000Z']]);
+				$this->fail($why);
+			} catch (XrpcException $e) {
+				$this->assertSame('InvalidRequest', $e->error);
+				$this->assertStringContainsString($why, $e->getMessage());
+			}
+		}
 	}
 
 	public function testProjectedPostCreationChecksSwapCommitBeforeCreatingSocialState(): void {
@@ -1620,8 +1683,8 @@ class WriteServiceTest extends TestCase {
 	public function testOnlyTheAccountsOwnRepositoryAndOnlyWhatSocialPublishes(): void {
 		foreach ([
 			[['repo' => self::BOB, 'collection' => RecordMapper::POST, 'record' => []], 'another repository'],
-			[['repo' => self::DID, 'collection' => 'app.bsky.graph.block', 'record' => ['subject' => self::BOB]], 'Blocks stay on this server'],
-			[['repo' => self::DID, 'collection' => 'app.bsky.graph.listblock', 'record' => []], 'does not write app.bsky.graph.listblock'],
+			[['repo' => self::DID, 'collection' => 'app.bsky.graph.block', 'record' => ['subject' => 'bob']], 'A block names a DID'],
+			[['repo' => self::DID, 'collection' => 'app.bsky.graph.listblock', 'record' => []], 'A list block names a list'],
 			[['repo' => self::DID, 'collection' => RecordMapper::POST, 'record' => [], 'validate' => 'invalid'], 'validate must be a boolean'],
 		] as [$body, $why]) {
 			try {

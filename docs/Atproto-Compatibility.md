@@ -82,8 +82,15 @@ the sync protocol's limit for a record, and the records of one commit to
 error. The reference PDS bounds the same writes by refusing JSON request bodies
 over 150 KiB. Single and batch responses distinguish `valid` from `unknown`.
 Social adapters still enforce their action, ownership and representation
-constraints regardless of schema validation. The explicit list
-block collection remains unsupported. Records in collections Aloha Social has
+constraints regardless of schema validation. A block (`app.bsky.graph.block`)
+made in an app is a block here and its record is kept in the repository, as
+on Bluesky, whether or not the person publishes the blocks they make in
+Aloha Social. A list block (`app.bsky.graph.listblock`) subscribes the person
+to that moderation list as a block list here: every account on it that the
+AppView lists, at most 1,000 per list and 20 lists, is blocked and kept in
+step every six hours, and the record is kept. A list the AppView cannot read
+is refused with `InvalidRequest`. Deleting either record in the app takes
+the block or the subscription back here too. Records in collections Aloha Social has
 no role for count against a per-account cap, by default 10,000 records and
 50 MB (`atproto_opaque_records`, `atproto_opaque_mb`, see
 [Admin.md](Admin.md#server-settings)); a write past it is refused with an

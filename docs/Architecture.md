@@ -2838,7 +2838,22 @@ account leaves the list. `Cron\ModerationLists` reads each list again
 every six hours. Where the list lives is told too, as D16 of the Bluesky
 specification allows: a mute list is muted at the AppView, and a block
 list is published as a `listblock` record only for somebody who publishes
-their blocks.
+their blocks. A Bluesky app subscribing to a block list (an
+`app.bsky.graph.listblock` record through `WriteService`) subscribes here
+the same way, and its record is kept whatever that setting says
+(`BlueskyModerationLists::published()`), as on Bluesky a list block is
+public; deleting the record ends the subscription, and ending it here
+withdraws the record. A list the AppView cannot read, or a 21st, is refused
+with `InvalidRequest`.
+
+A block a Bluesky app makes (`app.bsky.graph.block`) is likewise a block
+here and a record kept in the repository whether or not the person
+publishes the blocks they make here (`BlueskyBlocks::published()`), a block
+of a local account under its DID too. The setting itself is not changed:
+it still decides for the blocks made here, and switching it off withdraws
+every published block, the ones made in an app included. An unblock,
+here or by deleting the record in an app, takes the block and its record
+away together (`RelationshipService::unblock()`).
 
 ### Accounts this instance verified
 
