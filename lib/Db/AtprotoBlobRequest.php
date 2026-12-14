@@ -12,10 +12,13 @@ namespace OCA\Social\Db;
 use DateTime;
 use OCA\Social\Atproto\Model\BlobRef;
 use OCA\Social\Atproto\Protocol\Cid;
+use OCA\Social\Tools\DbTime;
+use OCP\DB\QueryBuilder\IQueryBuilder;
 
 /**
  * The blobs each repository holds: a CID naming one of the app's stored
- * documents.
+ * documents, and since when no record names it (`unreferenced`,
+ * `BlobSweep`).
  */
 class AtprotoBlobRequest extends CoreRequestBuilder {
 	/** @return bool whether this call first registered the account's CID */
@@ -97,6 +100,93 @@ class AtprotoBlobRequest extends CoreRequestBuilder {
 		$result->closeCursor();
 
 		return $blobs;
+	}
+
+	/**
+	 * The accounts that hold blobs, by DID, after the one given.
+	 *
+	 * @return list<string>
+	 */
+	public function dids(string $after, int $limit): array {
+		$qb = $this->getQueryBuilder();
+		$qb->selectDistinct('did')
+			->from(self::TABLE_ATPROTO_BLOB)
+			->orderBy('did', 'asc')
+			->setMaxResults($limit);
+		if ($after !== '') {
+			$qb->where($qb->expr()->gt('did', $qb->createNamedParameter($after)));
+		}
+		$dids = [];
+		$result = $qb->executeQuery();
+		while ($row = $result->fetch()) {
+			$dids[] = (string)$row['did'];
+		}
+		$result->closeCursor();
+
+		return $dids;
+	}
+
+	/**
+	 * Each blob of the account with what the sweep weighs: its size, when it
+	 * was registered and since when nothing names it, as unix times.
+	 *
+	 * @return list<array{cid: string, size: int, creation: int, unreferenced: ?int}>
+	 */
+	public function sweepState(string $did): array {
+		$qb = $this->getQueryBuilder();
+		$qb->select('cid', 'size', 'creation', 'unreferenced')
+			->from(self::TABLE_ATPROTO_BLOB)
+			->where($qb->expr()->eq('did', $qb->createNamedParameter($did)));
+		$blobs = [];
+		$result = $qb->executeQuery();
+		while ($row = $result->fetch()) {
+			$blobs[] = [
+				'cid' => (string)$row['cid'],
+				'size' => (int)$row['size'],
+				'creation' => DbTime::toTimestamp($row['creation'] ?? null),
+				'unreferenced' => ($row['unreferenced'] ?? null) === null ? null : DbTime::toTimestamp($row['unreferenced']),
+			];
+		}
+		$result->closeCursor();
+
+		return $blobs;
+	}
+
+	/**
+	 * Notes since when nothing names these blobs, or, with null, that
+	 * something does again.
+	 *
+	 * @param list<string> $cids
+	 */
+	public function markUnreferenced(string $did, array $cids, ?int $since): void {
+		foreach (array_chunk($cids, 500) as $chunk) {
+			$qb = $this->getQueryBuilder();
+			$qb->update(self::TABLE_ATPROTO_BLOB)
+				->set('unreferenced', $qb->createNamedParameter($since === null ? null : new DateTime('@' . $since), IQueryBuilder::PARAM_DATE))
+				->where($qb->expr()->eq('did', $qb->createNamedParameter($did)))
+				->andWhere($qb->expr()->in('cid', $qb->createNamedParameter($chunk, IQueryBuilder::PARAM_STR_ARRAY)));
+			$qb->executeStatement();
+		}
+	}
+
+	/**
+	 * Removes one blob's registration while it is still marked as named by
+	 * nothing.
+	 *
+	 * @return int the bytes it counted for, 0 when it was not removed
+	 */
+	public function deleteUnreferenced(string $did, string $cid): int {
+		$blob = $this->get($did, $cid);
+		if ($blob === null) {
+			return 0;
+		}
+		$qb = $this->getQueryBuilder();
+		$qb->delete(self::TABLE_ATPROTO_BLOB)
+			->where($qb->expr()->eq('did', $qb->createNamedParameter($did)))
+			->andWhere($qb->expr()->eq('cid', $qb->createNamedParameter($cid)))
+			->andWhere($qb->expr()->isNotNull('unreferenced'));
+
+		return $qb->executeStatement() > 0 ? $blob->size : 0;
 	}
 
 	public function deleteByDid(string $did): void {

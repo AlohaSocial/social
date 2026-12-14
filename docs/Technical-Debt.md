@@ -45,10 +45,11 @@ CI compatibility matrix.
 
 Concurrent blob registration and repository-byte accounting are deduplicated.
 ATProto uploads now preserve their original bytes through the shared storage
-policy instead of using Social's image conversion pipeline. A protocol-native
-temporary blob state, reference-aware availability and last-reference cleanup remain
-unimplemented. Completing these requires coordinated write, read, migration
-and cleanup behavior; see [ATProto compatibility](Atproto-Compatibility.md#blob-lifecycle-boundary).
+policy instead of using Social's image conversion pipeline. Blobs no record
+names any more are removed a day after the last reference went
+(`BlobSweep`). A protocol-native temporary blob state with its own expiry, and
+reference-aware availability (`getBlob` serving only referenced blobs), remain
+unimplemented; see [ATProto compatibility](Atproto-Compatibility.md#blob-lifecycle-boundary).
 
 ### Text of Bluesky records kept as written (launch review, 2026-11-08)
 

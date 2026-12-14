@@ -83,6 +83,28 @@ class AtprotoVideoRequest extends CoreRequestBuilder {
 	}
 
 	/**
+	 * The blobs of an account's videos not yet on Bluesky: the video
+	 * service may have stored one before the post that names it is written.
+	 *
+	 * @return list<string> CIDs
+	 */
+	public function pendingBlobCids(string $did): array {
+		$qb = $this->getQueryBuilder();
+		$qb->select('blob_cid')->from(self::TABLE_ATPROTO_VIDEO)
+			->where($qb->expr()->eq('did', $qb->createNamedParameter($did)))
+			->andWhere($qb->expr()->notIn('state', $qb->createNamedParameter([VideoUpload::DONE, VideoUpload::FAILED], IQueryBuilder::PARAM_STR_ARRAY)))
+			->andWhere($qb->expr()->neq('blob_cid', $qb->createNamedParameter('')));
+		$cids = [];
+		$result = $qb->executeQuery();
+		while ($row = $result->fetch()) {
+			$cids[] = (string)$row['blob_cid'];
+		}
+		$result->closeCursor();
+
+		return $cids;
+	}
+
+	/**
 	 * Moves a video on: its state, and what the video service said.
 	 */
 	public function update(VideoUpload $upload): void {

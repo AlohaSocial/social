@@ -48,12 +48,20 @@ policy; this does not accept every possible file format. Normal Social uploads
 continue to remove image metadata and prepare media for publishing. ATProto
 clients must remove unwanted metadata before uploading.
 
-The general blob lifecycle is still incomplete. Registered blobs currently have
-no separate temporary/unreferenced state:
-`getBlob` and `listBlobs` read their registrations directly. Reference-aware
-publication, temporary-upload expiry and removal after the last record
-reference are remaining work against the [ATProto blob specification](https://atproto.com/specs/blob).
-Generic record storage does not by itself establish full blob-lifecycle parity.
+Blobs no record names any more are removed, as the reference PDS removes a
+blob once it is unreferenced, after a grace period. An hourly job
+(`Cron\AtprotoBlobSweep`) reads a bounded number of repositories per run,
+notes since when each blob has been named by no record, and removes a blob
+that has been unreferenced for a day and was registered more than a day ago.
+An upload an app has not used in a record yet, a video the video service is
+still working on, and a write in progress keep theirs. A blob any record names
+is never removed, and nothing is removed while the repository is moving or when
+a commit came in while the records were read. The removal takes the blob's
+registration and its bytes off the repository; the stored file goes with the
+media sweep once nothing else uses it. Until then `getBlob` and `listBlobs`
+serve every registered blob, unreferenced or not, as the reference PDS does
+until it deletes one; there is no separate temporary-upload state with its own
+expiry. See the [ATProto blob specification](https://atproto.com/specs/blob).
 
 ## How posting works
 
