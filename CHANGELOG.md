@@ -27,6 +27,28 @@
 
 - **directory:** Sign requests to an Aloha Directory on a non-default port for `host:port`, as the directory expects, so a staging or test directory accepts them.
 - **directory:** Asking to be listed in the Aloha Directory needs a contact address under *About this server*, where the directory sends the curators' decisions and the warning when the server's key is replaced.
+- **federation:** A failed fetch of a post or account no longer pauses deliveries to that server. Any server could name another server's address in a reply to stop our deliveries there for up to three days.
+- **federation:** Attachments of incoming posts are downloaded in the background, not inside the inbox request, so slow attachment servers cannot tie up the web server.
+- **federation:** Fields that a Linked Data signature does not cover are dropped from posts that only the signature vouches for, so a relaying server cannot add, for example, a quote to someone else's signed post.
+- **federation:** A pasted link whose document claims a different id is only stored when that id serves the same post, and starter-pack consent documents must be served as ActivityPub.
+- **federation:** Delivery failures recover: `social:worker` delivers in waves like the cron job, and forgets servers that answer again.
+- **federation:** The delivery queue is read through an index that matches its order, instead of sorting every due row on each pass.
+- **quotes:** A local author's quote policy applies to local quoters too; a quote of a post that may not be quoted is refused.
+- **moderation:** A suspended account can no longer change its profile, fields or banner through the web app.
+- **streaming:** New, changed and removed filters, and the AI content switch, apply to live streams without restarting the streaming daemon.
+- **backup:** The scheduled backup only writes into a folder the person owns on their own storage, never into a folder someone shared with them under the same name, and removes its temporary copies of media.
+- **migration:** The export download is streamed from its file instead of loaded into memory, and restoring an archive runs in the background as the other imports do, shown in the list of imports. Uploads kept for imports are removed with the account.
+- **media:** Attaching a file from Files needs permission to pass it on: a file shared without reshare permission or as "view only" is refused, with a message that says why.
+- **media:** A streamed video plays only for a post the caller may read, so videos cannot be found by counting through ids.
+- **api:** Anonymous callers no longer make the server fetch counts from other servers.
+- **privacy:** Dashboard widgets, unified search, reference cards, directory results, link cards and remote banners show only pictures this server serves; until a copy is fetched, a placeholder or no picture is shown instead of the original server's address.
+- **activity:** Mentions and replies whose text contains `{braces}` show up in the activity stream.
+- **notifications:** Notification digests and scheduled backups reach every user over successive runs, not only the first thousand.
+- **jobs:** A background backfill skips a row that keeps failing instead of retrying it forever, and the Bluesky firehose daemon survives a failed pass.
+- **bluesky:** Lists, starter packs, feed generators and gates written by apps have a size limit, like other records.
+- **bluesky:** After moving an account here, the old server's rotation key no longer ranks above this server's.
+- **bluesky:** Handles of accounts that moved away or were deleted are released, a custom handle that no longer points here is resolved normally, and `describeRepo` reports whether the handle is correct and lists collections without reading every record.
+- **directory:** A kept server list counts only while the key that signed it is still trusted, so a list signed with a revoked key can no longer block newer lists; and a key rotation whose answer was lost is settled on the next sync.
 - **recommendations:** Batch Fediverse tag-provider requests, honour the shared host circuit breaker and `Retry-After`, and cap individual post hydration plus the total discovery pass.
 - **recommendations:** Remove reader topic controls and their feedback operations; similarity feedback is derived from post content, and legacy topic feedback is inert. Remove the unused topic-specific candidate service so the For You pipeline has one automatic entry point.
 
