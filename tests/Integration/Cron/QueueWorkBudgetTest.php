@@ -150,7 +150,10 @@ class QueueWorkBudgetTest extends TestCase {
 		// never-tried rows and then the others, so each read follows the
 		// index (two statements for each of the five priorities)
 		$this->assertLessThanOrEqual(2 * RequestQueueRequest::STANDBY_BATCH + 13, $small - $empty);
-		// the housekeeping of a pass, with nothing to deliver: 9 today
-		$this->assertLessThanOrEqual(11, $empty);
+		// the housekeeping of a pass, with nothing to deliver: 18 today — five
+		// statements that reset, prune and give up on rows of the delivery
+		// queue, the ten reads of the due rows (two for each of the five
+		// priorities) that find none, and three for the stream queue
+		$this->assertLessThanOrEqual(20, $empty);
 	}
 }
