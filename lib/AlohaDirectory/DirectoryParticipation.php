@@ -209,7 +209,7 @@ class DirectoryParticipation {
 		}
 
 		try {
-			$answer = $this->client->putProfile($this->domain(), $key, $profile);
+			$answer = $this->signed($key, fn (DirectoryKey $key): array => $this->client->putProfile($this->domain(), $key, $profile));
 		} catch (DirectoryApiException $e) {
 			return $this->update(['profile' => [
 				'etag' => $sent['etag'] ?? '',
@@ -239,7 +239,8 @@ class DirectoryParticipation {
 		$etag = (string)($this->profileBuilder->build()['etag'] ?? '');
 		$previous = is_array($this->state()['heartbeat'] ?? null) ? $this->state()['heartbeat'] : [];
 		try {
-			$answer = $this->client->putHeartbeat($this->domain(), $key, $this->heartbeatBuilder->build($this->domain(), $etag));
+			$heartbeat = $this->heartbeatBuilder->build($this->domain(), $etag);
+			$answer = $this->signed($key, fn (DirectoryKey $key): array => $this->client->putHeartbeat($this->domain(), $key, $heartbeat));
 		} catch (DirectoryApiException $e) {
 			$failures = (int)($previous['failures'] ?? 0) + 1;
 
@@ -270,7 +271,7 @@ class DirectoryParticipation {
 		}
 
 		try {
-			$status = $this->client->status($this->domain(), $key);
+			$status = $this->signed($key, fn (DirectoryKey $key): array => $this->client->status($this->domain(), $key));
 		} catch (DirectoryApiException $e) {
 			return $this->update(['error' => $e->getMessage()]);
 		}
@@ -288,7 +289,8 @@ class DirectoryParticipation {
 	 * @throws DirectoryApiException
 	 */
 	public function comment(string $body): array {
-		$this->client->comment($this->domain(), $this->requireKey(), $this->text($body));
+		$text = $this->text($body);
+		$this->signed($this->requireKey(), fn (DirectoryKey $key): array => $this->client->comment($this->domain(), $key, $text));
 
 		return $this->refreshStatus();
 	}
@@ -298,7 +300,8 @@ class DirectoryParticipation {
 	 * @throws DirectoryApiException
 	 */
 	public function respondToComplaint(int $complaintId, string $body): array {
-		$this->client->respondToComplaint($this->domain(), $this->requireKey(), $complaintId, $this->text($body));
+		$text = $this->text($body);
+		$this->signed($this->requireKey(), fn (DirectoryKey $key): array => $this->client->respondToComplaint($this->domain(), $key, $complaintId, $text));
 
 		return $this->refreshStatus();
 	}
@@ -312,10 +315,9 @@ class DirectoryParticipation {
 		$key = $this->enrolledKey();
 		if ($key !== null) {
 			try {
-				$this->client->withdraw($this->domain(), $key);
+				$this->signed($key, fn (DirectoryKey $key): array => $this->client->withdraw($this->domain(), $key));
 			} catch (DirectoryApiException $e) {
-				// a directory that no longer knows this key has nothing left to withdraw
-				if ($e->getStatus() !== 401 && $e->getStatus() !== 404) {
+				if (!self::nothingToWithdraw($e)) {
 					throw $e;
 				}
 			}
@@ -329,14 +331,43 @@ class DirectoryParticipation {
 	/**
 	 * Replaces the directory key, signed with the current one.
 	 *
+	 * The new key waits in `directory_next_key` until the outcome is known.
+	 * When the answer is lost, `/status` signed with the new key tells whether
+	 * the directory took it; if it cannot tell yet, a later request refused
+	 * with `unknown_key` asks again. A rotation left unfinished is settled the
+	 * same way before the next one starts.
+	 *
 	 * @throws InvalidArgumentException
 	 * @throws DirectoryApiException
 	 */
 	public function rotateKey(): array {
 		$current = $this->requireKey();
+		$current = $this->adoptNextKey() ?? $current;
+		$this->config->setKey(null, DirectoryConfig::NEXT_KEY);
 		$next = DirectoryKey::generate();
-		$this->client->rotateKey($this->domain(), $current, $next);
+		$this->config->setKey($next, DirectoryConfig::NEXT_KEY);
+
+		try {
+			$this->client->rotateKey($this->domain(), $current, $next);
+		} catch (DirectoryApiException $e) {
+			// unreachable, a timeout or a server error: the directory may have taken the new key
+			if ($e->getStatus() !== 0 && $e->getStatus() < 500) {
+				$this->config->setKey(null, DirectoryConfig::NEXT_KEY);
+				throw $e;
+			}
+			try {
+				$adopted = $this->adoptNextKey();
+			} catch (DirectoryApiException) {
+				$adopted = null;
+			}
+			if ($adopted === null) {
+				throw $e;
+			}
+
+			return $this->state();
+		}
 		$this->config->setKey($next);
+		$this->config->setKey(null, DirectoryConfig::NEXT_KEY);
 
 		return $this->update(['keyId' => $next->keyId()]);
 	}
@@ -369,6 +400,75 @@ class DirectoryParticipation {
 		if ($this->time->getTime() - (int)($this->state()['statusAt'] ?? 0) >= self::STATUS_SECONDS) {
 			$this->refreshStatus();
 		}
+	}
+
+	/**
+	 * Runs a request signed with `$key`. When the directory does not know that
+	 * key but accepts the one of an unfinished rotation, that one becomes the
+	 * key and the request is repeated with it.
+	 *
+	 * @param callable(DirectoryKey): array<string, mixed> $request
+	 *
+	 * @return array<string, mixed>
+	 * @throws DirectoryApiException
+	 */
+	private function signed(DirectoryKey $key, callable $request): array {
+		try {
+			return $request($key);
+		} catch (DirectoryApiException $e) {
+			if ($e->getErrorCode() !== 'unknown_key') {
+				throw $e;
+			}
+			try {
+				$adopted = $this->adoptNextKey();
+			} catch (DirectoryApiException) {
+				$adopted = null;
+			}
+			if ($adopted === null) {
+				throw $e;
+			}
+
+			return $request($adopted);
+		}
+	}
+
+	/**
+	 * Makes the key of an unfinished rotation the key when the directory
+	 * accepts it for `/status`.
+	 *
+	 * @return ?DirectoryKey the adopted key; null without a rotation, or when the directory does not know its key
+	 * @throws DirectoryApiException when the directory cannot tell
+	 */
+	private function adoptNextKey(): ?DirectoryKey {
+		$next = $this->config->key(DirectoryConfig::NEXT_KEY);
+		if ($next === null) {
+			return null;
+		}
+		try {
+			$this->client->status($this->domain(), $next);
+		} catch (DirectoryApiException $e) {
+			if ($e->getErrorCode() === 'unknown_key') {
+				return null;
+			}
+			throw $e;
+		}
+		$this->config->setKey($next);
+		$this->config->setKey(null, DirectoryConfig::NEXT_KEY);
+		$this->update(['keyId' => $next->keyId()]);
+
+		return $next;
+	}
+
+	/**
+	 * Whether the directory refused a withdrawal because it does not know this
+	 * server or its key, or the server takes no part any more (delisted,
+	 * rejected, withdrawn). Any other refusal, such as a signature outside the
+	 * directory's clock window, leaves the server listed.
+	 */
+	private static function nothingToWithdraw(DirectoryApiException $e): bool {
+		return $e->getStatus() === 404
+			|| ($e->getStatus() === 401 && $e->getErrorCode() === 'unknown_key')
+			|| ($e->getStatus() === 409 && $e->getErrorCode() === 'not_active');
 	}
 
 	private function heartbeatDue(): bool {
@@ -411,6 +511,7 @@ class DirectoryParticipation {
 	private function reset(): void {
 		$this->config->setKey(null);
 		$this->config->setKey(null, DirectoryConfig::PENDING_KEY);
+		$this->config->setKey(null, DirectoryConfig::NEXT_KEY);
 		$this->config->setChallenge('');
 		$this->config->setJson(DirectoryConfig::STATE, ['phase' => self::PHASE_NONE]);
 	}

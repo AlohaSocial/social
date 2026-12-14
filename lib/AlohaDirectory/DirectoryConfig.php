@@ -39,6 +39,8 @@ class DirectoryConfig {
 	public const STATE = 'directory_state';
 	public const KEY = 'directory_key';
 	public const PENDING_KEY = 'directory_pending_key';
+	/** The new key of a rotation whose outcome is not known yet. */
+	public const NEXT_KEY = 'directory_next_key';
 	/** The challenge the well-known handler serves while an enrolment waits. */
 	public const CHALLENGE = 'directory_challenge';
 	public const LIST_PREFIX = 'directory_list_';

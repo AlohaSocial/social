@@ -1232,7 +1232,9 @@ long the approval queue is and whether deliveries are moving, and the number
 of accounts unless the counts are hidden (`hide_instance_counts`). The
 directory publishes only rough figures ("plenty of places"). Questions from the curators
 and complaints they share appear in the section, where you can answer them.
-*Leave the directory* withdraws the server.
+*Leave the directory* withdraws the server. When the directory refuses (for
+example because the server's clock is more than five minutes off), the section
+shows why and the server stays listed until it can withdraw.
 
 **Search.** When people look for somebody to follow, the server asks up to four
 search providers the curators accepted, from the signed `search.json`, instead
