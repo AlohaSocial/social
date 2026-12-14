@@ -238,6 +238,29 @@ class ListsRequest extends ListsRequestBuilder {
 		return $ids;
 	}
 
+	/**
+	 * The members of every exclusive list the account owns, as actor ids,
+	 * each once: the accounts whose posts it reads in a list rather than at
+	 * home.
+	 *
+	 * @return list<string>
+	 */
+	public function getExclusiveMemberIds(string $ownerId): array {
+		$qb = $this->getListMembersSelectSql();
+		$qb->innerJoin('lm', self::TABLE_LISTS, 'l', $qb->expr()->eq('l.id', 'lm.list_id'))
+			->andWhere($qb->expr()->eq('l.actor_id_prim', $qb->createNamedParameter($qb->prim($ownerId))))
+			->andWhere($qb->expr()->eq('l.exclusive', $qb->createNamedParameter(true, IQueryBuilder::PARAM_BOOL)));
+
+		$ids = [];
+		$cursor = $qb->executeQuery();
+		while ($data = $cursor->fetch()) {
+			$ids[$this->get('actor_id', $data)] = true;
+		}
+		$cursor->closeCursor();
+
+		return array_keys($ids);
+	}
+
 	public function update(MastodonList $list): void {
 		$qb = $this->getListsUpdateSql();
 		$qb->set('title', $qb->createNamedParameter($list->getTitle()))

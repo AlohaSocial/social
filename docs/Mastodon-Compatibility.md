@@ -65,6 +65,16 @@ another name. A post that may not be quoted is refused with a 422 and an
 documentation names no status code for this case. As on Mastodon, an edit
 (`PUT /api/v1/statuses/:id`) cannot add, change or remove a quote.
 
+### Lists, filters and search
+
+Exclusive lists take their members' posts and boosts off the home timeline,
+and list timelines apply the reader's filters with the `home` context, as on
+Mastodon; the streaming `user` stream does not apply exclusive lists yet.
+Filters accept Mastodon 4.4's `blur` action and send it back as `blur`; the
+status is kept with its `filtered` entry, as for `warn`. This app's web
+client covers a `blur` match like a `warn` one, and its filter editor saves
+`warn` or `hide`. `/api/v2/search` honours `following` for accounts.
+
 ### Intentional differences
 
 - Registration and core account credentials belong to Nextcloud. Social does

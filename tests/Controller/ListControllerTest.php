@@ -16,6 +16,7 @@ use OCA\Social\Exceptions\ClientNotFoundException;
 use OCA\Social\Exceptions\ItemNotFoundException;
 use OCA\Social\Model\ActivityPub\Actor\Person;
 use OCA\Social\Model\ActivityPub\Object\Note;
+use OCA\Social\Model\Client\Filter;
 use OCA\Social\Model\Client\MastodonList;
 use OCA\Social\Model\Client\Options\ProbeOptions;
 use OCA\Social\Model\Client\SocialClient;
@@ -24,9 +25,11 @@ use OCA\Social\Service\AccountService;
 use OCA\Social\Service\CacheActorService;
 use OCA\Social\Service\ClientService;
 use OCA\Social\Service\Counts\CountService;
+use OCA\Social\Service\FilterService;
 use OCA\Social\Service\FollowService;
 use OCA\Social\Service\GroupListService;
 use OCA\Social\Service\PostDecorationService;
+use OCA\Social\Service\TimelineRevisionService;
 use OCA\Social\Tests\Mock\TCacheActorServiceMock;
 use OCP\AppFramework\Http;
 use OCP\IRequest;
@@ -254,6 +257,11 @@ class ListControllerTest extends TestCase {
 	 * The bearer token is parsed in the constructor, so a test that presents
 	 * one has to say so before the controller exists.
 	 */
+	/** the filters the list timeline applies, when a test hands one over */
+	private ?FilterService $filterService = null;
+	/** @var list<string> the actors whose timelines were said to have changed */
+	private array $bumped = [];
+
 	private function controller(string $authorization = '', ?BlueskyLists $blueskyLists = null, ?CountService $counts = null): ListController {
 		// the getHeader() callback is registered once, in setUp(): a second
 		// method() on the same mock never wins over the first
@@ -272,7 +280,19 @@ class ListControllerTest extends TestCase {
 			$this->groupListService,
 			$blueskyLists === null ? null : $this->containerWith($blueskyLists),
 			$counts,
+			null,
+			$this->filterService,
+			$this->revisions(),
 		);
+	}
+
+	private function revisions(): TimelineRevisionService {
+		$revisions = $this->createStub(TimelineRevisionService::class);
+		$revisions->method('bumpForActor')->willReturnCallback(function (string $actorId): void {
+			$this->bumped[] = $actorId;
+		});
+
+		return $revisions;
 	}
 
 	private function containerWith(BlueskyLists $blueskyLists): ContainerInterface {
@@ -810,6 +830,53 @@ class ListControllerTest extends TestCase {
 		$this->assertStringContainsString('rel="next"', $link);
 		$this->assertStringContainsString('min_id=9', $link);
 		$this->assertStringContainsString('rel="prev"', $link);
+	}
+
+	/**
+	 * Mastodon applies the reader's filters to a list timeline with the
+	 * `home` context (a list is a slice of home); they were not applied at
+	 * all, so a muted word showed up in every list.
+	 */
+	public function testTheTimelineAppliesTheViewersHomeFiltersAndStillPagesFromTheUnfilteredPage(): void {
+		$this->uri = '/index.php/apps/social/api/v1/timelines/list/4?limit=2';
+		$this->given(4, self::VIEWER);
+		$this->timeline = [9, 7];
+		$this->filterService = $this->createMock(FilterService::class);
+		$this->filterService->expects($this->once())->method('apply')
+			->with($this->callback(static fn (array $posts): bool => count($posts) === 2), Filter::CONTEXT_HOME, $this->callback(static fn (?Person $viewer): bool => $viewer?->getId() === self::VIEWER))
+			->willReturn([['id' => '9', 'filtered' => []]]);
+
+		$response = $this->controller()->timeline(4, 2);
+
+		$this->assertSame([['id' => '9', 'filtered' => []]], $response->getData());
+		$this->assertStringContainsString('max_id=7>; rel="next"', $response->getHeaders()['Link'] ?? '', 'the hidden post still moves the cursor');
+	}
+
+	/** Exclusive lists take their members off home, so changing one changes home. */
+	public function testMakingAListExclusiveChangesTheHomeTimeline(): void {
+		$this->given(4, self::VIEWER);
+
+		$this->controller()->update(4, 'Friends', '', true);
+		$this->assertSame([self::VIEWER], $this->bumped);
+
+		$this->controller()->update(4, 'Close friends', '', true);
+		$this->assertSame([self::VIEWER], $this->bumped, 'a rename changes nothing at home');
+	}
+
+	public function testChangingTheMembersOfAnExclusiveListChangesTheHomeTimeline(): void {
+		$this->given(4, self::VIEWER)->setExclusive(true);
+
+		$this->controller()->addAccounts(4, ['3']);
+
+		$this->assertSame([self::VIEWER], $this->bumped);
+	}
+
+	public function testChangingTheMembersOfAnOrdinaryListLeavesHomeAlone(): void {
+		$this->given(4, self::VIEWER);
+
+		$this->controller()->addAccounts(4, ['3']);
+
+		$this->assertSame([], $this->bumped);
 	}
 
 	public function testTheTimelineIsReadAsTheListsOwner(): void {

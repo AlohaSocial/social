@@ -380,6 +380,7 @@ class ApiControllerTest extends TestCase {
 		$this->feedDisplayService = $this->createStub(FeedDisplayService::class);
 		$this->feedDisplayService->method('hidesReplies')->willReturnCallback(fn (string $userId): bool => $this->hidesRepliesInFeeds);
 		$this->feedDisplayService->method('filterBlueskyHomePosts')->willReturnArgument(0);
+		$this->feedDisplayService->method('withoutExclusiveListMembers')->willReturnArgument(0);
 		$this->feedDisplayService->method('blueskyHomePreferences')->willReturn([]);
 		$this->sensitiveMediaService = $this->createStub(\OCA\Social\Service\SensitiveMediaService::class);
 		// the three states PeerTube's NSFW policies map onto; `default` is
@@ -1648,6 +1649,27 @@ class ApiControllerTest extends TestCase {
 		$response = $this->controller()->timelines('home', false, 2);
 
 		$this->assertSame([$standalone], $response->getData());
+		$this->assertStringContainsString('max_id=41>; rel="next"', $response->getHeaders()['Link'] ?? '');
+	}
+
+	/** What an exclusive list holds is left off home, and the page still moves on from it. */
+	public function testHomeTimelineLeavesOutExclusiveListMembersAndStillPagesFromTheUnfilteredPage(): void {
+		$this->loggedInAs();
+		$this->requestUri('/api/v1/timelines/home?limit=2');
+		$listed = $this->createStub(Stream::class);
+		$listed->method('getNid')->willReturn(42);
+		$followed = $this->createStub(Stream::class);
+		$followed->method('getNid')->willReturn(41);
+		$this->timelineRows = 2;
+		$this->captureTimelineOptions([$listed, $followed]);
+		$this->feedDisplayService = $this->createStub(FeedDisplayService::class);
+		$this->feedDisplayService->method('filterBlueskyHomePosts')->willReturnArgument(0);
+		$this->feedDisplayService->method('blueskyHomePreferences')->willReturn([]);
+		$this->feedDisplayService->method('withoutExclusiveListMembers')->willReturn([$followed]);
+
+		$response = $this->controller()->timelines('home', false, 2);
+
+		$this->assertSame([$followed], $response->getData());
 		$this->assertStringContainsString('max_id=41>; rel="next"', $response->getHeaders()['Link'] ?? '');
 	}
 
@@ -3817,6 +3839,38 @@ class ApiControllerTest extends TestCase {
 			->with('@bob@remote.example', 20, '', false)->willReturn([]);
 
 		$this->controller()->searchV2('@bob@remote.example', 'accounts');
+	}
+
+	/**
+	 * Mastodon's `following` (docs.joinmastodon.org/methods/search/#v2: "Only
+	 * include accounts that the user is following"), which composers send when
+	 * completing a mention; it was ignored, and strangers were offered.
+	 */
+	public function testSearchV2WithFollowingFindsOnlyFollowedAccounts(): void {
+		$this->loggedInAs();
+		$followed = new Person();
+		$followed->setId('https://remote.example/users/friend');
+		$stranger = new Person();
+		$stranger->setId('https://remote.example/users/stranger');
+		$this->searchService->method('searchUri')->willReturn([$followed, $stranger]);
+		$this->searchService->expects($this->once())->method('searchAccounts')
+			->with('@friend@remote.example', 20, 'https://cloud.example/apps/social/@alice', false)->willReturn([]);
+		$this->followService->method('getRelationshipWith')->willReturnCallback(
+			static fn (Person $account): Relationship => (new Relationship(1))->setFollowing($account === $followed)
+		);
+
+		$data = $this->controller()->searchV2('@friend@remote.example', 'accounts', following: true)->getData();
+
+		$this->assertSame([$followed], $data['accounts']);
+	}
+
+	public function testSearchV1PassesFollowingOn(): void {
+		$this->loggedInAs();
+		$this->searchService->method('searchUri')->willReturn([]);
+		$this->searchService->expects($this->once())->method('searchAccounts')
+			->with('bob', 20, 'https://cloud.example/apps/social/@alice', false)->willReturn([]);
+
+		$this->controller()->search('bob', 'accounts', following: true);
 	}
 
 	public function testSearchV2WithResolveLetsTheAccountSearchAskElsewhere(): void {
