@@ -14,6 +14,7 @@ use OCA\Social\Model\ActivityPub\Object\Note;
 use OCA\Social\Model\ActivityPub\Stream;
 use OCA\Social\Model\StreamCard;
 use OCA\Social\Service\HashtagService;
+use OCA\Social\Service\LinkPreviewService;
 use OCA\Social\Service\TrendReviewService;
 use OCA\Social\Service\TrendService;
 use PHPUnit\Framework\MockObject\Stub;
@@ -168,6 +169,28 @@ class TrendServiceTest extends TestCase {
 		$this->assertSame('https://example.org/a', $link['url']);
 		$this->assertSame('An article', $link['title']);
 		$this->assertSame('link', $link['type']);
+	}
+
+	/** The picture of a trending link is the copy served here, never the page server's. */
+	public function testATrendingLinkShowsThePictureServedHere(): void {
+		$this->links = [['url' => 'https://example.org/a', 'shares' => 4]];
+		$card = $this->card('https://example.org/a', 'An article')->setImage('https://example.org/hero.png');
+		$this->cards = ['https://example.org/a' => $card];
+		$previews = $this->createMock(LinkPreviewService::class);
+		$previews->expects($this->once())->method('serveImages')->with([$card])
+			->willReturnCallback(static function (array $cards): void {
+				$cards[0]->setServedImage('https://cloud.example/apps/social/media/bbbbbbbb-2222-4222-8222-222222222222');
+			});
+		$service = new TrendService($this->trendReviewService, $this->trendsRequest, null, $previews);
+
+		$link = $service->trendingLinks('1d', TrendService::LIMIT, 0)[0]->jsonSerialize();
+
+		$this->assertSame('https://cloud.example/apps/social/media/bbbbbbbb-2222-4222-8222-222222222222', $link['image']);
+		$this->cards = ['https://example.org/a' => $this->card('https://example.org/a', 'An article')->setImage('https://example.org/hero.png')];
+		$this->assertNull(
+			$this->service->trendingLinks('1d', TrendService::LIMIT, 0)[0]->jsonSerialize()['image'],
+			'no served copy, no picture'
+		);
 	}
 
 	/**

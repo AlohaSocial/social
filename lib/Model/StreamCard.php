@@ -24,7 +24,10 @@ class StreamCard implements JsonSerializable {
 	private string $url = '';
 	private string $title = '';
 	private string $description = '';
+	/** the picture's address on the page's own server: what is fetched, never what a client is given */
 	private string $image = '';
+	/** where this instance serves the picture, `''` while it serves none */
+	private string $servedImage = '';
 	private string $providerName = '';
 	private int $creation = 0;
 
@@ -83,6 +86,17 @@ class StreamCard implements JsonSerializable {
 		return $this;
 	}
 
+	public function getServedImage(): string {
+		return $this->servedImage;
+	}
+
+	/** Set by `LinkPreviewService::serveImages()` from the cached copy of `image`. */
+	public function setServedImage(string $servedImage): self {
+		$this->servedImage = $servedImage;
+
+		return $this;
+	}
+
 	public function getProviderName(): string {
 		return $this->providerName;
 	}
@@ -113,7 +127,10 @@ class StreamCard implements JsonSerializable {
 
 	/**
 	 * Mastodon's PreviewCard. The fields this app cannot fill are still
-	 * present, so clients that read them blindly keep working.
+	 * present, so clients that read them blindly keep working. `image` is the
+	 * copy this instance serves, or null: never the page server's own
+	 * address, which the web interface's content policy will not load and
+	 * which would learn who is reading.
 	 */
 	#[\Override]
 	public function jsonSerialize(): array {
@@ -129,7 +146,7 @@ class StreamCard implements JsonSerializable {
 			'html' => '',
 			'width' => 0,
 			'height' => 0,
-			'image' => ($this->image === '') ? null : $this->image,
+			'image' => ($this->servedImage === '') ? null : $this->servedImage,
 			'embed_url' => '',
 			'blurhash' => null
 		];

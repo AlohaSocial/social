@@ -261,7 +261,8 @@ class StreamQueueService {
 	/**
 	 * Reads the page a post links to, once. A post without a link, or a page
 	 * that cannot be read, ends the queue item for good: retrying would hit
-	 * the same wall on every run.
+	 * the same wall on every run. A card is followed by the media item that
+	 * fetches its picture.
 	 */
 	private function manageStreamQueueLinkPreview(StreamQueue $queue): void {
 		try {
@@ -272,7 +273,9 @@ class StreamQueueService {
 			return;
 		}
 
-		$this->linkPreviewService->generate($stream);
+		if ($this->linkPreviewService->generate($stream)) {
+			$this->queueMedia($queue->getToken(), $stream->getId());
+		}
 		$this->deleteCache($queue);
 	}
 

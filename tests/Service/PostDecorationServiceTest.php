@@ -59,7 +59,7 @@ class PostDecorationServiceTest extends TestCase {
 		$this->queue = $this->createMock(RemoteFetchQueue::class);
 
 		$this->service = new PostDecorationService(
-			new LinkPreviewService($this->cards, $this->createStub(CurlService::class), new NullLogger()),
+			new LinkPreviewService($this->cards, $this->createStub(CurlService::class), new NullLogger(), $this->createStub(\OCA\Social\Db\CacheDocumentsRequest::class), $this->createStub(\OCP\IURLGenerator::class)),
 			new PlaceService($this->places, $this->createStub(StreamRequest::class)),
 			new ReactionSummaryService($this->reactions, $this->createStub(EmojiService::class)),
 			$this->mediaTags,
