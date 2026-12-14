@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace OCA\Social\Tests\Atproto\Client;
 
 use OCA\Social\Atproto\Client\ClientSession;
+use OCA\Social\Atproto\Client\EmailedCode;
 use OCA\Social\Atproto\Client\PlcSignatureService;
 use OCA\Social\Atproto\Crypto\Curve;
 use OCA\Social\Atproto\Crypto\PrivateKey;
@@ -111,7 +112,7 @@ class PlcSignatureServiceTest extends TestCase {
 		$time = $this->createMock(ITimeFactory::class);
 		$time->method('getTime')->willReturnCallback(fn (): int => $this->now);
 		$this->service = new PlcSignatureService(
-			$log, $keys, new Lexicon(), $users, $mailer, $factory, $config, $random, $limiter, $time, new NullLogger(),
+			$log, $keys, new Lexicon(), $users, $factory, new EmailedCode($mailer, $config, $random, $limiter, $time, new NullLogger()), new NullLogger(),
 		);
 	}
 

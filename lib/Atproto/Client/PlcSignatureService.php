@@ -16,17 +16,10 @@ use OCA\Social\Atproto\Lexicon\Lexicon;
 use OCA\Social\Atproto\Lexicon\LexiconException;
 use OCA\Social\Atproto\Xrpc\XrpcException;
 use OCA\Social\Db\AtprotoPlcLogRequest;
-use OCP\AppFramework\Utility\ITimeFactory;
-use OCP\IConfig;
 use OCP\IUser;
 use OCP\IUserManager;
 use OCP\L10N\IFactory;
-use OCP\Mail\IMailer;
-use OCP\Security\ISecureRandom;
-use OCP\Security\RateLimiting\ILimiter;
-use OCP\Security\RateLimiting\IRateLimitExceededException;
 use Psr\Log\LoggerInterface;
-use Throwable;
 
 /**
  * The PLC signature a tool moving an account away asks for (§13.2), as the
@@ -46,12 +39,8 @@ class PlcSignatureService {
 	public const REQUEST = 'com.atproto.identity.requestPlcOperationSignature';
 	public const SIGN = 'com.atproto.identity.signPlcOperation';
 	public const METHODS = [self::REQUEST, self::SIGN];
-	/** how long a code is good for, in seconds: the reference PDS's fifteen minutes */
-	public const TOKEN_LIFETIME = 900;
-	/** where the code's hash and expiry are kept, a user setting */
+	/** where the code's hash and expiry are kept, a user setting (`EmailedCode`) */
 	public const TOKEN_KEY = 'atproto_plc_token';
-	/** the characters of a code, base32 as the reference PDS's */
-	private const TOKEN_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
 	private const MAX_ROTATION_KEYS = 5;
 
 	public function __construct(
@@ -59,12 +48,8 @@ class PlcSignatureService {
 		private InstanceKeyService $instanceKeys,
 		private Lexicon $lexicon,
 		private IUserManager $userManager,
-		private IMailer $mailer,
 		private IFactory $l10nFactory,
-		private IConfig $config,
-		private ISecureRandom $random,
-		private ILimiter $limiter,
-		private ITimeFactory $time,
+		private EmailedCode $codes,
 		private LoggerInterface $logger,
 	) {
 	}
@@ -91,22 +76,12 @@ class PlcSignatureService {
 	 * @throws XrpcException
 	 */
 	private function request(ClientSession $session, IUser $user): array {
-		$this->limit($user, 'request', 3);
-		$email = (string)$user->getEMailAddress();
-		if ($email === '') {
-			throw XrpcException::invalidRequest('The account has no e-mail address to send the code to');
-		}
-		$raw = $this->random->generate(10, self::TOKEN_ALPHABET);
-		$token = substr($raw, 0, 5) . '-' . substr($raw, 5);
-		$this->config->setUserValue($user->getUID(), Application::APP_ID, self::TOKEN_KEY, (string)json_encode([
-			'hash' => self::hash($token),
-			'did' => $session->identity->did,
-			'expires' => $this->time->getTime() + self::TOKEN_LIFETIME,
-		]));
-		if (!$this->send($user, $email, $token)) {
-			$this->config->deleteUserValue($user->getUID(), Application::APP_ID, self::TOKEN_KEY);
-			throw new XrpcException(500, 'InternalServerError', 'The code could not be sent');
-		}
+		$this->codes->limit($user, 'social-atproto-plc-request', 3);
+		$l10n = $this->l10nFactory->get(Application::APP_ID, $this->l10nFactory->getUserLanguage($user));
+		$this->codes->send($user, self::TOKEN_KEY, $session->identity->did, 'social.PlcOperationCode',
+			$l10n->t('Your code to move your Bluesky account'),
+			$l10n->t('A tool you signed in to asks to point your Bluesky account at another server. To allow it, enter this code there. It is good for 15 minutes.'),
+			$l10n->t('If you are not moving your Bluesky account, ignore this e-mail and nothing changes.'));
 		$this->logger->info('PLC operation code e-mailed', ['did' => $session->identity->did]);
 
 		return [];
@@ -120,13 +95,17 @@ class PlcSignatureService {
 	 * @throws XrpcException
 	 */
 	private function sign(ClientSession $session, IUser $user, #[\SensitiveParameter] array $body): array {
-		$this->limit($user, 'sign', 10);
+		$this->codes->limit($user, 'social-atproto-plc-sign', 10);
 		try {
 			$this->lexicon->validateInput($body === [] ? new \stdClass() : $body, self::SIGN);
 		} catch (LexiconException $e) {
 			throw XrpcException::invalidRequest($e->getMessage());
 		}
-		$this->useToken($user, $session->identity->did, (string)($body['token'] ?? ''));
+		$token = (string)($body['token'] ?? '');
+		if (trim($token) === '') {
+			throw XrpcException::invalidRequest('An e-mailed code is required: ask for one with ' . self::REQUEST);
+		}
+		$this->codes->redeem($user, self::TOKEN_KEY, $session->identity->did, $token);
 
 		$did = $session->identity->did;
 		if ($this->plcLog->getPending($did) !== []) {
@@ -177,63 +156,6 @@ class PlcSignatureService {
 		}
 
 		throw XrpcException::invalidRequest('No rotation key of this server is named by the DID\'s latest operation');
-	}
-
-	/**
-	 * The e-mailed code, good once and while it lasts.
-	 *
-	 * @throws XrpcException
-	 */
-	private function useToken(IUser $user, string $did, #[\SensitiveParameter] string $token): void {
-		if (trim($token) === '') {
-			throw XrpcException::invalidRequest('An e-mailed code is required: ask for one with ' . self::REQUEST);
-		}
-		$stored = json_decode($this->config->getUserValue($user->getUID(), Application::APP_ID, self::TOKEN_KEY, ''), true);
-		if (!is_array($stored) || ($stored['did'] ?? '') !== $did || !hash_equals((string)($stored['hash'] ?? ''), self::hash($token))) {
-			throw new XrpcException(400, 'InvalidToken', 'Token is invalid');
-		}
-		$this->config->deleteUserValue($user->getUID(), Application::APP_ID, self::TOKEN_KEY);
-		if ((int)($stored['expires'] ?? 0) < $this->time->getTime()) {
-			throw new XrpcException(400, 'ExpiredToken', 'Token is expired');
-		}
-	}
-
-	private static function hash(#[\SensitiveParameter] string $token): string {
-		return hash('sha256', strtoupper(trim($token)));
-	}
-
-	/**
-	 * @throws XrpcException
-	 */
-	private function limit(IUser $user, string $what, int $perHour): void {
-		try {
-			$this->limiter->registerUserRequest('social-atproto-plc-' . $what, $perHour, 3600, $user);
-		} catch (IRateLimitExceededException) {
-			throw new XrpcException(429, 'RateLimitExceeded', 'Too many attempts; try again later');
-		}
-	}
-
-	private function send(IUser $user, string $email, #[\SensitiveParameter] string $token): bool {
-		$l10n = $this->l10nFactory->get(Application::APP_ID, $this->l10nFactory->getUserLanguage($user));
-		$template = $this->mailer->createEMailTemplate('social.PlcOperationCode', ['token' => $token]);
-		$template->setSubject($l10n->t('Your code to move your Bluesky account'));
-		$template->addHeader();
-		$template->addHeading($l10n->t('Your code to move your Bluesky account'));
-		$template->addBodyText($l10n->t('A tool you signed in to asks to point your Bluesky account at another server. To allow it, enter this code there. It is good for 15 minutes.'));
-		$template->addBodyText($token);
-		$template->addBodyText($l10n->t('If you are not moving your Bluesky account, ignore this e-mail and nothing changes.'));
-		$template->addFooter();
-		try {
-			$message = $this->mailer->createMessage();
-			$message->setTo([$email]);
-			$message->useTemplate($template);
-
-			return $this->mailer->send($message) === [];
-		} catch (Throwable $e) {
-			$this->logger->warning('PLC operation code not e-mailed', ['exception' => $e]);
-
-			return false;
-		}
 	}
 
 	/**
