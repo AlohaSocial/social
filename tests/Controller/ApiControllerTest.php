@@ -1944,6 +1944,46 @@ class ApiControllerTest extends TestCase {
 		$this->assertSame(Http::STATUS_NOT_FOUND, $response->getStatus());
 	}
 
+	/**
+	 * The streaming routes ask for the video as the caller: the signed-in
+	 * viewer, so the post's visibility can be checked against them.
+	 */
+	public function testAStreamedVideoIsOpenedForTheSignedInViewer(): void {
+		$viewer = $this->loggedInAs();
+		$video = new Document();
+		$video->setMediaType('video/mp4');
+		$video->setLocalCopy(Document::COPY_STREAMED);
+		$this->documentService->expects($this->once())->method('openStreamed')
+			->with('42', $viewer, '')
+			->willReturn(['document' => $video, 'stream' => fopen('php://memory', 'r'), 'status' => 200, 'headers' => []]);
+
+		$this->assertSame(Http::STATUS_OK, $this->controller()->mediaStream('42')->getStatus());
+	}
+
+	/** Anybody else is nobody in particular, and a post they may not read is a 404. */
+	public function testAStreamedVideoOfAPostAnAnonymousCallerMayNotReadIsNotFound(): void {
+		$this->userSession->method('getUser')->willReturn(null);
+		$this->documentService->expects($this->once())->method('openStreamed')
+			->with('42', null, '')
+			->willThrowException(new NotFoundException('unknown document'));
+
+		$this->assertSame(Http::STATUS_NOT_FOUND, $this->controller()->mediaStream('42')->getStatus());
+	}
+
+	/** The playlist and its files are asked for as the caller as well. */
+	public function testAPlaylistAndItsFilesAreOpenedForTheSignedInViewer(): void {
+		$viewer = $this->loggedInAs();
+		$this->documentService->expects($this->once())->method('openPlaylist')
+			->with('42', $viewer, $this->isCallable())
+			->willReturn(['document' => new Document(), 'playlist' => "#EXTM3U\n"]);
+		$this->documentService->expects($this->once())->method('openPlaylistFile')
+			->with('42', $viewer, 'https://peer.example/seg-1.ts', '')
+			->willReturn(['type' => 'video/mp2t', 'stream' => fopen('php://memory', 'r'), 'status' => 200, 'headers' => []]);
+
+		$this->assertSame(Http::STATUS_OK, $this->controller()->mediaPlaylist('42')->getStatus());
+		$this->assertSame(Http::STATUS_OK, $this->controller()->mediaPlaylistFile('42', 'https://peer.example/seg-1.ts')->getStatus());
+	}
+
 	public function testStatusGetOfUnknownStatusIsAnError(): void {
 		$this->streamService->method('getStreamByNid')->willThrowException(new StreamNotFoundException('not found'));
 
