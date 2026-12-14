@@ -54,9 +54,13 @@ class PixelfedInboundTest extends TestCase {
 
 	/**
 	 * Our account locked: Pixelfed's follow waits as a request here until it
-	 * is approved, and Pixelfed reads the `Accept` sent then. Withdrawing it
-	 * with Pixelfed's `Undo` (which names the follow by another id than the
-	 * `Follow` did) takes it away here.
+	 * is approved, and Pixelfed reads the `Accept` sent then and counts the
+	 * follow.
+	 *
+	 * Withdrawing the request on Pixelfed is not part of this: Pixelfed
+	 * 0.15.2 (`accountUnfollowById`) deletes a pending request on its side
+	 * and sends no `Undo`, so the request stays waiting here until it is
+	 * answered (docs/Federation-Compatibility.md).
 	 */
 	public function testPixelfedsFollowOfOurLockedAccountWaitsForApproval(): void {
 		$this->pixelfed->unfollow($this->ourIdThere);
@@ -73,18 +77,11 @@ class PixelfedInboundTest extends TestCase {
 			);
 			$this->assertFalse($this->aloha->relationship($this->theirIdHere)['followed_by'], 'the request counts as a follow before it was approved');
 
-			$this->pixelfed->unfollow($this->ourIdThere);
-			$this->assertTrue(
-				$this->aloha->await(fn (): ?bool => ($this->aloha->relationship($this->theirIdHere)['requested_by'] ?? null) === false ? true : null),
-				'the request ' . $this->theirHandle . ' withdrew is still waiting here'
-			);
-
-			$this->pixelfed->follow($this->ourIdThere);
-			$this->assertTrue(
-				$this->aloha->await(fn (): ?bool => ($this->aloha->relationship($this->theirIdHere)['requested_by'] ?? null) === true ? true : null),
-				'the second follow request from ' . $this->theirHandle . ' never arrived'
-			);
 			$this->aloha->post('/api/v1/follow_requests/' . $this->theirIdHere . '/authorize');
+			$this->assertTrue(
+				$this->aloha->await(fn (): ?bool => ($this->aloha->relationship($this->theirIdHere)['followed_by'] === true) ? true : null),
+				'the approved request does not make ' . $this->theirHandle . ' a follower here'
+			);
 			$this->assertTrue(
 				$this->pixelfed->await(function (): ?bool {
 					$this->drainQueue();
