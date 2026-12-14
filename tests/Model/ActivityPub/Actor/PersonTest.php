@@ -744,6 +744,31 @@ class PersonTest extends TestCase {
 		$this->assertSame('https://cloud.example.org/apps/social/media/dave', $dave->exportAsLocal()['avatar_small']);
 	}
 
+	/** The integrations draw what this instance serves, and nothing in place of an origin. */
+	public function testTheServedAvatarIsNeverTheOrigin(): void {
+		$this->routerThatRefusesAnEmptyUuid();
+		$icon = new Image();
+		$icon->setUrl('https://files.mastodon.social/avatars/bob.png');
+		$bob = new Person();
+		$bob->setPreferredUsername('bob')->setAccount('bob@mastodon.social');
+		$bob->setIcon($icon);
+		$this->assertSame('', $bob->servedAvatar($this->urlGenerator), 'not fetched yet');
+
+		$icon->setLocalCopy('aaaaaaaa-1111-4111-8111-111111111111')
+			->setResizedCopy('bbbbbbbb-2222-4222-8222-222222222222');
+		$this->assertSame('https://cloud.example.org/social.MediaApi.mediaOpen/bbbbbbbb-2222-4222-8222-222222222222', $bob->servedAvatar($this->urlGenerator));
+
+		$alice = new Person();
+		$alice->setPreferredUsername('alice')->setLocal(true);
+		$alice->setIcon((new Image())->setUrl('https://cloud.example.org/index.php/avatar/alice/128')->setLocalCopy(Document::COPY_LOCAL_AVATAR));
+		$this->assertSame('https://cloud.example.org/social.Avatar.avatar/alice/128', $alice->servedAvatar($this->urlGenerator));
+
+		$carol = new Person();
+		$carol->setPreferredUsername('carol')->setAccount('carol@mastodon.social')
+			->setAvatar('https://files.mastodon.social/avatars/carol.png');
+		$this->assertSame('', $carol->servedAvatar($this->urlGenerator), 'no icon, nothing served');
+	}
+
 	public function testALocalAccountsSmallAvatarIsItsAvatarRoute(): void {
 		$this->routerThatRefusesAnEmptyUuid();
 		$icon = new Image();

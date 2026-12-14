@@ -145,7 +145,7 @@ class SocialFollowRequestsWidget implements IAPIWidgetV2, IIconWidget, IButtonWi
 					$follower->getName() ?: $follower->getPreferredUsername(),
 					$follower->getAccount(),
 					$link,
-					$follower->getAvatar()
+					$follower->servedAvatar($this->urlGenerator)
 				);
 			}
 

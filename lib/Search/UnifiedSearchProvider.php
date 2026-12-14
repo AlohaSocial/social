@@ -145,8 +145,7 @@ class UnifiedSearchProvider implements IProvider {
 	private function convertAccounts(array $accounts): array {
 		$result = [];
 		foreach ($accounts as $account) {
-			$icon = ($account->hasIcon()) ? $account->getIcon()
-				->getUrl() : '';
+			$icon = $account->servedAvatar($this->urlGenerator);
 			$result[] = new UnifiedSearchResult(
 				$icon,
 				$account->getPreferredUsername(),
