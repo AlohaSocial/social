@@ -59,6 +59,8 @@ class PostServiceQuoteTest extends TestCase {
 	private ActivityService|MockObject $activityService;
 	private CacheActorService|Stub $cacheActorService;
 	private PostService $service;
+	/** @var array<string, object> what the service's container hands out */
+	private array $services = [];
 
 	protected function setUp(): void {
 		$this->streamRequest = $this->createStub(StreamRequest::class);
@@ -111,6 +113,12 @@ class PostServiceQuoteTest extends TestCase {
 			$this->createStub(\OCA\Social\Service\VideoDeliveryHold::class),
 			$this->createStub(\OCA\Social\Service\DocumentService::class),
 			$this->createStub(\OCA\Social\Db\StreamCardsRequest::class),
+			(function () {
+				$container = $this->createStub(\Psr\Container\ContainerInterface::class);
+				$container->method('get')->willReturnCallback(fn (string $id) => $this->services[$id] ?? null);
+
+				return $container;
+			})(),
 		);
 	}
 
@@ -385,6 +393,106 @@ class PostServiceQuoteTest extends TestCase {
 			strlen(self::QUOTED_ID . '/quote_authorizations/')
 		);
 		$this->assertSame(self::GENERATED_ID, QuoteRequestInterface::instrumentOfStamp($stamp));
+	}
+
+	/** A local post of somebody else's, under its author's quote policy. */
+	private function localQuoted(string $policy, string $author = self::BOB_ID): Note {
+		$quoted = $this->quoted();
+		$quoted->setLocal(true);
+		$quoted->setAttributedTo($author);
+		$quoted->setQuotePolicy($policy);
+
+		return $quoted;
+	}
+
+	/** Whether alice's follow of bob is accepted, or null for no follow at all. */
+	private function aliceFollowsBob(?bool $accepted): void {
+		$follows = $this->createStub(\OCA\Social\Db\FollowsRequest::class);
+		if ($accepted === null) {
+			$follows->method('getByPersons')->willThrowException(new \OCA\Social\Exceptions\FollowNotFoundException());
+		} else {
+			$follow = new \OCA\Social\Model\ActivityPub\Object\Follow();
+			$follow->setAccepted($accepted);
+			$follows->method('getByPersons')->willReturnCallback(
+				fn (string $actorId, string $remoteActorId) => ($actorId === self::ACTOR_ID && $remoteActorId === self::BOB_ID)
+					? $follow
+					: throw new \OCA\Social\Exceptions\FollowNotFoundException()
+			);
+		}
+		$this->services[\OCA\Social\Db\FollowsRequest::class] = $follows;
+	}
+
+	/**
+	 * A local author who lets nobody quote a post is not quoted by somebody
+	 * else here either: the policy a peer's QuoteRequest is answered with
+	 * holds for a local quoter too, and nothing is posted.
+	 */
+	public function testALocalPostWhoseAuthorLetsNobodyQuoteItIsRefused(): void {
+		$this->holding($this->localQuoted(Stream::QUOTE_POLICY_NOBODY));
+		$this->activityService->expects($this->never())->method('createActivity');
+
+		$this->expectException(InvalidActionException::class);
+		$this->service->createPost($this->post('11'));
+	}
+
+	public function testALocalFollowersOnlyQuotePolicyRefusesSomebodyWhoDoesNotFollow(): void {
+		$this->holding($this->localQuoted(Stream::QUOTE_POLICY_FOLLOWERS));
+		$this->aliceFollowsBob(null);
+		$this->activityService->expects($this->never())->method('createActivity');
+
+		$this->expectException(InvalidActionException::class);
+		$this->service->createPost($this->post('11'));
+	}
+
+	public function testALocalFollowersOnlyQuotePolicyRefusesAFollowRequestNotYetAccepted(): void {
+		$this->holding($this->localQuoted(Stream::QUOTE_POLICY_FOLLOWERS));
+		$this->aliceFollowsBob(false);
+		$this->activityService->expects($this->never())->method('createActivity');
+
+		$this->expectException(InvalidActionException::class);
+		$this->service->createPost($this->post('11'));
+	}
+
+	public function testALocalFollowersOnlyQuotePolicyLetsAFollowerQuote(): void {
+		$this->holding($this->localQuoted(Stream::QUOTE_POLICY_FOLLOWERS));
+		$this->aliceFollowsBob(true);
+		$this->expectCreateActivity($note);
+
+		$this->service->createPost($this->post('11'));
+
+		$this->assertSame(Stream::QUOTE_ACCEPTED, $note->getQuoteState());
+	}
+
+	/** An edit that adds the quote is held to the same policy. */
+	public function testAnEditCannotAddAQuoteTheLocalAuthorDoesNotAllow(): void {
+		$quoted = $this->localQuoted(Stream::QUOTE_POLICY_NOBODY);
+		$own = new Note();
+		$own->setId(self::GENERATED_ID);
+		$own->setNid(12);
+		$own->setAttributedTo(self::ACTOR_ID);
+		$own->setLocal(true);
+		$own->setVisibility(Stream::TYPE_PUBLIC);
+		$this->streamRequest->method('getStreamByNid')->willReturnCallback(
+			fn (int $nid): Stream => match ($nid) {
+				11 => $quoted,
+				12 => $own,
+				default => throw new StreamNotFoundException(),
+			}
+		);
+		$this->activityService->expects($this->never())->method('updateActivity');
+
+		$this->expectException(InvalidActionException::class);
+		$this->service->editPost(12, $this->actor(), 'look at this', atprotoEmbedProvided: true, quotedId: '11');
+	}
+
+	/** The author may always quote their own post, whatever its policy. */
+	public function testTheAuthorMayQuoteTheirOwnPostWhateverItsPolicy(): void {
+		$this->holding($this->localQuoted(Stream::QUOTE_POLICY_NOBODY, self::ACTOR_ID));
+		$this->expectCreateActivity($note);
+
+		$this->service->createPost($this->post('11'));
+
+		$this->assertSame(Stream::QUOTE_ACCEPTED, $note->getQuoteState());
 	}
 
 	/** A remote post is still asked about: its author's server decides. */
