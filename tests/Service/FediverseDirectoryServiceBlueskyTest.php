@@ -23,6 +23,7 @@ use OCA\Social\Service\FediverseDirectoryService;
 use OCA\Social\Service\FediverseService;
 use OCP\ICache;
 use OCP\ICacheFactory;
+use OCP\IURLGenerator;
 use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
@@ -102,6 +103,7 @@ class FediverseDirectoryServiceBlueskyTest extends TestCase {
 			$fediverse,
 			$stats,
 			new NullLogger(),
+			$this->createStub(IURLGenerator::class),
 			$factory,
 			$withBluesky ? $this->bluesky : null,
 		);

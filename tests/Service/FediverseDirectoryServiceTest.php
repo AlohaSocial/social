@@ -11,6 +11,7 @@ namespace OCA\Social\Tests\Service;
 
 use OCA\Social\Db\InstanceStatsRequest;
 use OCA\Social\Model\ActivityPub\Actor\Person;
+use OCA\Social\Model\ActivityPub\Object\Image;
 use OCA\Social\Model\Client\DirectoryAccount;
 use OCA\Social\Model\Client\DirectorySource;
 use OCA\Social\Service\CacheActorService;
@@ -21,6 +22,7 @@ use OCA\Social\Service\FediverseDirectoryService;
 use OCA\Social\Service\FediverseService;
 use OCP\ICache;
 use OCP\ICacheFactory;
+use OCP\IURLGenerator;
 use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\MockObject\Stub;
@@ -46,6 +48,7 @@ class FediverseDirectoryServiceTest extends TestCase {
 	private CurlService|Stub $curlService;
 	private DirectoryService|Stub $directoryService;
 	private CacheActorService|Stub $cacheActorService;
+	private IURLGenerator|Stub $urlGenerator;
 	private FediverseService|Stub $fediverseService;
 	private InstanceStatsRequest|MockObject $instanceStatsRequest;
 	/** how many federated peers to ask, as the app value would say it */
@@ -66,6 +69,8 @@ class FediverseDirectoryServiceTest extends TestCase {
 	private array $blocked = [];
 	/** Handles this instance already holds. */
 	private array $known = [];
+	/** @var array<string, Image> the icons of the accounts in `$known`, by handle */
+	private array $knownIcons = [];
 	/** What the local directory page answers with. */
 	private array $localPeople = [];
 
@@ -124,9 +129,17 @@ class FediverseDirectoryServiceTest extends TestCase {
 
 				$person = new Person();
 				$person->setAccount($handle);
+				if (isset($this->knownIcons[$handle])) {
+					$person->setIcon($this->knownIcons[$handle]);
+				}
 
 				return $person;
 			});
+
+		$this->urlGenerator = $this->createStub(IURLGenerator::class);
+		$this->urlGenerator->method('linkToRouteAbsolute')->willReturnCallback(
+			static fn (string $route, array $args = []): string => 'https://' . self::LOCAL_HOST . '/' . $route . '/' . ($args['uuid'] ?? '')
+		);
 
 		$this->fediverseService = $this->createStub(FediverseService::class);
 		$this->fediverseService->method('authorized')
@@ -162,6 +175,7 @@ class FediverseDirectoryServiceTest extends TestCase {
 			$this->fediverseService,
 			$this->instanceStatsRequest,
 			new NullLogger(),
+			$this->urlGenerator,
 			$factory
 		);
 	}
@@ -699,6 +713,37 @@ class FediverseDirectoryServiceTest extends TestCase {
 
 		$this->assertTrue($accounts[0]->isKnown());
 		$this->assertFalse($accounts[1]->isKnown());
+	}
+
+	/**
+	 * A picture is one this instance serves: the cached copy of somebody it
+	 * holds, and none for anybody else, never the address a directory named.
+	 */
+	public function testOnlyPicturesThisInstanceServesAreOffered(): void {
+		$this->known = ['ai@misskey.example', 'new@misskey.example'];
+		$cached = (new Image())->setUrl('https://misskey.example/files/ai.png');
+		$cached->setLocalCopy('aaaaaaaa-1111-4111-8111-111111111111')
+			->setResizedCopy('bbbbbbbb-2222-4222-8222-222222222222');
+		$this->knownIcons = [
+			'ai@misskey.example' => $cached,
+			'new@misskey.example' => (new Image())->setUrl('https://misskey.example/files/new.png'),
+		];
+		$this->configured = json_encode([['host' => 'misskey.example', 'kind' => 'misskey']]);
+		$this->answers = ['/api/users/search' => [
+			['username' => 'ai', 'host' => null, 'avatarUrl' => 'https://misskey.example/files/ai.png'],
+			['username' => 'new', 'host' => null, 'avatarUrl' => 'https://misskey.example/files/new.png'],
+			['username' => 'stranger', 'host' => null, 'avatarUrl' => 'https://misskey.example/files/stranger.png'],
+		]];
+
+		$accounts = $this->service->search('a')['accounts'];
+
+		$this->assertSame(
+			'https://' . self::LOCAL_HOST . '/social.MediaApi.mediaOpen/bbbbbbbb-2222-4222-8222-222222222222',
+			$accounts[0]->getAvatar(),
+			'the thumbnail cached here'
+		);
+		$this->assertSame('', $accounts[1]->getAvatar(), 'held here, picture not fetched yet');
+		$this->assertSame('', $accounts[2]->getAvatar(), 'not held here');
 	}
 
 	/** One source at a time, for a reader who knows where they are looking. */
