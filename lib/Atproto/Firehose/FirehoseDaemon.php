@@ -48,6 +48,8 @@ class FirehoseDaemon {
 	private const REPLAY_WINDOW = 60;
 	private const PING_INTERVAL = 30;
 	private const IDLE_TIMEOUT = 120;
+	/** seconds the loop waits after a pass that failed, so a database that went away is not hammered */
+	private const ERROR_PAUSE = 1;
 
 	private bool $stopping = false;
 	/** the first sequence number of the gap being waited on, 0 when none */
@@ -90,27 +92,34 @@ class FirehoseDaemon {
 			if ($deadline > 0 && $now >= $deadline) {
 				break;
 			}
-			foreach ($server->serve($this->replayPending($server, $head) ? 0.0 : self::POLL_IDLE) as $subscriber) {
-				$this->welcome($server, $subscriber, $head, $now);
-			}
-
-			$latest = $this->events->latestSeq();
-			if ($latest > $head) {
-				$head = $this->broadcast($server, $head, $now);
-			}
-			$this->replay($server, $head);
-			if ($now - $this->lastPing >= self::PING_INTERVAL) {
-				foreach ($server->subscribers() as $subscriber) {
-					$server->ping($subscriber);
+			// one failed pass, the database gone for a moment, must not end
+			// the process and drop every relay subscribed to it
+			try {
+				foreach ($server->serve($this->replayPending($server, $head) ? 0.0 : self::POLL_IDLE) as $subscriber) {
+					$this->welcome($server, $subscriber, $head, $now);
 				}
-				$server->closeIdle(self::IDLE_TIMEOUT);
-				$this->lastPing = $now;
-			}
-			if ($now % 15 === 0) {
-				$this->report($head, count($server->subscribers()), $started);
-			}
-			if ($once && $latest <= $head && !$this->replayPending($server, $head)) {
-				break;
+
+				$latest = $this->events->latestSeq();
+				if ($latest > $head) {
+					$head = $this->broadcast($server, $head, $now);
+				}
+				$this->replay($server, $head);
+				if ($now - $this->lastPing >= self::PING_INTERVAL) {
+					foreach ($server->subscribers() as $subscriber) {
+						$server->ping($subscriber);
+					}
+					$server->closeIdle(self::IDLE_TIMEOUT);
+					$this->lastPing = $now;
+				}
+				if ($now % 15 === 0) {
+					$this->report($head, count($server->subscribers()), $started);
+				}
+				if ($once && $latest <= $head && !$this->replayPending($server, $head)) {
+					break;
+				}
+			} catch (\Throwable $e) {
+				$this->logger->warning('Firehose pass failed at seq ' . $head . '; trying again', ['exception' => $e]);
+				sleep(self::ERROR_PAUSE);
 			}
 		}
 

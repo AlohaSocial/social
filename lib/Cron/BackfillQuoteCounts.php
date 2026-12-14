@@ -42,19 +42,12 @@ class BackfillQuoteCounts extends RowBackfill {
 	}
 
 	#[\Override]
-	public function page(string $after): ?string {
+	public function page(string $after, int $limit = self::BATCH): ?string {
 		// `*PREFIX*` is what the connection rewrites; there is no public API
 		// that hands the prefix over as a string
 		$table = '*PREFIX*' . CoreRequestBuilder::TABLE_STREAM;
 
-		$prims = array_map(
-			static fn (array $row): string => (string)$row['quote_prim'],
-			$this->connection->executeQuery(
-				'SELECT DISTINCT `quote_prim` FROM `' . $table . '` WHERE `quote_prim` > ?'
-				. ' ORDER BY `quote_prim` ASC LIMIT ' . self::BATCH,
-				[$after]
-			)->fetchAll()
-		);
+		$prims = $this->read($after, $limit);
 		if ($prims === []) {
 			return null;
 		}
@@ -72,6 +65,23 @@ class BackfillQuoteCounts extends RowBackfill {
 			$this->streamRequest->recount($post, Details::QUOTES);
 		}
 
-		return (count($prims) < self::BATCH) ? null : $prims[count($prims) - 1];
+		return (count($prims) < $limit) ? null : $prims[count($prims) - 1];
+	}
+
+	#[\Override]
+	protected function keyAfter(string $after): ?string {
+		return $this->read($after, 1)[0] ?? null;
+	}
+
+	/** @return list<string> up to `$limit` quoted hashes after the key */
+	private function read(string $after, int $limit): array {
+		return array_map(
+			static fn (array $row): string => (string)$row['quote_prim'],
+			$this->connection->executeQuery(
+				'SELECT DISTINCT `quote_prim` FROM `*PREFIX*' . CoreRequestBuilder::TABLE_STREAM . '` WHERE `quote_prim` > ?'
+				. ' ORDER BY `quote_prim` ASC LIMIT ' . $limit,
+				[$after]
+			)->fetchAll()
+		);
 	}
 }

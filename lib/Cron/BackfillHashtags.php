@@ -51,19 +51,12 @@ class BackfillHashtags extends RowBackfill {
 	}
 
 	#[\Override]
-	public function page(string $after): ?string {
+	public function page(string $after, int $limit = self::BATCH): ?string {
 		// `*PREFIX*` is what the connection rewrites; there is no public API
 		// that hands the prefix over as a string
 		$table = '`*PREFIX*' . CoreRequestBuilder::TABLE_STREAM_TAGS . '`';
-		$folds = ($this->connection->getDatabaseProvider() !== IDBConnection::PLATFORM_SQLITE)
-			? ' AND `hashtag` <> LOWER(`hashtag`)'
-			: '';
 
-		$page = $this->connection->executeQuery(
-			'SELECT `id`, `stream_id`, `hashtag` FROM ' . $table
-			. ' WHERE `id` > ?' . $folds . ' ORDER BY `id` ASC LIMIT ' . self::BATCH,
-			[$after]
-		)->fetchAll();
+		$page = $this->read($after, $limit);
 		if ($page === []) {
 			return null;
 		}
@@ -86,7 +79,27 @@ class BackfillHashtags extends RowBackfill {
 			$this->apply($table, $plan['update'], $plan['delete']);
 		}
 
-		return (count($page) < self::BATCH) ? null : (string)$page[count($page) - 1]['id'];
+		return (count($page) < $limit) ? null : (string)$page[count($page) - 1]['id'];
+	}
+
+	#[\Override]
+	protected function keyAfter(string $after): ?string {
+		$page = $this->read($after, 1);
+
+		return ($page === []) ? null : (string)$page[0]['id'];
+	}
+
+	/** @return list<array<string, mixed>> up to `$limit` rows after the id */
+	private function read(string $after, int $limit): array {
+		$folds = ($this->connection->getDatabaseProvider() !== IDBConnection::PLATFORM_SQLITE)
+			? ' AND `hashtag` <> LOWER(`hashtag`)'
+			: '';
+
+		return $this->connection->executeQuery(
+			'SELECT `id`, `stream_id`, `hashtag` FROM `*PREFIX*' . CoreRequestBuilder::TABLE_STREAM_TAGS . '`'
+			. ' WHERE `id` > ?' . $folds . ' ORDER BY `id` ASC LIMIT ' . $limit,
+			[$after]
+		)->fetchAll();
 	}
 
 	#[\Override]

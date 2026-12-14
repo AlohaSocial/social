@@ -668,7 +668,9 @@ checks, and the card refuses to switch Bluesky on while one fails:
   within 10 seconds is closed, every subscriber is pinged every 30 seconds and
   closed after two minutes without an answer, a replay from a cursor is sent as
   fast as the relay reads it without holding up anybody else, and one address may
-  start 6 replays a minute. Under systemd:
+  start 6 replays a minute. A pass that fails, the database gone for a moment, is
+  logged and tried again a second later; the process and its connections stay up.
+  Under systemd:
 
   ```
   [Unit]
