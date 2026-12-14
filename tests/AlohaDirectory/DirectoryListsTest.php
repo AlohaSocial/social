@@ -144,4 +144,145 @@ class DirectoryListsTest extends TestCase {
 		$this->assertSame([], $this->lists->servers());
 		$this->assertTrue($this->lists->summary()['lists']['servers']['tooOld']);
 	}
+
+	public function testARevokedListKeyTakesTheSerialOfWhatItSignedWithIt(): void {
+		[$root, $stolen, $current] = $this->useOwnKeys('root', 'stolen', 'current');
+		$this->serveKeySet($root, 1, ['stolen' => $stolen, 'current' => $current]);
+		$this->serveList('servers', ['stolen' => $stolen], PHP_INT_MAX - 1, 'evil.example');
+		$this->serveList('search', ['current' => $current], 10);
+		$this->assertTrue($this->lists->refresh()['ok']);
+		$this->assertSame('evil.example', $this->lists->servers()[0]['domain']);
+
+		$this->serveKeySet($root, 2, ['stolen' => $stolen, 'current' => $current], revoked: ['stolen']);
+		$this->serveList('servers', ['current' => $current], 11, 'good.example');
+		$this->now += 86400;
+		$result = $this->lists->refresh();
+		$this->assertTrue($result['ok'], $result['error']);
+		$this->assertSame('good.example', $this->lists->servers()[0]['domain']);
+		$this->assertSame(11, $this->lists->summary()['lists']['servers']['serial']);
+	}
+
+	public function testAListSignedOnlyByARevokedKeyIsDroppedWhenServedAgain(): void {
+		[$root, $stolen, $current] = $this->useOwnKeys('root', 'stolen', 'current');
+		$this->serveKeySet($root, 1, ['stolen' => $stolen, 'current' => $current]);
+		$this->serveList('servers', ['stolen' => $stolen], PHP_INT_MAX - 1, 'evil.example');
+		$this->serveList('search', ['current' => $current], 10);
+		$this->lists->refresh();
+
+		$this->serveKeySet($root, 2, ['current' => $current]);
+		$this->now += 86400;
+		$result = $this->lists->refresh();
+		$this->assertFalse($result['ok']);
+		$this->assertStringContainsString('no valid signature', $result['error']);
+		$this->assertSame(0, $this->lists->summary()['lists']['servers']['serial'], 'dropped with its serial');
+	}
+
+	public function testAListSignedByTheOldAndTheNewKeyKeepsItsSerialThroughTheRotation(): void {
+		[$root, $old, $new] = $this->useOwnKeys('root', 'old', 'new');
+		$this->serveKeySet($root, 1, ['old' => $old, 'new' => $new]);
+		$this->serveList('servers', ['old' => $old, 'new' => $new], 100, 'kept.example');
+		$this->serveList('search', ['new' => $new], 10);
+		$this->lists->refresh();
+
+		$this->serveKeySet($root, 2, ['old' => $old, 'new' => $new], revoked: ['old']);
+		$this->now += 86400;
+		$result = $this->lists->refresh();
+		$this->assertTrue($result['ok'], $result['error']);
+		$this->assertSame(['keys'], $result['changed']);
+		$this->assertSame('kept.example', $this->lists->servers()[0]['domain']);
+
+		$this->serveList('servers', ['new' => $new], 50, 'replayed.example');
+		$this->now += 86400;
+		$this->assertStringContainsString('not higher', $this->lists->refresh()['error']);
+	}
+
+	public function testAListKeyIsNotTrustedPastItsNotAfterThoughTheKeySetIsUnchanged(): void {
+		[$root, $expiring] = $this->useOwnKeys('root', 'expiring');
+		$this->serveKeySet($root, 1, ['expiring' => $expiring], notAfter: ['expiring' => gmdate('Y-m-d\TH:i:s\Z', $this->now + 86400)]);
+		$this->serveList('servers', ['expiring' => $expiring], 10);
+		$this->serveList('search', ['expiring' => $expiring], 10);
+		$this->assertTrue($this->lists->refresh()['ok']);
+		$this->assertCount(1, $this->lists->servers());
+
+		$this->now += 2 * 86400;
+		$this->assertSame([], $this->lists->servers());
+		$result = $this->lists->refresh();
+		$this->assertFalse($result['ok']);
+		$this->assertStringContainsString('no active list key', $result['error']);
+	}
+
+	public function testOtherRootKeysVerifyTheKeptKeySetAgain(): void {
+		$this->lists->refresh();
+		$this->now += 3600;
+		$this->assertFalse($this->lists->refreshDue());
+
+		$this->useOwnKeys('other-root');
+		$this->assertSame([], $this->lists->servers(), 'the kept key set is not signed by the configured root key');
+		$this->assertTrue($this->lists->refreshDue());
+		$result = $this->lists->refresh();
+		$this->assertFalse($result['ok']);
+		$this->assertStringContainsString('no valid signature', $result['error']);
+		$this->assertSame(0, $this->lists->summary()['lists']['keys']['serial']);
+	}
+
+	/**
+	 * Generates Ed25519 key pairs and configures the first as the only root key.
+	 *
+	 * @return list<string> the secret keys
+	 */
+	private function useOwnKeys(string ...$kids): array {
+		$secrets = [];
+		foreach ($kids as $kid) {
+			$secrets[] = sodium_crypto_sign_secretkey(sodium_crypto_sign_keypair());
+		}
+		$this->store->values[DirectoryConfig::ROOT_KEYS] = (string)json_encode([
+			$kids[0] => self::base64Url(sodium_crypto_sign_publickey_from_secretkey($secrets[0])),
+		]);
+
+		return $secrets;
+	}
+
+	/**
+	 * @param array<string, string> $listKeys kid => secret key
+	 * @param list<string> $revoked
+	 * @param array<string, string> $notAfter
+	 */
+	private function serveKeySet(string $root, int $serial, array $listKeys, array $revoked = [], array $notAfter = []): void {
+		$keys = [];
+		foreach ($listKeys as $kid => $secret) {
+			$keys[] = ['alg' => 'Ed25519', 'kid' => $kid, 'public_key' => self::base64Url(sodium_crypto_sign_publickey_from_secretkey($secret)),
+				'status' => in_array($kid, $revoked, true) ? 'revoked' : 'active'] + (isset($notAfter[$kid]) ? ['not_after' => $notAfter[$kid]] : []);
+		}
+		$rootKid = (string)array_key_first(json_decode($this->store->values[DirectoryConfig::ROOT_KEYS], true));
+		$this->serve('keys', $this->envelope(['list' => 'keys', 'serial' => $serial, 'keys' => $keys], [$rootKid => $root]));
+	}
+
+	/**
+	 * @param array<string, string> $signers kid => secret key
+	 */
+	private function serveList(string $list, array $signers, int $serial, string $domain = 'one.example'): void {
+		$this->serve($list, $this->envelope(['list' => $list, 'serial' => $serial, 'entries' => [['domain' => $domain]]], $signers));
+	}
+
+	/**
+	 * @param array<string, mixed> $payload
+	 * @param array<string, string> $signers kid => secret key
+	 */
+	private function envelope(array $payload, array $signers): string {
+		$bytes = (string)json_encode(['version' => 1, 'issued_at' => gmdate('Y-m-d\TH:i:s\Z', $this->now), 'expires_at' => gmdate('Y-m-d\TH:i:s\Z', $this->now + 30 * 86400)] + $payload);
+		$signatures = [];
+		foreach ($signers as $kid => $secret) {
+			$signatures[] = ['kid' => $kid, 'alg' => 'Ed25519', 'sig' => self::base64Url(sodium_crypto_sign_detached($bytes, $secret))];
+		}
+
+		return (string)json_encode(['payload' => self::base64Url($bytes), 'signatures' => $signatures]);
+	}
+
+	private function serve(string $list, string $json): void {
+		$this->curl->answer('GET', 'https://directory.aloha.social/lists/v1/' . $list . '.json', 200, $json);
+	}
+
+	private static function base64Url(string $bytes): string {
+		return rtrim(strtr(base64_encode($bytes), '+/', '-_'), '=');
+	}
 }

@@ -25,6 +25,12 @@ use Throwable;
  * A list is kept only once it verifies (key set against the pinned root keys,
  * lists against the key set, serials increasing); otherwise the last good copy
  * stays in use. A list older than 90 days is not used at all.
+ *
+ * A kept copy records the keys that signed it and counts only while one of
+ * them is still trusted: the key set while a root key, a list while an active
+ * list key of the kept key set whose `not_after` has not passed. A copy that
+ * no longer counts is dropped with its serial at the next refresh, so a list
+ * signed by a revoked key cannot hold back the lists that follow it.
  */
 class DirectoryLists {
 	public const LISTS = ['servers', 'search'];
@@ -60,13 +66,19 @@ class DirectoryLists {
 		return $this->searchProviders(is_string($language) ? explode('_', $language)[0] : '', $exceptDomain);
 	}
 
-	/** Whether the lists are due: daily, or an hour after a failed attempt. */
+	/**
+	 * Whether the lists are due: daily, or an hour after a failed attempt; at
+	 * once when the root keys no longer vouch for the kept key set.
+	 */
 	public function refreshDue(): bool {
 		$status = $this->config->json(DirectoryConfig::LIST_PREFIX . 'status');
 		$last = (int)($status['checked_at'] ?? 0);
-		$wait = ($status['error'] ?? '') === '' ? self::REFRESH_SECONDS : self::RETRY_SECONDS;
+		$failed = ($status['error'] ?? '') !== '';
+		if (!$failed && !$this->vouchedFor($this->config->json(DirectoryConfig::LIST_PREFIX . 'keys'), $this->config->rootKeys())) {
+			return true;
+		}
 
-		return $this->time->getTime() - $last >= $wait;
+		return $this->time->getTime() - $last >= ($failed ? self::RETRY_SECONDS : self::REFRESH_SECONDS);
 	}
 
 	/**
@@ -192,23 +204,30 @@ class DirectoryLists {
 	 * @return array{0: array<string, string>, 1: bool} the list keys, and whether the key set changed
 	 */
 	private function refreshKeySet(array $rootKeys, DateTimeImmutable $now): array {
-		$stored = $this->config->json(DirectoryConfig::LIST_PREFIX . 'keys');
+		$stored = $this->keptOrDropped('keys', $rootKeys);
 		$json = $this->fetch('keys');
-		if ($this->unchanged($stored, $json)) {
-			return [$this->decodeKeys($stored['list_keys'] ?? []), false];
+		$changed = !$this->unchanged($stored, $json);
+		if ($changed) {
+			$result = $this->verifier->verifyKeySet($json, $rootKeys, isset($stored['serial']) ? (int)$stored['serial'] : null, $now);
+			$stored = [
+				'serial' => (int)$result['payload']['serial'],
+				'sha256' => hash('sha256', $json),
+				'issued_at' => (string)$result['payload']['issued_at'],
+				'expires_at' => (string)$result['payload']['expires_at'],
+				'fetched_at' => $now->getTimestamp(),
+				'list_keys' => self::encodeKeys($result['listKeys']),
+				'not_after' => $result['notAfter'],
+				'signers' => self::encodeKeys($result['signers']),
+			];
+			$this->config->setJson(DirectoryConfig::LIST_PREFIX . 'keys', $stored);
 		}
 
-		$result = $this->verifier->verifyKeySet($json, $rootKeys, isset($stored['serial']) ? (int)$stored['serial'] : null, $now);
-		$this->config->setJson(DirectoryConfig::LIST_PREFIX . 'keys', [
-			'serial' => (int)$result['payload']['serial'],
-			'sha256' => hash('sha256', $json),
-			'issued_at' => (string)$result['payload']['issued_at'],
-			'expires_at' => (string)$result['payload']['expires_at'],
-			'fetched_at' => $now->getTimestamp(),
-			'list_keys' => array_map(static fn (string $key): string => Encoding::base64UrlEncode($key), $result['listKeys']),
-		]);
+		$listKeys = $this->currentListKeys($stored, $now);
+		if ($listKeys === []) {
+			throw new ListVerificationException('The kept key set has no active list key');
+		}
 
-		return [$result['listKeys'], true];
+		return [$listKeys, $changed];
 	}
 
 	/**
@@ -216,7 +235,7 @@ class DirectoryLists {
 	 * @param array<string, string> $listKeys
 	 */
 	private function refreshList(string $list, array $listKeys, DateTimeImmutable $now): bool {
-		$stored = $this->config->json(DirectoryConfig::LIST_PREFIX . $list);
+		$stored = $this->keptOrDropped($list, $listKeys);
 		$json = $this->fetch($list);
 		if ($this->unchanged($stored, $json)) {
 			return false;
@@ -231,9 +250,59 @@ class DirectoryLists {
 			'expires_at' => (string)$result['payload']['expires_at'],
 			'fetched_at' => $now->getTimestamp(),
 			'entries' => is_array($entries) ? array_values(array_filter($entries, 'is_array')) : [],
+			'signers' => self::encodeKeys($result['signers']),
 		]);
 
 		return true;
+	}
+
+	/**
+	 * The kept copy of a list while one of its signers is still among
+	 * `$trusted`; otherwise it is dropped together with its serial, and the
+	 * next copy is accepted whatever its serial.
+	 *
+	 * @param array<string, string> $trusted
+	 *
+	 * @return array<string, mixed>
+	 */
+	private function keptOrDropped(string $list, array $trusted): array {
+		$stored = $this->config->json(DirectoryConfig::LIST_PREFIX . $list);
+		if ($stored === [] || $this->vouchedFor($stored, $trusted)) {
+			return $stored;
+		}
+		$this->config->setJson(DirectoryConfig::LIST_PREFIX . $list, []);
+		$this->logger->warning('the kept {list}.json of the Aloha Directory is no longer signed by a trusted key and was dropped', ['list' => $list]);
+
+		return [];
+	}
+
+	/**
+	 * Whether one of the keys that signed a kept copy is among `$trusted`, under the same kid.
+	 *
+	 * @param array<string, mixed> $stored
+	 * @param array<string, string> $trusted kid => raw public key
+	 */
+	private function vouchedFor(array $stored, array $trusted): bool {
+		foreach (is_array($stored['signers'] ?? null) ? $stored['signers'] : [] as $kid => $key) {
+			if (is_string($key) && isset($trusted[$kid]) && hash_equals(Encoding::base64UrlEncode($trusted[$kid]), $key)) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/**
+	 * Whether a kept list counts now: its key set signed by a configured root
+	 * key, and the list by a list key of that set that is still valid.
+	 *
+	 * @param array<string, mixed> $stored
+	 */
+	private function trusted(array $stored): bool {
+		$keySet = $this->config->json(DirectoryConfig::LIST_PREFIX . 'keys');
+
+		return $this->vouchedFor($keySet, $this->config->rootKeys())
+			&& $this->vouchedFor($stored, $this->currentListKeys($keySet, $this->now()));
 	}
 
 	private function fetch(string $list): string {
@@ -264,22 +333,42 @@ class DirectoryLists {
 	}
 
 	/**
-	 * @param mixed $encoded
+	 * The list keys of a kept key set whose `not_after`, if any, has not passed.
 	 *
-	 * @return array<string, string>
+	 * @param array<string, mixed> $keySet
+	 *
+	 * @return array<string, string> kid => raw public key
 	 */
-	private function decodeKeys($encoded): array {
+	private function currentListKeys(array $keySet, DateTimeImmutable $now): array {
+		$notAfter = is_array($keySet['not_after'] ?? null) ? $keySet['not_after'] : [];
 		$keys = [];
-		foreach (is_array($encoded) ? $encoded : [] as $kid => $key) {
-			if (is_string($kid) && is_string($key)) {
-				$keys[$kid] = ListVerifier::publicKey($key);
+		foreach (is_array($keySet['list_keys'] ?? null) ? $keySet['list_keys'] : [] as $kid => $key) {
+			if (!is_string($kid) || !is_string($key)) {
+				continue;
 			}
-		}
-		if ($keys === []) {
-			throw new ListVerificationException('The kept key set has no list key');
+			if (array_key_exists($kid, $notAfter)) {
+				$until = $this->parse($notAfter[$kid]);
+				if ($until === null || $until < $now) {
+					continue;
+				}
+			}
+			try {
+				$keys[$kid] = ListVerifier::publicKey($key);
+			} catch (ListVerificationException) {
+				continue;
+			}
 		}
 
 		return $keys;
+	}
+
+	/**
+	 * @param array<string, string> $keys kid => raw public key
+	 *
+	 * @return array<string, string> kid => base64url
+	 */
+	private static function encodeKeys(array $keys): array {
+		return array_map(static fn (string $key): string => Encoding::base64UrlEncode($key), $keys);
 	}
 
 	/**
@@ -287,7 +376,7 @@ class DirectoryLists {
 	 */
 	private function usableEntries(string $list): array {
 		$stored = $this->config->json(DirectoryConfig::LIST_PREFIX . $list);
-		if ($this->isTooOld($stored)) {
+		if ($this->isTooOld($stored) || !$this->trusted($stored)) {
 			return [];
 		}
 		$entries = $stored['entries'] ?? [];
