@@ -24,7 +24,8 @@ use Throwable;
 
 /**
  * `occ social:reset --uninstall`: removes what the app stored on this server
- * and leaves it disabled. docs/OCC-Commands.md lists what stays.
+ * and leaves it disabled. docs/OCC-Commands.md lists what stays. The
+ * tombstoning of hosted Bluesky identities also runs before a plain reset.
  */
 class UninstallService {
 	private const PAGE = 500;
