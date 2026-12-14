@@ -1001,15 +1001,21 @@ class CurlService {
 		return ['stream' => $stream, 'status' => $status, 'headers' => $response->getHeaders()];
 	}
 
-	/** Sends the request and returns the body. */
+	/**
+	 * Sends the request and returns the body.
+	 *
+	 * @param array<string, string>|null $responseHeaders the answer's headers
+	 *                                                    named in the `response_headers` option, by those names
+	 */
 	public function doRequest(
 		string $method,
 		string $url,
 		array $options = [],
 		?string &$contentType = null,
 		?int &$statusCode = null,
+		?array &$responseHeaders = null,
 	): string {
-		return $this->doRequestOverUrls($method, [$url], $options, $contentType, $statusCode);
+		return $this->doRequestOverUrls($method, [$url], $options, $contentType, $statusCode, $responseHeaders);
 	}
 
 	/**
@@ -1018,7 +1024,8 @@ class CurlService {
 	 * an error status ends the attempt. The URLs differ only in their scheme.
 	 *
 	 * @param string[] $urls
-	 * @param array{headers?: array<string, string>, body?: string|resource, timeout?: int, json_headers?: bool, allow_local_address?: bool, accept_errors?: bool, verify?: bool, max_redirects?: int, federation?: bool, same_host?: bool} $options
+	 * @param array{headers?: array<string, string>, body?: string|resource, timeout?: int, json_headers?: bool, allow_local_address?: bool, accept_errors?: bool, verify?: bool, max_redirects?: int, federation?: bool, same_host?: bool, response_headers?: list<string>} $options
+	 * @param array<string, string>|null $responseHeaders the answer's headers named in `response_headers`, the empty ones left out
 	 *
 	 * @throws RequestContentException
 	 * @throws RequestNetworkException
@@ -1033,6 +1040,7 @@ class CurlService {
 		array $options = [],
 		?string &$contentType = null,
 		?int &$statusCode = null,
+		?array &$responseHeaders = null,
 	): string {
 		if ($urls === []) {
 			return '';
@@ -1044,7 +1052,7 @@ class CurlService {
 		$networkFailure = null;
 		foreach ($urls as $url) {
 			try {
-				return $this->send($client, $method, $url, $clientOptions, $contentType, $statusCode);
+				return $this->send($client, $method, $url, $clientOptions, $contentType, $statusCode, $responseHeaders);
 			} catch (RequestNetworkException $e) {
 				$networkFailure = $e;
 			}
@@ -1063,9 +1071,10 @@ class CurlService {
 	 * Redirects are followed by `send()`, so every hop is checked
 	 * (`redirectTarget()`) and pinned. `max_redirects` caps them, 0 for none;
 	 * `federation` false skips the instance access list for a URL this app ships;
-	 * `same_host` refuses a redirect to another host.
+	 * `same_host` refuses a redirect to another host; `response_headers` names
+	 * the headers of the answer handed back to the caller.
 	 *
-	 * @param array{headers?: array<string, string>, body?: string|resource, timeout?: int, json_headers?: bool, allow_local_address?: bool, accept_errors?: bool, verify?: bool, max_redirects?: int, federation?: bool, same_host?: bool} $options
+	 * @param array{headers?: array<string, string>, body?: string|resource, timeout?: int, json_headers?: bool, allow_local_address?: bool, accept_errors?: bool, verify?: bool, max_redirects?: int, federation?: bool, same_host?: bool, response_headers?: list<string>} $options
 	 *
 	 * @return array<string, mixed>
 	 */
@@ -1102,6 +1111,9 @@ class CurlService {
 		}
 		if (isset($options['verify'])) {
 			$clientOptions['verify'] = $options['verify'];
+		}
+		if (isset($options['response_headers'])) {
+			$clientOptions['social']['response_headers'] = $options['response_headers'];
 		}
 
 		if (($options['body'] ?? '') !== '' && strtolower($method) !== 'get') {
@@ -1192,9 +1204,12 @@ class CurlService {
 		array $clientOptions,
 		?string &$contentType,
 		?int &$statusCode,
+		?array &$responseHeaders = null,
 	): string {
 		$clientOptions['allow_redirects'] = false;
 		$acceptErrors = (bool)($clientOptions['social']['accept_errors'] ?? false);
+		/** @var list<string> $wanted */
+		$wanted = (array)($clientOptions['social']['response_headers'] ?? []);
 		$maxRedirects = (int)($clientOptions['social']['max_redirects'] ?? self::MAX_REDIRECTS);
 		$federation = (bool)($clientOptions['social']['federation'] ?? true);
 		$sameHost = (bool)($clientOptions['social']['same_host'] ?? false);
@@ -1216,6 +1231,13 @@ class CurlService {
 
 			$statusCode = $response->getStatusCode();
 			$contentType = $response->getHeader('Content-Type');
+			$responseHeaders = [];
+			foreach ($wanted as $name) {
+				$value = $response->getHeader($name);
+				if ($value !== '') {
+					$responseHeaders[$name] = $value;
+				}
+			}
 
 			$this->logger->debug('[>>] ' . $url . ' result [' . $statusCode . ']');
 

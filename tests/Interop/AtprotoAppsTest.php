@@ -266,6 +266,40 @@ class AtprotoAppsTest extends TestCase {
 		$this->assertGreaterThanOrEqual(400, $result['logout']['refreshStatus'], 'logout revokes the official client refresh token');
 	}
 
+	/**
+	 * Right after an app saves the account's profile, the app reads it back
+	 * as saved, though the AppView may not have indexed it yet (the
+	 * reference PDS's read-after-write), and the AppView's `atproto-repo-rev`
+	 * header comes back with the answer.
+	 */
+	public function testAnAppReadsItsOwnProfileAsSavedAtOnce(): void {
+		$identity = Server::get(IdentityService::class)->forActor($this->alice->actor);
+		$this->assertNotNull($identity);
+		$app = AppClient::at((string)getenv('NEXTCLOUD_URL') ?: 'https://nextcloud.test');
+		[$status, $answer] = $app->signIn($identity->handle, Server::get(AppPasswordService::class)->create($this->alice->userId, 'raw')['password']);
+		$this->assertSame(200, $status, json_encode($answer));
+		$this->assertNotNull($this->network->await(function () use ($app, $identity): ?bool {
+			[$status] = $app->query('app.bsky.actor.getProfile', ['actor' => $identity->did]);
+
+			return $status === 200 ? true : null;
+		}), 'the AppView knows the account');
+
+		$name = 'Renamed ' . bin2hex(random_bytes(3));
+		[$status, $current] = $app->query('com.atproto.repo.getRecord', ['repo' => $identity->did, 'collection' => RecordMapper::PROFILE, 'rkey' => 'self']);
+		$this->assertSame(200, $status, json_encode($current));
+		[$status, $put] = $app->procedure('com.atproto.repo.putRecord', [
+			'repo' => $identity->did, 'collection' => RecordMapper::PROFILE, 'rkey' => 'self',
+			'record' => ['displayName' => $name] + $current['value'],
+		]);
+		$this->assertSame(200, $status, json_encode($put));
+
+		[$status, $profile] = $app->query('app.bsky.actor.getProfile', ['actor' => $identity->did]);
+		$this->assertSame(200, $status, json_encode($profile));
+		$this->assertSame($name, $profile['displayName'] ?? null, 'read as saved, without waiting for the AppView');
+		$this->assertMatchesRegularExpression('/^[2-7a-z]{13}$/', $app->lastHeaders['atproto-repo-rev'] ?? '', 'the AppView\'s header is passed back');
+		$this->assertStringContainsString('no-store', $app->lastHeaders['cache-control'] ?? '');
+	}
+
 	public function testPdsDoesNotRevealWhetherAnIdentifierHasAnAccount(): void {
 		$identity = Server::get(IdentityService::class)->forActor($this->alice->actor);
 		$this->assertNotNull($identity);
