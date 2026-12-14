@@ -10,7 +10,9 @@ declare(strict_types=1);
 namespace OCA\Social\Cron;
 
 use DateTimeImmutable;
+use OCA\Social\Service\ConfigService;
 use OCA\Social\Service\NotificationDeliveryService;
+use OCA\Social\Tools\Rotation;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\BackgroundJob\TimedJob;
 use Psr\Log\LoggerInterface;
@@ -19,7 +21,8 @@ use Throwable;
 /**
  * Raises the notification digests whose time has come, every five minutes
  * like `ScheduledPosts`, since a digest is due at a chosen time of day. Only
- * the users flagged by `NotificationDeliveryService` are visited.
+ * the users flagged by `NotificationDeliveryService` are visited, each run
+ * going on from the user the last one stopped at.
  */
 class NotificationDigests extends TimedJob {
 	/** How long one run may take before leaving the rest to the next one. */
@@ -37,6 +40,7 @@ class NotificationDigests extends TimedJob {
 	public function __construct(
 		ITimeFactory $time,
 		private NotificationDeliveryService $deliveryService,
+		private ConfigService $configService,
 		private LoggerInterface $logger,
 	) {
 		parent::__construct($time);
@@ -61,9 +65,10 @@ class NotificationDigests extends TimedJob {
 	}
 
 	/**
-	 * Visits every scheduled user and raises what they are owed. Each digest is
-	 * cut at the time it was due, not when the job ran, so windows neither
-	 * overlap nor leave gaps.
+	 * Visits the scheduled users, from the one after the user the last run
+	 * visited last, and raises what they are owed. Each digest is cut at the
+	 * time it was due, not when the job ran, so windows neither overlap nor
+	 * leave gaps, however late a user's turn comes.
 	 *
 	 * @return int digests raised
 	 */
@@ -71,13 +76,16 @@ class NotificationDigests extends TimedJob {
 		$started = $this->time->getTime();
 		$raised = 0;
 		$visited = 0;
+		$cursor = $this->configService->getLazyAppValue(ConfigService::NOTIFICATION_DIGESTS_CURSOR);
+		$last = null;
 
-		foreach ($this->deliveryService->scheduledUserIds() as $userId) {
+		foreach (Rotation::after($this->deliveryService->scheduledUserIds(), $cursor) as $userId) {
 			if ($visited >= self::MAX_USERS || $this->time->getTime() - $started > self::MAX_DURATION) {
 				$this->logger->info('[Cron\\NotificationDigests] stopping before the end; the rest follows on the next run');
 				break;
 			}
 			$visited++;
+			$last = $userId;
 
 			try {
 				$raised += $this->digestsOwedTo($userId);
@@ -87,6 +95,10 @@ class NotificationDigests extends TimedJob {
 					['exception' => $e]
 				);
 			}
+		}
+
+		if ($last !== null) {
+			$this->configService->setLazyAppValue(ConfigService::NOTIFICATION_DIGESTS_CURSOR, $last);
 		}
 
 		return $raised;

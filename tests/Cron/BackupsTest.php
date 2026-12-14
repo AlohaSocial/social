@@ -12,6 +12,7 @@ namespace OCA\Social\Tests\Cron;
 use OCA\Social\Cron\Backups;
 use OCA\Social\Cron\RunBackup;
 use OCA\Social\Service\BackupService;
+use OCA\Social\Service\ConfigService;
 use OCP\AppFramework\Utility\ITimeFactory;
 use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
 use PHPUnit\Framework\MockObject\MockObject;
@@ -22,10 +23,24 @@ use Psr\Log\NullLogger;
 #[AllowMockObjectsWithoutExpectations]
 class BackupsTest extends TestCase {
 	private BackupService&MockObject $service;
+	/** @var array<string, string> app values written through ConfigService */
+	private array $appValues = [];
 
 	protected function setUp(): void {
 		parent::setUp();
 		$this->service = $this->createMock(BackupService::class);
+	}
+
+	private function job(): Backups {
+		$config = $this->createStub(ConfigService::class);
+		$config->method('getLazyAppValue')
+			->willReturnCallback(fn (string $key): string => $this->appValues[$key] ?? '');
+		$config->method('setLazyAppValue')
+			->willReturnCallback(function (string $key, string $value): void {
+				$this->appValues[$key] = $value;
+			});
+
+		return new Backups($this->createStub(ITimeFactory::class), $this->service, $config, new NullLogger());
 	}
 
 	public function testOnlyTheBackupsThatAreDueAreStarted(): void {
@@ -38,9 +53,7 @@ class BackupsTest extends TestCase {
 			return [];
 		});
 
-		$job = new Backups($this->createStub(ITimeFactory::class), $this->service, new NullLogger());
-
-		$this->assertSame(2, $job->queueDue());
+		$this->assertSame(2, $this->job()->queueDue());
 		$this->assertSame(['alice', 'carol'], $started);
 	}
 
@@ -49,7 +62,32 @@ class BackupsTest extends TestCase {
 		$this->service->method('isDue')->willReturn(true);
 		$this->service->expects($this->exactly(Backups::MAX_QUEUED))->method('start');
 
-		(new Backups($this->createStub(ITimeFactory::class), $this->service, new NullLogger()))->queueDue();
+		$this->job()->queueDue();
+	}
+
+	public function testTheNextRunGoesOnWhereTheLastOneStopped(): void {
+		$users = [];
+		for ($i = 1; $i <= Backups::MAX_QUEUED + 5; $i++) {
+			$users[] = sprintf('user%04d', $i);
+		}
+		$this->service->method('enabledUserIds')->willReturn($users);
+		// still due, as when the queued jobs have not run within RUNNING_AT_MOST
+		$this->service->method('isDue')->willReturn(true);
+		$started = [];
+		$this->service->method('start')->willReturnCallback(function (string $userId) use (&$started): array {
+			$started[] = $userId;
+
+			return [];
+		});
+
+		$this->job()->queueDue();
+		$started = [];
+		$this->job()->queueDue();
+
+		$this->assertSame(
+			array_merge(array_slice($users, Backups::MAX_QUEUED), array_slice($users, 0, Backups::MAX_QUEUED - 5)),
+			$started
+		);
 	}
 
 	public function testTheQueuedJobWritesTheBackupOfTheUserItNames(): void {
