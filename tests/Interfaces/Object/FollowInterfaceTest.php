@@ -584,8 +584,10 @@ class FollowInterfaceTest extends ActivityPubTestCase {
 	/**
 	 * Pixelfed sends its follow as `<actor>#follow/<n>` and takes it back
 	 * with an `Undo` naming `<actor>#follows/<n>` (`FollowerController` at
-	 * 472b4c4; `tests/Federation/fixtures/pixelfed-undo-follow.json`), so an
-	 * unfollow, or a request to a locked account withdrawn, matched nothing.
+	 * 472b4c4; `tests/Federation/fixtures/pixelfed-undo-follow.json`); the
+	 * stored follow is found under either id. Pixelfed 0.15.2 sends that
+	 * `Undo` for an accepted follow only and drops a pending request without
+	 * one; the pending case keeps the same lookup for a Pixelfed that sends it.
 	 *
 	 * @return iterable<string, array{bool}>
 	 */

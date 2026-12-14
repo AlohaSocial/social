@@ -86,8 +86,13 @@ owner too, and the `Accept` sent on approval has the shape Pixelfed's
 
 Pixelfed sends its `Follow` as `<actor>#follow/<n>` but names it
 `<actor>#follows/<n>` in the `Undo` that withdraws it. That id is matched to
-the stored follow, so a Pixelfed unfollow, or a withdrawn follow request,
-takes effect here.
+the stored follow, so a Pixelfed unfollow takes effect here.
+
+A follow request withdrawn on Pixelfed before it was answered is not
+withdrawn here: Pixelfed (0.15.2, `accountUnfollowById`) deletes its own
+pending request and sends no `Undo`. The request stays waiting on this side
+until our account's owner approves or declines it; approving it then makes
+the Pixelfed account a follower, which Pixelfed accepts.
 
 ### Picture formats and sizes
 
