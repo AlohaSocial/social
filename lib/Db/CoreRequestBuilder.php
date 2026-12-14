@@ -1355,6 +1355,8 @@ class CoreRequestBuilder {
 	 * The cached actor a row names, as a LEFT JOIN on the prim columns, as the
 	 * id columns have no index. A prim is the md5 of the id as written, so the
 	 * match is case-sensitive: two URIs that differ in case are different.
+	 * Its cached icon is joined in too (`ca_cd_`), so the avatar has a local
+	 * copy to name.
 	 *
 	 * @param string $fieldActorId the id column of the row, whose `_prim`
 	 *                             sibling is what is compared
@@ -1362,7 +1364,7 @@ class CoreRequestBuilder {
 	 * @deprecated - use SocialCrossQueryBuilder:leftJoinCacheActor
 	 */
 	protected function leftJoinCacheActors(
-		IExtendedQueryBuilder $qb, string $fieldActorId, string $alias = '',
+		SocialQueryBuilder $qb, string $fieldActorId, string $alias = '',
 	) {
 		if ($qb->getType() !== IExtendedQueryBuilder::SELECT) {
 			return;
@@ -1397,6 +1399,7 @@ class CoreRequestBuilder {
 			$this->defaultSelectAlias, CoreRequestBuilder::TABLE_CACHE_ACTORS, 'ca',
 			$qb->expr()->eq('ca.id_prim', $pf . '.' . $fieldActorId . '_prim')
 		);
+		$qb->leftJoinCacheDocuments('icon_id', 'ca', 'ca_cd_', 'cacd');
 	}
 
 	/**
