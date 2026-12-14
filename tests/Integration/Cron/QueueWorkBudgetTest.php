@@ -143,11 +143,13 @@ class QueueWorkBudgetTest extends TestCase {
 			. 'something in the pass grows with the backlog'
 		);
 		// two a delivery — claiming the row and recording it delivered — and
-		// four a batch: giving up on the rows that spent their tries and on
-		// those queued longer than RequestQueueService::MAX_AGE (one statement
-		// each, so each reads its own index), reading the due ones, reading
-		// the breaker
-		$this->assertLessThanOrEqual(2 * RequestQueueRequest::STANDBY_BATCH + 4, $small - $empty);
+		// at most thirteen a batch: giving up on the rows that spent their
+		// tries and on those queued longer than RequestQueueService::MAX_AGE
+		// (one statement each, so each reads its own index), reading the
+		// breaker, and reading the due ones a priority at a time, the
+		// never-tried rows and then the others, so each read follows the
+		// index (two statements for each of the five priorities)
+		$this->assertLessThanOrEqual(2 * RequestQueueRequest::STANDBY_BATCH + 13, $small - $empty);
 		// the housekeeping of a pass, with nothing to deliver: 9 today
 		$this->assertLessThanOrEqual(11, $empty);
 	}
