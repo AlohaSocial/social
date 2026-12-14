@@ -359,6 +359,31 @@ class MastodonInboundTest extends TestCase {
 
 		$this->assertNotNull($status, 'the quote never reached the home timeline of a follower here');
 		$this->assertSame((string)$ours['uri'], (string)($status['quote']['quoted_status']['uri'] ?? $status['quote']['uri'] ?? ''));
+		// a quote of our post is decided by our author's policy, public here
+		$this->assertSame('accepted', $status['quote']['state'] ?? null);
+	}
+
+	/**
+	 * A Mastodon user quoting their own post: FEP-044f needs no approval for
+	 * that, so the quote is accepted here without anybody being asked.
+	 */
+	public function testASelfQuoteFromMastodonIsAccepted(): void {
+		$version = (string)($this->mastodon->get('/api/v1/instance')['version'] ?? '');
+		if (version_compare(preg_replace('/[^0-9.].*$/', '', $version) ?? '', '4.4', '<')) {
+			$this->markTestSkipped('Mastodon ' . $version . ' cannot write a quote: quote posts arrived in Mastodon 4.4');
+		}
+
+		$original = $this->mastodon->publish($this->unique(), ['visibility' => 'public']);
+		$sent = $this->mastodon->publish($this->unique('quote'), ['visibility' => 'public', 'quoted_status_id' => $original['id']]);
+
+		$status = $this->here->await(function () use ($sent): ?array {
+			$this->drainQueue();
+			$status = ClientApi::findByUri($this->here->timeline('home'), (string)$sent['uri']);
+
+			return (($status['quote']['state'] ?? '') === 'accepted') ? $status : null;
+		});
+		$this->assertNotNull($status, 'the self-quote from Mastodon is not accepted here');
+		$this->assertSame((string)$original['uri'], (string)($status['quote']['quoted_status']['uri'] ?? ''));
 	}
 
 	/** An `Update` of the actor refreshes the copy of it held here. */

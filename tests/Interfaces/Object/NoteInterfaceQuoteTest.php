@@ -13,6 +13,7 @@ use OCA\Social\Db\CacheActorsRequest;
 use OCA\Social\Db\StreamRequest;
 use OCA\Social\Exceptions\StreamNotFoundException;
 use OCA\Social\Interfaces\Object\NoteInterface;
+use OCA\Social\Model\ActivityPub\Activity\Update;
 use OCA\Social\Model\ActivityPub\Object\Note;
 use OCA\Social\Model\ActivityPub\Stream;
 use OCA\Social\Model\Details;
@@ -21,6 +22,7 @@ use OCA\Social\Service\ForwardService;
 use OCA\Social\Service\LinkPreviewService;
 use OCA\Social\Service\PollService;
 use OCA\Social\Service\PushService;
+use OCA\Social\Service\QuoteAuthorizationService;
 use OCA\Social\Service\StreamQueueService;
 use OCA\Social\Tests\Interfaces\ActivityPubTestCase;
 use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
@@ -144,5 +146,88 @@ class NoteInterfaceQuoteTest extends ActivityPubTestCase {
 		$this->handler->save($note);
 
 		$this->assertFalse($note->hasCache());
+	}
+
+	private function wrap(string $type, Note $note): \OCA\Social\Model\ActivityPub\ACore {
+		return $this->incoming($type, self::NOTE . '/activity', self::REMOTE_URL . '/users/bob', $note, self::REMOTE_HOST);
+	}
+
+	/** The quoting note as it comes back from storage: with its author attached. */
+	private function storedQuotingNote(): Note {
+		$note = $this->quotingNote();
+		$note->setActor($this->person(self::REMOTE_URL . '/users/bob'));
+
+		return $note;
+	}
+
+	private function handlerWith(QuoteAuthorizationService $quoteAuthorizations): NoteInterface {
+		return new NoteInterface(
+			$this->streamRequest,
+			$this->createStub(CacheActorsRequest::class),
+			$this->createStub(PollService::class),
+			$this->createStub(PushService::class),
+			$this->streamQueueService,
+			$this->createStub(LinkPreviewService::class),
+			$this->createStub(ForwardService::class),
+			$this->createStub(\OCA\Social\Service\NotificationService::class),
+			$this->createStub(\OCA\Social\Service\StatusRevisionService::class),
+			$this->createStub(\OCA\Social\Service\FileCommentsService::class),
+			null,
+			null,
+			$quoteAuthorizations,
+		);
+	}
+
+	/**
+	 * A `quoteAuthorization` is not believed on arrival: the quote is stored
+	 * as pending and its stamp is checked by the stream queue, after the
+	 * inbox has answered.
+	 */
+	public function testAClaimedApprovalIsStoredPendingAndQueuedForChecking(): void {
+		$this->streamRequest->method('getStreamById')->willThrowException(new StreamNotFoundException());
+		$note = $this->quotingNote();
+		$note->setQuoteAuthorization('https://other.example/notes/quoted/quote_authorizations/1');
+		$quoteAuthorizations = $this->createMock(QuoteAuthorizationService::class);
+		$quoteAuthorizations->expects($this->once())->method('assess')->with($note)
+			->willReturnCallback(static function (Stream $assessed): bool {
+				$assessed->setQuoteState(Stream::QUOTE_PENDING);
+
+				return true;
+			});
+
+		$this->streamRequest->expects($this->once())->method('save')
+			->with($this->callback(static fn (Note $saved): bool => $saved->getQuoteState() === Stream::QUOTE_PENDING))
+			->willReturn(true);
+		$this->streamQueueService->expects($this->once())->method('queueQuoteAuthorization')
+			->with($note->getRequestToken(), self::NOTE);
+
+		$this->handlerWith($quoteAuthorizations)->save($note);
+	}
+
+	/** An edit that keeps the quote and its stamp keeps the state already decided. */
+	public function testAnEditThatKeepsTheQuoteIsNotJudgedAgain(): void {
+		$stored = $this->storedQuotingNote();
+		$stored->setQuoteAuthorization('https://other.example/notes/quoted/quote_authorizations/1');
+		$this->streamRequest->method('getStreamById')->willReturn($stored);
+		$edit = $this->quotingNote();
+		$edit->setQuoteAuthorization('https://other.example/notes/quoted/quote_authorizations/1');
+		$edit->setContent('<p>edited</p>');
+		$quoteAuthorizations = $this->createMock(QuoteAuthorizationService::class);
+		$quoteAuthorizations->expects($this->never())->method('assess');
+
+		$this->handlerWith($quoteAuthorizations)->activity($this->wrap(Update::TYPE, $edit), $edit);
+	}
+
+	public function testAnEditThatChangesTheStampIsCheckedAgain(): void {
+		$stored = $this->storedQuotingNote();
+		$this->streamRequest->method('getStreamById')->willReturn($stored);
+		$edit = $this->quotingNote();
+		$edit->setQuoteAuthorization('https://other.example/notes/quoted/quote_authorizations/1');
+		$quoteAuthorizations = $this->createMock(QuoteAuthorizationService::class);
+		$quoteAuthorizations->expects($this->once())->method('assess')->willReturn(true);
+		$this->streamRequest->expects($this->once())->method('updateDetails')->with($edit, Details::QUOTE_STATE);
+		$this->streamQueueService->expects($this->once())->method('queueQuoteAuthorization');
+
+		$this->handlerWith($quoteAuthorizations)->activity($this->wrap(Update::TYPE, $edit), $edit);
 	}
 }

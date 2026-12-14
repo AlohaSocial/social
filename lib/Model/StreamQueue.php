@@ -32,6 +32,11 @@ class StreamQueue implements JsonSerializable {
 	 * `streamId` is the post, its documents are the rows whose parent it is.
 	 */
 	public const TYPE_MEDIA = 'Media';
+	/**
+	 * The `quoteAuthorization` of a stored quote, to be dereferenced and
+	 * checked (`QuoteAuthorizationService::verify()`): `streamId` is the quote.
+	 */
+	public const TYPE_QUOTE_AUTHORIZATION = 'QuoteAuthorization';
 
 	public const STATUS_STANDBY = 0;
 	public const STATUS_RUNNING = 1;

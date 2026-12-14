@@ -104,6 +104,20 @@ replies nested deeper than the reply climb reaches. Otherwise, and where the
 conversations with ids that are not), the post's `replies` collection is read
 and followed three levels deep. Both reads are bounded by the same budget.
 
+## Quote posts
+
+Quotes follow FEP-044f, as Mastodon 4.5 does. A quote that arrives carrying a
+`quoteAuthorization` is pending until the approval has been fetched from the
+quoted post's server and found to name this quote and the quoted post's
+author. A quote of a post on this server is decided by the author's quote
+policy, or a permission already given, whether or not the quoting server asked:
+so quotes from Pleroma, Akkoma and Misskey (`quoteUri`, `quoteUrl`,
+`_misskey_quote`) of a post that allows quoting are shown, and of a post whose
+author allows nobody are not. A quote of the quoting author's own post needs no
+approval. Other quotes from software that never asks stay pending and are not
+shown, as FEP-044f asks and Mastodon does; the link the quoting server puts in
+the text is still there.
+
 ## Bluesky client writes
 
 The existing PDS surface already supports sessions, OAuth, repository writes,

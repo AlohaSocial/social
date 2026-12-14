@@ -40,6 +40,7 @@ use OCA\Social\Service\LinkPreviewService;
 use OCA\Social\Service\NotificationService;
 use OCA\Social\Service\PollService;
 use OCA\Social\Service\PushService;
+use OCA\Social\Service\QuoteAuthorizationService;
 use OCA\Social\Service\ReplyRuleService;
 use OCA\Social\Service\SignatureService;
 use OCA\Social\Service\StatusRevisionService;
@@ -68,6 +69,7 @@ class NoteInterface extends AbstractActivityPubInterface implements IActivityPub
 		private FileCommentsService $fileCommentsService,
 		private ?ReplyRuleService $replyRules = null,
 		private ?DurableCache $durableCache = null,
+		private ?QuoteAuthorizationService $quoteAuthorizations = null,
 	) {
 	}
 
@@ -148,6 +150,7 @@ class NoteInterface extends AbstractActivityPubInterface implements IActivityPub
 			}
 			$this->streamRequest->update($item);
 			$this->queueMedia($item);
+			$this->reassessQuote($stored, $item);
 			if ($stored->getSubType() === 'Event' || $item->getSubType() === 'Event') {
 				// Event facts live in a dedicated key in `details`, which the general
 				// stream update leaves alone; merge just this key so a Gancio date or
@@ -370,6 +373,7 @@ class NoteInterface extends AbstractActivityPubInterface implements IActivityPub
 			// posts, and they travel in the one cache the queue entry works through
 			$fetchParent = $this->markUnknownParent($note);
 			$fetchQuote = $this->markUnknownQuote($note);
+			$checkStamp = $this->quoteAuthorizations?->assess($note) === true;
 			// nothing below is for a post that was not written now: a
 			// redelivery overlapping the first copy passes the lookup above
 			// and is refused by the database instead
@@ -390,6 +394,30 @@ class NoteInterface extends AbstractActivityPubInterface implements IActivityPub
 					$note->getRequestToken(), StreamQueue::TYPE_CACHE, $note->getId()
 				);
 			}
+			if ($checkStamp) {
+				$this->streamQueueService->queueQuoteAuthorization($note->getRequestToken(), $note->getId());
+			}
+		}
+	}
+
+	/**
+	 * An edit that changes what a post quotes, or the approval it claims, is
+	 * judged again; otherwise the quote keeps the state it was given.
+	 */
+	private function reassessQuote(Stream $stored, Stream $item): void {
+		if ($this->quoteAuthorizations === null
+			|| ($stored->getQuote() === $item->getQuote()
+				&& $stored->getQuoteAuthorization() === $item->getQuoteAuthorization())) {
+			return;
+		}
+
+		$checkStamp = $this->quoteAuthorizations->assess($item);
+		if ($checkStamp === null) {
+			return;
+		}
+		$this->streamRequest->updateDetails($item, Details::QUOTE_STATE);
+		if ($checkStamp) {
+			$this->streamQueueService->queueQuoteAuthorization($item->getRequestToken(), $item->getId());
 		}
 	}
 

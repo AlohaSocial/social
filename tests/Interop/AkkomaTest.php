@@ -187,6 +187,26 @@ class AkkomaTest extends TestCase {
 		);
 	}
 
+	/**
+	 * Akkoma quotes the way Pleroma does, with `quoteUri`/`quoteUrl` and no
+	 * FEP-044f request. A quote of our post is decided by our author's policy
+	 * (public here), as Mastodon decides one of its own posts, so it is
+	 * accepted rather than left pending for an answer that never comes.
+	 */
+	public function testAkkomasQuoteOfOurPostIsAccepted(): void {
+		$ours = $this->here->publish($this->unique(), ['visibility' => 'public']);
+		$this->drainQueue();
+		$theirCopy = $this->akkoma->awaitStatus($this->adminThere, (string)$ours['uri']);
+		$this->assertNotNull($theirCopy, 'the post never reached Akkoma');
+
+		$sent = $this->akkoma->publish($this->unique('quote'), ['visibility' => 'public', 'quote_id' => $theirCopy['id']]);
+		$status = $this->here->awaitOnTimeline('home', (string)$sent['uri']);
+
+		$this->assertNotNull($status, 'the quote from Akkoma never reached this side');
+		$this->assertSame('accepted', $status['quote']['state'] ?? null);
+		$this->assertSame((string)$ours['uri'], (string)($status['quote']['quoted_status']['uri'] ?? ''));
+	}
+
 	public function testOurDeleteRemovesThePost(): void {
 		$ours = $this->here->publish($this->unique(), ['visibility' => 'public']);
 		$this->drainQueue();
