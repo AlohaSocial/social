@@ -544,8 +544,9 @@ app, some of what is lost is protection:
   keeps a client's retried post from being published twice, and the
   statistics page's fifteen-minute copy. All of it works; each costs a few
   queries.
-- **Always in the database**, memcache or not: the per-server delivery
-  breaker (`social_host_breaker`), which every process and the cron share.
+- **Always in the database**, memcache or not: the per-server delivery and
+  fetch breakers (`social_host_breaker`), which every process and the cron
+  share.
 - **Worked out again on every request**: the network figures, peer trends
   and follow suggestions.
 
@@ -1850,7 +1851,7 @@ timeline sync, which does not download them at all, is queued and its files
 fetched by the queue drain — `Cron\Queue` or `occ social:worker` — eight at a
 time, at most four from one server, with up to 120 seconds per wave.
 `Cron\Cache` sweeps whatever still waits, newest first, for up to 90 seconds a
-pass. A server behind the delivery circuit breaker is not asked, and one whose
+pass. A server behind the fetch circuit breaker is not asked, and one whose
 downloads failed is not asked again in the same run. Run `social:worker` if
 pictures from busy accounts appear late: without it the queue is drained every
 twelve minutes.

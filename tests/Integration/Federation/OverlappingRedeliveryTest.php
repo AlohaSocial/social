@@ -138,6 +138,7 @@ class OverlappingRedeliveryTest extends InboxTestCase {
 	protected function tearDown(): void {
 		AP::set($this->registry);
 		Server::get(HostBreakerRequest::class)->close('mastodon.example');
+		Server::get(HostBreakerRequest::class)->close('fetch:mastodon.example');
 		parent::tearDown();
 	}
 

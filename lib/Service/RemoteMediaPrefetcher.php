@@ -29,11 +29,10 @@ use Throwable;
  * `DocumentService::storeRemoteDocument()`, so every limit and check of a
  * reader's fetch applies.
  *
- * Everything runs under a deadline. Hosts behind the shared circuit breaker
- * are skipped, as are hosts that failed at the network level earlier in the
- * run. A failed download trips the breaker only on a `429` or `503`: a large
- * file running out of time is not the host being down, and the breaker also
- * holds back deliveries.
+ * Everything runs under a deadline. Hosts behind the fetch circuit breaker
+ * (`FetchHostBreaker`) are skipped, as are hosts that failed at the network
+ * level earlier in the run. A failed download trips the breaker only on a
+ * `429` or `503`: a large file running out of time is not the host being down.
  */
 class RemoteMediaPrefetcher {
 	/** How many files one wave downloads at once. */
@@ -51,7 +50,7 @@ class RemoteMediaPrefetcher {
 	/** Seconds the queue gives the attachments of one post. */
 	public const POST_SECONDS = DocumentService::BACKGROUND_FETCH_TIMEOUT;
 
-	private HostBreaker $breaker;
+	private FetchHostBreaker $breaker;
 
 	/** @var array<string, true> the hosts whose downloads failed at the network level in this run */
 	private array $failing = [];
@@ -67,7 +66,7 @@ class RemoteMediaPrefetcher {
 		private LoggerInterface $logger,
 		HostBreakerRequest $hostBreakerRequest,
 	) {
-		$this->breaker = new HostBreaker($hostBreakerRequest);
+		$this->breaker = new FetchHostBreaker($hostBreakerRequest);
 	}
 
 	/**
@@ -191,7 +190,7 @@ class RemoteMediaPrefetcher {
 		$perHost = [];
 		$rest = [];
 		foreach ($pending as $document) {
-			$host = self::hostOf($document->getUrl());
+			$host = ConfigService::authorityOf($document->getUrl());
 			if (isset($this->failing[$host]) || $this->breaker->openUntil($host) > 0) {
 				$waiting++;
 				continue;
@@ -290,7 +289,7 @@ class RemoteMediaPrefetcher {
 	 * @return string what became of the document, as `DocumentService::storeRemoteDocument()` says
 	 */
 	private function store(Document $document, ?Throwable $outcome, string $path): string {
-		$host = self::hostOf($document->getUrl());
+		$host = ConfigService::authorityOf($document->getUrl());
 		if ($outcome instanceof RequestContentException && in_array($outcome->getCode(), [429, 503], true)) {
 			// the host asked to be left alone, which says nothing about the
 			// file: the row keeps its claim, so it waits out CACHING_TIMEOUT
@@ -330,9 +329,5 @@ class RemoteMediaPrefetcher {
 		}
 
 		return $result;
-	}
-
-	private static function hostOf(string $url): string {
-		return (string)parse_url($url, PHP_URL_HOST);
 	}
 }
