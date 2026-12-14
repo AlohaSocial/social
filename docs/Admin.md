@@ -82,8 +82,9 @@ it answers with is checked, and the request — and each redirect it follows —
 is sent to exactly those addresses.
 
 **Coming from Nextcloud Social before 0.6** is not supported. Those releases
-kept their data in `social_3_*` tables that nothing since reads; the upgrade
-drops them, and what was in them is not carried over.
+kept their data in `social_a2_*` (0.2) and `social_3_*` (0.3 to 0.5) tables
+that nothing since reads; the upgrade drops them, and what was in them is not
+carried over.
 
 ---
 
