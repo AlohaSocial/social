@@ -85,6 +85,9 @@ class StatusApiController extends MastodonApiController {
 
 	private const IDEMPOTENCY_TTL = 3600;
 
+	/** The most statuses `GET /api/v1/statuses` answers, Mastodon's `DEFAULT_STATUSES_LIMIT`. */
+	public const MAX_BATCH = 20;
+
 	public function __construct(
 		IRequest $request,
 		IURLGenerator $urlGenerator,
@@ -513,6 +516,56 @@ class StatusApiController extends MastodonApiController {
 			}
 
 			return $response;
+		} catch (Throwable $e) {
+			return $this->error($e);
+		}
+	}
+
+	/**
+	 * Several statuses at once (Mastodon 4.3's `GET /api/v1/statuses?id[]=`),
+	 * each resolved as `statusGet()` resolves it, in the order asked for. One
+	 * the caller may not read, or that does not exist, is left out rather than
+	 * refused. More than `MAX_BATCH` ids is a 422, as on Mastodon. Records no
+	 * view and refreshes no counts.
+	 *
+	 * @param array<mixed>|string $id
+	 */
+	#[NoCSRFRequired]
+	#[PublicPage]
+	#[AnonymousRateLimit(limit: 60, period: 60)]
+	#[UserRateLimit(limit: 300, period: 60)]
+	#[FrontpageRoute(verb: 'GET', url: '/api/v1/statuses')]
+	public function statusesGet(array|string $id = []): DataResponse {
+		try {
+			$this->initViewer(false);
+
+			$ids = [];
+			foreach ((array)$id as $one) {
+				if ((is_int($one) || is_string($one)) && ctype_digit((string)$one)
+					&& \OCA\Social\Tools\Nid::compare((string)$one, '0') > 0) {
+					$ids[\OCA\Social\Tools\Nid::normalize((string)$one)] = true;
+				}
+			}
+			if (count($ids) > self::MAX_BATCH) {
+				throw new InvalidActionException('at most ' . self::MAX_BATCH . ' statuses can be asked for at once');
+			}
+
+			$items = [];
+			foreach (array_keys($ids) as $nid) {
+				try {
+					$item = $this->streamService->getStreamByNid(\OCA\Social\Tools\Nid::fromStorage((string)$nid));
+				} catch (StreamNotFoundException) {
+					continue;
+				}
+				if ($item->getType() === Announce::TYPE && !($item->getObject() instanceof Stream)) {
+					continue;
+				}
+				$item->setExportFormat(ACore::FORMAT_LOCAL);
+				$items[] = $item;
+			}
+			$this->postDecorationService->decorate($items, $this->viewer?->getId() ?? '');
+
+			return new DataResponse($items, Http::STATUS_OK);
 		} catch (Throwable $e) {
 			return $this->error($e);
 		}

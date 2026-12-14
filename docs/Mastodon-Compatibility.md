@@ -19,6 +19,14 @@ search, moderation and OAuth. An optional streaming daemon serves supported
 WebSocket and SSE streams. Consult the API tables for exact methods, scopes,
 request shapes and any endpoint that is partial or unavailable.
 
+Newer Mastodon routes apps call without checking first are served too: the
+batch fetches of Mastodon 4.3 (`GET /api/v1/statuses?id[]=`, at most 20, and
+`GET /api/v1/accounts?id[]=`, at most 40, each leaving out what the caller may
+not see), Mastodon 4.4's `endorse`/`unendorse` (the older `pin`/`unpin` stay)
+and `DELETE /api/v1/media/:id` (only an upload nothing carries yet), and
+`GET /api/v1/instance/languages`. Another account's featured accounts
+(`GET /api/v1/accounts/:id/endorsements`) are not served.
+
 Most Mastodon clients assume the API is at the domain root:
 
 - `/api/...` must reach Social's client API;

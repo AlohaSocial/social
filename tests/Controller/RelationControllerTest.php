@@ -377,6 +377,23 @@ class RelationControllerTest extends TestCase {
 		$this->assertSame([], $this->relations);
 	}
 
+	/**
+	 * Mastodon 4.4 renamed `pin`/`unpin` to `endorse`/`unendorse`
+	 * (docs.joinmastodon.org/methods/accounts/#endorse); apps written for it
+	 * call only the new names, which used to fall into the 404 catch-all.
+	 */
+	public function testTheMastodon44NamesReachTheFeaturingRoutes(): void {
+		$urls = static fn (string $method): array => array_map(
+			static fn (\ReflectionAttribute $route): string => $route->getArguments()['verb'] . ' ' . $route->getArguments()['url'],
+			(new \ReflectionMethod(RelationController::class, $method))->getAttributes(\OCP\AppFramework\Http\Attribute\FrontpageRoute::class)
+		);
+
+		$this->assertContains('POST /api/v1/accounts/{id}/endorse', $urls('pin'));
+		$this->assertContains('POST /api/v1/accounts/{id}/pin', $urls('pin'));
+		$this->assertContains('POST /api/v1/accounts/{id}/unendorse', $urls('unpin'));
+		$this->assertContains('POST /api/v1/accounts/{id}/unpin', $urls('unpin'));
+	}
+
 	public function testFeaturingAnAccountTheViewerDoesNotFollowIsRefused(): void {
 		$this->uid = 'bob';
 		$response = $this->controller()->pin('3');

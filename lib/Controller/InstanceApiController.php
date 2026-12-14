@@ -17,6 +17,7 @@ use OCA\Social\Model\ActivityPub\Object\Document;
 use OCA\Social\Model\ActivityPub\Object\Like;
 use OCA\Social\Model\ActivityPub\Stream;
 use OCA\Social\Model\Client\AdminDomainBlock;
+use OCA\Social\Model\Client\InstanceLanguages;
 use OCA\Social\Model\Post;
 use OCA\Social\Service\AccountService;
 use OCA\Social\Service\AdminApiService;
@@ -240,6 +241,17 @@ class InstanceApiController extends MastodonApiController {
 		} catch (Throwable $e) {
 			return $this->error($e);
 		}
+	}
+
+	/**
+	 * The languages apps offer for a post (Mastodon 4.0's
+	 * `GET /api/v1/instance/languages`), as `{code, name}` pairs.
+	 */
+	#[NoCSRFRequired]
+	#[PublicPage]
+	#[FrontpageRoute(verb: 'GET', url: '/api/v1/instance/languages')]
+	public function instanceLanguages(): JSONResponse {
+		return Revalidation::byContent($this->request, new DataResponse(InstanceLanguages::all(), Http::STATUS_OK));
 	}
 
 	/**

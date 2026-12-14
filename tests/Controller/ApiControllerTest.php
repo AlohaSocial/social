@@ -227,6 +227,7 @@ class ApiControllerTest extends TestCase {
 	private \OCA\Social\Service\PostDecorationService|MockObject $postDecorationService;
 	private GifService|Stub $gifService;
 	private FileCommentsService|MockObject $fileCommentsService;
+	private \OCA\Social\Service\MediaPurgeService|MockObject $mediaPurgeService;
 	private NotificationService|Stub $notificationService;
 	private TranslationService|MockObject $translationService;
 	private NotificationPolicyService|Stub $notificationPolicyService;
@@ -399,6 +400,7 @@ class ApiControllerTest extends TestCase {
 		$this->postDecorationService = $this->createMock(\OCA\Social\Service\PostDecorationService::class);
 		$this->gifService = $this->createStub(GifService::class);
 		$this->fileCommentsService = $this->createMock(FileCommentsService::class);
+		$this->mediaPurgeService = $this->createMock(\OCA\Social\Service\MediaPurgeService::class);
 		$this->notificationService = $this->createStub(NotificationService::class);
 		$this->translationService = $this->createMock(TranslationService::class);
 		$this->notificationPolicyService = $this->createStub(NotificationPolicyService::class);
@@ -535,6 +537,7 @@ class ApiControllerTest extends TestCase {
 			'postDecorationService' => $this->postDecorationService,
 			'gifService' => $this->gifService,
 			'fileCommentsService' => $this->fileCommentsService,
+			'mediaPurgeService' => $this->mediaPurgeService,
 			'notificationService' => $this->notificationService,
 			'translationService' => $this->translationService,
 			'notificationPolicyService' => $this->notificationPolicyService,
@@ -1837,6 +1840,93 @@ class ApiControllerTest extends TestCase {
 		$note->setDetailInt(\OCA\Social\Model\Details::REPLIES, 2);
 
 		return $note;
+	}
+
+	/**
+	 * Mastodon 4.3's batch fetch, `GET /api/v1/statuses?id[]=`
+	 * (docs.joinmastodon.org/methods/statuses/#index): each id read as one
+	 * status is, through the reader's visibility, in the order asked for; one
+	 * the reader may not see is left out, not refused.
+	 */
+	public function testStatusesGetAnswersTheStatusesTheReaderMaySeeInTheOrderAsked(): void {
+		$this->userSession->method('getUser')->willReturn(null);
+		$posts = ['1' => $this->countedNote('https://r.example/1', 5), '3' => $this->countedNote('https://r.example/3', 7)];
+		$this->streamService->method('getStreamByNid')->willReturnCallback(
+			static fn (int|string $nid): Stream => $posts[(string)$nid] ?? throw new StreamNotFoundException()
+		);
+		$this->postDecorationService->expects($this->once())->method('decorate')->with([$posts['3'], $posts['1']], '');
+		$this->viewCountService = $this->createMock(ViewCountService::class);
+		$this->viewCountService->expects($this->never())->method('seen');
+
+		$response = $this->controller()->statusesGet(['3', '2', '1', '3', 'x']);
+
+		$this->assertSame(Http::STATUS_OK, $response->getStatus());
+		$this->assertSame([$posts['3'], $posts['1']], $response->getData());
+	}
+
+	public function testStatusesGetOfMoreThanMastodonsLimitIsA422(): void {
+		$this->userSession->method('getUser')->willReturn(null);
+		$this->streamService->expects($this->never())->method('getStreamByNid');
+
+		$response = $this->controller()->statusesGet(array_map('strval', range(1, 21)));
+
+		$this->assertSame(Http::STATUS_UNPROCESSABLE_ENTITY, $response->getStatus());
+	}
+
+	public function testStatusesGetLeavesOutABoostOfAStatusTheReaderMayNotSee(): void {
+		$this->userSession->method('getUser')->willReturn(null);
+		$boost = new \OCA\Social\Model\ActivityPub\Object\Announce();
+		$boost->setId('https://r.example/boost');
+		$this->streamService->method('getStreamByNid')->willReturn($boost);
+
+		$this->assertSame([], $this->controller()->statusesGet(['5'])->getData());
+	}
+
+	/** And the same for accounts (docs.joinmastodon.org/methods/accounts/#index). */
+	public function testAccountsGetAnswersTheAccountsHeldHereInTheOrderAsked(): void {
+		$this->userSession->method('getUser')->willReturn(null);
+		$first = new Person();
+		$first->setNid(5);
+		$first->setId('https://r.example/users/five');
+		$second = new Person();
+		$second->setNid(9);
+		$second->setId('https://r.example/users/nine');
+		$this->cacheActorService->method('getFromNids')->with([9, 4, 5])->willReturn([$first, $second]);
+
+		$response = $this->controller()->accountsGet(['9', '4', '5', '9', 'bob']);
+
+		$this->assertSame(Http::STATUS_OK, $response->getStatus());
+		$this->assertSame([$second, $first], $response->getData(), 'an id nobody holds is left out');
+	}
+
+	public function testAccountsGetOfMoreThanMastodonsLimitIsA422(): void {
+		$this->userSession->method('getUser')->willReturn(null);
+		$this->cacheActorService->expects($this->never())->method('getFromNids');
+
+		$response = $this->controller()->accountsGet(array_map('strval', range(1, 41)));
+
+		$this->assertSame(Http::STATUS_UNPROCESSABLE_ENTITY, $response->getStatus());
+	}
+
+	public function testAccountsGetOfNoIdsIsEmpty(): void {
+		$this->userSession->method('getUser')->willReturn(null);
+		$this->cacheActorService->expects($this->never())->method('getFromNids');
+
+		$this->assertSame([], $this->controller()->accountsGet()->getData());
+	}
+
+	/**
+	 * The language picker's list, as Mastodon 4.0's `/api/v1/instance/languages`
+	 * shapes it (docs.joinmastodon.org/methods/instance/#languages).
+	 */
+	public function testInstanceLanguagesListsCodesWithTheirNames(): void {
+		$this->userSession->method('getUser')->willReturn(null);
+
+		$languages = json_decode($this->controller()->instanceLanguages()->render(), true);
+
+		$this->assertContains(['code' => 'de', 'name' => 'German'], $languages);
+		$this->assertContains(['code' => 'en', 'name' => 'English'], $languages);
+		$this->assertCount(count(\OCA\Social\Model\Client\InstanceLanguages::LANGUAGES), $languages);
 	}
 
 	/**
@@ -6315,6 +6405,42 @@ class ApiControllerTest extends TestCase {
 		$this->assertInstanceOf(MediaAttachment::class, $attachment);
 		$this->assertSame('7', $attachment->getId());
 		$this->assertSame('alt text', $attachment->getDescription());
+	}
+
+	/**
+	 * Mastodon 4.4's `DELETE /api/v1/media/:id` (docs.joinmastodon.org/methods/media/#delete):
+	 * an upload nothing carries goes, and the answer is empty.
+	 */
+	public function testMediaDeleteRemovesTheViewersOwnUnusedUpload(): void {
+		$viewer = $this->loggedInAs();
+		$document = $this->ownDocumentInService('7');
+		$this->mediaPurgeService->expects($this->once())->method('deleteUpload')
+			->with($this->identicalTo($document), $viewer->getId());
+
+		$response = $this->controller()->mediaDelete('7');
+
+		$this->assertSame(Http::STATUS_OK, $response->getStatus());
+		$this->assertSame('{}', json_encode($response->getData()));
+	}
+
+	public function testMediaDeleteOfAnUploadInUseIsA422(): void {
+		$this->loggedInAs();
+		$this->ownDocumentInService('7');
+		$this->mediaPurgeService->method('deleteUpload')
+			->willThrowException(new InvalidActionException(\OCA\Social\Service\MediaPurgeService::IN_USE));
+
+		$response = $this->controller()->mediaDelete('7');
+
+		$this->assertSame(Http::STATUS_UNPROCESSABLE_ENTITY, $response->getStatus());
+		$this->assertSame(['error' => \OCA\Social\Service\MediaPurgeService::IN_USE], $response->getData());
+	}
+
+	public function testMediaDeleteOfSomeoneElsesUploadIsA404AndDeletesNothing(): void {
+		$this->loggedInAs();
+		$this->documentService->method('getMediaFromArray')->willReturn([]);
+		$this->mediaPurgeService->expects($this->never())->method('deleteUpload');
+
+		$this->assertSame(Http::STATUS_NOT_FOUND, $this->controller()->mediaDelete('7')->getStatus());
 	}
 
 	public function testMediaGetOfSomeoneElsesAttachmentIsA404(): void {

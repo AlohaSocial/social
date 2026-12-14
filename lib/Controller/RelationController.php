@@ -131,9 +131,13 @@ class RelationController extends ClientApiController {
 		}
 	}
 
-	/** Features the account on the viewer's profile. */
+	/**
+	 * Features the account on the viewer's profile: Mastodon 4.4's `endorse`,
+	 * and `pin`, the name it had before.
+	 */
 	#[NoCSRFRequired]
 	#[PublicPage]
+	#[FrontpageRoute(verb: 'POST', url: '/api/v1/accounts/{id}/endorse', requirements: ['id' => '.+'], postfix: 'endorse')]
 	#[FrontpageRoute(verb: 'POST', url: '/api/v1/accounts/{id}/pin', requirements: ['id' => '.+'])]
 	public function pin(string $id): DataResponse {
 		try {
@@ -147,9 +151,13 @@ class RelationController extends ClientApiController {
 		}
 	}
 
-	/** Stops featuring it. Unfeaturing one that was not featured is not an error. */
+	/**
+	 * Stops featuring it (`unendorse`, or `unpin`). Unfeaturing one that was
+	 * not featured is not an error.
+	 */
 	#[NoCSRFRequired]
 	#[PublicPage]
+	#[FrontpageRoute(verb: 'POST', url: '/api/v1/accounts/{id}/unendorse', requirements: ['id' => '.+'], postfix: 'unendorse')]
 	#[FrontpageRoute(verb: 'POST', url: '/api/v1/accounts/{id}/unpin', requirements: ['id' => '.+'])]
 	public function unpin(string $id): DataResponse {
 		try {
