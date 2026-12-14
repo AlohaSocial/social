@@ -108,7 +108,7 @@ class MastodonStreamingDaemon {
 			foreach ($server->serve(self::POLL_IDLE) as $subscriber) {
 				$this->initialize($subscriber);
 			}
-			$this->tick = [];
+			$this->beginPass();
 			foreach ($server->subscribers() as $subscriber) {
 				try {
 					$this->poll($server, $subscriber);
@@ -507,6 +507,15 @@ class MastodonStreamingDaemon {
 		$subscriber->context['gate:' . $name] = $newest;
 
 		return true;
+	}
+
+	/**
+	 * Starts a pass over the subscribers: the shared values and every viewer's
+	 * filters and AI switch are read again.
+	 */
+	private function beginPass(): void {
+		$this->tick = [];
+		$this->filterService->forget();
 	}
 
 	/**

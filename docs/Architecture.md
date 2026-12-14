@@ -565,6 +565,10 @@ second can sort below the first). Deletions and edits are read only when the
 newest deletion-event or revision id is past the subscriber's cursor. A probe
 reads the same timelines used by the REST API, applies the viewer's filters,
 reply visibility and notification policy, and emits Mastodon's event payloads.
+The filters and the AI switch, which `FilterService` and `AiContentService`
+keep for a request, are dropped at the start of every pass
+(`FilterService::forget()`, which also clears `IUserConfig`'s copy of those
+accounts' settings), so a change applies to live streams within a pass.
 A token is checked at the handshake and again every 60 seconds through
 `ClientService::getFromToken()`, the path REST requests take, so a revoked
 token, one past its idle or absolute lifetime, or an account that is suspended

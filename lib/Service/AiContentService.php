@@ -73,6 +73,17 @@ class AiContentService {
 		return $this->hides[$userId];
 	}
 
+	/**
+	 * Drops the switches read so far, with this process's cached settings of
+	 * those users, so the next read sees a value another process wrote.
+	 */
+	public function forget(): void {
+		foreach (array_keys($this->hides) as $userId) {
+			$this->configService->forgetUserValues((string)$userId);
+		}
+		$this->hides = [];
+	}
+
 	public function setHides(string $userId, bool $hide): void {
 		$this->configService->setValueForUser($userId, self::USER_KEY, $hide ? '1' : '0');
 		$this->hides[$userId] = $hide;
