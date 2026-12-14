@@ -64,9 +64,9 @@ jobs:
 
     env:
       APP_NAME: social
-      # v1.0.0-beta.14, the version loops.video itself announced when this
-      # job was written; bump it on purpose, never by floating to a branch
-      LOOPS_REF: 899e11530aa1ff45b1ad131dfd8f529a332dc760
+      # v1.0.0-beta.15, the newest release when this was last bumped; bump
+      # it on purpose, never by floating to a branch
+      LOOPS_REF: 0d2a881e459327ff5d551850ec55664e29717982
       LOOPS_BASE_URL: https://loops.test
       NEXTCLOUD_URL: https://nextcloud.test
       LOOPS_VIDEO: /tmp/interop/loops.mp4
