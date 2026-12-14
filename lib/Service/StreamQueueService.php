@@ -175,8 +175,8 @@ class StreamQueueService {
 		$done = 0;
 
 		foreach ($items as $item) {
-			// the inbox has just tried these files itself; what it could not
-			// finish is for the background drain, with its longer timeout
+			// files are for the background drain, with its longer timeout,
+			// never for the inbox request
 			if ($item->getType() === StreamQueue::TYPE_MEDIA) {
 				continue;
 			}
@@ -350,7 +350,7 @@ class StreamQueueService {
 			: $this->curlService->retrieveObject($url, true, $timeout);
 		$this->breaker->close(ConfigService::authorityOf($url));
 		CurlService::servedAsActivityPub($data, $url);
-		$object = AP::instance()->getItemFromData($data);
+		$object = AP::instance()->getItemFromData($data, deferAttachmentDownloads: true);
 		if ($object->getId() !== $url) {
 			throw new InvalidOriginException('the document does not claim the address it came from: ' . $url);
 		}
@@ -513,7 +513,7 @@ class StreamQueueService {
 			$data = $this->curlService->retrieveObject($item->getUrl());
 			$this->breaker->close($host);
 			CurlService::servedAsActivityPub($data, $item->getUrl());
-			$object = AP::instance()->getItemFromData($data);
+			$object = AP::instance()->getItemFromData($data, deferAttachmentDownloads: true);
 
 			$object->setOrigin(ConfigService::authorityOf($item->getUrl()), SignatureService::ORIGIN_REQUEST, time());
 

@@ -45,8 +45,10 @@ use OCA\Social\Interfaces\Object\NoteInterface;
 use OCA\Social\Interfaces\Object\StoryInterface;
 use OCA\Social\Model\ActivityPub\Activity\Create;
 use OCA\Social\Model\ActivityPub\Actor\Person;
+use OCA\Social\Model\ActivityPub\Object\Document;
 use OCA\Social\Model\ActivityPub\Object\Follow;
 use OCA\Social\Model\ActivityPub\Object\Note;
+use OCA\Social\Model\ActivityPub\Stream;
 use OCA\Social\Service\ConfigService;
 use OCA\Social\Service\ImportService;
 use OCA\Social\Service\MiscService;
@@ -88,7 +90,7 @@ class ImportServiceTest extends TestCase {
 	}
 
 	/** A real AP dispatcher over mocked persistence interfaces, so JSON is parsed into the real models. */
-	private function useRealActivityPub(): AP {
+	private function useRealActivityPub(?DocumentInterface $documents = null): AP {
 		$configService = $this->createStub(ConfigService::class);
 		$configService->method('getCloudUrl')->willReturn(self::CLOUD_URL);
 		// Stream::import resolves the URL generator statically for attachment links
@@ -102,7 +104,7 @@ class ImportServiceTest extends TestCase {
 			$this->createStub(BlockInterface::class),
 			$this->createStub(CreateInterface::class),
 			$this->createStub(DeleteInterface::class),
-			$this->createStub(DocumentInterface::class),
+			$documents ?? $this->createStub(DocumentInterface::class),
 			$this->createStub(FlagInterface::class),
 			$this->createStub(FollowInterface::class),
 			$this->createStub(ImageInterface::class),
@@ -202,6 +204,35 @@ class ImportServiceTest extends TestCase {
 		$this->assertSame('nested', $item->getObject()->getContent());
 		$this->assertSame($item, $item->getObject()->getParent());
 		$this->assertSame('https://remote.example/notes/1', $item->getObjectId());
+	}
+
+	/**
+	 * The files of a delivered post are left to the media queue: downloaded
+	 * here, a sender could hold the request open for as long as its slowest
+	 * attachment takes, times ten.
+	 */
+	public function testImportFromJsonLeavesTheAttachmentDownloadsToTheQueue(): void {
+		$documents = $this->createMock(DocumentInterface::class);
+		$documents->expects($this->once())->method('save')
+			->with($this->isInstanceOf(Document::class), true);
+		$this->useRealActivityPub($documents);
+
+		$item = $this->service->importFromJson((string)json_encode([
+			'id' => 'https://remote.example/activities/1',
+			'type' => 'Create',
+			'actor' => 'https://remote.example/users/bob',
+			'object' => [
+				'id' => 'https://remote.example/notes/1',
+				'type' => 'Note',
+				'attributedTo' => 'https://remote.example/users/bob',
+				'content' => 'a picture',
+				'attachment' => [
+					['type' => 'Document', 'mediaType' => 'image/png', 'url' => 'https://remote.example/media/1.png'],
+				],
+			],
+		]));
+		Stream::releaseAttachments($item);
+		$item->getObject()->getAttachments();
 	}
 
 	public function testImportFromJsonKeepsAnObjectReferenceAsId(): void {
