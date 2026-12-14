@@ -95,10 +95,10 @@ class ServerSettingsControllerTest extends TestCase {
 
 	public function testWhatTheCardSentReachesTheServiceUnchanged(): void {
 		$this->serverSettingsService->expects($this->once())->method('save')
-			->with(20, 4096, 0, 85, true, 720, true, '360,720', 0, 'hide_all', 0, true, true, false, true, 45)
+			->with(20, 4096, 0, 85, true, 720, true, '360,720', 0, 'hide_all', 0, true, true, false, true)
 			->willReturn(['max_size' => 20]);
 
-		$response = $this->controller->save(20, 4096, 0, 85, true, 720, true, '360,720', 0, 'hide_all', 0, true, true, false, true, 45);
+		$response = $this->controller->save(20, 4096, 0, 85, true, 720, true, '360,720', 0, 'hide_all', 0, true, true, false, true);
 
 		$this->assertSame(Http::STATUS_OK, $response->getStatus());
 		$this->assertSame(['max_size' => 20], $response->getData());
@@ -166,7 +166,7 @@ class ServerSettingsControllerTest extends TestCase {
 	/** The defaults are the app's own, so an older card cannot blank a field. */
 	public function testTheDefaultsAreWhatTheAppShipsWith(): void {
 		$this->serverSettingsService->expects($this->once())->method('save')
-			->with(10, 2048, 0, 85, false, 1080, false, '360,720,1080', 0, 'default', 300, false, false, false, false, 30)
+			->with(10, 2048, 0, 85, false, 1080, false, '360,720,1080', 0, 'default', 300, false, false, false)
 			->willReturn([]);
 
 		$this->controller->save();

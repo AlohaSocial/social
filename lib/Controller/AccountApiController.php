@@ -33,6 +33,7 @@ use OCA\Social\Service\AdminApiService;
 use OCA\Social\Service\AiContentService;
 use OCA\Social\Service\AvatarService;
 use OCA\Social\Service\BannerService;
+use OCA\Social\Service\BreakReminderService;
 use OCA\Social\Service\CacheActorService;
 use OCA\Social\Service\ClientService;
 use OCA\Social\Service\CountsService;
@@ -114,6 +115,7 @@ class AccountApiController extends MastodonApiController {
 		private BlueskyFeeds $blueskyFeeds,
 		private HiddenCollectionsService $hiddenCollections,
 		private InterestService $interestService,
+		private BreakReminderService $breakReminderService,
 	) {
 		parent::__construct($request, $urlGenerator, $userSession, $logger, $clientService, $accountService, $cacheActorService, $streamService, $followService);
 	}
@@ -486,6 +488,10 @@ class AccountApiController extends MastodonApiController {
 				// for For you right now, read-only here and written at
 				// `PUT /api/v1/interests/settings`
 				'reading:learn' => $this->interestService->isLearning($this->currentSession()),
+				// this app's own: after how many minutes of continuous use the
+				// apps suggest a break, 0 for never; read-only here and written
+				// at `PATCH /api/v1/social/break_reminder`
+				'wellbeing:break_reminder_minutes' => $this->breakReminderService->minutes($this->currentSession()),
 			], Http::STATUS_OK);
 		} catch (Throwable $e) {
 			return $this->error($e);

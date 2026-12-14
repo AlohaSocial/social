@@ -120,6 +120,7 @@ describe('Settings', () => {
 			'blocked',
 			'sensitive',
 			'counts',
+			'break-reminder',
 			'notifications',
 			'apps',
 			'files-comments',

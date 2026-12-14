@@ -13,7 +13,6 @@ use InvalidArgumentException;
 use OCA\Social\AppInfo\Application;
 use OCA\Social\Exceptions\InvalidResourceException;
 use OCA\Social\Exceptions\SettingRefusedException;
-use OCA\Social\Service\ConfigService;
 use OCA\Social\Service\NotificationPolicyService;
 use OCA\Social\Service\QueueRetryService;
 use OCA\Social\Service\RelayService;
@@ -82,7 +81,6 @@ class ServerSettingsController extends Controller {
 	 * @param bool $publishBlocks publish the domain deny list on the instance API
 	 * @param bool $allowSelfSigned accept peers with certificates that do not check out
 	 * @param bool $hideCounts leave the account and post counts out of the public instance metadata
-	 * @param int $breakReminderMinutes minutes of continuous use before the apps suggest a break; 0 is off
 	 */
 	#[FrontpageRoute(verb: 'POST', url: '/admin/server')]
 	public function save(
@@ -101,7 +99,6 @@ class ServerSettingsController extends Controller {
 		bool $publishBlocks = false,
 		bool $allowSelfSigned = false,
 		bool $hideCounts = false,
-		int $breakReminderMinutes = ConfigService::BREAK_REMINDER_DEFAULT_MINUTES,
 	): DataResponse {
 		try {
 			return new DataResponse($this->serverSettingsService->save(
@@ -120,7 +117,6 @@ class ServerSettingsController extends Controller {
 				$publishBlocks,
 				$allowSelfSigned,
 				$hideCounts,
-				$breakReminderMinutes,
 			));
 		} catch (InvalidArgumentException $e) {
 			return $this->refused($e);

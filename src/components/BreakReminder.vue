@@ -12,7 +12,7 @@ import { mapStores } from 'pinia'
 
 import { adoptNewer, advance, freshCount, isDue, parseKept, restore, saveable } from '../services/breakReminder.js'
 import { breakReminderHeld } from '../services/breakReminderHold.js'
-import { useInstanceStore } from '../store/instance.js'
+import { useSettingsStore } from '../store/settings.js'
 import { userKey } from '../utils/browserStore.js'
 
 /** how often the count is brought up to date while the page is visible */
@@ -60,7 +60,7 @@ function readerIsBusy() {
 }
 
 /**
- * The break reminder: after the administrator's number of minutes of
+ * The break reminder: after the reader's own number of minutes of
  * continuous use, a calm full-screen suggestion to take a break, which
  * "Keep scrolling" or Escape dismisses for another full stretch. The timing
  * is `services/breakReminder.js`; this keeps it running and decides when
@@ -85,16 +85,30 @@ export default {
 	},
 
 	computed: {
-		...mapStores(useInstanceStore),
+		...mapStores(useSettingsStore),
 
 		/** @return {number} the limit in minutes, 0 for off */
 		minutes() {
-			return this.instanceStore.breakReminderMinutes
+			return this.settingsStore.breakReminderMinutes
+		},
+	},
+
+	watch: {
+		/**
+		 * A new choice applies at once: the count stays, so a limit already
+		 * passed shows the reminder, and turning it off takes it away.
+		 *
+		 * @param {number} minutes the new limit
+		 */
+		minutes(minutes) {
+			if (minutes === 0) {
+				this.showing = false
+			}
+			this.tick()
 		},
 	},
 
 	mounted() {
-		this.instanceStore.load()
 		const now = Date.now()
 		this.state = advance(restore(this.read(), now), now, pageVisible())
 		this.write()

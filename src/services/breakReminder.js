@@ -12,13 +12,14 @@
  * - ten minutes or more away in one go starts the count again;
  * - the count and the last time the page was visible are kept in the browser,
  *   so a reload within those ten minutes carries on where it was;
- * - the limit is the server's `configuration.wellbeing.break_reminder_minutes`,
- *   0 is off, and a server that does not say uses 30.
+ * - the limit is the person's own choice, `wellbeing:break_reminder_minutes`
+ *   of their preferences (`serverData.breakReminderMinutes` in the web app):
+ *   0 is off, and 30 where nothing says otherwise.
  *
  * Framework-free: `BreakReminder.vue` drives it.
  */
 
-/** the limit of a server that does not publish one */
+/** the limit of somebody who never chose one */
 export const DEFAULT_BREAK_MINUTES = 30
 
 /** how long away counts as a break */
@@ -32,18 +33,17 @@ export const BREAK_RESETS_AFTER_MS = 10 * 60 * 1000
  */
 
 /**
- * The limit an instance entity sets.
+ * The limit a stored choice stands for.
  *
- * @param {object|null|undefined} instance a `GET /api/v1/instance` or `/api/v2/instance` answer
+ * @param {unknown} value the person's choice in minutes, as the server or the page carries it
  * @return {number} minutes, 0 for off
  */
-export function breakMinutesFrom(instance) {
-	const wellbeing = instance?.configuration?.wellbeing
-	if (wellbeing === null || typeof wellbeing !== 'object' || !('break_reminder_minutes' in wellbeing)) {
+export function breakMinutesFrom(value) {
+	if (value === undefined || value === null || value === '' || typeof value === 'boolean') {
 		return DEFAULT_BREAK_MINUTES
 	}
 
-	const minutes = Number(wellbeing.break_reminder_minutes)
+	const minutes = Number(value)
 	if (!Number.isFinite(minutes)) {
 		return DEFAULT_BREAK_MINUTES
 	}

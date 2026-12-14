@@ -20,6 +20,7 @@ use OCA\Social\Model\Client\Filter;
 use OCA\Social\Model\Client\Options\ProbeOptions;
 use OCA\Social\Response\RangedFileResponse;
 use OCA\Social\Service\AccountService;
+use OCA\Social\Service\BreakReminderService;
 use OCA\Social\Service\CheckService;
 use OCA\Social\Service\CloudAddressRules;
 use OCA\Social\Service\ConfigService;
@@ -96,6 +97,7 @@ class NavigationController extends Controller {
 		private ?ModeratorService $moderatorService = null,
 		private ?SetupNotificationService $setupNotifications = null,
 		private ?StartupHintsService $startupHints = null,
+		private ?BreakReminderService $breakReminderService = null,
 	) {
 		parent::__construct(Application::APP_ID, $request);
 		$this->userId = $userId;
@@ -185,6 +187,9 @@ class NavigationController extends Controller {
 			// instance" as such
 			'nsfwChoice' => $this->sensitiveMediaService->choiceOf($this->userId),
 			'hideCounts' => $this->countsService->hides($this->userId),
+			// after how many minutes of use the break reminder comes, 0 for never
+			'breakReminderMinutes' => $this->breakReminderService?->minutes($this->userId)
+				?? BreakReminderService::DEFAULT_MINUTES,
 			// whether j, k, l, b and the rest act on the timeline, read before
 			// the first key can be pressed
 			'keyboardShortcuts' => $this->configService->getUserValue(ConfigService::USER_KEYBOARD_SHORTCUTS, $this->userId) !== '0',

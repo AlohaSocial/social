@@ -16,23 +16,6 @@
 			</p>
 
 			<h4 class="server__heading">
-				{{ t('social', 'Wellbeing') }}
-			</h4>
-			<!-- published as configuration.wellbeing of the instance entity,
-			     which the web app and the mobile and desktop apps all read -->
-			<div class="server__with-unit">
-				<NcTextField
-					v-model="form.breakReminderMinutes"
-					class="server__number"
-					type="number"
-					min="0"
-					max="1440"
-					:label="t('social', 'Break reminder')"
-					:helperText="t('social', 'Suggest a break after this many minutes of continuous use. People can dismiss it and keep scrolling. 0 turns the reminder off.')" />
-				<span class="server__unit">{{ t('social', 'minutes') }}</span>
-			</div>
-
-			<h4 class="server__heading">
 				{{ t('social', 'Uploads') }}
 			</h4>
 			<div class="server__sizes">
@@ -241,7 +224,6 @@ export default {
 				publishBlocks: this.settings.publish_blocks === true,
 				allowSelfSigned: this.settings.allow_self_signed === true,
 				hideCounts: this.settings.hide_instance_counts === true,
-				breakReminderMinutes: String(this.settings.break_reminder_minutes ?? 30),
 			},
 
 			message: '',
@@ -306,7 +288,6 @@ export default {
 					publishBlocks: this.form.publishBlocks,
 					allowSelfSigned: this.form.allowSelfSigned,
 					hideCounts: this.form.hideCounts,
-					breakReminderMinutes: parseInt(this.form.breakReminderMinutes, 10),
 				})
 				this.saved = true
 				this.message = t('social', 'Saved')
@@ -327,7 +308,6 @@ export default {
 					video_quota: t('social', 'Video one account may keep (MB)'),
 					nsfw_policy: t('social', 'Default for media marked sensitive'),
 					inbox_throttle: t('social', 'Inbox requests allowed per instance per minute'),
-					break_reminder_minutes: t('social', 'Break reminder'),
 				})
 				this.message = reason.text
 				showError(reason)
@@ -361,18 +341,6 @@ export default {
 	// both labels, and then they stack
 	&__number {
 		flex: 1 1 240px;
-	}
-
-	&__with-unit {
-		display: flex;
-		align-items: flex-start;
-		gap: calc(var(--default-grid-baseline) * 2);
-	}
-
-	// level with the number, not with the help text under it
-	&__unit {
-		padding-block-start: calc(var(--default-grid-baseline) * 3);
-		color: var(--color-text-maxcontrast);
 	}
 }
 

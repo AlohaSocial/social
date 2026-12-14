@@ -392,16 +392,6 @@ class ConfigService {
 	public const SETUP_ADMINS_NOTIFIED = 'setup_admins_notified';
 
 	/**
-	 * The break reminder: after how many minutes of continuous use the apps
-	 * suggest a break, published as `configuration.wellbeing` of the instance
-	 * entity. 0 turns it off. Read through `getBreakReminderMinutes()`, which
-	 * holds a value written with `occ` to the range.
-	 */
-	public const SOCIAL_BREAK_REMINDER_MINUTES = 'break_reminder_minutes';
-	public const BREAK_REMINDER_DEFAULT_MINUTES = 30;
-	public const BREAK_REMINDER_MAX_MINUTES = 1440;
-
-	/**
 	 * For you, and the hashtag interests that are one of its signals.
 	 *
 	 * `interests` switches the whole feature; off learns nothing and hides the
@@ -584,7 +574,6 @@ class ConfigService {
 		self::CONTACT_EMAIL => '',
 		self::SOCIAL_HIDE_INSTANCE_COUNTS => '0',
 		self::SETUP_ADMINS_NOTIFIED => '',
-		self::SOCIAL_BREAK_REMINDER_MINUTES => '30',
 		self::SOCIAL_CONTACT_ACCOUNT => '',
 		self::SOCIAL_POLLS_SWEPT => '0',
 		self::SOCIAL_INTERESTS => '1',
@@ -693,20 +682,6 @@ class ConfigService {
 		}
 
 		return (int)$this->appConfig->getValueString(Application::APP_ID, $key, (string)$defaultValue);
-	}
-
-	/**
-	 * Minutes of continuous use before the apps suggest a break, 0 for never.
-	 * A stored value that is not a whole number falls back to the default, and
-	 * one outside 0 to BREAK_REMINDER_MAX_MINUTES is clamped to the range.
-	 */
-	public function getBreakReminderMinutes(): int {
-		$stored = trim((string)$this->getAppValue(self::SOCIAL_BREAK_REMINDER_MINUTES));
-		if (preg_match('/^-?\d+$/', $stored) !== 1) {
-			return self::BREAK_REMINDER_DEFAULT_MINUTES;
-		}
-
-		return max(0, min(self::BREAK_REMINDER_MAX_MINUTES, (int)$stored));
 	}
 
 	/**

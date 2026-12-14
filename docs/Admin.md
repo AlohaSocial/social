@@ -1055,34 +1055,6 @@ learning for everyone. The four numbers that tune the hashtag interests
 (`interests_half_life`, `interests_threshold`, `interests_cap`,
 `interests_window`) are set with `occ config:app:set social` only.
 
-### Break reminder
-
-When somebody has used Aloha Social for a long stretch without a break, a calm
-full-screen notice suggests one: **Time for a break?** They can dismiss it with
-**Keep scrolling** (or Escape) and carry on, and the next one comes only after
-another full stretch. Only time with the app on screen counts, and ten minutes
-or more away starts the count again. The web app, the Apple and Android apps
-and the desktop app all show it, and all read the length of the stretch from
-this server.
-
-The stretch is **30 minutes** unless you change it in
-**Administration → Aloha Social → Server → Server settings**: **Break reminder**
-under **Wellbeing**, in minutes, anything from 0 to 1440 (a day). **0 turns the
-reminder off** for everybody on this server. The same setting from the command
-line:
-
-```bash
-occ config:app:set social break_reminder_minutes --value=45   # every 45 minutes
-occ config:app:set social break_reminder_minutes --value=0    # off
-occ config:app:delete social break_reminder_minutes           # back to 30
-```
-
-The apps learn the value from the instance entity
-(`configuration.wellbeing.break_reminder_minutes` of `/api/v1/instance` and
-`/api/v2/instance`), so a change reaches a web page on its next load and an app
-the next time it refreshes the server's details. An app connected to a server
-that is not Aloha Social finds no such setting and uses 30 minutes.
-
 ---
 
 ## External users
@@ -1561,7 +1533,6 @@ both validate the ranges given here, and every one can be set with `occ`.
 | `secure_mode` | `0` | Refuse ActivityPub fetches that are not signed. Mastodon's secure mode. Turning it on makes this instance invisible to every peer that does not sign what it asks for, and to every anonymous reader; it is a decision about who to federate with, not a hardening step to apply by default. |
 | `publish_blocks` | `0` | Publish the blocked and silenced instances, with their public reasons, on `/api/v1/instance/domain_blocks`, the way Mastodon does, so somebody choosing a server can see who it will not talk to. Whether *this* server wants that read by anybody is a disclosure decision. |
 | `allow_self_signed` | `0` | Accept peers whose certificates do not check out. **Development only**: on a server anybody else uses, this hands every federated request to whoever can answer for the address. |
-| `break_reminder_minutes` | `30` | After how many minutes of continuous use the apps suggest a break, 0–1440; `0` turns the reminder off. Published as `configuration.wellbeing.break_reminder_minutes` in `/api/v1/instance` and `/api/v2/instance`; a value outside the range written with `occ` is read as the nearest end of it, and one that is not a whole number as `30`. Set from the Server card. See [Break reminder](#break-reminder). |
 | `hide_instance_counts` | `0` | Keep the number of accounts and posts out of the public instance metadata, which anybody can read without logging in and fediverse crawlers collect: `/api/v1/instance` and `/api/v2/instance` then report `0`, NodeInfo leaves `usage.users.total` and `usage.localPosts` out, and `/api/v1/instance/activity` reports `0` posts a week. Either way the account count is the accounts of this app — local accounts that are not deleted or suspended — never every Nextcloud user. Set from the Server card. |
 | `stories` | `1` | Whether this instance offers Shorts — a picture or a video that is gone in a day. Off, the bar goes from the timeline and nothing new is taken; what was posted expires as it would have. Set from the Sections card. |
 | `gif_pack` | `1` | Whether the composer offers the animated emoji pack (Google's Noto Animated Emoji). What ships is the list, not the pictures: the server fetches each picture once from `fonts.gstatic.com` and keeps it in appdata — `Cron\GifPack` the first screenful ahead of time, the rest as somebody picks them. Readers' browsers only ever ask this server. `0` fetches nothing and leaves the picker with what `occ social:gif add` added. On a server whose `config.php` sets `has_internet_connection` to `false` the pack is not offered and nothing is fetched, whatever this says. Set from the Features card. |
@@ -1641,6 +1612,7 @@ you learning switches a reader sets for themselves are listed in
 | Key | Default | Meaning |
 |-----|---------|---------|
 | `app_settings` | *(unset)* | The Pixelfed app's own switches for this account, as JSON (`updated_at` and the `common` groups), stored for `/api/v1.1/compose/settings` the way Pixelfed stores them so that a reinstalled app finds itself as it was left. Only Pixelfed's own switches are kept; the server interprets none of them. |
+| `break_reminder_minutes` | *(unset)* | After how many minutes of continuous use the apps suggest a break: each person's own choice under **Settings → Reading → Break reminder** (or from an Aloha Social app), 30 while unset, `0` off. There is no server-wide setting. |
 | `external_signup_notice_version` | *(unset)* | The version of the signup notice an external user accepted, when `external_signup_notice_required` was on at registration. Removed with the account. |
 | `external_signup_notice_accepted` | *(unset)* | When they accepted it, as a Unix timestamp. |
 | `external_signup_notice_snapshot` | *(unset)* | The notice's text as it was when they accepted it. |

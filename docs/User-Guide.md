@@ -698,11 +698,11 @@ Administrators post and remove announcements in **Administration → Aloha Socia
 
 ### Time for a break?
 
-After a long stretch of reading without a break — half an hour, unless the
-administrators of this server chose another length — a quiet screen covers the
-timeline and asks **Time for a break?** It says how long you have been
-scrolling and suggests stretching, looking away from the screen for a moment or
-coming back later. Nothing else happens: no sound, no notification.
+After a long stretch of reading without a break — half an hour unless you chose
+another length — a quiet screen covers the timeline and asks **Time for a
+break?** It says how long you have been scrolling and suggests stretching,
+looking away from the screen for a moment or coming back later. Nothing else
+happens: no sound, no notification.
 
 It is only a suggestion. **Keep scrolling**, or Escape, closes it and you carry
 on where you were; the next one comes only after another full stretch. Only
@@ -713,9 +713,10 @@ are being shown around for the first time, and it waits while a dialog such as
 the composer is open or while you are in the middle of typing something, so
 nothing you were writing is covered or lost.
 
-The Aloha Social apps for phones and computers show the same reminder, at the
-same length. Whether it appears at all is the administrators' choice: they can
-change the length or turn it off for the whole server.
+You choose how long the stretch is under **Settings → Reading → Break
+reminder**: Off, 15, 30 or 45 minutes, 1 hour, 1.5 hours or 2 hours. The choice
+applies at once and is kept with your account, so the Aloha Social apps for
+phones and computers use the same length.
 
 ### How a post reads
 

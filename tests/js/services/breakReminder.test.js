@@ -45,26 +45,28 @@ function inUse(from, to) {
 
 describe('the break reminder\'s timing', () => {
 	describe('the limit', () => {
-		it('is what the server says', () => {
-			expect(breakMinutesFrom({ configuration: { wellbeing: { break_reminder_minutes: 45 } } })).toBe(45)
+		it('is what the person chose', () => {
+			expect(breakMinutesFrom(45)).toBe(45)
+			expect(breakMinutesFrom(90)).toBe(90)
 		})
 
-		it('is 30 when the server says nothing, as a Mastodon server does', () => {
+		it('is 30 when nothing says otherwise, as for a server that keeps no such choice', () => {
 			expect(DEFAULT_BREAK_MINUTES).toBe(30)
-			expect(breakMinutesFrom({ configuration: { statuses: {} } })).toBe(30)
-			expect(breakMinutesFrom({ configuration: { wellbeing: {} } })).toBe(30)
-			expect(breakMinutesFrom(null)).toBe(30)
 			expect(breakMinutesFrom(undefined)).toBe(30)
+			expect(breakMinutesFrom(null)).toBe(30)
+			expect(breakMinutesFrom('')).toBe(30)
 		})
 
 		it('is off at 0, or below', () => {
-			expect(breakMinutesFrom({ configuration: { wellbeing: { break_reminder_minutes: 0 } } })).toBe(0)
-			expect(breakMinutesFrom({ configuration: { wellbeing: { break_reminder_minutes: -5 } } })).toBe(0)
+			expect(breakMinutesFrom(0)).toBe(0)
+			expect(breakMinutesFrom(-5)).toBe(0)
 		})
 
 		it('takes a number written as a string, and falls back for nonsense', () => {
-			expect(breakMinutesFrom({ configuration: { wellbeing: { break_reminder_minutes: '20' } } })).toBe(20)
-			expect(breakMinutesFrom({ configuration: { wellbeing: { break_reminder_minutes: 'soon' } } })).toBe(30)
+			expect(breakMinutesFrom('20')).toBe(20)
+			expect(breakMinutesFrom(12.5)).toBe(12)
+			expect(breakMinutesFrom('soon')).toBe(30)
+			expect(breakMinutesFrom(true)).toBe(30)
 		})
 	})
 
@@ -177,7 +179,7 @@ describe('the break reminder\'s timing', () => {
 		})
 
 		it('uses 30 minutes for a server that does not say', () => {
-			const limit = breakMinutesFrom({ configuration: {} })
+			const limit = breakMinutesFrom(undefined)
 
 			expect(isDue(run(freshCount(START, true), inUse(0, 29)), limit)).toBe(false)
 			expect(isDue(run(freshCount(START, true), inUse(0, 30)), limit)).toBe(true)

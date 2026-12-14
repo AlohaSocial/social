@@ -5,6 +5,8 @@
 
 import { defineStore } from 'pinia'
 
+import { breakMinutesFrom } from '../services/breakReminder.js'
+
 /**
  * What this store holds, for the getter that is handed it.
  *
@@ -39,6 +41,17 @@ export const useSettingsStore = defineStore('settings', {
 		 */
 		hidesCounts(state) {
 			return state.serverData?.hideCounts === true
+		},
+
+		/**
+		 * After how many minutes of continuous use the break reminder comes, 0
+		 * for never; 30 until the reader chooses.
+		 *
+		 * @param {SettingsState} state the store state
+		 * @return {number}
+		 */
+		breakReminderMinutes(state) {
+			return breakMinutesFrom(state.serverData?.breakReminderMinutes)
 		},
 
 		/**

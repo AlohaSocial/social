@@ -193,6 +193,8 @@ class ApiControllerTest extends TestCase {
 	private \OCA\Social\Service\AiContentService|Stub $aiContentService;
 	private \OCA\Social\Service\CountsService|Stub $countsService;
 	private \OCA\Social\Service\InterestService|Stub $interestService;
+	private \OCA\Social\Service\BreakReminderService|Stub $breakReminderService;
+	private int $breakMinutes = 30;
 	private FeedDisplayService|Stub $feedDisplayService;
 	private \OCA\Social\Service\RemoteFetchQueue|MockObject $remoteFetchQueue;
 	private \OCA\Social\Service\FollowList\FollowListService|MockObject $followLists;
@@ -366,6 +368,8 @@ class ApiControllerTest extends TestCase {
 		$this->countsService = $this->createStub(\OCA\Social\Service\CountsService::class);
 		$this->countsService->method('hides')->willReturnCallback(fn (string $userId): bool => $this->hidesCounts);
 		$this->interestService = $this->createStub(\OCA\Social\Service\InterestService::class);
+		$this->breakReminderService = $this->createStub(\OCA\Social\Service\BreakReminderService::class);
+		$this->breakReminderService->method('minutes')->willReturnCallback(fn (string $userId): int => $this->breakMinutes);
 		$this->interestService->method('isLearning')->willReturnCallback(fn (string $userId): bool => $this->learns);
 		$this->feedDisplayService = $this->createStub(FeedDisplayService::class);
 		$this->feedDisplayService->method('hidesReplies')->willReturnCallback(fn (string $userId): bool => $this->hidesRepliesInFeeds);
@@ -505,6 +509,7 @@ class ApiControllerTest extends TestCase {
 			'aiContentService' => $this->aiContentService,
 			'countsService' => $this->countsService,
 			'interestService' => $this->interestService,
+			'breakReminderService' => $this->breakReminderService,
 			'feedDisplayService' => $this->feedDisplayService,
 			'remoteFetchQueue' => $this->remoteFetchQueue,
 			'followLists' => $this->followLists,
@@ -3632,6 +3637,15 @@ class ApiControllerTest extends TestCase {
 
 		$this->hidesCounts = false;
 		$this->assertFalse($this->controller()->preferences()->getData()['reading:hide:counts']);
+	}
+
+	public function testPreferencesCarryTheBreakReminder(): void {
+		$this->loggedInAs();
+
+		$this->assertSame(30, $this->controller()->preferences()->getData()['wellbeing:break_reminder_minutes']);
+
+		$this->breakMinutes = 0;
+		$this->assertSame(0, $this->controller()->preferences()->getData()['wellbeing:break_reminder_minutes'], '0 is off');
 	}
 
 	public function testPreferencesSayWhetherReadingIsLearnedFrom(): void {

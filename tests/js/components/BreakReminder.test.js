@@ -9,13 +9,8 @@ import { createPinia, setActivePinia } from 'pinia'
 
 import BreakReminder from '../../../src/components/BreakReminder.vue'
 import { holdBreakReminder } from '../../../src/services/breakReminderHold.js'
-import { useInstanceStore } from '../../../src/store/instance.js'
+import { useSettingsStore } from '../../../src/store/settings.js'
 import { userKey } from '../../../src/utils/browserStore.js'
-
-// the instance is not asked for here; each test sets the limit itself
-vi.mock('../../../src/services/boot.js', () => ({
-	afterFirstTimeline: () => {},
-}))
 
 const MINUTE = 60 * 1000
 
@@ -30,13 +25,13 @@ const BreakReminderScreen = {
 let visibility = 'visible'
 
 /**
- * @param {number} minutes the server's limit
+ * @param {number|undefined} minutes the reader's choice, as the page carries it
  * @return {object} the mounted reminder
  */
 function mountReminder(minutes = 30) {
 	const pinia = createPinia()
 	setActivePinia(pinia)
-	useInstanceStore().breakReminderMinutes = minutes
+	useSettingsStore().setServerData(minutes === undefined ? {} : { breakReminderMinutes: minutes })
 
 	return mount(BreakReminder, { global: { plugins: [pinia], stubs: { BreakReminderScreen } }, attachTo: document.body })
 }
@@ -85,7 +80,39 @@ describe('the break reminder', () => {
 		expect(wrapper.findComponent(BreakReminderScreen).props('minutes')).toBe(30)
 	})
 
-	it('never shows when the administrator turned it off', async () => {
+	it('comes after 30 minutes for a reader the page says nothing about', async () => {
+		wrapper = mountReminder(undefined)
+
+		await use(29)
+		expect(wrapper.find('.modal-stub').exists()).toBe(false)
+		await use(1)
+		expect(wrapper.find('.modal-stub').exists()).toBe(true)
+	})
+
+	it('applies a new choice at once, keeping the time already counted', async () => {
+		wrapper = mountReminder(30)
+		await use(20)
+
+		useSettingsStore().setServerDataEntry({ key: 'breakReminderMinutes', value: 15 })
+		await wrapper.vm.$nextTick()
+
+		expect(wrapper.find('.modal-stub').exists()).toBe(true)
+	})
+
+	it('goes away when the reader turns it off', async () => {
+		wrapper = mountReminder(30)
+		await use(30)
+		expect(wrapper.find('.modal-stub').exists()).toBe(true)
+
+		useSettingsStore().setServerDataEntry({ key: 'breakReminderMinutes', value: 0 })
+		await wrapper.vm.$nextTick()
+		expect(wrapper.find('.modal-stub').exists()).toBe(false)
+
+		await use(24 * 60)
+		expect(wrapper.find('.modal-stub').exists()).toBe(false)
+	})
+
+	it('never shows when the reader turned it off', async () => {
 		wrapper = mountReminder(0)
 
 		await use(24 * 60)

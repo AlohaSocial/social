@@ -112,42 +112,6 @@ class ConfigServiceTest extends TestCase {
 		$this->assertFalse($this->service->getAppValueBool(ConfigService::SOCIAL_VIDEO_TRANSCODE));
 	}
 
-	/** The break reminder suggests a break after half an hour unless an administrator chose otherwise. */
-	public function testTheBreakReminderComesAfterThirtyMinutesByDefault(): void {
-		$this->withAppValues([]);
-
-		$this->assertSame('30', $this->service->defaults[ConfigService::SOCIAL_BREAK_REMINDER_MINUTES]);
-		$this->assertSame(30, $this->service->getBreakReminderMinutes());
-	}
-
-	/**
-	 * `occ config:app:set` writes whatever it is given, so the value the
-	 * apps are told is held to 0 to 1440 here; something that is no number
-	 * at all is the default.
-	 *
-	 * @return array<string, array{string, int}>
-	 */
-	public static function provideBreakReminderValues(): array {
-		return [
-			'off' => ['0', 0],
-			'an administrator\'s choice' => ['45', 45],
-			'surrounding space' => [' 45 ', 45],
-			'the longest allowed' => ['1440', 1440],
-			'longer than a day' => ['5000', 1440],
-			'negative' => ['-5', 0],
-			'not a number' => ['soon', 30],
-			'a fraction' => ['12.5', 30],
-			'empty' => ['', 30],
-		];
-	}
-
-	#[DataProvider('provideBreakReminderValues')]
-	public function testTheBreakReminderIsHeldToItsRange(string $stored, int $expected): void {
-		$this->withAppValues([ConfigService::SOCIAL_BREAK_REMINDER_MINUTES => $stored]);
-
-		$this->assertSame($expected, $this->service->getBreakReminderMinutes());
-	}
-
 	public function testGetAppValueHasAnEmptyDefaultForUnknownKey(): void {
 		// IAppConfig is typed, so a key with no default of its own asks for ''
 		// where the old untyped IConfig call passed null and could hand one back

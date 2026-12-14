@@ -3174,13 +3174,16 @@ known), which the composer shrinks pictures to before they are sent. It is frame
 because the Files action is loaded on every Files page without any of them;
 `src/store/instance.js` is the reactive face of it for the components.
 
-**The break reminder.** `configuration.wellbeing.break_reminder_minutes` of the
-instance entity (`ConfigService::getBreakReminderMinutes()`, the
-`break_reminder_minutes` app value: 30 by default, held to 0–1440, 0 off; set
-on the admin Server card) is how long somebody may use the app without a break
-before it suggests one; the Apple, Android and desktop apps read the same
-field. In the web app `instanceLimits.js` carries it as `breakReminderMinutes`
-(30 where the block is missing). The timing is `src/services/breakReminder.js`,
+**The break reminder.** How long somebody may use the app without a break
+before it suggests one is their own choice: `BreakReminderService`, the
+`break_reminder_minutes` user value (30 while unset, held to 0–1440, 0 off),
+served at `GET`/`PATCH /api/v1/social/break_reminder` and as
+`wellbeing:break_reminder_minutes` in `/api/v1/preferences`, which the Apple,
+Android and desktop apps read. The web app gets it in the page as
+`serverData.breakReminderMinutes` (the settings store's `breakReminderMinutes`
+getter) and changes it in Settings → Reading (`BreakReminderSettings.vue`),
+which writes it to the store at once and puts it back if the server refuses.
+The timing is `src/services/breakReminder.js`,
 pure functions of `{activeMs, at, counting}` and the time: only time while
 `document.visibilityState` is `visible` counts, a gap of ten minutes or more
 starts again from zero, and the count is kept in `localStorage` under
@@ -3190,7 +3193,9 @@ mounted by `App.vue` for a signed-in reader only, ticks it every 15 seconds and
 on every visibility change; when it is due it shows `BreakReminderScreen.vue`
 (its own `break-reminder` chunk, so the entry does not carry it), a
 full-screen `NcModal` with **Keep scrolling** as its one button. Escape
-dismisses it too, and either starts a fresh count. It waits while `FirstRun` holds it (`breakReminderHold.js`), while
+dismisses it too, and either starts a fresh count. A new choice applies at
+once: the count is kept, so a limit already passed shows the reminder, and 0
+takes it away. It waits while `FirstRun` holds it (`breakReminderHold.js`), while
 another dialog is open (the composer's among them) and while a text field with
 something typed in it has the focus, so it never covers a draft.
 

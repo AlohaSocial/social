@@ -367,32 +367,6 @@ class InstanceServiceTest extends TestCase {
 		$this->assertSame(['enabled' => true, 'learning_paused' => true], $configuration['interests']);
 	}
 
-	/**
-	 * The break reminder every Aloha Social app reads, in both instance
-	 * entities and always as a whole number.
-	 */
-	public function testTheConfigurationCarriesTheBreakReminderInBothEntities(): void {
-		$this->theming([]);
-		$this->configService->method('getBreakReminderMinutes')->willReturn(45);
-
-		$instance = $this->service->createLocal();
-
-		$this->assertSame(['break_reminder_minutes' => 45], $instance->getConfiguration()['wellbeing']);
-		$v1 = json_decode((string)json_encode($instance), true);
-		$v2 = json_decode((string)json_encode($instance->asV2()), true);
-		$this->assertSame(['break_reminder_minutes' => 45], $v1['configuration']['wellbeing']);
-		$this->assertSame(['break_reminder_minutes' => 45], $v2['configuration']['wellbeing']);
-	}
-
-	public function testATurnedOffBreakReminderIsPublishedAsZero(): void {
-		$this->theming([]);
-		$this->configService->method('getBreakReminderMinutes')->willReturn(0);
-
-		$v2 = json_decode((string)json_encode($this->service->createLocal()->asV2()), true);
-
-		$this->assertSame(0, $v2['configuration']['wellbeing']['break_reminder_minutes']);
-	}
-
 	public function testTheAdvertisedSizeLimitsAreCappedByPhpsUploadLimit(): void {
 		\OC::$server->register(PhpIni::SERVICE, new PhpIni([
 			'upload_max_filesize' => '2M',
