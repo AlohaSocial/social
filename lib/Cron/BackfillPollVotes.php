@@ -40,17 +40,12 @@ class BackfillPollVotes extends RowBackfill {
 	}
 
 	#[\Override]
-	public function page(string $after): ?string {
+	public function page(string $after, int $limit = self::BATCH): ?string {
 		// `*PREFIX*` is what the connection rewrites; there is no public API
 		// that hands the prefix over as a string
 		$table = '*PREFIX*' . CoreRequestBuilder::TABLE_ACTIONS;
 
-		$page = $this->connection->executeQuery(
-			'SELECT `id_prim`, `object_id` FROM `' . $table . '`'
-			. ' WHERE `type` = ? AND (`poll_prim` = \'\' OR `poll_prim` IS NULL) AND `id_prim` > ?'
-			. ' ORDER BY `id_prim` ASC LIMIT ' . self::BATCH,
-			['Vote', $after]
-		)->fetchAll();
+		$page = $this->read($after, $limit);
 
 		$prims = [];
 		$cases = '';
@@ -76,6 +71,23 @@ class BackfillPollVotes extends RowBackfill {
 			);
 		}
 
-		return (count($page) < self::BATCH) ? null : $after;
+		return (count($page) < $limit) ? null : $after;
+	}
+
+	#[\Override]
+	protected function keyAfter(string $after): ?string {
+		$page = $this->read($after, 1);
+
+		return ($page === []) ? null : (string)$page[0]['id_prim'];
+	}
+
+	/** @return list<array<string, mixed>> up to `$limit` votes without a poll after the key */
+	private function read(string $after, int $limit): array {
+		return $this->connection->executeQuery(
+			'SELECT `id_prim`, `object_id` FROM `*PREFIX*' . CoreRequestBuilder::TABLE_ACTIONS . '`'
+			. ' WHERE `type` = ? AND (`poll_prim` = \'\' OR `poll_prim` IS NULL) AND `id_prim` > ?'
+			. ' ORDER BY `id_prim` ASC LIMIT ' . $limit,
+			['Vote', $after]
+		)->fetchAll();
 	}
 }

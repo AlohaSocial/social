@@ -32,6 +32,11 @@ class CompactStoredCopiesTest extends TestCase {
 	public int $updates = 0;
 	/** @var array<int, mixed> arguments the job re-queued itself with */
 	private array $queued = [];
+	/** The nid whose update fails, as a row that cannot be written would. */
+	private int $poison = 0;
+	/** Seconds the clock moves on each time it is read; 0 for a clock that stands still. */
+	private int $tick = 0;
+	private int $now = 1_800_000_000;
 
 	public function answer(string $sql, array $params): IResult {
 		preg_match('/LIMIT (\d+)/', $sql, $limit);
@@ -54,8 +59,11 @@ class CompactStoredCopiesTest extends TestCase {
 	}
 
 	public function apply(string $sql, array $params): int {
-		$this->updates++;
 		$nid = (int)array_pop($params);
+		if ($nid === $this->poison) {
+			throw new \RuntimeException('Data too long for column');
+		}
+		$this->updates++;
 		preg_match_all('/`(cache|details)` = \?/', $sql, $columns);
 		foreach ($columns[1] as $i => $column) {
 			$this->rows[$nid][$column] = $params[$i];
@@ -86,7 +94,10 @@ class CompactStoredCopiesTest extends TestCase {
 			$this->queued[] = $argument;
 		});
 
-		return new CompactStoredCopies($this->createStub(ITimeFactory::class), $connection, $jobList, new NullLogger());
+		$time = $this->createStub(ITimeFactory::class);
+		$time->method('getTime')->willReturnCallback(fn (): int => $this->now += $this->tick);
+
+		return new CompactStoredCopies($time, $connection, $jobList, new NullLogger());
 	}
 
 	/** A boost's cache as it was written while the decoded copy was. */
@@ -119,7 +130,7 @@ class CompactStoredCopiesTest extends TestCase {
 		// already compact: not written again
 		$this->rows[4] = ['type' => 'SocialAppNotification', 'cache' => '', 'details' => '{"mentions":[]}'];
 
-		$this->assertNull($this->job()->compact('0', 5));
+		$this->assertNull($this->job()->page('0'));
 
 		$this->assertSame(2, $this->updates);
 		$cache = json_decode($this->rows[1]['cache'], true);
@@ -132,7 +143,9 @@ class CompactStoredCopiesTest extends TestCase {
 	}
 
 	public function testARunThatDoesNotReachTheEndQueuesItselfWhereItStopped(): void {
-		$count = CompactStoredCopies::PAGE * CompactStoredCopies::PAGES_PER_RUN + 1;
+		$count = CompactStoredCopies::BATCH + 1;
+		// every page outlasts the run
+		$this->tick = CompactStoredCopies::SECONDS_PER_RUN + 1;
 		for ($i = 1; $i <= $count; $i++) {
 			$this->rows[$i] = ['type' => 'Note', 'cache' => '', 'details' => '[]'];
 		}
@@ -149,5 +162,31 @@ class CompactStoredCopiesTest extends TestCase {
 		$this->assertSame(1, $this->updates);
 		$this->assertStringNotContainsString('"object"', $this->rows[$count]['cache']);
 		$this->assertCount(1, $this->queued);
+	}
+
+	/**
+	 * A row that can never be written holds the pass at its page for two
+	 * runs; then the rows are taken one at a time and that one is passed over.
+	 */
+	public function testARowThatCannotBeWrittenIsPassedOver(): void {
+		for ($i = 1; $i <= 4; $i++) {
+			$this->rows[$i] = ['type' => 'Announce', 'cache' => self::oldCache(), 'details' => '[]'];
+		}
+		$this->poison = 3;
+		$job = $this->job();
+		$run = new \ReflectionMethod(CompactStoredCopies::class, 'run');
+
+		$run->invoke($job, ['after' => '0']);
+		$run->invoke($job, end($this->queued));
+		$this->assertSame(['after' => '0', 'failures' => 2], end($this->queued));
+
+		$run->invoke($job, end($this->queued));
+		$this->assertSame(['after' => '3'], end($this->queued));
+
+		$count = count($this->queued);
+		$run->invoke($job, end($this->queued));
+		$this->assertCount($count, $this->queued, 'the pass is over');
+		$this->assertStringNotContainsString('"object"', $this->rows[4]['cache']);
+		$this->assertStringContainsString('"object"', $this->rows[3]['cache']);
 	}
 }

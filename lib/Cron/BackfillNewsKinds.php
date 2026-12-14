@@ -39,16 +39,12 @@ class BackfillNewsKinds extends RowBackfill {
 	}
 
 	#[\Override]
-	public function page(string $after): ?string {
+	public function page(string $after, int $limit = self::BATCH): ?string {
 		// `*PREFIX*` is what the connection rewrites; there is no public API
 		// that hands the prefix over as a string
 		$stream = '*PREFIX*' . CoreRequestBuilder::TABLE_STREAM;
 
-		$page = $this->connection->executeQuery(
-			'SELECT `nid`, `content`, `subtype` FROM `' . $stream . '`'
-			. ' WHERE `nid` > ? AND `news_kind` IS NULL ORDER BY `nid` ASC LIMIT ' . self::BATCH,
-			[$after]
-		)->fetchAll();
+		$page = $this->read($after, $limit);
 
 		// one statement per kind per page rather than one per row
 		$byKind = [];
@@ -66,6 +62,22 @@ class BackfillNewsKinds extends RowBackfill {
 			);
 		}
 
-		return (count($page) < self::BATCH) ? null : $after;
+		return (count($page) < $limit) ? null : $after;
+	}
+
+	#[\Override]
+	protected function keyAfter(string $after): ?string {
+		$page = $this->read($after, 1);
+
+		return ($page === []) ? null : (string)$page[0]['nid'];
+	}
+
+	/** @return list<array<string, mixed>> up to `$limit` posts without a kind after the nid */
+	private function read(string $after, int $limit): array {
+		return $this->connection->executeQuery(
+			'SELECT `nid`, `content`, `subtype` FROM `*PREFIX*' . CoreRequestBuilder::TABLE_STREAM . '`'
+			. ' WHERE `nid` > ? AND `news_kind` IS NULL ORDER BY `nid` ASC LIMIT ' . $limit,
+			[$after]
+		)->fetchAll();
 	}
 }
