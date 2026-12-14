@@ -10,11 +10,14 @@ declare(strict_types=1);
 namespace OCA\Social\Model;
 
 use Exception;
+use JsonLdException;
+use JsonLdProcessor;
 use JsonSerializable;
 use OCA\Social\Exceptions\LinkedDataSignatureMissingException;
 use OCA\Social\Model\ActivityPub\ACore;
 use OCA\Social\Service\SignatureService;
 use OCA\Social\Tools\Traits\TArrayTools;
+use stdClass;
 
 class LinkedDataSignature implements JsonSerializable {
 	use TArrayTools;
@@ -278,6 +281,104 @@ class LinkedDataSignature implements JsonSerializable {
 		}
 
 		return $known === $definition;
+	}
+
+	/**
+	 * The document reduced to what a signature over it covers. The signature
+	 * covers the triples the document expands to, and URDNA2015 leaves two
+	 * things out of them: a key the contexts do not define, which the
+	 * ActivityStreams `"@vocab": "_:"` turns into a blank-node predicate, and
+	 * a node or link whose IRI is relative. Anybody passing the document on
+	 * can add either without breaking the signature, so both are removed: a
+	 * key, a node, or a link value. A root node with a relative id leaves an
+	 * empty document.
+	 *
+	 * Only for a document usesOnlyKnownContexts() accepts.
+	 *
+	 * @throws JsonLdException when a context cannot be processed
+	 */
+	public static function signedPart(array $document): array {
+		$processor = new JsonLdProcessor();
+		$options = ['base' => '', 'documentLoader' => [SignatureService::class, 'documentLoader']];
+
+		return self::signedNode($document, $processor->processContext(new stdClass(), null, $options), $processor, $options) ?? [];
+	}
+
+	/**
+	 * @return array|null the node without its unsigned keys, or null when the
+	 *                    node itself is not signed
+	 */
+	private static function signedNode(array $node, stdClass $context, JsonLdProcessor $processor, array $options): ?array {
+		if (array_key_exists('@context', $node)) {
+			$local = json_decode((string)json_encode(['@context' => $node['@context']], JSON_UNESCAPED_SLASHES));
+			$context = $processor->processContext($context, $local, $options);
+		}
+
+		$signed = [];
+		foreach ($node as $key => $value) {
+			$key = (string)$key;
+			if ($key === '@context' || $value === null) {
+				$signed[$key] = $value;
+				continue;
+			}
+
+			$property = $processor->_expandIri($context, $key, ['vocab' => true]);
+			if ($property === '@id') {
+				if (!is_string($value) || !self::isAbsoluteIri($processor->_expandIri($context, $value, ['base' => true]))) {
+					return null;
+				}
+				$signed[$key] = $value;
+				continue;
+			}
+
+			if (!is_string($property)
+				|| (!str_starts_with($property, '@') && (str_starts_with($property, '_:') || !self::isAbsoluteIri($property)))) {
+				continue;
+			}
+
+			$definition = property_exists($context->mappings, $key) ? $context->mappings->{$key} : null;
+			if (($definition->{'@container'} ?? null) === '@language') {
+				$signed[$key] = $value;
+				continue;
+			}
+
+			$value = self::signedValue($value, ($definition->{'@type'} ?? null) === '@id', $context, $processor, $options);
+			if ($value !== null) {
+				$signed[$key] = $value;
+			}
+		}
+
+		return $signed;
+	}
+
+	private static function signedValue(mixed $value, bool $isLink, stdClass $context, JsonLdProcessor $processor, array $options): mixed {
+		if (is_array($value) && array_is_list($value)) {
+			$items = [];
+			foreach ($value as $item) {
+				$item = ($item === null) ? null : self::signedValue($item, $isLink, $context, $processor, $options);
+				if ($item !== null) {
+					$items[] = $item;
+				}
+			}
+
+			return $items;
+		}
+
+		if (is_array($value)) {
+			return self::signedNode($value, $context, $processor, $options);
+		}
+
+		if ($isLink && is_string($value)
+			&& !self::isAbsoluteIri($processor->_expandIri($context, $value, ['base' => true]))) {
+			return null;
+		}
+
+		return $value;
+	}
+
+	/** Whether the normaliser takes an expanded IRI as absolute, which it does for any with a colon. */
+	private static function isAbsoluteIri(mixed $iri): bool {
+		return is_string($iri) && str_contains($iri, ':');
 	}
 
 	private function hashedCanonicalize(array $data, bool $removeEmptyValue = false): string {

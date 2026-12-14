@@ -1221,11 +1221,18 @@ class SignatureService {
 			throw new InvalidOriginException('an activity with no actor cannot be attributed to a signer');
 		}
 
-		if (strtolower($signer) !== strtolower($actor)) {
+		if (!$this->signerSpeaksFor($signer, $activity)) {
 			throw new InvalidOriginException(
 				'the key that signed this request belongs to ' . self::excerpt($signer) . ', not to ' . self::excerpt($actor)
 			);
 		}
+	}
+
+	/** Whether the key that signed the request is the activity's actor's own. */
+	public function signerSpeaksFor(string $signer, ACore $activity): bool {
+		$actor = rtrim($activity->getActorId(), '/');
+
+		return $actor !== '' && $signer !== '' && strtolower($signer) === strtolower($actor);
 	}
 
 	/**

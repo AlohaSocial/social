@@ -19,6 +19,7 @@ use OCA\Social\Exceptions\RedundancyLimitException;
 use OCA\Social\Exceptions\SocialAppConfigException;
 use OCA\Social\Model\ActivityPub\ACore;
 use OCA\Social\Model\ActivityPub\Stream;
+use OCA\Social\Model\LinkedDataSignature;
 use OCA\Social\Tools\Traits\TArrayTools;
 use OCA\Social\Tools\Traits\TStringTools;
 
@@ -64,6 +65,36 @@ class ImportService {
 		Stream::holdAttachments($activity);
 
 		return $activity;
+	}
+
+	/**
+	 * The activity as read from only what its Linked Data signature covers
+	 * (LinkedDataSignature::signedPart()), with the origin the signature gave
+	 * it: for an activity whose origin rests on that signature alone. The
+	 * activity itself when nothing is left out.
+	 *
+	 * @throws ActivityPubFormatException
+	 * @throws ItemUnknownException
+	 * @throws RedundancyLimitException
+	 * @throws SocialAppConfigException
+	 */
+	public function readSignedPart(ACore $activity): ACore {
+		$document = json_decode($activity->getSource(), true);
+		if (!is_array($document) || !array_key_exists('signature', $document)) {
+			return $activity;
+		}
+
+		$signature = $document['signature'];
+		unset($document['signature']);
+		$signed = LinkedDataSignature::signedPart($document);
+		if ($signed === $document) {
+			return $activity;
+		}
+
+		$read = $this->importFromJson(json_encode($signed + ['signature' => $signature], JSON_UNESCAPED_SLASHES));
+		$read->setOrigin($activity->getOriginAuthority(), $activity->getOriginSource(), $activity->getOriginCreationTime());
+
+		return $read;
 	}
 
 	/**

@@ -18,6 +18,7 @@ use OCA\Social\Service\ConfigService;
 use OCA\Social\Service\DurableCache;
 use OCA\Social\Service\FediverseService;
 use OCA\Social\Service\SignatureService;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
 
@@ -192,6 +193,88 @@ class LinkedDataSignatureInteropTest extends TestCase {
 		$received = $this->received($signed);
 		$this->assertFalse($this->signatureService()->checkObject($received));
 		$this->assertSame('', $received->getOrigin(), 'the request signature still decides');
+	}
+
+	/**
+	 * A relay can add to a signed document whatever URDNA2015 leaves out of
+	 * the triples — a key the contexts do not define, a node with a relative
+	 * id — and the signature still holds. The signed part leaves both out.
+	 */
+	public function testWhatARelayAddsIsOutsideTheSignedPart(): void {
+		$document = $this->mastodonCreate();
+		$signed = self::signLikeMastodon($document, gmdate('Y-m-d\TH:i:s\Z'));
+		$signed['object']['quoteUri'] = 'https://evil.example/notes/1';
+		$signed['object']['tag'][] = ['id' => 'm', 'type' => 'Mention', 'href' => 'https://victim.example/users/bob'];
+
+		$this->assertTrue($this->signatureService()->checkObject($this->received($signed)));
+
+		$received = new LinkedDataSignature();
+		$received->import($signed);
+		$this->assertSame($document, LinkedDataSignature::signedPart($received->getObject()));
+	}
+
+	/**
+	 * The documents of the corpus that LD-verify, signed the way Mastodon
+	 * signs, still verify, and each loses only the keys its own contexts do
+	 * not define. The corpus contexts are shorter than the ones Mastodon
+	 * emits, which declare `conversation`, `atomUri`, `sensitive` and
+	 * `blurhash`; a document with Mastodon's full context (mastodonCreate())
+	 * loses nothing. This app's own `local` is not in its context either.
+	 * Misskey's documents are not here: their context declares terms this app
+	 * does not know (`isCat`, `vcard`, …), so they are not LD-verified at all
+	 * and take the HTTP-signature path.
+	 *
+	 * @return iterable<string, array{array<string, mixed>, list<string>}>
+	 */
+	public static function signedDocuments(): iterable {
+		$fixtures = [
+			'mastodon-create-note' => ['object.conversation'],
+			'mastodon-note-with-media' => ['sensitive', 'attachment.0.blurhash'],
+			'mastodon-delete-tombstone' => ['object.atomUri'],
+			'mastodon-delete-actor' => [],
+			'mastodon-announce' => [],
+			'mastodon-like' => [],
+			'mastodon-update-person' => [],
+			'mastodon-move' => [],
+			'mastodon-add-pinned' => [],
+			'mastodon-remove-pinned' => [],
+		];
+		foreach ($fixtures as $name => $uncovered) {
+			yield $name => [InboundCorpusTest::fixture($name), $uncovered];
+		}
+
+		$own = json_decode((string)file_get_contents(GoldenFile::path('create-note-public')), true);
+		yield 'this app\'s Create' => [$own, ['object.local']];
+	}
+
+	/**
+	 * @param list<string> $uncovered
+	 */
+	#[DataProvider('signedDocuments')]
+	public function testARealDocumentStillVerifiesAndKeepsWhatItsContextsDefine(array $document, array $uncovered): void {
+		unset($document['signature']);
+		$signed = self::signLikeMastodon($document, gmdate('Y-m-d\TH:i:s\Z'));
+
+		$this->assertTrue($this->signatureService()->checkObject($this->received($signed)));
+
+		$expected = $document;
+		foreach ($uncovered as $path) {
+			$keys = explode('.', $path);
+			$last = array_pop($keys);
+			$node = &$expected;
+			foreach ($keys as $key) {
+				$node = &$node[$key];
+			}
+			unset($node[$last]);
+			unset($node);
+		}
+		$this->assertSame($expected, LinkedDataSignature::signedPart($document));
+	}
+
+	public function testMastodonsFullContextLeavesNothingOut(): void {
+		$document = $this->mastodonCreate();
+
+		$this->assertSame($document, LinkedDataSignature::signedPart($document));
 	}
 
 	/**
