@@ -28,7 +28,7 @@
 - **directory:** Sign requests to an Aloha Directory on a non-default port for `host:port`, as the directory expects, so a staging or test directory accepts them.
 - **directory:** Asking to be listed in the Aloha Directory needs a contact address under *About this server*, where the directory sends the curators' decisions and the warning when the server's key is replaced.
 - **federation:** A failed fetch of a post or account no longer pauses deliveries to that server. Any server could name another server's address in a reply to stop our deliveries there for up to three days.
-- **federation:** Attachments of incoming posts are downloaded in the background, not inside the inbox request, so slow attachment servers cannot tie up the web server.
+- **federation:** Attachments of an incoming post share a 10-second download budget inside the inbox request; whatever is not fetched by then is downloaded in the background, so slow attachment servers cannot tie up the web server, while delivered posts still arrive with their pictures.
 - **federation:** Fields that a Linked Data signature does not cover are dropped from posts that only the signature vouches for, so a relaying server cannot add, for example, a quote to someone else's signed post.
 - **federation:** A pasted link whose document claims a different id is only stored when that id serves the same post, and starter-pack consent documents must be served as ActivityPub.
 - **federation:** Delivery failures recover: `social:worker` delivers in waves like the cron job, and forgets servers that answer again.
