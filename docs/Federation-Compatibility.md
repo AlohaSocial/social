@@ -158,6 +158,12 @@ link is read as the file it is, so it shows as a video or a sound. Its polls
 `Flag`, which it sends as the instance actor `/users/<host>`, are read like
 Mastodon's.
 
+GoToSocial lists an account's pinned posts in its `featured` collection by id
+only. A pinned post this instance does not hold yet is fetched from the
+account's own server during the background refresh of the account's details,
+at most five per refresh and none while that server is behind the fetch
+breaker, so the pins show on the profile after one or a few refreshes.
+
 These gaps are distinct from an implemented endpoint returning a remote-service
 error. PDS, AppView, Chat, ActivityPub delivery and background jobs require their
 own failure evidence when diagnosing a live instance.

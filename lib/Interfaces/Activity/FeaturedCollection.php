@@ -26,7 +26,10 @@ use OCA\Social\Service\ConfigService;
 use OCA\Social\Service\CurlService;
 use OCA\Social\Service\PinService;
 use OCA\Social\Service\SignatureService;
+use OCA\Social\Service\StreamQueueService;
+use Psr\Container\ContainerInterface;
 use Psr\Log\LoggerInterface;
+use Throwable;
 
 /**
  * A remote account pinning and unpinning its own posts: `Add`/`Remove` with
@@ -43,20 +46,47 @@ class FeaturedCollection {
 	 */
 	public const MAX_REMOTE_PINS = 20;
 
+	/**
+	 * How many pinned posts one refresh fetches from the actor's server, for
+	 * a collection that lists them by id only (GoToSocial). The rest are
+	 * fetched by the next refreshes.
+	 */
+	public const MAX_FETCHED_PER_REFRESH = 5;
+
+	/** How long one of those fetches may take, in seconds. */
+	private const FETCH_TIMEOUT = 10;
+
+	/** What the running refresh may still fetch. */
+	private int $fetchBudget = 0;
+
 	public function __construct(
 		private CacheActorsRequest $cacheActorsRequest,
 		private StreamRequest $streamRequest,
 		private ActionsRequest $actionsRequest,
 		private LoggerInterface $logger,
 		private ?CurlService $curlService = null,
+		private ?ContainerInterface $container = null,
 	) {
+	}
+
+	/**
+	 * Resolved when first needed, not injected: StreamQueueService needs
+	 * CacheActorService, which reaches back here through the interfaces.
+	 */
+	private function streamQueue(): ?StreamQueueService {
+		$service = $this->container?->get(StreamQueueService::class);
+
+		return ($service instanceof StreamQueueService) ? $service : null;
 	}
 
 	/**
 	 * Reads the actor's current `featured` collection and makes our pins
 	 * match, so pins made before this instance saw the account show too.
-	 * Posts not held yet are stored from embedded objects the actor wrote;
-	 * bare references are skipped until a later refresh.
+	 * Posts not held yet are stored from embedded objects the actor wrote,
+	 * or fetched from the actor's server where the collection names them by
+	 * id only: up to `MAX_FETCHED_PER_REFRESH` a refresh, and none while that
+	 * server is behind the fetch breaker. Runs in the background, from the
+	 * actor detail refresh.
 	 *
 	 * @return int how many pins stand afterwards
 	 */
@@ -64,6 +94,7 @@ class FeaturedCollection {
 		if ($actor->getFeatured() === '' || $this->curlService === null) {
 			return 0;
 		}
+		$this->fetchBudget = self::MAX_FETCHED_PER_REFRESH;
 
 		try {
 			$collection = CurlService::servedAsActivityPub(
@@ -124,7 +155,8 @@ class FeaturedCollection {
 
 	/**
 	 * Whether the post is one this instance holds -- storing it first from the
-	 * embedded object when the actor wrote it and it is not here yet.
+	 * embedded object when the actor wrote it and it is not here yet, or
+	 * fetching it when the collection only named it.
 	 */
 	private function holdOrStore(Person $actor, string $postId, ?array $embedded): bool {
 		try {
@@ -134,7 +166,11 @@ class FeaturedCollection {
 		} catch (StreamNotFoundException $e) {
 		}
 
-		if ($embedded === null || ($embedded['type'] ?? '') !== Note::TYPE
+		if ($embedded === null) {
+			return $this->fetch($actor, $postId);
+		}
+
+		if (($embedded['type'] ?? '') !== Note::TYPE
 			|| (string)($embedded['attributedTo'] ?? '') !== $actor->getId()) {
 			return false;
 		}
@@ -156,6 +192,37 @@ class FeaturedCollection {
 		} catch (Exception $e) {
 			$this->logger->debug('could not store a pinned post', ['post' => $postId, 'exception' => $e->getMessage()]);
 
+			return false;
+		}
+	}
+
+	/**
+	 * Fetches a pinned post the collection names by id only, from the actor's
+	 * own server, through the same fetch a thread's missing posts take
+	 * (`StreamQueueService::fetchNow()`): only what that server answers, as a
+	 * post, is stored. A fetch that fails spends the rest of the budget, as
+	 * the remaining posts are on the same server.
+	 */
+	private function fetch(Person $actor, string $postId): bool {
+		$streamQueue = ($this->fetchBudget > 0) ? $this->streamQueue() : null;
+		if ($streamQueue === null
+			|| parse_url($postId, PHP_URL_HOST) !== parse_url($actor->getId(), PHP_URL_HOST)) {
+			return false;
+		}
+		$this->fetchBudget--;
+
+		try {
+			$streamQueue->fetchNow($postId, self::FETCH_TIMEOUT);
+		} catch (Throwable $e) {
+			$this->fetchBudget = 0;
+			$this->logger->debug('could not fetch a pinned post', ['post' => $postId, 'exception' => $e->getMessage()]);
+
+			return false;
+		}
+
+		try {
+			return $this->streamRequest->getStreamById($postId)->getAttributedTo() === $actor->getId();
+		} catch (StreamNotFoundException $e) {
 			return false;
 		}
 	}

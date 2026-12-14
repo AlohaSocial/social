@@ -9,6 +9,10 @@ declare(strict_types=1);
 
 namespace OCA\Social\Tests\Interop;
 
+use OCA\Social\Db\StreamRequest;
+use OCA\Social\Interfaces\Activity\FeaturedCollection;
+use OCA\Social\Service\CacheActorService;
+use OCP\Server;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -201,5 +205,23 @@ class GoToSocialInboundTest extends TestCase {
 		]);
 
 		$this->assertSame(['beans', 'peas'], array_column($ourCopy['poll']['options'] ?? [], 'title'), 'the poll did not arrive with its options');
+	}
+
+	/**
+	 * GoToSocial lists pinned posts in `featured` by id only. A pinned post
+	 * this side does not hold is fetched by the refresh of the account's
+	 * details, and shows as pinned on the profile here.
+	 */
+	public function testAPinnedPostThisSideNeverHeldShowsOnTheProfile(): void {
+		[$theirs] = $this->gtsPostsAndWeHoldIt($this->unique('pinned'));
+		$this->gts->post('/api/v1/statuses/' . rawurlencode((string)$theirs['id']) . '/pin');
+		// as if it had never reached this side
+		Server::get(StreamRequest::class)->deleteById((string)$theirs['uri']);
+
+		$actor = Server::get(CacheActorService::class)->getFromId($this->gts->actorUri());
+		Server::get(FeaturedCollection::class)->refresh($actor);
+
+		$pinned = $this->here->get('/api/v1/accounts/' . rawurlencode($this->interopHere) . '/statuses', ['pinned' => 'true']);
+		$this->assertNotNull(ClientApi::findByUri($pinned, (string)$theirs['uri']), 'the post GoToSocial pinned is not shown pinned here: ' . json_encode(array_column($pinned, 'uri')));
 	}
 }

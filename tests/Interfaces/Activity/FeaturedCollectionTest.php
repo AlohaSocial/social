@@ -27,10 +27,14 @@ use OCA\Social\Model\ActivityPub\Object\Like;
 use OCA\Social\Model\ActivityPub\Object\Note;
 use OCA\Social\Service\CurlService;
 use OCA\Social\Service\PinService;
+use OCA\Social\Service\StreamQueueService;
+use OCA\Social\Tests\Federation\InboundCorpusTest;
 use OCA\Social\Tests\Interfaces\ActivityPubTestCase;
+use OCA\Social\Tools\Exceptions\RequestNetworkException;
 use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\MockObject\Stub;
+use Psr\Container\ContainerInterface;
 use Psr\Log\NullLogger;
 
 require_once __DIR__ . '/../ActivityPubTestCase.php';
@@ -54,6 +58,8 @@ class FeaturedCollectionTest extends ActivityPubTestCase {
 	private $actionsRequest;
 	/** @var CurlService&MockObject */
 	private $curlService;
+	/** @var StreamQueueService&MockObject */
+	private $streamQueueService;
 
 	private FeaturedCollection $featured;
 
@@ -65,12 +71,16 @@ class FeaturedCollectionTest extends ActivityPubTestCase {
 		$this->actionsRequest = $this->createMock(ActionsRequest::class);
 
 		$this->curlService = $this->createMock(CurlService::class);
+		$this->streamQueueService = $this->createMock(StreamQueueService::class);
+		$container = $this->createStub(ContainerInterface::class);
+		$container->method('get')->willReturnMap([[StreamQueueService::class, $this->streamQueueService]]);
 		$this->featured = new FeaturedCollection(
 			$this->cacheActorsRequest,
 			$this->streamRequest,
 			$this->actionsRequest,
 			new NullLogger(),
-			$this->curlService
+			$this->curlService,
+			$container
 		);
 	}
 
@@ -161,11 +171,104 @@ class FeaturedCollectionTest extends ActivityPubTestCase {
 		$this->assertSame(0, $this->featured->refresh($this->bob('')));
 	}
 
-	public function testRefreshDoesNotPinAPostWeDoNotHoldAndWasNotEmbedded(): void {
+	public function testRefreshDoesNotPinAPostWeDoNotHoldAndCannotFetch(): void {
 		$this->streamRequest->method('getStreamById')->willThrowException(new StreamNotFoundException());
+		$this->streamQueueService->method('fetchNow')->willThrowException(new RequestNetworkException('down'));
 		$this->pinned([]);
 		$this->curlService->method('retrieveObject')
 			->willReturn(['_contentType' => 'application/activity+json', 'type' => 'OrderedCollection', 'orderedItems' => [self::POST]]);
+		$this->actionsRequest->expects($this->never())->method('save');
+
+		$this->assertSame(0, $this->featured->refresh($this->bob()));
+	}
+
+	/**
+	 * GoToSocial's `featured` lists its pins by id only
+	 * (`StatusesToASFeaturedCollection()` in internal/typeutils/internaltoas.go
+	 * appends each status URI to `orderedItems`), so a pinned post this
+	 * instance never saw is fetched from the actor's server and then pinned.
+	 */
+	public function testRefreshFetchesAPinnedPostTheCollectionNamesByIdOnly(): void {
+		$collection = InboundCorpusTest::fixture('gotosocial-featured-collection');
+		$erin = new Person();
+		$erin->setId('https://gts.example/users/erin');
+		$erin->setFeatured($collection['id']);
+		$fetched = [];
+		$this->streamRequest->method('getStreamById')->willReturnCallback(function (string $id) use (&$fetched): Note {
+			if (!in_array($id, $fetched, true)) {
+				throw new StreamNotFoundException();
+			}
+			$note = new Note();
+			$note->setId($id);
+			$note->setAttributedTo('https://gts.example/users/erin');
+
+			return $note;
+		});
+		$this->streamQueueService->expects($this->exactly(2))->method('fetchNow')
+			->willReturnCallback(function (string $id) use (&$fetched): void {
+				$fetched[] = $id;
+			});
+		$this->actionsRequest->method('getAction')->willThrowException(new ActionDoesNotExistException());
+		$this->actionsRequest->method('getActionsByActor')->willReturn([]);
+		$this->curlService->method('retrieveObject')->willReturn($collection + ['_contentType' => 'application/activity+json']);
+		$this->actionsRequest->expects($this->exactly(2))->method('save');
+
+		$this->assertSame(2, $this->featured->refresh($erin));
+		$this->assertSame($collection['orderedItems'], $fetched);
+	}
+
+	public function testRefreshFetchesAtMostItsBudgetOfPinnedPosts(): void {
+		$this->streamRequest->method('getStreamById')->willThrowException(new StreamNotFoundException());
+		$this->pinned([]);
+		$items = array_map(static fn (int $i): string => self::POST . '-' . $i, range(1, FeaturedCollection::MAX_FETCHED_PER_REFRESH + 3));
+		$this->curlService->method('retrieveObject')
+			->willReturn(['_contentType' => 'application/activity+json', 'type' => 'OrderedCollection', 'orderedItems' => $items]);
+		$this->streamQueueService->expects($this->exactly(FeaturedCollection::MAX_FETCHED_PER_REFRESH))->method('fetchNow');
+
+		$this->assertSame(0, $this->featured->refresh($this->bob()));
+	}
+
+	/** A server that does not answer is not asked again for the next pin of the same refresh. */
+	public function testRefreshStopsFetchingWhenTheServerDoesNotAnswer(): void {
+		$this->streamRequest->method('getStreamById')->willThrowException(new StreamNotFoundException());
+		$this->pinned([]);
+		$this->curlService->method('retrieveObject')
+			->willReturn(['_contentType' => 'application/activity+json', 'type' => 'OrderedCollection', 'orderedItems' => [self::POST, self::POST . '-2']]);
+		$this->streamQueueService->expects($this->once())->method('fetchNow')
+			->willThrowException(new RequestNetworkException('held back'));
+
+		$this->assertSame(0, $this->featured->refresh($this->bob()));
+	}
+
+	public function testRefreshDoesNotFetchAPinnedPostFromAnotherServer(): void {
+		$this->streamRequest->method('getStreamById')->willThrowException(new StreamNotFoundException());
+		$this->pinned([]);
+		$this->curlService->method('retrieveObject')
+			->willReturn(['_contentType' => 'application/activity+json', 'type' => 'OrderedCollection', 'orderedItems' => ['https://elsewhere.example/statuses/1']]);
+		$this->streamQueueService->expects($this->never())->method('fetchNow');
+
+		$this->assertSame(0, $this->featured->refresh($this->bob()));
+	}
+
+	/** A fetched post somebody else wrote is not pinned to this actor. */
+	public function testRefreshDoesNotPinAFetchedPostBySomebodyElse(): void {
+		$fetched = false;
+		$this->streamRequest->method('getStreamById')->willReturnCallback(function () use (&$fetched): Note {
+			if (!$fetched) {
+				throw new StreamNotFoundException();
+			}
+			$note = new Note();
+			$note->setId(self::POST);
+			$note->setAttributedTo(self::REMOTE_URL . '/users/carol');
+
+			return $note;
+		});
+		$this->pinned([]);
+		$this->curlService->method('retrieveObject')
+			->willReturn(['_contentType' => 'application/activity+json', 'type' => 'OrderedCollection', 'orderedItems' => [self::POST]]);
+		$this->streamQueueService->method('fetchNow')->willReturnCallback(function () use (&$fetched): void {
+			$fetched = true;
+		});
 		$this->actionsRequest->expects($this->never())->method('save');
 
 		$this->assertSame(0, $this->featured->refresh($this->bob()));
