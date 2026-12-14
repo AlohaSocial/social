@@ -2130,7 +2130,21 @@ author should not wait on somebody else's server. In the same step
 `requestQuoteApproval()` sends a `QuoteRequest` to the quoted author's inbox
 naming the quoting post as its `instrument`. Until an answer comes back the
 quote's state is `pending`; a failure to even send the request is logged and
-nothing more, because the post is already out.
+nothing more, because the post is already out. The answer is written onto the
+post (`QuoteRequestInterface::approve()`), and then `QuoteApprovalUpdate`
+sends the post again as an `Update` to the audience an edit reaches (the
+stored instance paths, the followers where the post reaches them, a video's
+channel followers): the servers that got the `Create` before the approval
+otherwise hold it without `quoteAuthorization` and show the quote as pending
+for ever. FEP-044f asks for it and Mastodon 4.5 does the same. It is not an
+edit — `updated` stays as it was, which Mastodon reads as a refresh of the
+quote — so the activity gets an id of its own (`#updates/quote-<ms>`,
+`ActivityService::updateActivity()`'s `$serial`) rather than the last edit's,
+which a peer would drop as a repeat. An `Accept` delivered twice changes
+nothing and sends nothing. A withdrawal sends the same `Update` without the
+stamp: a `Reject` after an approval, and the author taking back a local quote
+of their post (`QuoteService::withdrawLocally()`), whose quoting post went out
+with this instance's own stamp.
 
 **Being quoted.** `QuoteRequestInterface::processIncomingRequest()` answers for
 local posts. The request's `instrument` is read as an id whether it arrives as

@@ -27,6 +27,7 @@ use OCA\Social\Model\Details;
 use OCA\Social\Model\QuoteGrant;
 use OCA\Social\Service\ActivityService;
 use OCA\Social\Service\CacheActorService;
+use OCA\Social\Service\QuoteApprovalUpdate;
 use OCA\Social\Tests\Interfaces\ActivityPubTestCase;
 use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
 use PHPUnit\Framework\MockObject\MockObject;
@@ -53,6 +54,7 @@ class QuoteRequestInterfaceTest extends ActivityPubTestCase {
 	private ActivityService|MockObject $activityService;
 	private QuoteGrantRequest|MockObject $quoteGrantRequest;
 	private FollowsRequest|Stub $followsRequest;
+	private QuoteApprovalUpdate|MockObject $approvalUpdate;
 	private QuoteRequestInterface $handler;
 
 	protected function setUp(): void {
@@ -65,13 +67,15 @@ class QuoteRequestInterfaceTest extends ActivityPubTestCase {
 		$this->followsRequest = $this->createStub(FollowsRequest::class);
 		$this->followsRequest->method('getByPersons')
 			->willThrowException(new FollowNotFoundException());
+		$this->approvalUpdate = $this->createMock(QuoteApprovalUpdate::class);
 		$this->handler = new QuoteRequestInterface(
 			$this->streamRequest,
 			$this->cacheActorService,
 			$this->activityService,
 			$this->quoteGrantRequest,
 			$this->followsRequest,
-			new NullLogger()
+			new NullLogger(),
+			$this->approvalUpdate
 		);
 
 		$this->cacheActorService->method('getFromId')
@@ -373,6 +377,47 @@ class QuoteRequestInterfaceTest extends ActivityPubTestCase {
 			self::REMOTE_URL . '/approvals/1',
 			json_decode($stored->getSource(), true)['quoteAuthorization']
 		);
+	}
+
+	/**
+	 * The servers that were sent the post before the approval came hold it
+	 * without `quoteAuthorization` and show the quote as pending; Mastodon
+	 * 4.5 sends an `Update` after the `Accept`, and so does this.
+	 */
+	public function testAnAcceptIsFederatedToThePostsAudience(): void {
+		$post = $this->ourQuotingPost();
+		$this->holding($post);
+		$this->approvalUpdate->expects($this->once())->method('federate')
+			->with($this->callback(static fn (Stream $sent): bool => $sent->getQuoteAuthorization() === self::REMOTE_URL . '/approvals/1'));
+
+		$this->handler->activity(
+			$this->answer(Accept::TYPE, ['result' => self::REMOTE_URL . '/approvals/1']),
+			$this->ourRequest()
+		);
+	}
+
+	public function testAnAcceptDeliveredAgainIsNotFederatedAgain(): void {
+		$this->holding($this->ourQuotingPost(self::REMOTE_URL . '/approvals/1'));
+		$this->approvalUpdate->expects($this->never())->method('federate');
+
+		$this->handler->activity(
+			$this->answer(Accept::TYPE, ['result' => self::REMOTE_URL . '/approvals/1']),
+			$this->ourRequest()
+		);
+	}
+
+	public function testAWithdrawalIsFederated(): void {
+		$this->holding($this->ourQuotingPost(self::REMOTE_URL . '/approvals/1'));
+		$this->approvalUpdate->expects($this->once())->method('federate')
+			->with($this->callback(static fn (Stream $sent): bool => $sent->getQuoteAuthorization() === ''));
+		$this->handler->activity($this->answer(Reject::TYPE), $this->ourRequest());
+	}
+
+	public function testARefusalOfAQuoteNeverApprovedIsNotFederated(): void {
+		$this->holding($this->ourQuotingPost());
+		$this->approvalUpdate->expects($this->never())->method('federate');
+
+		$this->handler->activity($this->answer(Reject::TYPE), $this->ourRequest());
 	}
 
 	public function testARejectMovesTheStoredStateToRejected(): void {

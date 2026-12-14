@@ -386,6 +386,42 @@ class MastodonInboundTest extends TestCase {
 		$this->assertSame((string)$original['uri'], (string)($status['quote']['quoted_status']['uri'] ?? ''));
 	}
 
+	/**
+	 * Our quote of a Mastodon post: the `QuoteRequest` is accepted there, the
+	 * approval is written onto our post here and federated in an `Update`, and
+	 * Mastodon's copy of the quote is `accepted`. Mastodon answers quote
+	 * requests from 4.5 on.
+	 */
+	public function testOurQuoteOfAMastodonPostIsAcceptedOnBothSides(): void {
+		$version = (string)($this->mastodon->get('/api/v1/instance')['version'] ?? '');
+		if (version_compare(preg_replace('/[^0-9.].*$/', '', $version) ?? '', '4.5', '<')) {
+			$this->markTestSkipped('Mastodon ' . $version . ' does not answer a QuoteRequest: quote approvals arrived in Mastodon 4.5');
+		}
+
+		$sent = $this->mastodon->publish($this->unique(), ['visibility' => 'public']);
+		$ourCopy = $this->here->awaitOnTimeline('home', (string)$sent['uri']);
+		$this->assertNotNull($ourCopy, 'the post never reached this side');
+
+		$quote = $this->here->publish($this->unique('quote'), ['visibility' => 'public', 'quote_id' => $ourCopy['id']]);
+		$this->drainQueue();
+
+		$this->assertNotNull(
+			$this->here->awaitStatusThat((string)$quote['id'], function (array $s): bool {
+				$this->drainQueue();
+
+				return ($s['quote']['state'] ?? '') === 'accepted';
+			}),
+			'the approval from Mastodon was not applied to our quote'
+		);
+		$theirs = $this->mastodon->await(function () use ($quote): ?array {
+			$this->drainQueue();
+			$status = $this->mastodon->resolveStatus((string)$quote['uri']);
+
+			return (($status['quote']['state'] ?? '') === 'accepted') ? $status : null;
+		});
+		$this->assertNotNull($theirs, 'Mastodon does not show our quote as accepted');
+	}
+
 	/** An `Update` of the actor refreshes the copy of it held here. */
 	public function testAProfileUpdateRefreshesOurCopy(): void {
 		$before = $this->here->account($this->interopHere);
