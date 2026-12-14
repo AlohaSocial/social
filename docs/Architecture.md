@@ -499,6 +499,14 @@ app's, CSRF token and all, or a client's Nextcloud app password with
 read the user's files; the rule for every such route is in API.md, "Which
 credentials a route takes".
 
+Readable is not enough: a post hands a copy to anyone holding its link, which
+is passing the file on. `refuseRestrictedShare()` accepts the viewer's own home
+storage as it is, and holds anything else (a share, a group folder, an external
+storage) to Nextcloud's share permission, and a share to its `download`
+attribute, so a file shared without the right to reshare or as "view only" is
+refused (`file-not-shareable`, `file-view-only`) before it is read and before it
+is remembered for Files comments.
+
 The bytes are **copied, not referenced**. A post keeps the picture it was
 published with, so moving, renaming or deleting the original cannot empty a post
 that has already federated, and the attachment can take the post's visibility

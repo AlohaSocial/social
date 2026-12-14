@@ -106,12 +106,16 @@ use OCP\AppFramework\Http\Attribute\FrontpageRoute;
 use OCP\AppFramework\Http\Attribute\UserRateLimit;
 use OCP\AppFramework\Http\DataResponse;
 use OCP\AppFramework\Utility\ITimeFactory;
+use OCP\Constants;
 use OCP\Files\File;
 use OCP\Files\Folder;
+use OCP\Files\IHomeStorage;
 use OCP\Files\IRootFolder;
 use OCP\Files\IUserFolder;
 use OCP\Files\NotFoundException;
 use OCP\Files\SimpleFS\ISimpleFile;
+use OCP\Files\Storage\ISharedStorage;
+use OCP\Files\Storage\IStorage;
 use OCP\ICacheFactory;
 use OCP\IRequest;
 use OCP\ISession;
@@ -120,6 +124,8 @@ use OCP\IURLGenerator;
 use OCP\IUser;
 use OCP\IUserSession;
 use OCP\L10N\IFactory;
+use OCP\Share\IAttributes;
+use OCP\Share\IShare;
 use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
@@ -5718,15 +5724,20 @@ class ApiControllerTest extends TestCase {
 	 *
 	 * @param ?string $relative what getRelativePath() reports for the node —
 	 *                          null means the node resolved outside the folder
+	 * @param ?IStorage $storage where the file lives; the viewer's home storage by default
+	 * @param int $permissions the file's permissions as the viewer has them
 	 */
 	private function userFolderHolding(
 		string $path, string $contents = 'PNGDATA', ?string $relative = 'Photos/beach.jpg',
+		?IStorage $storage = null, int $permissions = Constants::PERMISSION_ALL,
 	): File {
 		$stream = fopen('php://memory', 'r+');
 		fwrite($stream, $contents);
 		rewind($stream);
 
 		$file = $this->createMock(File::class);
+		$file->method('getStorage')->willReturn($storage ?? $this->storageMock(IHomeStorage::class));
+		$file->method('getPermissions')->willReturn($permissions);
 		$file->method('getSize')->willReturn(strlen($contents));
 		$file->method('getName')->willReturn(basename($path));
 		$file->method('getPath')->willReturn('/alice/files/' . ltrim($path, '/'));
@@ -5860,6 +5871,109 @@ class ApiControllerTest extends TestCase {
 		$this->assertSame('The sea at dusk', $saved->getDescription());
 	}
 
+	/**
+	 * A storage that reports itself as $kind, as Nextcloud's storage wrappers
+	 * answer instanceOfStorage().
+	 *
+	 * @param class-string<IStorage> $kind
+	 */
+	private function storageMock(string $kind, ?bool $download = null): IStorage {
+		$storage = $this->createMock($kind);
+		$storage->method('instanceOfStorage')->willReturnCallback(static fn (string $class): bool => is_a($kind, $class, true));
+		if ($kind === ISharedStorage::class) {
+			$attributes = $this->createMock(IAttributes::class);
+			$attributes->method('getAttribute')->willReturnCallback(
+				static fn (string $scope, string $key): ?bool => ($scope === 'permissions' && $key === 'download') ? $download : null
+			);
+			$share = $this->createMock(IShare::class);
+			$share->method('getAttributes')->willReturn($attributes);
+			$storage->method('getShare')->willReturn($share);
+		}
+
+		return $storage;
+	}
+
+	/**
+	 * The viewer's own file is theirs to post even when Nextcloud takes the
+	 * share permission off it, as it does for a user excluded from sharing:
+	 * an upload of the same picture would be accepted.
+	 */
+	public function testMediaFromFileAttachesAnOwnFileWithoutTheSharePermission(): void {
+		$this->loggedInAs();
+		$this->configService->method('getCloudUrl')->willReturn('https://cloud.example');
+		$this->pathParam = '/Photos/beach.jpg';
+		$this->userFolderHolding('/Photos/beach.jpg', permissions: Constants::PERMISSION_ALL & ~Constants::PERMISSION_SHARE);
+		$this->temporaryFile();
+		$this->expectDocumentSaved($saved, $tmpSeen);
+
+		$this->assertSame(Http::STATUS_OK, $this->controller()->mediaFromFile()->getStatus());
+	}
+
+	/**
+	 * A post hands a copy to anyone holding its link, which is resharing: a
+	 * file shared without the reshare permission is refused before a byte of
+	 * it is read, and nothing is remembered against it.
+	 */
+	public function testMediaFromFileRefusesASharedFileWithoutTheSharePermission(): void {
+		$this->loggedInAs();
+		$this->pathParam = '/Shared/beach.jpg';
+		$file = $this->userFolderHolding('/Shared/beach.jpg', 'PNGDATA', 'Shared/beach.jpg',
+			$this->storageMock(ISharedStorage::class), Constants::PERMISSION_READ);
+		$file->expects($this->never())->method('fopen');
+		$this->cacheDocumentService->expects($this->never())->method('saveFromTempToCache');
+		$this->fileCommentsService->expects($this->never())->method('rememberAttachment');
+
+		$response = $this->controller()->mediaFromFile();
+
+		$this->assertSame(Http::STATUS_UNPROCESSABLE_ENTITY, $response->getStatus());
+		$this->assertSame('file-not-shareable', $response->getData()['code'] ?? null);
+	}
+
+	/** A view-only share forbids downloading, so its file is not copied out either. */
+	public function testMediaFromFileRefusesAViewOnlyShare(): void {
+		$this->loggedInAs();
+		$this->pathParam = '/Shared/beach.jpg';
+		$file = $this->userFolderHolding('/Shared/beach.jpg', 'PNGDATA', 'Shared/beach.jpg',
+			$this->storageMock(ISharedStorage::class, false));
+		$file->expects($this->never())->method('fopen');
+		$this->cacheDocumentService->expects($this->never())->method('saveFromTempToCache');
+
+		$response = $this->controller()->mediaFromFile();
+
+		$this->assertSame(Http::STATUS_UNPROCESSABLE_ENTITY, $response->getStatus());
+		$this->assertSame('file-view-only', $response->getData()['code'] ?? null);
+	}
+
+	/** A share that may be passed on and downloaded is attached like an own file. */
+	public function testMediaFromFileAttachesAFileSharedWithTheSharePermission(): void {
+		$this->loggedInAs();
+		$this->configService->method('getCloudUrl')->willReturn('https://cloud.example');
+		$this->pathParam = '/Shared/beach.jpg';
+		$this->userFolderHolding('/Shared/beach.jpg', 'PNGDATA', 'Shared/beach.jpg',
+			$this->storageMock(ISharedStorage::class, true));
+		$this->temporaryFile();
+		$this->expectDocumentSaved($saved, $tmpSeen);
+
+		$this->assertSame(Http::STATUS_OK, $this->controller()->mediaFromFile()->getStatus());
+	}
+
+	/**
+	 * A group folder or an external storage is not the viewer's own either:
+	 * its share permission decides, as it does in Nextcloud's own sharing.
+	 */
+	public function testMediaFromFileRefusesAGroupFolderFileWithoutTheSharePermission(): void {
+		$this->loggedInAs();
+		$this->pathParam = '/Team/beach.jpg';
+		$file = $this->userFolderHolding('/Team/beach.jpg', 'PNGDATA', 'Team/beach.jpg',
+			$this->storageMock(IStorage::class), Constants::PERMISSION_READ | Constants::PERMISSION_UPDATE);
+		$file->expects($this->never())->method('fopen');
+
+		$response = $this->controller()->mediaFromFile();
+
+		$this->assertSame(Http::STATUS_UNPROCESSABLE_ENTITY, $response->getStatus());
+		$this->assertSame('file-not-shareable', $response->getData()['code'] ?? null);
+	}
+
 	public function testMediaFromFileNeedsAPath(): void {
 		$this->loggedInAs();
 		$this->cacheDocumentService->expects($this->never())->method('saveFromTempToCache');
@@ -5916,6 +6030,7 @@ class ApiControllerTest extends TestCase {
 		$file = $this->createMock(File::class);
 		$file->method('getSize')->willReturn(11 * 1048576);
 		$file->method('getPath')->willReturn('/alice/files/Photos/huge.png');
+		$file->method('getStorage')->willReturn($this->storageMock(IHomeStorage::class));
 		$file->expects($this->never())->method('fopen');
 		$folder = $this->userFolderMock();
 		$folder->method('get')->with('/Photos/huge.png')->willReturn($file);
