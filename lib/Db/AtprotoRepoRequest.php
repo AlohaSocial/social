@@ -210,6 +210,28 @@ class AtprotoRepoRequest extends CoreRequestBuilder {
 		return $leaves;
 	}
 
+	/**
+	 * The collections a repository holds records in, from the (did,
+	 * collection) index without reading the records.
+	 *
+	 * @return list<string> sorted
+	 */
+	public function getCollections(string $did): array {
+		$qb = $this->getQueryBuilder();
+		$qb->selectDistinct('collection')
+			->from(self::TABLE_ATPROTO_RECORD)
+			->where($qb->expr()->eq('did', $qb->createNamedParameter($did)));
+		$collections = [];
+		$cursor = $qb->executeQuery();
+		while ($row = $cursor->fetch()) {
+			$collections[] = (string)$row['collection'];
+		}
+		$cursor->closeCursor();
+		sort($collections, SORT_STRING);
+
+		return $collections;
+	}
+
 	public function getRecord(string $did, string $collection, string $rkey): ?StoredRecord {
 		$qb = $this->getQueryBuilder();
 		$qb->select('did', 'collection', 'rkey', 'cid', 'bytes', 'local_id', 'creation')

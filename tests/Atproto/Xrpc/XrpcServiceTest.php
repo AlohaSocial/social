@@ -382,6 +382,7 @@ class XrpcServiceTest extends TestCase {
 		$this->blobRequest->expects($this->never())->method('get');
 		$this->blobRequest->expects($this->never())->method('list');
 		$this->repoRequest->expects($this->never())->method('getLeaves');
+		$this->repoRequest->expects($this->never())->method('getCollections');
 		$cid = Cid::forRaw('pixels')->toString();
 
 		$refused = [];
@@ -588,5 +589,14 @@ class XrpcServiceTest extends TestCase {
 
 		$this->expectException(XrpcException::class);
 		$xrpc->query('com.atproto.server.describeServer', []);
+	}
+
+	/** describeRepo lists the collections without reading every record of the repository. */
+	public function testDescribeRepoListsTheCollectionsWithoutReadingTheRecords(): void {
+		$this->identities->method('document')->willReturn(['id' => self::DID]);
+		$this->repoRequest->expects($this->never())->method('getLeaves');
+		$this->repoRequest->expects($this->once())->method('getCollections')->with(self::DID)->willReturn(['app.bsky.actor.profile', 'app.bsky.feed.post']);
+
+		$this->assertSame(['app.bsky.actor.profile', 'app.bsky.feed.post'], $this->xrpc->query('com.atproto.repo.describeRepo', ['repo' => self::DID])['collections']);
 	}
 }

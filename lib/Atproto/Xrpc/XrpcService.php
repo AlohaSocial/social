@@ -491,18 +491,13 @@ class XrpcService {
 
 	private function describeRepo(string $repo): array {
 		$identity = $this->repoIdentity($repo);
-		$collections = [];
-		foreach ($this->repoRequest->getLeaves($identity->did) as $path => $cid) {
-			$collections[explode('/', $path, 2)[0]] = true;
-		}
-		ksort($collections);
 		$document = $this->identities->document($identity);
 
 		return [
 			'handle' => $identity->handle,
 			'did' => $identity->did,
 			'didDoc' => $document,
-			'collections' => array_keys($collections),
+			'collections' => $this->repoRequest->getCollections($identity->did),
 			// the DID document names the handle, and a custom one passed its last checks
 			'handleIsCorrect' => !$identity->customHandleBroken() && in_array('at://' . $identity->handle, $document['alsoKnownAs'] ?? [], true),
 		];

@@ -101,6 +101,9 @@ class IndexCoverageTest extends TestCase {
 		yield 'the collections a reader follows, which the home page is read from' => [
 			'social_follow', ['actor_id_prim', 'accepted', 'type', 'follow_id_prim'],
 		];
+		yield 'the collections of a repository, which the public describeRepo lists' => [
+			'social_atproto_record', ['did', 'collection'],
+		];
 		yield 'the deliveries that are due, most urgent first' => [
 			'social_req_queue', ['status', 'priority', 'last', 'id'],
 		];
