@@ -208,6 +208,17 @@ class PeerTube extends RestClient {
 	}
 
 	/**
+	 * Watches a video through PeerTube's player API, reporting the playhead
+	 * as its player does until PeerTube's view threshold is passed. For a
+	 * video held elsewhere, PeerTube then sends a `View` to its origin.
+	 */
+	public function watch(string $uuid, int $seconds): void {
+		foreach ([0, intdiv($seconds, 2), $seconds] as $at) {
+			$this->post('/api/v1/videos/' . rawurlencode($uuid) . '/views', ['currentTime' => $at]);
+		}
+	}
+
+	/**
 	 * One video, as a PeerTube user sees it.
 	 *
 	 * @return array<string, mixed>

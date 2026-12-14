@@ -1214,17 +1214,28 @@ whole point is a file to play. PeerTube writes four things where an ordinary
   notifies**: a like tells an author somebody liked them, and a dislike
   arriving as a notification would be a way to needle somebody from anywhere,
   one activity at a time.
-- **`View`**, which PeerTube sends to the owner of a video for every watch.
-  This is the one place `social_stream_view` takes a number from another
-  server, and it does so on exactly the terms it counts a local one: **one row
-  per (post, person)**, so it counts people rather than plays, and the person
-  is the actor the sending server signed for — inflating it costs an actor id
-  per view, which is the same bar a local account faces. Only ever on our own
-  posts: a view of somebody else's video is their server's business. Outbound,
-  a `View` goes to the origin the **first** time somebody here opens a
-  federated video and not afterwards, because `seen()` is idempotent on (post,
-  viewer) and one press of play is not a second view. An instance whose readers
-  watch without ever saying so is a freeloader on everybody else's counters.
+- **`View`**, which PeerTube sends to the owner of a video for every watch,
+  naming the video itself as `object` (a Pixelfed story receipt wraps it as
+  `{"type": "Story", "object": …}`; `View` reads both). PeerTube signs every
+  viewer's `View` with its **instance actor** and gives each viewer its own
+  activity id (`<actor>/views/videos/<video>/<viewer>`), so the actor cannot
+  tell viewers apart. `ViewCountService::receiveView()` records the actor in
+  `social_stream_view`, one row per (post, actor), as a local opening is, and
+  `VideoViewService::countRemote()` moves the video's **public** count
+  (`social_video_views`, the `views` our `Video` publishes) once per activity
+  id and day. The ids are the sender's to choose, so one server adds at most
+  `REMOTE_DAILY_CAP` (500) views to a video a day: its rows in
+  `social_video_seen` share a 16-character prefix keyed on (day, video, host),
+  counted with a range on the unique index. A `View` with `expires` is
+  PeerTube's presence ping for its live viewer count, repeated while somebody
+  watches, and counts nowhere. Only ever on our own posts: a view of somebody
+  else's video is their server's business, and arrives as its `views`.
+  Outbound, a `View` naming the video as its `object`, the only shape
+  PeerTube's validator takes, goes to the origin the **first** time somebody
+  here opens a federated video and not afterwards, because `seen()` is
+  idempotent on (post, viewer) and one press of play is not a second view. An
+  instance whose readers watch without ever saying so is a freeloader on
+  everybody else's counters.
 
 - **Everything else the object says.** A video is not a post with a rectangle
   in it: it has a category, a licence, a language, chapters (FEP-6f7d's

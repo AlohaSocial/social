@@ -99,6 +99,17 @@ segment is fetched through `/media/playlist/{nid}/file`, and every playlist is
 served `Cache-Control: private, no-cache`, because a live stream's playlist
 gains a segment every few seconds. Segments keep a long cache lifetime.
 
+### PeerTube views
+
+PeerTube reports a watch of one of our videos with a `View` naming the video
+as its `object`, signed by its instance actor and with an activity id per
+viewer. Each such `View` counts once a day by its id in the video's public
+view count (the `views` our `Video` objects carry), and one server adds at
+most 500 views to a video a day. A `View` with `expires` is PeerTube's
+presence ping for its current-viewer count and is not counted. When someone
+here first opens a PeerTube video, a `View` naming the video as its `object`
+goes to its origin, which PeerTube counts.
+
 ## Emoji reactions
 
 Misskey's `Like` activities carrying `_misskey_reaction` are mapped to the

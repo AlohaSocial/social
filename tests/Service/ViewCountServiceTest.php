@@ -12,6 +12,7 @@ namespace OCA\Social\Tests\Service;
 use OCA\Social\Db\StreamViewsRequest;
 use OCA\Social\Model\ActivityPub\Actor\Person;
 use OCA\Social\Model\ActivityPub\Object\Note;
+use OCA\Social\Service\VideoViewService;
 use OCA\Social\Service\ViewCountService;
 use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
 use PHPUnit\Framework\MockObject\MockObject;
@@ -28,17 +29,20 @@ class ViewCountServiceTest extends TestCase {
 	private const POST = 'https://cloud.example/@alice/notes/7';
 
 	private StreamViewsRequest|MockObject $streamViewsRequest;
+	private VideoViewService&MockObject $videoViewService;
 	private ViewCountService $service;
 
 	protected function setUp(): void {
 		parent::setUp();
 		$this->streamViewsRequest = $this->createMock(StreamViewsRequest::class);
+		$this->videoViewService = $this->createMock(VideoViewService::class);
 		$this->service = new ViewCountService(
 			$this->streamViewsRequest,
 			$this->createStub(\OCA\Social\Db\StreamRequest::class),
 			$this->createStub(\OCA\Social\Service\CacheActorService::class),
 			$this->createStub(\OCA\Social\Service\SignatureService::class),
 			$this->createStub(\OCA\Social\Service\ActivityService::class),
+			$this->videoViewService,
 			new NullLogger(),
 		);
 	}
@@ -141,6 +145,32 @@ class ViewCountServiceTest extends TestCase {
 	}
 
 	/**
+	 * PeerTube signs the views of all its viewers with its instance account,
+	 * so one row per actor made each PeerTube server at most one view. Each
+	 * `View` moves the video's public count by its own id as well.
+	 */
+	public function testAViewFromAnotherServerMovesThePublicCountByItsOwnId(): void {
+		$post = $this->localPost();
+		$service = $this->serviceHolding($post);
+		$this->videoViewService->expects($this->once())->method('countRemote')
+			->with($post, 'https://peertube.example/accounts/peertube/views/videos/7/abc', 'https://peertube.example/accounts/peertube');
+
+		$service->receiveView(self::POST, 'https://peertube.example/accounts/peertube', 'https://peertube.example/accounts/peertube/views/videos/7/abc');
+	}
+
+	/**
+	 * A `View` with `expires` is PeerTube's ping that somebody is watching
+	 * right now, sent again and again for the viewer count: not a view.
+	 */
+	public function testAPresencePingCountsNowhere(): void {
+		$service = $this->serviceHolding($this->localPost());
+		$this->streamViewsRequest->expects($this->never())->method('seen');
+		$this->videoViewService->expects($this->never())->method('countRemote');
+
+		$service->receiveView(self::POST, 'https://peertube.example/accounts/peertube', 'https://peertube.example/views/1', true);
+	}
+
+	/**
 	 * A view of somebody else's video is their server's business; adding it to
 	 * a copy we hold would be a count about their readers on our row.
 	 */
@@ -185,11 +215,59 @@ class ViewCountServiceTest extends TestCase {
 			$cacheActorService,
 			$this->createStub(\OCA\Social\Service\SignatureService::class),
 			$activityService,
+			$this->videoViewService,
 			new NullLogger(),
 		);
 
 		$service->seen($video, $this->person(self::BOB));
 		$service->seen($video, $this->person(self::BOB));
+	}
+
+	/**
+	 * PeerTube's inbox takes a `View` only with an address as its `object`
+	 * (`isViewActivityValid()` in PeerTube's
+	 * server/core/helpers/custom-validators/activitypub/activity.ts). The
+	 * receipt went out wrapped as Pixelfed's story receipt is, and PeerTube
+	 * refused every one.
+	 */
+	public function testTheReceiptNamesTheVideoAsItsObjectAsPeerTubeWants(): void {
+		$video = $this->localPost(local: false);
+		$video->setId('https://peertube.example/videos/watch/9c9de5e8');
+		$video->setType('Video');
+		$video->setAttributedTo('https://peertube.example/video-channels/news');
+
+		$owner = $this->person('https://peertube.example/video-channels/news');
+		$owner->setInbox('https://peertube.example/inbox');
+		$cacheActorService = $this->createStub(\OCA\Social\Service\CacheActorService::class);
+		$cacheActorService->method('getFromId')->willReturn($owner);
+
+		$sent = null;
+		$activityService = $this->createMock(\OCA\Social\Service\ActivityService::class);
+		$activityService->expects($this->once())->method('request')
+			->willReturnCallback(static function ($activity) use (&$sent): string {
+				$sent = json_decode((string)json_encode($activity), true);
+
+				return 'token';
+			});
+		$this->streamViewsRequest->method('seen')->willReturn(true);
+
+		$service = new ViewCountService(
+			$this->streamViewsRequest,
+			$this->createStub(\OCA\Social\Db\StreamRequest::class),
+			$cacheActorService,
+			$this->createStub(\OCA\Social\Service\SignatureService::class),
+			$activityService,
+			$this->videoViewService,
+			new NullLogger(),
+		);
+
+		$service->seen($video, $this->person(self::BOB));
+
+		$this->assertIsArray($sent);
+		$this->assertSame('View', $sent['type']);
+		$this->assertSame(self::BOB, $sent['actor']);
+		$this->assertSame('https://peertube.example/videos/watch/9c9de5e8', $sent['object']);
+		$this->assertStringStartsWith(self::BOB . '#views/', $sent['id']);
 	}
 
 	/** Everything else is read rather than watched, and nothing counts those. */
@@ -207,6 +285,7 @@ class ViewCountServiceTest extends TestCase {
 			$this->createStub(\OCA\Social\Service\CacheActorService::class),
 			$this->createStub(\OCA\Social\Service\SignatureService::class),
 			$activityService,
+			$this->videoViewService,
 			new NullLogger(),
 		);
 
@@ -230,6 +309,7 @@ class ViewCountServiceTest extends TestCase {
 			$this->createStub(\OCA\Social\Service\CacheActorService::class),
 			$this->createStub(\OCA\Social\Service\SignatureService::class),
 			$this->createStub(\OCA\Social\Service\ActivityService::class),
+			$this->videoViewService,
 			new NullLogger(),
 		);
 	}

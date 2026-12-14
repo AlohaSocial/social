@@ -36,6 +36,28 @@ class VideoViewsRequest extends CoreRequestBuilder {
 		]) > 0;
 	}
 
+	/**
+	 * How many viewers of a video recorded today have a hash starting with
+	 * this prefix: one other server's share (`VideoViewService::countRemote()`).
+	 * A range on the unique (post, hash) index.
+	 */
+	public function countSeen(string $streamId, string $hashPrefix): int {
+		$qb = $this->getQueryBuilder();
+		$qb->select($qb->func()->count('*', 'seen'))
+			->from(self::TABLE_VIDEO_SEEN)
+			->where($qb->expr()->eq('stream_id_prim', $qb->createNamedParameter($qb->prim($streamId))))
+			->andWhere($qb->expr()->like(
+				'viewer_hash',
+				$qb->createNamedParameter($this->dbConnection->escapeLikeParameter($hashPrefix) . '%')
+			));
+
+		$cursor = $qb->executeQuery();
+		$count = (int)$cursor->fetchOne();
+		$cursor->closeCursor();
+
+		return $count;
+	}
+
 	/** Adds one to a video's count, writing its row the first time. */
 	public function increment(string $streamId): void {
 		if ($this->addOne($streamId) > 0) {

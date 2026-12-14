@@ -139,6 +139,25 @@ class PeerTubeInboundTest extends TestCase {
 		}
 	}
 
+	/**
+	 * Opening a PeerTube video here sends PeerTube a `View` naming the video,
+	 * which PeerTube counts. The `View` used to wrap the video as a Pixelfed
+	 * story receipt, which PeerTube's validator refuses.
+	 */
+	public function testOurViewIsCountedThere(): void {
+		$video = $this->upload($this->unique('video'), $this->unique());
+		$status = $this->awaitVideoHere($video['uuid']);
+		$this->assertNotNull($status, 'the video never reached this side');
+
+		$this->here->status((string)$status['id']);
+		$this->drainQueue();
+
+		$this->assertNotNull(
+			$this->peertube->await(fn (): ?bool => ((int)($this->peertube->video($video['uuid'])['views'] ?? 0) >= 1) ? true : null, 180),
+			'the view from here is not counted on PeerTube'
+		);
+	}
+
 	public function testOurLikeIsCountedThere(): void {
 		$video = $this->upload($this->unique('video'), $this->unique());
 		$status = $this->awaitVideoHere($video['uuid']);

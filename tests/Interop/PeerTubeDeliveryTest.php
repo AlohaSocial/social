@@ -11,6 +11,7 @@ namespace OCA\Social\Tests\Interop;
 
 use OCA\Social\Db\FollowsRequest;
 use OCA\Social\Db\StreamRequest;
+use OCA\Social\Db\VideoViewsRequest;
 use OCA\Social\Model\ActivityPub\Actor\Person;
 use OCA\Social\Model\ActivityPub\Stream;
 use OCA\Social\Model\Client\MediaAttachment;
@@ -158,6 +159,27 @@ class PeerTubeDeliveryTest extends TestCase {
 		$video = $this->peertube->video((string)$found['uuid']);
 		$this->assertSame(15, (int)($video['category']['id'] ?? 0), 'the category was lost: ' . json_encode($video['category'] ?? null));
 		$this->assertSame(2, (int)($video['licence']['id'] ?? 0), 'the licence was lost: ' . json_encode($video['licence'] ?? null));
+	}
+
+	/**
+	 * Somebody watching our video on PeerTube is a view here: PeerTube sends
+	 * its origin a `View` signed by its instance actor, with the video as
+	 * `object`, which moves the video's public count.
+	 */
+	public function testAWatchOnPeerTubeIsCountedHere(): void {
+		$post = $this->publishVideo('interop ' . bin2hex(random_bytes(4)));
+		$found = $this->peertube->awaitVideo($this->channelHandle, $post->getId());
+		$this->assertNotNull($found, 'PeerTube never took the video in');
+
+		$views = Server::get(VideoViewsRequest::class);
+		$before = $views->countsFor([$post->getId()])[md5($post->getId())] ?? 0;
+
+		$this->peertube->watch((string)$found['uuid'], 11);
+
+		$this->assertNotNull(
+			$this->peertube->await(fn (): ?bool => (($views->countsFor([$post->getId()])[md5($post->getId())] ?? 0) > $before) ? true : null),
+			'a watch on PeerTube was not counted here'
+		);
 	}
 
 	/** An edit reaches PeerTube as an `Update` of the video, and its title follows the text. */
