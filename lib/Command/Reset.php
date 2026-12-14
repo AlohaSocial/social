@@ -111,16 +111,15 @@ class Reset extends SocialCommand {
 			return 1;
 		}
 
-		$identities = [];
-		if ($input->getOption('uninstall')) {
-			$identities = $this->uninstallService->hostedIdentities();
-			if ($identities !== []) {
-				$output->writeln(
-					'<error>' . count($identities) . ' Bluesky identit' . (count($identities) === 1 ? 'y' : 'ies')
-					. ' hosted here will be tombstoned at the PLC directory, as deleting the account does.</error>'
-				);
-				$output->writeln('');
-			}
+		// both paths delete the identities' keys, so they are tombstoned
+		// while this server can still sign for them
+		$identities = $this->uninstallService->hostedIdentities();
+		if ($identities !== []) {
+			$output->writeln(
+				'<error>' . count($identities) . ' Bluesky identit' . (count($identities) === 1 ? 'y' : 'ies')
+				. ' hosted here will be tombstoned at the PLC directory, as deleting the account does.</error>'
+			);
+			$output->writeln('');
 		}
 
 		if (!$this->confirm($input, $output)) {
@@ -134,6 +133,7 @@ class Reset extends SocialCommand {
 		}
 
 		$output->writeln('');
+		$this->tombstone($identities, $output);
 		$output->write('flushing data... ');
 		try {
 			$this->coreRequestBuilder->emptyAll();
@@ -246,25 +246,37 @@ class Reset extends SocialCommand {
 	}
 
 	/**
+	 * Tombstones the identities at the PLC directory and lists the DIDs it
+	 * did not confirm: nothing retries once their keys are gone.
+	 *
+	 * @param Identity[] $identities
+	 */
+	private function tombstone(array $identities, OutputInterface $output): void {
+		if ($identities === []) {
+			return;
+		}
+
+		$output->write('Tombstoning Bluesky identities... ');
+		$failed = $this->uninstallService->tombstone($identities);
+		$output->writeln('<info>done</info>');
+		if ($failed !== []) {
+			$output->writeln(
+				'<error>The PLC directory did not confirm the tombstone of ' . count($failed)
+				. ' identit' . (count($failed) === 1 ? 'y' : 'ies') . '. Nothing retries afterwards: these DIDs stay registered, pointing at this server,'
+				. ' and only an owner holding a recovery key can change them.</error>'
+			);
+			foreach ($failed as $did) {
+				$output->writeln('  ' . $did);
+			}
+		}
+	}
+
+	/**
 	 * @param Identity[] $identities the Bluesky identities to tombstone first
 	 */
 	private function uninstall(array $identities, OutputInterface $output): int {
 		$output->writeln('');
-		if ($identities !== []) {
-			$output->write('Tombstoning Bluesky identities... ');
-			$failed = $this->uninstallService->tombstone($identities);
-			$output->writeln('<info>done</info>');
-			if ($failed !== []) {
-				$output->writeln(
-					'<error>The PLC directory did not confirm the tombstone of ' . count($failed)
-					. ' identit' . (count($failed) === 1 ? 'y' : 'ies') . '. Nothing retries after the uninstall: these DIDs stay registered, pointing at this server,'
-					. ' and only an owner holding a recovery key can change them.</error>'
-				);
-				foreach ($failed as $did) {
-					$output->writeln('  ' . $did);
-				}
-			}
-		}
+		$this->tombstone($identities, $output);
 
 		$output->write('Uninstalling Aloha Social App... ');
 		try {
