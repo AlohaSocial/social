@@ -44,4 +44,13 @@ class PermissionDescriberTest extends TestCase {
 		$this->assertSame(['Create, change and delete posts'], $lines[5]['items']);
 		$this->assertSame('Write posts', $lines[5]['detail']);
 	}
+
+	public function testSwitchingTheAccountOffAndOnIsSaidAsSuch(): void {
+		$l10n = $this->createMock(IL10N::class);
+		$l10n->method('t')->willReturnCallback(static fn (string $text, array $parameters = []): string => vsprintf($text, $parameters));
+
+		$lines = (new PermissionDescriber($l10n, $this->createMock(AtprotoConfig::class), $this->createMock(PermissionSets::class)))->describe(['account:status?action=manage'], 'en');
+
+		$this->assertSame([['Switch your Bluesky account off and on', true]], array_map(static fn (array $line): array => [$line['label'], $line['writes']], $lines));
+	}
 }

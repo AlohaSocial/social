@@ -11,6 +11,7 @@ namespace OCA\Social\Atproto\Client;
 
 use OCA\Social\Atproto\Identity\IdentityService;
 use OCA\Social\Atproto\Identity\InstanceKeyService;
+use OCA\Social\Atproto\Identity\PresenceService;
 use OCA\Social\Atproto\Model\Identity;
 use OCA\Social\Atproto\Protocol\Encoding;
 use OCA\Social\Atproto\Protocol\Syntax;
@@ -36,6 +37,11 @@ use Throwable;
  * session — or revoking the password that opened it — ends both at once.
  * A wrong password counts against the caller's address in Nextcloud's own
  * brute-force protection.
+ *
+ * An account a Bluesky app switched off (`PresenceService::switchedOffInApp()`)
+ * may still sign in, as the reference PDS lets a deactivated account: its
+ * session says `active: false, status: deactivated` and reaches only
+ * `AccountProcedures::WHILE_DEACTIVATED`, to switch it back on.
  */
 class SessionService {
 	public const ACCESS_LIFETIME = 2 * 3600;
@@ -56,6 +62,8 @@ class SessionService {
 		private IThrottler $throttler,
 		private ITimeFactory $time,
 		private EnabledUserService $enabledUsers,
+		private PresenceService $presence,
+		private EmailConfirmation $confirmations,
 	) {
 	}
 
@@ -80,7 +88,7 @@ class SessionService {
 		if ($identity->state === Identity::STATE_TOMBSTONED || $identity->state === Identity::STATE_MOVED_AWAY) {
 			throw new XrpcException(400, 'AccountTakedown', 'This account is no longer hosted here');
 		}
-		self::assertActive($identity);
+		$this->assertActive($identity, $userId, true);
 
 		return $this->open($identity, $userId, $appPasswordId);
 	}
@@ -102,7 +110,7 @@ class SessionService {
 			throw new XrpcException(400, 'ExpiredToken', 'Token has already been used');
 		}
 		$identity = $this->identityByDid($session['did']);
-		self::assertActive($identity);
+		$this->assertActive($identity, $session['user_id'], true);
 		if (!$this->appPasswords->exists($session['user_id'], $session['app_password_id'])) {
 			throw new XrpcException(400, 'ExpiredToken', 'Token has been revoked');
 		}
@@ -124,9 +132,11 @@ class SessionService {
 	 * The signed-in account an access token names, for every authenticated
 	 * call; null without an `Authorization` header.
 	 *
+	 * @param bool $whileDeactivated whether the call is one an account a
+	 *                               Bluesky app switched off may still make
 	 * @throws XrpcException for a token that is not good
 	 */
-	public function authenticate(#[\SensitiveParameter] string $authorization): ?ClientSession {
+	public function authenticate(#[\SensitiveParameter] string $authorization, bool $whileDeactivated = false): ?ClientSession {
 		if (trim($authorization) === '') {
 			return null;
 		}
@@ -141,7 +151,7 @@ class SessionService {
 		}
 		$this->assertEnabled($session['user_id'], 401);
 		$identity = $this->identityByDid($session['did']);
-		self::assertActive($identity);
+		$this->assertActive($identity, $session['user_id'], $whileDeactivated);
 
 		$scopes = ['atproto', ClientSession::GENERIC, ClientSession::EMAIL];
 		if ($this->request->isPrivileged($session['app_password_id'])) {
@@ -160,8 +170,7 @@ class SessionService {
 			'handle' => $session->identity->handle,
 			'did' => $session->identity->did,
 			'didDoc' => $this->identities->document($session->identity),
-			'active' => $session->identity->isActive(),
-		] + ($session->permissions()->mayReadEmail() ? $this->email($session->userId) : ['emailConfirmed' => false]);
+		] + self::status($session->identity) + ($session->permissions()->mayReadEmail() ? $this->email($session->userId) : ['emailConfirmed' => false]);
 	}
 
 	/**
@@ -180,8 +189,19 @@ class SessionService {
 	}
 
 	/**
-	 * The account's e-mail address and its actual Nextcloud verification
-	 * state. A configured address alone is not proof of ownership.
+	 * Whether the account is active, and if not why, as `getSession` says it.
+	 *
+	 * @return array{active: bool, status?: string}
+	 */
+	private static function status(Identity $identity): array {
+		return $identity->isActive() ? ['active' => true] : ['active' => false, 'status' => 'deactivated'];
+	}
+
+	/**
+	 * The account's e-mail address and whether it is confirmed: verified by
+	 * Nextcloud, or confirmed for Bluesky with a code from a Bluesky app
+	 * (`EmailConfirmation`). A configured address alone is not proof of
+	 * ownership.
 	 *
 	 * @return array{email?: string, emailConfirmed: bool}
 	 */
@@ -195,7 +215,7 @@ class SessionService {
 
 		return $email === ''
 			? ['emailConfirmed' => false]
-			: ['email' => $email, 'emailConfirmed' => $property->getVerified() === IAccountManager::VERIFIED];
+			: ['email' => $email, 'emailConfirmed' => $property->getVerified() === IAccountManager::VERIFIED || $this->confirmations->isConfirmed($userId, $email)];
 	}
 
 	/**
@@ -212,17 +232,21 @@ class SessionService {
 			'handle' => $identity->handle,
 			'did' => $identity->did,
 			'didDoc' => $this->identities->document($identity),
-			'active' => $identity->isActive(),
-		] + $this->email($userId);
+		] + self::status($identity) + $this->email($userId);
 	}
 
 	/**
 	 * Refuses an account its owner switched off for Bluesky (§4.6): no app
-	 * signs in to it, and none signed in goes on, until it is on again here.
+	 * signs in to it, and none signed in goes on, until it is on again here
+	 * — unless a Bluesky app switched it off, and `$whileDeactivated` is what
+	 * may still be done then.
 	 *
 	 * @throws XrpcException
 	 */
-	private static function assertActive(Identity $identity): void {
+	private function assertActive(Identity $identity, string $userId, bool $whileDeactivated = false): void {
+		if ($whileDeactivated && $identity->state === Identity::STATE_DEACTIVATED && $this->presence->switchedOffInApp($userId)) {
+			return;
+		}
 		if (!$identity->isActive()) {
 			throw new XrpcException(400, 'AccountDeactivated', $identity->state === Identity::STATE_DEACTIVATED
 				? 'This account is switched off for Bluesky; its owner can switch it on again in their settings on this server'

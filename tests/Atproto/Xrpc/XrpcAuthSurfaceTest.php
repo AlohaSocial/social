@@ -90,6 +90,12 @@ class XrpcAuthSurfaceTest extends TestCase {
 		'com.atproto.server.refreshSession' => 'the refresh token in Authorization is the credential (SessionService::refresh)',
 		'com.atproto.server.deleteSession' => 'as refreshSession (SessionService::delete)',
 		'com.atproto.server.createAccount' => 'a move here: the invite code and a service-auth token the DID signed are the credentials (InboundMoveService::createAccount)',
+		'com.atproto.server.requestAccountDelete' => 'refused whoever asks: a Bluesky account here ends with its Aloha Social account (AccountProcedures)',
+		'com.atproto.server.deleteAccount' => 'as requestAccountDelete',
+		'com.atproto.server.requestEmailUpdate' => 'refused whoever asks: Nextcloud manages the address (AccountProcedures)',
+		'com.atproto.server.updateEmail' => 'as requestEmailUpdate',
+		'com.atproto.server.requestPasswordReset' => 'refused whoever asks: Nextcloud manages the password (AccountProcedures)',
+		'com.atproto.server.resetPassword' => 'as requestPasswordReset',
 	];
 
 	/** what a signed-in Bluesky app is served here, so must be refused for want of a sign-in rather than as unknown */
@@ -103,6 +109,8 @@ class XrpcAuthSurfaceTest extends TestCase {
 		'chat.bsky.convo.listConvos', 'chat.bsky.convo.sendMessage',
 		'com.atproto.identity.requestPlcOperationSignature', 'com.atproto.identity.signPlcOperation',
 		'com.atproto.identity.updateHandle',
+		'com.atproto.server.deactivateAccount', 'com.atproto.server.activateAccount',
+		'com.atproto.server.requestEmailConfirmation', 'com.atproto.server.confirmEmail',
 	];
 
 	private bool $enabled = true;
@@ -131,6 +139,7 @@ class XrpcAuthSurfaceTest extends TestCase {
 			$this->createMock(WriteService::class), $grants, $oauth, $this->createMock(ModerationService::class),
 			$inbound, $this->createMock(BlueskyMutes::class), $this->createMock(BlueskyThreadMutes::class), $this->createMock(BlueskyBookmarks::class),
 			$this->createMock(NotificationSettings::class), $this->createMock(PlcSignatureService::class), $this->createMock(\OCA\Social\Atproto\Identity\CustomHandleService::class),
+			$this->createMock(\OCA\Social\Atproto\Client\AccountProcedures::class),
 		);
 
 		$identities = $this->createMock(IdentityService::class);

@@ -129,7 +129,16 @@ the earlier step. Use the live checklist to distinguish those states.
   other apps to persist records, but does not provide their native UI or
   app-specific validation when their Lexicons are not vendored.
 - Bluesky account activation/deactivation, deletion, email and password
-  management are not a replacement for Nextcloud account administration.
+  management are not a replacement for Nextcloud account administration. A
+  Bluesky app can switch the account off and on (`deactivateAccount`,
+  `activateAccount`, as **Be on Bluesky** does) and confirm its e-mail
+  address with an e-mailed code (`requestEmailConfirmation`, `confirmEmail`),
+  which the Bluesky app asks for before it uploads a video. Changing the
+  address, resetting the password and deleting the account are refused with
+  a message saying where they are done: the address and the password belong
+  to the Nextcloud account, and a Bluesky account here is deleted with its
+  Aloha Social account. The reference PDS deletes an account only with its
+  account password, which no app has here.
 - A Bluesky app can use supported APIs while a local web feature is absent; API
   proxy availability and a first-party user interface are different capabilities.
 - A public profile or post can be fetched locally while it is still absent from

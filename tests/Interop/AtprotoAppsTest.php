@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace OCA\Social\Tests\Interop;
 
 use OCA\Social\AppInfo\Application;
+use OCA\Social\Atproto\Client\AccountProcedures;
 use OCA\Social\Atproto\Client\AppPasswordService;
 use OCA\Social\Atproto\Client\PlcSignatureService;
 use OCA\Social\Atproto\Identity\IdentityService;
@@ -308,6 +309,37 @@ class AtprotoAppsTest extends TestCase {
 		$this->assertNotSame('', (string)($signed['operation']['sig'] ?? ''));
 		[$status] = $app->procedure(PlcSignatureService::SIGN, ['token' => $token]);
 		$this->assertSame(400, $status, 'the code is good once');
+	}
+
+	/**
+	 * The Bluesky app (bluesky-social/social-app) deactivates from its
+	 * account settings with `deactivateAccount` and an empty body; signed in
+	 * again, it reads `active: false, status: deactivated` from the session
+	 * and offers `activateAccount`. In between, nothing else is served.
+	 */
+	public function testABlueskyAppSwitchesTheAccountOffAndOnAgain(): void {
+		$identity = Server::get(IdentityService::class)->forActor($this->alice->actor);
+		$this->assertNotNull($identity);
+		$password = Server::get(AppPasswordService::class)->create($this->alice->userId, 'deactivate')['password'];
+		$app = AppClient::at((string)getenv('NEXTCLOUD_URL') ?: 'https://nextcloud.test');
+		[$status] = $app->signIn($identity->handle, $password);
+		$this->assertSame(200, $status);
+
+		[$status, $answer] = $app->procedure(AccountProcedures::DEACTIVATE, []);
+		$this->assertSame(200, $status, 'deactivateAccount: ' . json_encode($answer));
+		[$status, $session] = $app->signIn($identity->handle, $password);
+		$this->assertSame(200, $status, 'a deactivated account signs in: ' . json_encode($session));
+		$this->assertFalse($session['active']);
+		$this->assertSame('deactivated', $session['status'] ?? null);
+		[$status, $answer] = $app->query('app.bsky.actor.getPreferences');
+		$this->assertSame([400, 'AccountDeactivated'], [$status, $answer['error'] ?? null]);
+
+		[$status, $answer] = $app->procedure(AccountProcedures::ACTIVATE, []);
+		$this->assertSame(200, $status, 'activateAccount: ' . json_encode($answer));
+		[$status, $session] = $app->query('com.atproto.server.getSession');
+		$this->assertSame(200, $status);
+		$this->assertTrue($session['active']);
+		$this->assertArrayNotHasKey('status', $session);
 	}
 
 	/** A small PNG, made here so the test carries no binary file. */

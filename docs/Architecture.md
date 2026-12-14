@@ -669,6 +669,22 @@ times and `privileged`, without database ids. `com.atproto.identity.updateHandle
 takes an app-password session, or an OAuth grant of `identity:handle` or
 `identity:*`; `transition:generic` does not include it.
 
+The account methods of a Bluesky app's settings are `AccountProcedures`'.
+`deactivateAccount` and `activateAccount` are the person's switch for their
+presence on Bluesky (`PresenceService`, below); `requestEmailConfirmation`
+and `confirmEmail` confirm the Nextcloud address for Bluesky with a code
+`EmailedCode` mails (as `PlcSignatureService` does for a PLC signature:
+stored hashed in a user setting, bound to the DID, good once for fifteen
+minutes). The address confirmed is kept in the user value
+`atproto_email_confirmed` (`EmailConfirmation`), apart from Nextcloud's own
+verification; `getSession` reports `emailConfirmed` when either holds for the
+address the account has now. Both need an app password, or an OAuth grant of
+`account:status?action=manage` and `account:email?action=manage`; no
+transitional scope includes them. A change of address, a password reset and
+a deletion are refused to everyone, naming where they are done: the
+reference PDS deletes an account only with the account password, which no
+app has here, and a Bluesky account here ends with its Aloha Social account.
+
 An app's `app.bsky.actor.profile` writes update the same local profile the
 Fediverse reads. `WriteService` validates a non-empty website before it
 changes any account fields or pictures, and normalizes pronouns with the
@@ -2786,6 +2802,15 @@ is, so nothing makes the identity again. Switching back on
 `#sync` of the head commit on the firehose, and keeps the time in the user value
 `atproto_on_since`; `PresenceService::writtenWhileOff()` keeps the publisher's
 reconcile pass from publishing what was written before it.
+
+A Bluesky app switches it the same way (`deactivateAccount`,
+`activateAccount`). Switched off from an app, the user value
+`atproto_off_in_app` is set, and as the reference PDS lets a deactivated
+account do, an app may still sign in: `SessionService` opens and refreshes
+the session, `getSession` says `active: false, status: deactivated`, and the
+session reaches `activateAccount` and nothing else, so the app can offer to
+switch it back on. Switched off in the settings, no app signs in until it is
+switched on there; switching either way in the settings clears the value.
 
 ### Shared lists to mute or block
 
