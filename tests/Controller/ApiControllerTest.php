@@ -1741,7 +1741,7 @@ class ApiControllerTest extends TestCase {
 	}
 
 	public function testOpeningAStatusCanForceACurrentCountRead(): void {
-		$this->userSession->method('getUser')->willReturn(null);
+		$this->loggedInAs();
 		$item = $this->createMock(Stream::class);
 		$this->streamService->method('getStreamByNid')->willReturn($item);
 		$this->counts->expects($this->once())->method('refreshVisibleIfDue')->with($item, true)->willReturn(true);
@@ -1752,7 +1752,7 @@ class ApiControllerTest extends TestCase {
 	}
 
 	public function testACompletedLiveCountReadDoesNotAskTheClientToPollAgain(): void {
-		$this->userSession->method('getUser')->willReturn(null);
+		$this->loggedInAs();
 		$item = $this->createMock(Stream::class);
 		$this->streamService->method('getStreamByNid')->willReturn($item);
 		$this->counts->expects($this->once())->method('refreshVisibleIfDue')->with($item, true)->willReturn(true);
@@ -1765,7 +1765,7 @@ class ApiControllerTest extends TestCase {
 	}
 
 	public function testABoostedPostPollsWhileTheOriginalPostRefreshIsPending(): void {
-		$this->userSession->method('getUser')->willReturn(null);
+		$this->loggedInAs();
 		$original = $this->createMock(Stream::class);
 		$original->method('getId')->willReturn('original-post-id');
 		$item = $this->createMock(Stream::class);
@@ -1777,6 +1777,24 @@ class ApiControllerTest extends TestCase {
 
 		$response = $this->controller()->statusGet(42, true, true);
 
+		$this->assertSame('1', $response->getHeaders()['X-Social-Filling'] ?? null);
+	}
+
+	/**
+	 * An anonymous caller cannot make this server fetch from another on
+	 * demand: `force_counts` is ignored and the post's counts are left to the
+	 * background queue.
+	 */
+	public function testAnAnonymousReaderCannotForceACountRead(): void {
+		$this->userSession->method('getUser')->willReturn(null);
+		$item = $this->createMock(Stream::class);
+		$this->streamService->method('getStreamByNid')->willReturn($item);
+		$this->counts->expects($this->never())->method('refreshVisibleIfDue');
+		$this->counts->expects($this->once())->method('seen')->with([$item])->willReturn(true);
+
+		$response = $this->controller()->statusGet(42, true, true);
+
+		$this->assertSame(Http::STATUS_OK, $response->getStatus());
 		$this->assertSame('1', $response->getHeaders()['X-Social-Filling'] ?? null);
 	}
 
@@ -1804,7 +1822,7 @@ class ApiControllerTest extends TestCase {
 	 * visibility, as a status is, and no view recorded for any of them.
 	 */
 	public function testStatusCountsAnswersTheCountsOfTheStatusesTheReaderMaySeeAndRecordsNoView(): void {
-		$this->userSession->method('getUser')->willReturn(null);
+		$this->loggedInAs();
 		$posts = ['1' => $this->countedNote('https://r.example/1', 5), '3' => $this->countedNote('https://r.example/3', 7)];
 		$this->streamService->method('getStreamByNid')->willReturnCallback(
 			static fn (int|string $nid): Stream => $posts[(string)$nid] ?? throw new StreamNotFoundException()
@@ -1828,7 +1846,7 @@ class ApiControllerTest extends TestCase {
 	}
 
 	public function testStatusCountsReadsARefreshedPostAgainAndSaysWhenAReadIsStillOnItsWay(): void {
-		$this->userSession->method('getUser')->willReturn(null);
+		$this->loggedInAs();
 		$reads = 0;
 		$this->streamService->method('getStreamByNid')->willReturnCallback(
 			function (int|string $nid) use (&$reads): Stream {
@@ -1844,6 +1862,18 @@ class ApiControllerTest extends TestCase {
 		$this->assertSame(9, $response->getData()[0]['favourites_count'], 'the numbers the read just stored');
 		$this->assertSame(2, $reads);
 		$this->assertSame('1', $response->getHeaders()['X-Social-Filling'] ?? null);
+	}
+
+	/** An anonymous caller gets the stored counts; no other server is asked. */
+	public function testStatusCountsAsksNoOtherServerForAnAnonymousCaller(): void {
+		$this->userSession->method('getUser')->willReturn(null);
+		$this->streamService->method('getStreamByNid')->willReturn($this->countedNote('https://r.example/1', 5));
+		$this->counts->expects($this->never())->method('refreshVisibleMany');
+
+		$response = $this->controller()->statusCounts(['1']);
+
+		$this->assertSame(5, $response->getData()[0]['favourites_count']);
+		$this->assertArrayNotHasKey('X-Social-Filling', $response->getHeaders());
 	}
 
 	public function testStatusCountsGivesABoostTheCountsOfItsPostAndLeavesOutABoostOfAPostNotShown(): void {
