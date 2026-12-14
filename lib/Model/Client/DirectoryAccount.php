@@ -112,14 +112,14 @@ class DirectoryAccount implements JsonSerializable {
 	}
 
 	/**
-	 * Only a plain http(s) URL ever reaches an `<img src>`; anything else is
-	 * dropped and the row draws its initial instead.
+	 * Only a plain http(s) URL ever reaches an `<img src>`; anything else,
+	 * `''` included, leaves no picture and the row draws its initial instead.
 	 */
 	public function setAvatar(string $avatar): self {
 		$scheme = strtolower((string)parse_url($avatar, PHP_URL_SCHEME));
-		if (in_array($scheme, ['http', 'https'], true) && (string)parse_url($avatar, PHP_URL_HOST) !== '') {
-			$this->avatar = $avatar;
-		}
+		$this->avatar = (in_array($scheme, ['http', 'https'], true) && (string)parse_url($avatar, PHP_URL_HOST) !== '')
+			? $avatar
+			: '';
 
 		return $this;
 	}

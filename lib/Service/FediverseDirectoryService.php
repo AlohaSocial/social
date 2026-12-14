@@ -19,6 +19,7 @@ use OCA\Social\Model\Client\DirectorySource;
 use OCA\Social\Model\Details;
 use OCP\ICache;
 use OCP\ICacheFactory;
+use OCP\IURLGenerator;
 use Psr\Log\LoggerInterface;
 use Throwable;
 
@@ -147,6 +148,7 @@ class FediverseDirectoryService {
 		private FediverseService $fediverseService,
 		private InstanceStatsRequest $instanceStatsRequest,
 		private LoggerInterface $logger,
+		private IURLGenerator $urlGenerator,
 		ICacheFactory $cacheFactory,
 		private ?BlueskySearch $bluesky = null,
 		private ?DirectoryLists $alohaLists = null,
@@ -610,7 +612,7 @@ class FediverseDirectoryService {
 			);
 			$account->setDisplayName($person->getDisplayName() ?: $person->getPreferredUsername())
 				->setNote($person->getDescription())
-				->setAvatar($person->getAvatar())
+				->setAvatar($person->servedAvatar($this->urlGenerator))
 				->setUrl($person->getId())
 				->setKnown(true);
 
@@ -919,8 +921,11 @@ class FediverseDirectoryService {
 	}
 
 	/**
-	 * Marks the people this instance already holds in its actor cache;
-	 * nothing is fetched.
+	 * Marks the people this instance already holds in its actor cache and
+	 * gives them the picture this instance serves of them; nothing is
+	 * fetched. Anybody else has no picture: the one a directory named is on
+	 * another server, which the web interface's content policy will not load
+	 * and which would learn who is looking.
 	 *
 	 * @param array<string, DirectoryAccount> $accounts
 	 */
@@ -931,9 +936,11 @@ class FediverseDirectoryService {
 			}
 
 			try {
-				$this->cacheActorService->getFromAccount($account->getAcct(), false);
-				$account->setKnown(true);
+				$person = $this->cacheActorService->getFromAccount($account->getAcct(), false);
+				$account->setKnown(true)
+					->setAvatar($person->servedAvatar($this->urlGenerator));
 			} catch (Throwable $e) {
+				$account->setAvatar('');
 			}
 		}
 	}
