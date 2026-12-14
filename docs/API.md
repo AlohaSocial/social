@@ -1028,6 +1028,8 @@ These endpoints exist to serve the app's own Vue frontend. They are session-auth
 
 A failure on the routes of `LocalController`, `NavigationController` and `OStatusController` answers `{"status": -1, "error": "request failed"}` with a status that says whose failure it is: **404** for a post, account or document that does not exist, **422** for a request that cannot be carried out as asked (somebody else's post, a malformed handle, following yourself), **403** where another instance's policy refuses it, **429** over the follow limit and **502** when another server could not be reached or answered nonsense. Only what is left, a failure of this server's own, is a **500**, and only that is logged.
 
+An account suspended here is refused every `LocalController` route that changes it or acts as it (deleting a post, following and unfollowing, the profile fields, the banner, deleting the account) with a **403** `{"status": -1, "error": "Your login is currently disabled", "code": "account-suspended"}`, the refusal the client API gives it.
+
 ### Posts
 
 | Method | Route | Auth | Parameters | Description |
