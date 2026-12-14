@@ -35,9 +35,16 @@ describe('the server\'s limits', () => {
 			expect(limitsFrom({ configuration: {} }).translation).toBe(false)
 		})
 
+		/** Aloha Social's own block; any other server gets the default half hour */
+		it('reads the break reminder, 0 turning it off and its absence meaning 30', () => {
+			expect(limitsFrom({ configuration: { wellbeing: { break_reminder_minutes: 45 } } }).breakReminderMinutes).toBe(45)
+			expect(limitsFrom({ configuration: { wellbeing: { break_reminder_minutes: 0 } } }).breakReminderMinutes).toBe(0)
+			expect(limitsFrom({ configuration: {} }).breakReminderMinutes).toBe(30)
+		})
+
 		it('reads both numbers out of the instance entity', () => {
 			expect(limitsFrom(instance({ max_characters: 1000, max_media_attachments: 4 })))
-				.toEqual({ maxCharacters: 1000, maxAttachments: 4, imageSizeLimit: 10485760, videoSizeLimit: 2147483648, translation: false })
+				.toEqual({ maxCharacters: 1000, maxAttachments: 4, imageSizeLimit: 10485760, videoSizeLimit: 2147483648, translation: false, breakReminderMinutes: 30 })
 		})
 
 		/** what the composer shrinks a picture to before it uploads it */
@@ -60,7 +67,7 @@ describe('the server\'s limits', () => {
 
 		it('takes strings, as a JSON entity may carry them', () => {
 			expect(limitsFrom(instance({ max_characters: '750', max_media_attachments: '6' })))
-				.toEqual({ maxCharacters: 750, maxAttachments: 6, imageSizeLimit: 10485760, videoSizeLimit: 2147483648, translation: false })
+				.toEqual({ maxCharacters: 750, maxAttachments: 6, imageSizeLimit: 10485760, videoSizeLimit: 2147483648, translation: false, breakReminderMinutes: 30 })
 		})
 
 		it.each([
@@ -70,7 +77,7 @@ describe('the server\'s limits', () => {
 			['nonsense', instance({ max_characters: 'lots', max_media_attachments: -3 })],
 			['fractions', instance({ max_characters: 12.5, max_media_attachments: 2.5 })],
 		])('falls back to the old constants for %s', (_, entity) => {
-			expect(limitsFrom(entity)).toEqual({ maxCharacters: 500, maxAttachments: 10, imageSizeLimit: 10485760, videoSizeLimit: 2147483648, translation: false })
+			expect(limitsFrom(entity)).toEqual({ maxCharacters: 500, maxAttachments: 10, imageSizeLimit: 10485760, videoSizeLimit: 2147483648, translation: false, breakReminderMinutes: 30 })
 		})
 	})
 
@@ -90,7 +97,7 @@ describe('the server\'s limits', () => {
 				'/index.php/apps/social/api/v1/instance/',
 				{ credentials: 'same-origin', headers: { Accept: 'application/json' } },
 			)
-			expect(first).toEqual({ maxCharacters: 2000, maxAttachments: 8, imageSizeLimit: 10485760, videoSizeLimit: 2147483648, translation: false })
+			expect(first).toEqual({ maxCharacters: 2000, maxAttachments: 8, imageSizeLimit: 10485760, videoSizeLimit: 2147483648, translation: false, breakReminderMinutes: 30 })
 			expect(second).toBe(first)
 			expect(knownLimits()).toEqual(first)
 		})

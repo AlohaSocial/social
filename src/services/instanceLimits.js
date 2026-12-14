@@ -5,6 +5,8 @@
 
 import { generateUrl } from '@nextcloud/router'
 
+import { DEFAULT_BREAK_MINUTES, breakMinutesFrom } from './breakReminder.js'
+
 /**
  * What the server takes in one post, read from the instance entity
  * (`configuration.statuses`), with defaults until it has answered.
@@ -22,10 +24,12 @@ export const DEFAULT_LIMITS = Object.freeze({
 	// off until the server says otherwise: a translate button that does
 	// nothing is worse than no button
 	translation: false,
+	// minutes of use before a break is suggested, 0 for never
+	breakReminderMinutes: DEFAULT_BREAK_MINUTES,
 })
 
 /** the answer so far: the defaults until the server has said otherwise */
-/** @type {{maxCharacters: number, maxAttachments: number, imageSizeLimit: number, videoSizeLimit: number, translation: boolean}} */
+/** @type {{maxCharacters: number, maxAttachments: number, imageSizeLimit: number, videoSizeLimit: number, translation: boolean, breakReminderMinutes: number}} */
 let known = DEFAULT_LIMITS
 /** the request in flight, or done; there is never more than one */
 let pending = null
@@ -44,8 +48,8 @@ function positive(value, fallback) {
 /**
  * The limits an instance entity carries.
  *
- * @param {{configuration?: {statuses?: {max_characters?: number, max_media_attachments?: number}, media_attachments?: {image_size_limit?: number, video_size_limit?: number}, polls?: object, translation?: {enabled?: boolean}}}|null} instance a `GET /api/v1/instance` answer
- * @return {{maxCharacters: number, maxAttachments: number, imageSizeLimit: number, videoSizeLimit: number, translation: boolean}}
+ * @param {{configuration?: {statuses?: {max_characters?: number, max_media_attachments?: number}, media_attachments?: {image_size_limit?: number, video_size_limit?: number}, polls?: object, translation?: {enabled?: boolean}, wellbeing?: {break_reminder_minutes?: number}}}|null} instance a `GET /api/v1/instance` answer
+ * @return {{maxCharacters: number, maxAttachments: number, imageSizeLimit: number, videoSizeLimit: number, translation: boolean, breakReminderMinutes: number}}
  */
 export function limitsFrom(instance) {
 	const statuses = instance?.configuration?.statuses ?? {}
@@ -59,11 +63,12 @@ export function limitsFrom(instance) {
 		videoSizeLimit: positive(instance?.configuration?.media_attachments?.video_size_limit, DEFAULT_LIMITS.videoSizeLimit),
 		// whether this Nextcloud has a translation provider at all
 		translation: instance?.configuration?.translation?.enabled === true,
+		breakReminderMinutes: breakMinutesFrom(instance),
 	}
 }
 
 /**
- * @return {{maxCharacters: number, maxAttachments: number, imageSizeLimit: number, videoSizeLimit: number, translation: boolean}}
+ * @return {{maxCharacters: number, maxAttachments: number, imageSizeLimit: number, videoSizeLimit: number, translation: boolean, breakReminderMinutes: number}}
  *         the best answer available right now, without waiting for one
  */
 export function knownLimits() {
@@ -74,7 +79,7 @@ export function knownLimits() {
  * Asks the server once and remembers the answer for the page. A failure keeps
  * the defaults; the server enforces its own limits anyway.
  *
- * @return {Promise<{maxCharacters: number, maxAttachments: number, imageSizeLimit: number, videoSizeLimit: number, translation: boolean}>}
+ * @return {Promise<{maxCharacters: number, maxAttachments: number, imageSizeLimit: number, videoSizeLimit: number, translation: boolean, breakReminderMinutes: number}>}
  */
 export function loadLimits() {
 	if (pending === null) {

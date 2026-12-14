@@ -37,6 +37,12 @@ export const useInstanceStore = defineStore('instance', {
 		 * @type {boolean}
 		 */
 		translation: DEFAULT_LIMITS.translation,
+		/**
+		 * Minutes of use before the break reminder, 0 for never.
+		 *
+		 * @type {number}
+		 */
+		breakReminderMinutes: DEFAULT_LIMITS.breakReminderMinutes,
 		/** whether the server has been asked on this page */
 		loaded: false,
 	}),
@@ -59,6 +65,7 @@ export const useInstanceStore = defineStore('instance', {
 				this.imageSizeLimit = limits.imageSizeLimit
 				this.videoSizeLimit = limits.videoSizeLimit
 				this.translation = limits.translation
+				this.breakReminderMinutes = limits.breakReminderMinutes
 			})
 		},
 	},

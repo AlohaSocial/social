@@ -696,6 +696,27 @@ same announcement.
 
 Administrators post and remove announcements in **Administration → Aloha Social**.
 
+### Time for a break?
+
+After a long stretch of reading without a break — half an hour, unless the
+administrators of this server chose another length — a quiet screen covers the
+timeline and asks **Time for a break?** It says how long you have been
+scrolling and suggests stretching, looking away from the screen for a moment or
+coming back later. Nothing else happens: no sound, no notification.
+
+It is only a suggestion. **Keep scrolling**, or Escape, closes it and you carry
+on where you were; the next one comes only after another full stretch. Only
+time with Aloha Social on screen counts, and being away for ten minutes or more
+starts the count again, as does a break taken by closing the tab: reopening it
+within ten minutes carries on with the same count. It never appears while you
+are being shown around for the first time, and it waits while a dialog such as
+the composer is open or while you are in the middle of typing something, so
+nothing you were writing is covered or lost.
+
+The Aloha Social apps for phones and computers show the same reminder, at the
+same length. Whether it appears at all is the administrators' choice: they can
+change the length or turn it off for the whole server.
+
 ### How a post reads
 
 A feed is a column of posts separated by thin lines, not a stack of boxes,
