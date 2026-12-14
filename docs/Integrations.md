@@ -18,7 +18,7 @@ remote policy and server configuration still affect live behavior.
 | Bluesky / AT Protocol | Optional, native hosting | Host an AT Protocol identity and repository; support sessions/OAuth and XRPC; publish and read supported records; synchronize with relays and proxy AppView/Chat methods | AT Protocol is independent of ActivityPub. PLC, relay, AppView and Chat availability, setup and indexing are separate dependencies. Not every Lexicon or account-management method is supported. |
 | Remote Bluesky accounts | Supported read/interactions | Resolve profiles and author feeds, use saved feeds/lists and starter packs, and exchange supported interactions and chat through configured services | AppView and Chat proxying is not the same as operating those Bluesky services. Their responses and moderation decisions remain external. |
 | Pixelfed | Partial interoperability | Exchange ActivityPub photo posts and supported profile/media/story flows | Pixelfed's app-specific APIs and complete server behavior are not implemented as a full Pixelfed replacement. |
-| PeerTube | Federated video support | Read remote videos and channels, play remote media through the supported proxy path, and publish supported local ActivityPub video objects | PeerTube's complete Studio, upload, account and moderation APIs are outside scope. Transcoding and HLS depend on optional server tools/settings. |
+| PeerTube | Federated video support | Read remote videos and channels, play remote media through the supported proxy path, and publish supported local ActivityPub video objects; PeerTube apps can browse and play this server's public videos | PeerTube apps cannot sign in (see [PeerTube apps](#peertube-apps)). PeerTube's complete Studio, upload, account and moderation APIs are outside scope. Transcoding and HLS depend on optional server tools/settings. |
 | Events (including Gancio/Mobilizon) | Event display and calendar import | Read supported ActivityPub event metadata, show event cards and import an `.ics` copy to Nextcloud Calendar when that integration is available; Mobilizon `joinMode: external` links to its source participation page | Importing is a calendar copy, not an RSVP. The external link opens the source's own flow; it does not send a federated attendance response. |
 | Lemmy, PieFed and other communities | Partial ActivityPub interoperability | Display compatible actors and post types, including supported Page/community content | Community creation, roles, moderation, voting rules and full client workflows are not a Lemmy/PieFed replacement. |
 | Nextcloud Calendar | Optional local integration | Add supported event posts to a writable calendar; an ICS download can be used where direct import is unavailable | Requires the Calendar app and a writable calendar. It does not send an event response to the origin server. |
@@ -47,6 +47,19 @@ is not identical to running Mastodon. Check
 intentional differences and unsupported areas. Root `/api` and `/oauth`
 rewrites are a web-server concern; see
 [Admin.md](Admin.md#mastodon-apps-cannot-connect).
+
+### PeerTube apps
+
+PeerTube apps (the official PeerTube app, TubeLab, Fedilab's PeerTube mode)
+can browse, search and play this server's public videos through the
+read-only PeerTube API, once the server answers `/api` at its domain root.
+They **cannot sign in**. PeerTube's only login for apps sends the account's
+password to the server (`POST /api/v1/users/token` with
+`grant_type=password`); PeerTube has no browser sign-in that an app could use
+instead. Aloha Social never accepts a Nextcloud password from another app, so
+that endpoint answers every request with an error saying that PeerTube apps
+cannot sign in here, which the app shows to the person. To follow channels,
+comment or like, use the web interface or a Mastodon-compatible app.
 
 ### Bluesky and AT Protocol
 

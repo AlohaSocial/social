@@ -112,6 +112,28 @@ class PeerTubeApiControllerTest extends TestCase {
 		return $post;
 	}
 
+	/**
+	 * A PeerTube app signs in by posting the account's password to
+	 * `/api/v1/users/token`; with no route there it got a 404 and a generic
+	 * failure. The route exists to refuse, in PeerTube's error shape, with a
+	 * reason the app shows, and no token is ever issued or asked for.
+	 */
+	public function testThePasswordLoginIsRefusedWithAReasonAndNoToken(): void {
+		$this->clientService->expects($this->never())->method($this->anything());
+		$this->streamService->expects($this->never())->method($this->anything());
+
+		$response = $this->controller()->token();
+
+		$this->assertSame(Http::STATUS_BAD_REQUEST, $response->getStatus());
+		$data = $response->getData();
+		$this->assertSame('invalid_grant', $data['code']);
+		$this->assertSame(400, $data['status']);
+		$this->assertSame(PeerTubeApiController::NO_APP_LOGIN, $data['detail']);
+		$this->assertSame(PeerTubeApiController::NO_APP_LOGIN, $data['error']);
+		$this->assertStringContainsString('cannot sign in', $data['detail']);
+		$this->assertArrayNotHasKey('access_token', $data);
+	}
+
 	private function controller(string $authorization = ''): PeerTubeApiController {
 		$this->headers = ['Authorization' => $authorization];
 

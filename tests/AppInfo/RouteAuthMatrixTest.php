@@ -153,6 +153,7 @@ class RouteAuthMatrixTest extends TestCase {
 		'DiscoveryController::starterPack' => 'one public starter pack, no viewer involved',
 		'PeerTubeApiController::config' => 'PeerTube server configuration, public by protocol',
 		'PeerTubeApiController::oauthClient' => 'PeerTube client bootstrap, public by protocol',
+		'PeerTubeApiController::token' => 'PeerTube password login, refused for everybody without reading the request',
 		'PeerTubeApiController::channels' => 'public channel directory',
 		'PeerTubeApiController::channelByHandle' => 'one public channel',
 		'PixelfedController::config' => 'Pixelfed instance configuration, public by protocol',
