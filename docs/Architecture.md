@@ -1225,7 +1225,11 @@ is satisfied one level in: the document is trusted when it names the address it
 was fetched from among its own `url` links **and** its id is on the server that
 served it (`host[:port]` alike) — a watch page and its video are on the same
 server, and without the second half any server could serve somebody else's post
-under its own link. A fetched document whose id is on this instance is refused
+under its own link. Even then the page's document is only a pointer: the claimed
+id is fetched in turn, has to be served as ActivityPub and carry that same id,
+and what it serves is what is stored — otherwise anybody able to put an
+`activity+json` file at some address on a server could forge a post by anybody
+else there. A fetched document whose id is on this instance is refused
 outright: this instance's own posts are in its database, never fetched. For the
 same reason an outbox page and a post fetched by its id only serve rows written
 here (`local`), never a row that merely carries a local id.
