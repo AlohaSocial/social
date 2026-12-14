@@ -489,6 +489,51 @@ class NotificationControllerTest extends TestCase {
 		$this->assertCount(1, $data['statuses']);
 	}
 
+	/**
+	 * Mastodon pages `/api/v2/notifications` with a `Link` header of
+	 * notification ids (docs.joinmastodon.org/methods/grouped_notifications/:
+	 * `<…/api/v2/notifications?limit=2&max_id=196012>; rel="next"`). Without
+	 * it Elk, Phanpy and the official apps cannot load an older page.
+	 */
+	public function testTheGroupedListLinksToTheNextAndPreviousPage(): void {
+		$this->request->method('getRequestUri')->willReturn('/api/v2/notifications?limit=3&types%5B%5D=favourite');
+		$this->timeline([$this->favourite(30, 300, 10), $this->favourite(20, 200, 10), $this->favourite(12, 100, 11)]);
+
+		$link = $this->controller()->indexV2(limit: 3, types: ['favourite'])->getHeaders()['Link'] ?? '';
+
+		$this->assertStringContainsString('max_id=12>; rel="next"', $link, 'the oldest notification, not the group, is the cursor');
+		$this->assertStringContainsString('min_id=30>; rel="prev"', $link);
+		$this->assertStringContainsString('limit=3', $link, 'the caller\'s own filters survive');
+		$this->assertStringContainsString('types%5B0%5D=favourite', $link);
+	}
+
+	public function testAShortPageOfGroupsIsTheLastOne(): void {
+		$this->timeline([$this->favourite(30, 300, 10)]);
+
+		$link = $this->controller()->indexV2(limit: 40)->getHeaders()['Link'] ?? '';
+
+		$this->assertStringNotContainsString('rel="next"', $link);
+		$this->assertStringContainsString('min_id=30>; rel="prev"', $link);
+	}
+
+	public function testAnEmptyPageOfGroupsHasNoLink(): void {
+		$this->timeline([]);
+
+		$this->assertArrayNotHasKey('Link', $this->controller()->indexV2()->getHeaders());
+	}
+
+	/** What a filter hides still moves the cursor, so paging does not stall on it. */
+	public function testAPageEmptiedByAFilterStillLinksOn(): void {
+		$this->filterService = $this->createStub(FilterService::class);
+		$this->filterService->method('applyToNotifications')->willReturn([]);
+		$this->timeline([$this->favourite(30, 300, 10), $this->favourite(20, 200, 10)]);
+
+		$data = $this->controller()->indexV2(limit: 2);
+
+		$this->assertSame([], $data->getData()['notification_groups']);
+		$this->assertStringContainsString('max_id=20>; rel="next"', $data->getHeaders()['Link'] ?? '');
+	}
+
 	public function testTheUnreadCountCountsGroupsRatherThanRows(): void {
 		$this->timeline([$this->favourite(2, 200, 10), $this->favourite(1, 100, 10)]);
 
