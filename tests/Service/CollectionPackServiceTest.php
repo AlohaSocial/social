@@ -107,6 +107,7 @@ class CollectionPackServiceTest extends TestCase {
 		$host = (string)parse_url($member, PHP_URL_HOST);
 		$id = 'https://' . $host . '/ap/feature_authorizations/' . md5($member . $collection);
 		$this->documents[$id] = [
+			'_contentType' => 'application/activity+json',
 			'id' => $id,
 			'type' => 'FeatureAuthorization',
 			'interactionTarget' => $target ?? $member,
@@ -248,6 +249,7 @@ class CollectionPackServiceTest extends TestCase {
 			self::BLOG => 'https://mastodon.social/ap/feature_authorizations/forged',
 		]);
 		$this->documents['https://mastodon.social/ap/feature_authorizations/forged'] = [
+			'_contentType' => 'application/activity+json',
 			'id' => 'https://mastodon.social/ap/feature_authorizations/forged',
 			'type' => 'FeatureAuthorization',
 			'interactionTarget' => self::BLOG,
@@ -258,6 +260,25 @@ class CollectionPackServiceTest extends TestCase {
 
 		$this->assertSame([self::PAPER], $this->stored[self::NEWS]['members']);
 		$this->assertSame(2, $result['refused']);
+	}
+
+	/**
+	 * Consent is the member's server speaking for the member, so it has to
+	 * be served as ActivityPub: any JSON file somebody can put on that server
+	 * (an upload, a public share) would otherwise consent for every account
+	 * there.
+	 */
+	public function testAnAuthorizationNotServedAsActivityPubIsNoConsent(): void {
+		$this->documents[self::NEWS] = $this->collection(self::NEWS, 'News', [
+			self::PAPER => $this->authorization(self::PAPER, self::NEWS),
+			self::TIMES => $this->authorization(self::TIMES, self::NEWS),
+		]);
+		$this->documents[$this->authorization(self::TIMES, self::NEWS)]['_contentType'] = 'application/json';
+
+		$result = $this->service()->refresh();
+
+		$this->assertSame([self::PAPER], $this->stored[self::NEWS]['members']);
+		$this->assertSame(1, $result['refused']);
 	}
 
 	public function testAnAuthorizationMayNameTheMemberByItsNumberedAddress(): void {
