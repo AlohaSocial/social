@@ -114,6 +114,7 @@ class InteractionApprovalService {
 			return false;
 		}
 		$this->assertFromAuthor($answer, $post);
+		$this->logger->info('the author answered a like request', ['post' => $postId, 'like' => $likeId, 'accepted' => $accepted]);
 
 		if ($accepted) {
 			// the like reaches nobody but the author, whose server holds it as
@@ -146,6 +147,7 @@ class InteractionApprovalService {
 			return false;
 		}
 		$this->assertFromAuthor($answer, $post);
+		$this->logger->info('the author answered a boost request', ['post' => $postId, 'boost' => $announceId, 'accepted' => $accepted]);
 
 		$this->streamActionService->setAction($actorId, $postId, StreamAction::BOOST_REQUEST_ID, '');
 		if (!$accepted) {
@@ -185,6 +187,7 @@ class InteractionApprovalService {
 			return false;
 		}
 		$this->assertFromAuthor($answer, $parent);
+		$this->logger->info('the author answered a reply request', ['post' => $parent->getId(), 'reply' => $replyId, 'accepted' => $accepted]);
 
 		if (!$accepted) {
 			$reply->setReplyState(Stream::REPLY_REJECTED);
