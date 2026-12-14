@@ -2597,7 +2597,11 @@ author always may. A follow counts once it is accepted.
 The rule goes out with the post: to peers as
 `interactionPolicy.canReply.automaticApproval` (GoToSocial's field, which it
 holds its own users to), to Bluesky as an `app.bsky.feed.threadgate` under the
-post's key (`RecordMapper::threadgate()`, a rule for each part). A list a rule
+post's key (`RecordMapper::threadgate()`, a rule for each part). Any rule but
+everybody also goes out as Pixelfed's `commentsEnabled: false`, defined in the
+document's context (`Stream::wireContextTerms()`), since Pixelfed reads nothing
+narrower; an incoming `commentsEnabled: false` reads as a `canReply` that names
+nobody, mentioned accounts included (`Details::COMMENTS_DISABLED`). A list a rule
 names is published as a Bluesky curate list (`Atproto\Publisher\BlueskyLists`,
 `app.bsky.graph.list` and a `listitem` for each member with a Bluesky identity),
 kept in step as members are added or removed and withdrawn with the list, so

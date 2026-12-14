@@ -116,6 +116,20 @@ class PixelfedInboundTest extends TestCase {
 		$this->assertSame('described ' . $words . ' 1', $media[0]['description'] ?? null, 'the description was lost');
 	}
 
+	/**
+	 * A Pixelfed post with comments off (`commentsEnabled: false`) says here
+	 * that nobody may reply, so no reply box is offered for a comment Pixelfed
+	 * would show to nobody.
+	 */
+	public function testAPixelfedPostWithCommentsOffTakesNoReplyHere(): void {
+		$words = $this->words();
+		$theirs = $this->pixelfedPostsPhotos($words, 1, ['comments_disabled' => true]);
+
+		$ours = $this->awaitHere($theirs, fn (): array => $this->aloha->photos());
+
+		$this->assertSame(['reply' => false], $ours['interaction_policy'] ?? null, 'the post still offers a reply');
+	}
+
 	/** A Pixelfed album arrives as one post with every picture, in order. */
 	public function testAPixelfedAlbumArrivesWithEveryPicture(): void {
 		$words = $this->words();

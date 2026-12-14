@@ -992,8 +992,23 @@ class ACore extends Item implements JsonSerializable, IQueryRow {
 		if ($this->getObject() instanceof \OCA\Social\Model\ActivityPub\Activity\ReplyRequest) {
 			$extensions['ReplyRequest'] = 'gts:ReplyRequest';
 		}
+		$extensions += $this->wireContextTerms();
+		if ($this->hasObject()) {
+			$extensions += $this->getObject()->wireContextTerms();
+		}
 
 		return $extensions;
+	}
+
+	/**
+	 * Terms a document needs defined only when it carries the fields they
+	 * name, whether it is the root or the object of one; added after the
+	 * shared ones, which they never replace.
+	 *
+	 * @return array<string, mixed>
+	 */
+	public function wireContextTerms(): array {
+		return [];
 	}
 
 	/**

@@ -69,6 +69,12 @@ final class Details {
 	public const POLICY_GRANTEES = 'policy_grantees';
 
 	/**
+	 * The author turned comments off (Pixelfed's `commentsEnabled: false`):
+	 * nobody may reply, not even an account the post mentions.
+	 */
+	public const COMMENTS_DISABLED = 'comments_disabled';
+
+	/**
 	 * Whether this post may be quoted, and whether a quote was let through. A
 	 * refusal leaves no trace in the quoting post's wire object, which is
 	 * somebody else's document, so it is kept here.

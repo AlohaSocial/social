@@ -1,57 +1,102 @@
 {
   "@context": [
+    "https://w3id.org/security/v1",
     "https://www.w3.org/ns/activitystreams",
     {
+      "Hashtag": "as:Hashtag",
       "sensitive": "as:sensitive",
+      "schema": "http://schema.org/",
+      "pixelfed": "http://pixelfed.org/ns#",
+      "commentsEnabled": {
+        "@id": "pixelfed:commentsEnabled",
+        "@type": "schema:Boolean"
+      },
+      "capabilities": {
+        "@id": "pixelfed:capabilities",
+        "@container": "@set"
+      },
+      "announce": {
+        "@id": "pixelfed:canAnnounce",
+        "@type": "@id"
+      },
+      "like": {
+        "@id": "pixelfed:canLike",
+        "@type": "@id"
+      },
+      "reply": {
+        "@id": "pixelfed:canReply",
+        "@type": "@id"
+      },
       "toot": "http://joinmastodon.org/ns#",
-      "blurhash": "toot:blurhash",
-      "focalPoint": { "@container": "@list", "@id": "toot:focalPoint" }
+      "Emoji": "toot:Emoji",
+      "blurhash": "toot:blurhash"
     }
   ],
-  "id": "https://pixelfed.social/users/carol/statuses/712000000000000031/activity",
+  "id": "https://pixelfed.social/p/carol/712000000000000031/activity",
   "type": "Create",
   "actor": "https://pixelfed.social/users/carol",
-  "published": "2026-09-12T11:20:00Z",
-  "to": ["https://www.w3.org/ns/activitystreams#Public"],
-  "cc": ["https://pixelfed.social/users/carol/followers"],
+  "published": "2026-09-12T11:20:00+00:00",
+  "to": [
+    "https://www.w3.org/ns/activitystreams#Public"
+  ],
+  "cc": [
+    "https://pixelfed.social/users/carol/followers"
+  ],
   "object": {
     "id": "https://pixelfed.social/p/carol/712000000000000031",
     "type": "Note",
     "summary": null,
-    "content": "<p>three from the coast</p>",
+    "content": "three from the coast<br />\n<a href=\"https://pixelfed.social/discover/tags/coast?src=hash\" title=\"#coast\" class=\"u-url hashtag\" rel=\"external nofollow noopener\">#coast</a>",
     "inReplyTo": null,
-    "published": "2026-09-12T11:20:00Z",
+    "published": "2026-09-12T11:20:00+00:00",
     "url": "https://pixelfed.social/p/carol/712000000000000031",
     "attributedTo": "https://pixelfed.social/users/carol",
-    "to": ["https://www.w3.org/ns/activitystreams#Public"],
-    "cc": ["https://pixelfed.social/users/carol/followers"],
+    "to": [
+      "https://www.w3.org/ns/activitystreams#Public"
+    ],
+    "cc": [
+      "https://pixelfed.social/users/carol/followers"
+    ],
     "sensitive": false,
     "attachment": [
       {
         "type": "Document",
         "mediaType": "image/jpeg",
-        "url": "https://pixelfed.social/storage/m/one.jpg",
+        "url": "https://pixelfed.social/storage/m/_v2/712/one.jpg",
         "name": "a pier at low tide",
         "blurhash": "U6Pj0^jE.AyE_3t7t7R**0o#DgR4",
+        "focalPoint": [
+          0,
+          0
+        ],
         "width": 1620,
-        "height": 1080,
-        "focalPoint": [-0.25, 0.5]
+        "height": 1080
       },
       {
         "type": "Document",
         "mediaType": "image/png",
-        "url": "https://pixelfed.social/storage/m/two.png",
+        "url": "https://pixelfed.social/storage/m/_v2/712/two.png",
         "name": null,
+        "blurhash": "U4Rfzst8?bt7ogayj[j[~pfQ9Goe%Mj[WBay",
+        "focalPoint": [
+          0,
+          0
+        ],
         "width": 1080,
         "height": 1080
       },
       {
         "type": "Document",
         "mediaType": "video/mp4",
-        "url": "https://pixelfed.social/storage/m/three.mp4",
+        "url": "https://pixelfed.social/storage/m/_v2/712/three.mp4",
         "name": "waves",
-        "width": 1280,
-        "height": 720
+        "blurhash": "U4Rfzst8?bt7ogayj[j[~pfQ9Goe%Mj[WBay",
+        "focalPoint": [
+          0,
+          0
+        ],
+        "width": null,
+        "height": null
       }
     ],
     "tag": [
@@ -60,6 +105,13 @@
         "href": "https://pixelfed.social/discover/tags/coast",
         "name": "#coast"
       }
-    ]
+    ],
+    "commentsEnabled": true,
+    "capabilities": {
+      "announce": "https://www.w3.org/ns/activitystreams#Public",
+      "like": "https://www.w3.org/ns/activitystreams#Public",
+      "reply": "https://www.w3.org/ns/activitystreams#Public"
+    },
+    "location": null
   }
 }

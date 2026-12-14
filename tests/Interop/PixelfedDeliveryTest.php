@@ -136,6 +136,20 @@ class PixelfedDeliveryTest extends TestCase {
 		$this->assertCount(1, $theirs['media_attachments'] ?? [], 'the picture did not come with the post');
 	}
 
+	/**
+	 * A post of ours that keeps the public's replies out turns Pixelfed's
+	 * comments off (`commentsEnabled: false`), so Pixelfed offers no comment
+	 * this side would drop.
+	 */
+	public function testAPostThatTakesNoRepliesHasCommentsOffThere(): void {
+		$words = $this->words();
+		$ours = $this->wePostPhotos($words, 1, ['reply_policy' => 'nobody']);
+
+		$theirs = $this->awaitOnPixelfed($ours);
+
+		$this->assertTrue((bool)($theirs['comments_disabled'] ?? false), 'Pixelfed still offers a comment box');
+	}
+
 	/** An album is one post with every picture, in the order it was made. */
 	public function testAnAlbumArrivesWithEveryPictureInOrder(): void {
 		$words = $this->words();

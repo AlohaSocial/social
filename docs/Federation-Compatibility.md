@@ -104,6 +104,26 @@ attachment fails it. Two of its rules matter here:
   picture, or an MP4 video, therefore does not reach a Pixelfed instance
   that has not turned that format on, and nothing tells the author.
 
+### Comments turned off
+
+A Pixelfed post with comments off says `commentsEnabled: false` (and
+`capabilities.reply` without the public collection, which older versions
+send alone). Pixelfed stores a remote reply to such a post but shows it to
+nobody and tells its author nothing, so here the post's reply clause reads as
+nobody, not even an account it mentions: the status carries
+`interaction_policy: {"reply": false}`, as for GoToSocial's `canReply`, the
+web client offers no reply box, and a reply written anyway is refused before
+anything is sent.
+
+Pixelfed reads no `interactionPolicy`. One of our own posts whose reply rule
+is anything but everybody also says `commentsEnabled: false`, with the term
+defined in our `@context`, so Pixelfed shows no comment box at all, also to
+the followers or listed accounts the rule would let through: Pixelfed has
+nothing narrower, and a comment it lets them write might be one this instance
+does not keep. A rule changed after posting is not sent again. Pixelfed
+handles a `Reject` only for a `Follow`, so a reply from elsewhere that the rule
+keeps out is not answered with one.
+
 ## Emoji reactions
 
 Misskey's `Like` activities carrying `_misskey_reaction` are mapped to the

@@ -18,6 +18,7 @@ use OCA\Social\Model\ActivityPub\Actor\Person;
 use OCA\Social\Model\ActivityPub\Object\Announce;
 use OCA\Social\Model\ActivityPub\Object\Follow;
 use OCA\Social\Model\ActivityPub\Object\Note;
+use OCA\Social\Model\ActivityPub\Stream;
 use OCA\Social\Tests\Model\TActivityPubMocks;
 use PHPUnit\Framework\TestCase;
 
@@ -223,6 +224,12 @@ class WireCompatibilityTest extends TestCase {
 	 * `in_array($media['mediaType'], $allowed)`, so an empty one meant every
 	 * photo this app sent arrived there with no photo. Mastodon hid it by
 	 * sniffing the URL.
+	 *
+	 * The Pixelfed fixtures follow Pixelfed's own transformer at 472b4c4
+	 * (`app/Transformer/ActivityPub/Verb/CreateNote.php`, attachments from
+	 * `MediaService::activitypub()`): `Document` attachments with a
+	 * `focalPoint` of `[0, 0]` and `null` dimensions where Pixelfed has none,
+	 * and `commentsEnabled`, `capabilities` and `location` on every post.
 	 */
 	public function testAPixelfedAlbumImportsEveryPicture(): void {
 		/** @var Create $item */
@@ -231,7 +238,7 @@ class WireCompatibilityTest extends TestCase {
 		$note = $item->getObject();
 
 		$this->assertInstanceOf(Note::class, $note);
-		$this->assertSame('<p>three from the coast</p>', $note->getContent());
+		$this->assertStringStartsWith('three from the coast', $note->getContent());
 		$this->assertTrue($note->isPublic());
 
 		$attachments = $note->getAttachments();
@@ -242,22 +249,49 @@ class WireCompatibilityTest extends TestCase {
 		$this->assertSame('video', $attachments[2]->getType(), 'a video in an album is not an image');
 	}
 
-	/** The focal point Pixelfed sends is read rather than dropped to the centre. */
-	public function testAPixelfedFocalPointSurvivesTheImport(): void {
+	/**
+	 * Pixelfed sends `focalPoint: [0, 0]` on every attachment, which is the
+	 * centre, and `null` dimensions where it has none, which keep no picture
+	 * out.
+	 */
+	public function testAPixelfedFocalPointIsTheCentre(): void {
 		/** @var Create $item */
 		$item = AP::instance()->getItemFromData($this->fixture('pixelfed-create-note'));
 		/** @var Note $note */
 		$note = $item->getObject();
 
-		// the attachment is parsed as a Document, which reads `focalPoint`, and
-		// carried into the client entity's `meta.focus`
 		$attachments = $note->getAttachments();
-		$this->assertSame(-0.25, $attachments[0]->getMeta()?->getFocus()?->getX());
-		$this->assertSame(0.5, $attachments[0]->getMeta()?->getFocus()?->getY());
+		$this->assertSame(0.0, $attachments[0]->getMeta()?->getFocus()?->getX());
+		$this->assertSame(0.0, $attachments[0]->getMeta()?->getFocus()?->getY());
+		$this->assertCount(3, $attachments);
+	}
 
-		// the second picture sent none, so it stays centred
-		$this->assertSame(0.0, $attachments[1]->getMeta()?->getFocus()?->getX());
-		$this->assertSame(0.0, $attachments[1]->getMeta()?->getFocus()?->getY());
+	/** A Pixelfed post with comments on states nothing that keeps a reply out. */
+	public function testAPixelfedPostWithCommentsOnTakesReplies(): void {
+		/** @var Create $item */
+		$item = AP::instance()->getItemFromData($this->fixture('pixelfed-create-note'));
+		/** @var Note $note */
+		$note = $item->getObject();
+
+		$this->assertTrue($note->allowsInteraction(Stream::INTERACTION_REPLY, 'https://cloud.example/users/alice'));
+		$this->assertNull($note->exportAsLocal()['interaction_policy']);
+	}
+
+	/**
+	 * `commentsEnabled: false` is a post nobody may reply to: Pixelfed keeps
+	 * such a reply but shows it to nobody and tells the author nothing. The
+	 * client is told, as for GoToSocial's `canReply`, and a reply written
+	 * here is refused before it is sent.
+	 */
+	public function testAPixelfedPostWithCommentsOffRefusesReplies(): void {
+		/** @var Create $item */
+		$item = AP::instance()->getItemFromData($this->fixture('pixelfed-create-note-comments-off'));
+		/** @var Note $note */
+		$note = $item->getObject();
+
+		$this->assertSame(Stream::QUOTE_POLICY_NOBODY, $note->getInteractionPolicy(Stream::INTERACTION_REPLY));
+		$this->assertFalse($note->allowsInteraction(Stream::INTERACTION_REPLY, 'https://cloud.example/users/alice'));
+		$this->assertSame(['reply' => false], $note->exportAsLocal()['interaction_policy']);
 	}
 
 	/**
