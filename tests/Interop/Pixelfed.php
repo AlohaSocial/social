@@ -96,6 +96,25 @@ class Pixelfed extends ApiClient {
 		$this->post('/api/v1/accounts/' . $accountId . '/unfollow');
 	}
 
+	/** Locks or unlocks this account: whether a follow has to be approved. */
+	public function setLocked(bool $locked): void {
+		$this->patch('/api/v1/accounts/update_credentials', ['locked' => $locked]);
+	}
+
+	/**
+	 * The accounts waiting for this one to approve their follow.
+	 *
+	 * @return list<string> their ids here
+	 */
+	public function followRequests(): array {
+		return array_values(array_map(static fn (array $account): string => (string)($account['id'] ?? ''), array_filter($this->get('/api/v1/follow_requests'), 'is_array')));
+	}
+
+	/** Approves the waiting follow request of one account. */
+	public function authorizeFollowRequest(string $accountId): void {
+		$this->post('/api/v1/follow_requests/' . $accountId . '/authorize');
+	}
+
 	/** @return array<string, mixed> */
 	public function relationship(string $accountId): array {
 		$relationships = $this->get('/api/v1/accounts/relationships', ['id' => [$accountId]]);

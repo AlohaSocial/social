@@ -53,6 +53,52 @@ class PixelfedInboundTest extends TestCase {
 	}
 
 	/**
+	 * Our account locked: Pixelfed's follow waits as a request here until it
+	 * is approved, and Pixelfed reads the `Accept` sent then. Withdrawing it
+	 * with Pixelfed's `Undo` (which names the follow by another id than the
+	 * `Follow` did) takes it away here.
+	 */
+	public function testPixelfedsFollowOfOurLockedAccountWaitsForApproval(): void {
+		$this->pixelfed->unfollow($this->ourIdThere);
+		$this->assertTrue(
+			$this->aloha->await(fn (): ?bool => ($this->aloha->relationship($this->theirIdHere)['followed_by'] === false) ? true : null),
+			'this side still lists ' . $this->theirHandle . ' as a follower after the unfollow'
+		);
+		$this->aloha->patch('/api/v1/accounts/update_credentials', ['locked' => true]);
+		try {
+			$this->pixelfed->follow($this->ourIdThere);
+			$this->assertTrue(
+				$this->aloha->await(fn (): ?bool => ($this->aloha->relationship($this->theirIdHere)['requested_by'] ?? null) === true ? true : null),
+				'no follow request from ' . $this->theirHandle . ' arrived'
+			);
+			$this->assertFalse($this->aloha->relationship($this->theirIdHere)['followed_by'], 'the request counts as a follow before it was approved');
+
+			$this->pixelfed->unfollow($this->ourIdThere);
+			$this->assertTrue(
+				$this->aloha->await(fn (): ?bool => ($this->aloha->relationship($this->theirIdHere)['requested_by'] ?? null) === false ? true : null),
+				'the request ' . $this->theirHandle . ' withdrew is still waiting here'
+			);
+
+			$this->pixelfed->follow($this->ourIdThere);
+			$this->assertTrue(
+				$this->aloha->await(fn (): ?bool => ($this->aloha->relationship($this->theirIdHere)['requested_by'] ?? null) === true ? true : null),
+				'the second follow request from ' . $this->theirHandle . ' never arrived'
+			);
+			$this->aloha->post('/api/v1/follow_requests/' . $this->theirIdHere . '/authorize');
+			$this->assertTrue(
+				$this->pixelfed->await(function (): ?bool {
+					$this->drainQueue();
+
+					return ($this->pixelfed->relationship($this->ourIdThere)['following'] === true) ? true : null;
+				}),
+				'the request was approved here and Pixelfed never heard'
+			);
+		} finally {
+			$this->aloha->patch('/api/v1/accounts/update_credentials', ['locked' => false]);
+		}
+	}
+
+	/**
 	 * A Pixelfed photo is on the Photos page here, with its picture and its
 	 * description.
 	 */

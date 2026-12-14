@@ -116,6 +116,39 @@ class WireCompatibilityTest extends TestCase {
 		$this->assertSame(['https://old.example/users/alice'], $person->getAlsoKnownAs(), 'the Move guard depends on this');
 	}
 
+	/**
+	 * A locked Pixelfed account and the follow lifecycle around it, as
+	 * Pixelfed writes each document at 472b4c4: `ProfileTransformer`,
+	 * `FollowerController::sendFollow()`/`sendUndoFollow()`, and the
+	 * `AcceptFollow`/`RejectFollow` transformers. The `Undo` names the
+	 * follow with `#follows/` where the `Follow` said `#follow/`, which
+	 * `FollowInterface` matches up.
+	 */
+	public function testALockedPixelfedAccountAndItsFollowLifecycleAreRead(): void {
+		/** @var Person $carol */
+		$carol = AP::instance()->getItemFromData($this->fixture('pixelfed-locked-actor'));
+		$this->assertInstanceOf(Person::class, $carol);
+		$this->assertTrue($carol->isLocked(), 'a follow request would look like a follow');
+		$this->assertSame('https://pixelfed.social/f/inbox', $carol->getSharedInbox());
+
+		$follow = AP::instance()->getItemFromData($this->fixture('pixelfed-follow'));
+		$this->assertInstanceOf(Follow::class, $follow);
+		$this->assertSame('https://pixelfed.social/users/carol#follow/42', $follow->getId());
+		$this->assertSame('https://cloud.example/apps/social/@alice', $follow->getObjectId());
+
+		$undo = AP::instance()->getItemFromData($this->fixture('pixelfed-undo-follow'));
+		$this->assertInstanceOf(Undo::class, $undo);
+		$this->assertInstanceOf(Follow::class, $undo->getObject());
+		$this->assertSame('https://pixelfed.social/users/carol#follows/42', $undo->getObject()->getId());
+
+		foreach (['pixelfed-accept-follow', 'pixelfed-reject-follow'] as $name) {
+			$answer = AP::instance()->getItemFromData($this->fixture($name));
+			$this->assertInstanceOf(Follow::class, $answer->getObject(), $name);
+			$this->assertSame('https://cloud.example/apps/social/@alice#follows/0f5c2e', $answer->getObject()->getId(), $name);
+			$this->assertSame('https://cloud.example/apps/social/@alice', $answer->getObject()->getActorId(), $name);
+		}
+	}
+
 	public function testAMastodonAnnounceKeepsTheBoostedObjectId(): void {
 		/** @var Announce $announce */
 		$announce = AP::instance()->getItemFromData($this->fixture('mastodon-announce'));

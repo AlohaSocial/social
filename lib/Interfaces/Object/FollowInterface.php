@@ -317,12 +317,13 @@ class FollowInterface extends AbstractActivityPubInterface implements IActivityP
 		try {
 			$stored = $this->followsRequest->getById($follow->getId());
 		} catch (Exception $e) {
-			if (!$allowCompositeId || !$this->hasCompositeFollowId($follow->getId())) {
+			$stored = $this->storedByPixelfedAlias($follow->getId());
+			if ($stored === null && (!$allowCompositeId || !$this->hasCompositeFollowId($follow->getId()))) {
 				return null;
 			}
 
 			try {
-				$stored = $this->followsRequest->getByPersons($follow->getActorId(), $follow->getObjectId());
+				$stored ??= $this->followsRequest->getByPersons($follow->getActorId(), $follow->getObjectId());
 			} catch (Exception $e) {
 				return null;
 			}
@@ -334,6 +335,24 @@ class FollowInterface extends AbstractActivityPubInterface implements IActivityP
 		}
 
 		return $stored;
+	}
+
+	/**
+	 * Pixelfed sends its `Follow` as `<actor>#follow/<n>` and names it
+	 * `<actor>#follows/<n>` in the `Undo` (`FollowerController` at 472b4c4),
+	 * `<n>` being the followed account's number there, so the same pair
+	 * always has the same id.
+	 */
+	private function storedByPixelfedAlias(string $id): ?Follow {
+		if (preg_match('~^([^#]+)#follows/(\d+)$~', $id, $matches) !== 1) {
+			return null;
+		}
+
+		try {
+			return $this->followsRequest->getById($matches[1] . '#follow/' . $matches[2]);
+		} catch (Exception $e) {
+			return null;
+		}
 	}
 
 	private function hasCompositeFollowId(string $id): bool {

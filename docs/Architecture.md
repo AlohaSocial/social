@@ -1482,7 +1482,10 @@ been accepted. The cron's walk is the safety net for what races through, not
 the thing that makes the number right.
 When an inbox `Undo` carries a composite Follow URI, the stored relationship is
 resolved by the exact actor and followed account pair; an unrelated Follow ID
-does not authorize deleting another relationship.
+does not authorize deleting another relationship. Pixelfed's `Undo` names the
+follow `<actor>#follows/<n>` where its `Follow` said `<actor>#follow/<n>`, so
+that id is looked up too, and the stored row still has to be between the same
+two accounts.
 
 **The cron walks rather than reads.** `Cron\Cache` refreshed *every* local
 account on every pass — the whole table in one PHP array, twelve minutes apart,

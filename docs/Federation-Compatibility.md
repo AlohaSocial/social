@@ -70,6 +70,25 @@ FEP-3b86 `Follow` relation for both local users and the instance actor. Opening
 the intent does not follow an account automatically; the person confirms the
 action in Social.
 
+## Pixelfed
+
+What Pixelfed sends and reads is checked against its own source at
+`472b4c4`; `tests/Federation/fixtures/pixelfed-*` follow that shape.
+
+### Locked accounts and unfollows
+
+A Pixelfed account set to private says `manuallyApprovesFollowers: true` and
+is shown as locked. Our follow then waits as a request until its owner
+answers with `AcceptFollow` or `RejectFollow`, both of which name our
+`Follow` by our own id. A follow of one of our locked accounts waits for its
+owner too, and the `Accept` sent on approval has the shape Pixelfed's
+`Validator\Accept` requires (`object.object` equal to `actor`).
+
+Pixelfed sends its `Follow` as `<actor>#follow/<n>` but names it
+`<actor>#follows/<n>` in the `Undo` that withdraws it. That id is matched to
+the stored follow, so a Pixelfed unfollow, or a withdrawn follow request,
+takes effect here.
+
 ## Emoji reactions
 
 Misskey's `Like` activities carrying `_misskey_reaction` are mapped to the
