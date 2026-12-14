@@ -134,6 +134,12 @@ const SENTENCES = {
 	'linked-handle-local': () => t('social', 'That address is on this server. Create an account here instead.'),
 	'banner-too-large': (said) => t('social', 'That picture is larger than this server takes (at most {limit}). Pick a smaller one.', { limit: String(said.limit ?? '') }),
 	'banner-unusable': () => t('social', 'That file cannot be used as a banner. Pick another picture.'),
+	'file-not-shareable': (said) => said.file
+		? t('social', 'Could not attach {file}: the person who shared it with you does not allow sharing it further.', { file: said.file })
+		: t('social', 'That file was shared with you without permission to share it further, so it cannot be attached.'),
+	'file-view-only': (said) => said.file
+		? t('social', 'Could not attach {file}: it was shared with you to view only.', { file: said.file })
+		: t('social', 'That file was shared with you to view only, so it cannot be attached.'),
 	'upload-interrupted': () => t('social', 'The upload did not finish. Try again.'),
 	'setting-not-email': (said) => t('social', '"{field}" has to be an email address.', { field: said.field }),
 	'setting-too-long': (said) => t('social', '"{field}" can have at most {max} characters.', { field: said.field, max: String(said.max ?? '') }),
