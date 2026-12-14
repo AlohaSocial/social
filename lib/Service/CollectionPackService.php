@@ -427,14 +427,17 @@ class CollectionPackService {
 
 	/**
 	 * Whether a document is the member's own consent to be in this collection:
-	 * a `FeatureAuthorization` served from the address it was asked for, on
-	 * the member's server, naming the member and this collection.
+	 * a `FeatureAuthorization` served as ActivityPub from the address it was
+	 * asked for, on the member's server, naming the member and this
+	 * collection. Without the media type, any JSON file on the member's server
+	 * (an upload, a share) could consent on the member's behalf.
 	 *
 	 * @param array<string, mixed>|null $document
 	 * @param callable(string, string): bool $sameActor whether two ids name one actor
 	 */
 	public static function authorizes(?array $document, string $requested, string $member, string $collectionId, callable $sameActor): bool {
-		if ($document === null || !self::isType($document, self::TYPE_AUTHORIZATION)) {
+		if ($document === null || !self::isType($document, self::TYPE_AUTHORIZATION)
+			|| !CurlService::isActivityPubMediaType(is_string($document['_contentType'] ?? null) ? $document['_contentType'] : '')) {
 			return false;
 		}
 
