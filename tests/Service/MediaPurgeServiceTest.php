@@ -12,7 +12,9 @@ namespace OCA\Social\Tests\Service;
 use OCA\Social\Db\CacheDocumentsRequest;
 use OCA\Social\Db\ScheduledStatusesRequest;
 use OCA\Social\Exceptions\CacheDocumentDoesNotExistException;
+use OCA\Social\Exceptions\InvalidActionException;
 use OCA\Social\Model\ActivityPub\Object\Document;
+use OCA\Social\Model\Client\ScheduledStatus;
 use OCA\Social\Service\CacheDocumentService;
 use OCA\Social\Service\MediaPurgeService;
 use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
@@ -58,6 +60,44 @@ class MediaPurgeServiceTest extends TestCase {
 		$document->setResizedCopy('small');
 
 		return $document;
+	}
+
+	/** `DELETE /api/v1/media/{id}`: an upload nothing carries goes, files and row. */
+	public function testAnUnusedUploadIsDeletedAtItsOwnersRequest(): void {
+		$document = $this->document('https://cloud.example/documents/local/7');
+		$document->setNid(7);
+		$this->cacheDocumentsRequest->method('isUnattachedUpload')->with(7)->willReturn(true);
+		$this->scheduledStatusesRequest->method('getByActor')->willReturn([]);
+		$this->cacheDocumentsRequest->expects($this->once())->method('deleteById')->with('https://cloud.example/documents/local/7');
+
+		$this->service->deleteUpload($document, 'https://cloud.example/users/alice');
+
+		$this->assertSame(['full', 'small'], $this->removed);
+	}
+
+	public function testAnUploadAPostCarriesIsNotDeleted(): void {
+		$document = $this->document();
+		$document->setNid(7);
+		$this->cacheDocumentsRequest->method('isUnattachedUpload')->willReturn(false);
+		$this->cacheDocumentsRequest->expects($this->never())->method('deleteById');
+
+		$this->expectException(InvalidActionException::class);
+		$this->expectExceptionMessage(MediaPurgeService::IN_USE);
+		$this->service->deleteUpload($document, 'https://cloud.example/users/alice');
+	}
+
+	/** A scheduled post names its uploads only in the request it keeps. */
+	public function testAnUploadAScheduledPostWaitsWithIsNotDeleted(): void {
+		$document = $this->document();
+		$document->setNid(7);
+		$this->cacheDocumentsRequest->method('isUnattachedUpload')->willReturn(true);
+		$this->scheduledStatusesRequest->method('getByActor')->willReturn([
+			(new ScheduledStatus())->setId(1)->setParams(['media_ids' => ['7']]),
+		]);
+		$this->cacheDocumentsRequest->expects($this->never())->method('deleteById');
+
+		$this->expectException(InvalidActionException::class);
+		$this->service->deleteUpload($document, 'https://cloud.example/users/alice');
 	}
 
 	public function testBothCopiesGoBeforeTheRowThatNamesThem(): void {

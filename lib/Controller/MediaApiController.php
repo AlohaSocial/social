@@ -32,6 +32,7 @@ use OCA\Social\Service\FileCommentsService;
 use OCA\Social\Service\FollowService;
 use OCA\Social\Service\GifService;
 use OCA\Social\Service\InstanceService;
+use OCA\Social\Service\MediaPurgeService;
 use OCA\Social\Service\StreamService;
 use OCA\Social\Service\VideoLadderService;
 use OCA\Social\Service\VideoThumbnailService;
@@ -90,6 +91,7 @@ class MediaApiController extends MastodonApiController {
 		private ITempManager $tempManager,
 		private GifService $gifService,
 		private FileCommentsService $fileCommentsService,
+		private MediaPurgeService $mediaPurgeService,
 	) {
 		parent::__construct($request, $urlGenerator, $userSession, $logger, $clientService, $accountService, $cacheActorService, $streamService, $followService);
 	}
@@ -389,6 +391,28 @@ class MediaApiController extends MastodonApiController {
 			return new DataResponse(
 				$document->convertToMediaAttachment($this->urlGenerator), Http::STATUS_OK
 			);
+		} catch (Throwable $e) {
+			return $this->error($e);
+		}
+	}
+
+	/**
+	 * Deletes one of the viewer's own uploads that nothing has taken up yet
+	 * (Mastodon 4.4), and answers `{}`. One a post, a scheduled post, a banner
+	 * or a Bluesky record carries is a 422; somebody else's is a 404.
+	 */
+	#[PublicPage]
+	#[NoCSRFRequired]
+	#[AnonymousRateLimit(limit: 30, period: 60)]
+	#[UserRateLimit(limit: 30, period: 60)]
+	#[FrontpageRoute(verb: 'DELETE', url: '/api/v1/media/{nid}')]
+	public function mediaDelete(int|string $nid): Response {
+		try {
+			$this->initViewer(true);
+
+			$this->mediaPurgeService->deleteUpload($this->ownDocument($nid), $this->viewer->getId());
+
+			return new DataResponse(new \stdClass(), Http::STATUS_OK);
 		} catch (Throwable $e) {
 			return $this->error($e);
 		}

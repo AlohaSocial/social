@@ -84,6 +84,7 @@ class InstanceService {
 		private AccountService $accountService,
 		private VapidService $vapidService,
 		private ExternalUserService $externalUserService,
+		private MastodonStreamingStatus $streamingStatus,
 	) {
 	}
 
@@ -198,11 +199,12 @@ class InstanceService {
 	 * Mastodon's `urls`, whose only member is the streaming endpoint.
 	 *
 	 * The optional `social:mastodon:stream` daemon serves this address after
-	 * the web server's root proxy rule is installed. Clients can fall back to
-	 * polling while the daemon is unavailable.
+	 * the web server's root proxy rule is installed. While the daemon is not
+	 * running the address is empty, still a string for clients that decode it
+	 * as one, and apps that find no streaming address poll instead.
 	 */
 	private function urls(string $host): array {
-		return ['streaming_api' => 'wss://' . $host];
+		return ['streaming_api' => $this->streamingStatus->isAlive(time()) ? 'wss://' . $host : ''];
 	}
 
 	/**

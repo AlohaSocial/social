@@ -304,6 +304,19 @@ class ScheduledStatusServiceTest extends TestCase {
 		$this->assertNull($params['poll']);
 	}
 
+	/** A Mastodon 4.5 client's `quoted_status_id` waits with the post too. */
+	public function testAScheduledQuoteFromAMastodonClientIsKept(): void {
+		$this->captureSave();
+
+		$this->service->schedule(
+			$this->alice(),
+			$this->aStatus(['status' => 'later', 'quoted_status_id' => '5']),
+			['scheduled_at' => $this->iso(self::NOW + 86400)]
+		);
+
+		$this->assertSame('5', $this->saved->getParams()['quoted_status_id']);
+	}
+
 	/**
 	 * The account's default is read now, so that changing it later cannot
 	 * widen — or narrow — the audience of a post that is already waiting.

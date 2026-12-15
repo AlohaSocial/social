@@ -141,7 +141,7 @@ class FilterControllerTest extends TestCase {
 		$this->countsService = new CountsService($countsConfig);
 		$feedConfig = $this->createStub(ConfigService::class);
 		$feedConfig->method('getUserValue')->willReturn('');
-		$this->feedDisplayService = new FeedDisplayService($feedConfig);
+		$this->feedDisplayService = new FeedDisplayService($feedConfig, $this->createStub(\OCA\Social\Db\ListsRequest::class));
 	}
 
 	private function stubStore(): void {
@@ -519,8 +519,18 @@ class FilterControllerTest extends TestCase {
 		$this->assertSame([], $this->filters, 'nothing is stored');
 	}
 
+	/** Mastodon 4.4's `blur` is stored and read back, not refused. */
+	public function testABlurFilterIsKept(): void {
+		$response = $this->controller()->create('spoilers', ['home'], 'blur', null, [['keyword' => 'banana']]);
+
+		$this->assertSame(Http::STATUS_OK, $response->getStatus());
+		$this->assertSame('blur', $response->getData()['filter_action']);
+		$this->assertSame('blur', $this->filters[1]->getAction());
+		$this->assertFalse($this->controller()->indexV1()->getData()[0]['irreversible'] ?? true, 'v1 reads it as a filter that does not hide');
+	}
+
 	public function testAnActionNothingAppliesIsRefused(): void {
-		$response = $this->controller()->create('spoilers', ['home'], 'blur');
+		$response = $this->controller()->create('spoilers', ['home'], 'mute');
 
 		$this->assertSame(Http::STATUS_UNPROCESSABLE_ENTITY, $response->getStatus());
 		$this->assertSame([], $this->filters);

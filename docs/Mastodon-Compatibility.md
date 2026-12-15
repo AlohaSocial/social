@@ -19,6 +19,14 @@ search, moderation and OAuth. An optional streaming daemon serves supported
 WebSocket and SSE streams. Consult the API tables for exact methods, scopes,
 request shapes and any endpoint that is partial or unavailable.
 
+Newer Mastodon routes apps call without checking first are served too: the
+batch fetches of Mastodon 4.3 (`GET /api/v1/statuses?id[]=`, at most 20, and
+`GET /api/v1/accounts?id[]=`, at most 40, each leaving out what the caller may
+not see), Mastodon 4.4's `endorse`/`unendorse` (the older `pin`/`unpin` stay)
+and `DELETE /api/v1/media/:id` (only an upload nothing carries yet), and
+`GET /api/v1/instance/languages`. Another account's featured accounts
+(`GET /api/v1/accounts/:id/endorsements`) are not served.
+
 Most Mastodon clients assume the API is at the domain root:
 
 - `/api/...` must reach Social's client API;
@@ -41,6 +49,15 @@ Streaming](API.md). If the daemon or proxy is unavailable, clients
 should use REST polling; a successful REST request does not prove that the
 stream is connected.
 
+The instance entity advertises the streaming address (`urls.streaming_api`,
+`configuration.urls.streaming`) only while the daemon runs, judged by a
+heartbeat it renews every 30 seconds; otherwise the address is an empty string,
+which an app that checks for an address reads as "no streaming", so it polls. A streaming
+request that reaches PHP instead of the daemon, the health check included, is
+answered 503 rather than with the 404 Mastodon's documentation reads as
+"stream from this host". Mastodon always sends a `wss://` address here; an app
+that requires one may not cope with the empty string.
+
 The daemon checks each connection's access token again every minute and closes
 the connection when the token was revoked or has expired, or the account was
 suspended; it also closes every connection after 24 hours by default
@@ -54,6 +71,26 @@ blocks, mutes and the instance's silences.
 Mastodon Web Push subscription endpoints are part of the API, but delivery also
 depends on client subscription, VAPID configuration, outbound connectivity and
 the push provider. Nextcloud's own notification channel is a separate feature.
+
+### Quote posts
+
+Apps quote the way Mastodon 4.5 documents it: `quoted_status_id` on
+`POST /api/v1/statuses` (also for a scheduled post). `quote_id`, which this
+app's own web, Apple and Android clients send, is the same parameter under
+another name. A post that may not be quoted is refused with a 422 and an
+`error` saying why, rather than published without its quote; Mastodon's
+documentation names no status code for this case. As on Mastodon, an edit
+(`PUT /api/v1/statuses/:id`) cannot add, change or remove a quote.
+
+### Lists, filters and search
+
+Exclusive lists take their members' posts and boosts off the home timeline,
+and list timelines apply the reader's filters with the `home` context, as on
+Mastodon; the streaming `user` stream does not apply exclusive lists yet.
+Filters accept Mastodon 4.4's `blur` action and send it back as `blur`; the
+status is kept with its `filtered` entry, as for `warn`. This app's web
+client covers a `blur` match like a `warn` one, and its filter editor saves
+`warn` or `hide`. `/api/v2/search` honours `following` for accounts.
 
 ### Intentional differences
 
@@ -142,14 +179,22 @@ Pixelfed, PeerTube, GoToSocial, Akkoma and other implementations share
 ActivityPub but have different client APIs and extensions. Aloha Social
 supports interoperability for common posts and interactions; it does not
 implement each product's entire server API. For concrete behavior, see the
-[integration matrix](Integrations.md) and
-[remote profile compatibility](Federation-Compatibility.md).
+[integrations overview](Integrations.md) for Pixelfed, PeerTube and community
+software, and [remote profile and content compatibility](Federation-Compatibility.md)
+for the per-server details such as Misskey and Akkoma emoji reactions and
+GoToSocial's conditional replies.
 
 ## Verification
 
-Unit and integration tests validate local behavior. The optional
-[`tests/Interop/`](../tests/Interop/) suite exercises real Mastodon and
-PeerTube instances when configured; a skipped test is not evidence of a live
-exchange. For production issues, record the remote host, activity or request,
+Unit and integration tests validate local behavior. The
+[`tests/Interop/`](../tests/Interop/) suite exercises real servers in
+containers, each through its own API: Mastodon (4.3, and 4.5 on the scheduled
+run) and PeerTube (`interop.yml`), Pixelfed (`interop-pixelfed.yml`),
+GoToSocial (`interop-gotosocial.yml`), Loops (`interop-loops.yml`) and
+Bluesky (`interop-atproto.yml`) on pull requests that touch federation and
+nightly, and Misskey (`interop-misskey.yml`) and Akkoma
+(`interop-akkoma.yml`) weekly. [tests/Interop/README.md](../tests/Interop/README.md)
+lists what each suite covers and what it cannot prove. A test that skips
+because its peer is not configured is not evidence of a live exchange. For production issues, record the remote host, activity or request,
 delivery state, response status and relevant time before deciding whether the
 problem is local or remote.

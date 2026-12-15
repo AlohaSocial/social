@@ -79,6 +79,7 @@ class MastodonStreamingDaemon {
 		private ModerationService $moderationService,
 		private ITimeFactory $time,
 		private LoggerInterface $logger,
+		private MastodonStreamingStatus $status,
 	) {
 	}
 
@@ -101,10 +102,12 @@ class MastodonStreamingDaemon {
 		$deadline = $maxSeconds > 0 ? $started + $maxSeconds : 0;
 		$say('Mastodon streaming listening on ' . $bind);
 
+		$lastBeat = 0;
 		while (!$this->stopping) {
 			if ($deadline > 0 && $this->time->getTime() >= $deadline) {
 				break;
 			}
+			$lastBeat = $this->heartbeat($lastBeat);
 			foreach ($server->serve(self::POLL_IDLE) as $subscriber) {
 				$this->initialize($subscriber);
 			}
@@ -123,9 +126,34 @@ class MastodonStreamingDaemon {
 		}
 
 		$server->shutdown();
+		try {
+			$this->status->stopped();
+		} catch (Throwable $e) {
+			$this->logger->warning('could not record that Mastodon streaming stopped', ['exception' => $e]);
+		}
 		$say('Mastodon streaming stopped');
 
 		return 0;
+	}
+
+	/**
+	 * Renews the heartbeat the instance entity reads (`MastodonStreamingStatus`)
+	 * when it is due, and answers when it last beat. A failure to write it is
+	 * logged and does not stop the streams.
+	 */
+	private function heartbeat(int $lastBeat): int {
+		$now = $this->time->getTime();
+		if ($now - $lastBeat < MastodonStreamingStatus::BEAT_INTERVAL) {
+			return $lastBeat;
+		}
+
+		try {
+			$this->status->beat($now);
+		} catch (Throwable $e) {
+			$this->logger->warning('could not renew the Mastodon streaming heartbeat', ['exception' => $e]);
+		}
+
+		return $now;
 	}
 
 	private function authorize(Subscriber $subscriber): bool {

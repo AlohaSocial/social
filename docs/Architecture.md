@@ -2126,7 +2126,7 @@ a quote without that grant renders as a bare link no matter what the quoting
 server says about it. So the feature is a handshake, and this app is on both
 ends of it.
 
-**Quoting.** `Status::import()` reads a client's `quote_id`, `PostService`
+**Quoting.** `Status::import()` reads a client's `quoted_status_id` (or `quote_id`), `PostService`
 stores it on the post as `quote`, and the post is published straight away — the
 author should not wait on somebody else's server. In the same step
 `requestQuoteApproval()` sends a `QuoteRequest` to the quoted author's inbox

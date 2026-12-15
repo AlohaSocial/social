@@ -1112,6 +1112,32 @@ class CacheDocumentsRequest extends CacheDocumentsRequestBuilder {
 	}
 
 	/**
+	 * Whether this upload is one nothing has taken up, by the rule
+	 * `getUnattachedUploads()` applies, whatever its age. A scheduled post's
+	 * uploads are checked by the caller.
+	 */
+	public function isUnattachedUpload(int|string $nid): bool {
+		$qb = $this->getCacheDocumentsSelectSql();
+		$expr = $qb->expr();
+
+		$qb->leftJoin('cd', self::TABLE_STREAM_MEDIA, 'sm', $expr->eq('sm.doc_nid', 'cd.nid'))
+			->leftJoin('cd', self::TABLE_ATPROTO_BLOB, 'ab', $expr->eq('ab.document_id_prim', 'cd.id_prim'));
+
+		$qb->andWhere($expr->eq('cd.nid', $qb->createNamedParameter((string)$nid)))
+			->andWhere($expr->neq('cd.account', $qb->createNamedParameter('')))
+			->andWhere($expr->eq('cd.parent_id_prim', $qb->createNamedParameter('')))
+			->andWhere($expr->isNull('sm.doc_nid'))
+			->andWhere($expr->isNull('ab.document_id_prim'));
+		$qb->setMaxResults(1);
+
+		$cursor = $qb->executeQuery();
+		$data = $cursor->fetch();
+		$cursor->closeCursor();
+
+		return $data !== false;
+	}
+
+	/**
 	 * One page of the cached copies of other servers' media, oldest copy
 	 * first, for `MediaPurgeService::purgeCache()`: `cached` is set, `account`
 	 * is empty, the origin URL is known and the row is not refused. Keyset on

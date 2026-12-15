@@ -17,15 +17,18 @@ use OCA\Social\Exceptions\InvalidResourceException;
 use OCA\Social\Exceptions\ItemNotFoundException;
 use OCA\Social\Model\ActivityPub\ACore;
 use OCA\Social\Model\ActivityPub\Actor\Person;
+use OCA\Social\Model\Client\Filter;
 use OCA\Social\Model\Client\MastodonList;
 use OCA\Social\Model\Client\Options\ProbeOptions;
 use OCA\Social\Service\AccountService;
 use OCA\Social\Service\CacheActorService;
 use OCA\Social\Service\ClientService;
 use OCA\Social\Service\Counts\CountService;
+use OCA\Social\Service\FilterService;
 use OCA\Social\Service\FollowService;
 use OCA\Social\Service\GroupListService;
 use OCA\Social\Service\PostDecorationService;
+use OCA\Social\Service\TimelineRevisionService;
 use OCP\AppFramework\Controller;
 use OCP\AppFramework\Http;
 use OCP\AppFramework\Http\Attribute\FrontpageRoute;
@@ -77,6 +80,8 @@ class ListController extends ClientApiController {
 		private ?ContainerInterface $container = null,
 		private ?CountService $counts = null,
 		private ?StreamRequest $streamRequest = null,
+		private ?FilterService $filterService = null,
+		private ?TimelineRevisionService $timelineRevisionService = null,
 	) {
 		parent::__construct($request, $userSession, $logger, $accountService, $clientService);
 	}
@@ -178,6 +183,7 @@ class ListController extends ClientApiController {
 			if ($replies_policy !== '') {
 				$list->setRepliesPolicy($this->repliesPolicy($replies_policy));
 			}
+			$exclusiveBefore = $list->isExclusive();
 			if ($exclusive !== null) {
 				$list->setExclusive($exclusive);
 			}
@@ -187,6 +193,9 @@ class ListController extends ClientApiController {
 
 			$this->listsRequest->update($list);
 			$this->blueskyLists()?->sync($this->viewer, $list);
+			if ($exclusiveBefore !== $list->isExclusive()) {
+				$this->homeChanged();
+			}
 
 			return new DataResponse($list, Http::STATUS_OK);
 		} catch (Throwable $e) {
@@ -205,6 +214,9 @@ class ListController extends ClientApiController {
 			$members = $this->listsRequest->getMemberIds($list);
 			$this->listsRequest->delete($list);
 			$this->blueskyLists()?->deleted($list->getId(), $members);
+			if ($list->isExclusive()) {
+				$this->homeChanged();
+			}
 
 			return new DataResponse([], Http::STATUS_OK);
 		} catch (Throwable $e) {
@@ -282,6 +294,9 @@ class ListController extends ClientApiController {
 				$this->listsRequest->addMember($list, $member->getId());
 				$this->blueskyLists()?->memberAdded($this->viewer, $list->getId(), $member->getId());
 			}
+			if ($list->isExclusive()) {
+				$this->homeChanged();
+			}
 
 			return new DataResponse([], Http::STATUS_OK);
 		} catch (Throwable $e) {
@@ -306,6 +321,9 @@ class ListController extends ClientApiController {
 				$memberId = $this->cacheActorService->resolve($accountId, true)->getId();
 				$this->listsRequest->removeMember($list, $memberId);
 				$this->blueskyLists()?->memberRemoved($list->getId(), $memberId);
+			}
+			if ($list->isExclusive()) {
+				$this->homeChanged();
 			}
 
 			return new DataResponse([], Http::STATUS_OK);
@@ -337,7 +355,8 @@ class ListController extends ClientApiController {
 	/**
 	 * The list's timeline, a route of its own because it needs an id and the
 	 * owner check, which `TimelineApiController::timelines()` has no place for.
-	 * `read:lists`, not `read:statuses`: the list decides access.
+	 * `read:lists`, not `read:statuses`: the list decides access. The viewer's
+	 * filters apply with the `home` context, as on Mastodon.
 	 */
 	#[NoCSRFRequired]
 	#[PublicPage]
@@ -377,7 +396,12 @@ class ListController extends ClientApiController {
 			// one query for the whole page, as the home timeline does it
 			$this->postDecorationService->decorate($posts, $this->viewer()->getId());
 			$filling = $this->counts?->seen($posts) ?? false;
-			$response = $this->paged($posts, $options->getLimit());
+			// the unfiltered page says whether a further page exists
+			$response = $this->paged(
+				$this->filterService?->apply($posts, Filter::CONTEXT_HOME, $this->viewer) ?? $posts,
+				$options->getLimit(),
+				$this->pageIds($posts)
+			);
 			if ($filling) {
 				$response->addHeader('X-Social-Filling', '1');
 			}
@@ -386,6 +410,15 @@ class ListController extends ClientApiController {
 		} catch (Throwable $e) {
 			return $this->error($e);
 		}
+	}
+
+	/**
+	 * The members of an exclusive list are read there and not at home
+	 * (`FeedDisplayService::withoutExclusiveListMembers()`), so a change to
+	 * one changes the home timeline a polling client holds.
+	 */
+	private function homeChanged(): void {
+		$this->timelineRevisionService?->bumpForActor($this->viewer->getId());
 	}
 
 	/**
@@ -503,8 +536,8 @@ class ListController extends ClientApiController {
 	/**
 	 * A page of entities with the `Link` header masto.js reads its cursor from.
 	 *
-	 * @param int[]|null $ids the cursor ids of the page, in its order; the
-	 *                        entities' own ids when they are what pages
+	 * @param array<int|string>|null $ids the cursor ids of the page, in its order; the
+	 *                                    entities' own ids when they are what pages
 	 */
 	private function paged(array $items, int $limit, ?array $ids = null): DataResponse {
 		$response = new DataResponse($items, Http::STATUS_OK);
