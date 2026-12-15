@@ -216,7 +216,12 @@ the break reminder length you choose applies in them too.
   <img src="img/readme/apps/ipad-shorts.png" alt="The iPad app: a short playing beside the sidebar" width="49%">
 </p>
 
-<!-- PLACEHOLDER(apps): Mac screenshot or clip goes here (img/readme/apps/mac-*.png), once it is captured. -->
+<p align="center">
+  <img src="img/readme/apps/mac-feed.png" alt="The Mac app: My Feed beside the sidebar" width="49%">
+  <img src="img/readme/apps/mac-photos-dark.png" alt="The Mac app: Photos as a grid in the dark theme" width="49%">
+  <br>
+  <sub>The native Mac app</sub>
+</p>
 
 **A desktop app for Linux and Windows**, in development · [AlohaSocial/Qt](https://github.com/AlohaSocial/Qt)
 
