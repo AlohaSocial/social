@@ -54,8 +54,11 @@ class PixelfedInboundTest extends TestCase {
 
 	/**
 	 * Our account locked: Pixelfed's follow waits as a request here until it
-	 * is approved, and Pixelfed reads the `Accept` sent then and counts the
-	 * follow.
+	 * is approved, and Pixelfed then counts the follow. The `Accept` sent on
+	 * approval has the shape Pixelfed reads (FollowInterfaceTest); this test
+	 * may see Pixelfed count the follow only after asking again, when
+	 * Pixelfed's own clean-up of the unfollow before it took the request away
+	 * (`awaitPixelfedFollowsUs()`).
 	 *
 	 * Withdrawing the request on Pixelfed is not part of this: Pixelfed
 	 * 0.15.2 (`accountUnfollowById`) deletes a pending request on its side
@@ -82,14 +85,10 @@ class PixelfedInboundTest extends TestCase {
 				$this->aloha->await(fn (): ?bool => ($this->aloha->relationship($this->theirIdHere)['followed_by'] === true) ? true : null),
 				'the approved request does not make ' . $this->theirHandle . ' a follower here'
 			);
-			$this->assertTrue(
-				$this->pixelfed->await(function (): ?bool {
-					$this->drainQueue();
-
-					return ($this->pixelfed->relationship($this->ourIdThere)['following'] === true) ? true : null;
-				}),
-				'the request was approved here and Pixelfed never heard'
-			);
+			// the request was made straight after an unfollow, so Pixelfed's
+			// late clean-up of that unfollow may have taken it away and the
+			// Accept found nothing to accept: see awaitPixelfedFollowsUs()
+			$this->assertTrue($this->awaitPixelfedFollowsUs(), 'the request was approved here and Pixelfed never heard');
 		} finally {
 			$this->aloha->patch('/api/v1/accounts/update_credentials', ['locked' => false]);
 		}

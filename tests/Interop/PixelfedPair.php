@@ -106,27 +106,39 @@ trait PixelfedPair {
 		}
 
 		$this->pixelfed->follow($this->ourIdThere);
+		$this->assertTrue($this->awaitPixelfedFollowsUs(), 'Pixelfed asked to follow ' . $this->ourHandle . ' and never got to');
+	}
+
+	/**
+	 * Waits for Pixelfed to count its follow of our account, sending the
+	 * `Accept` waiting in our queue.
+	 *
+	 * Pixelfed clears an unfollow up in a queued job (0.15.2,
+	 * `UnfollowPipeline`), and that job deletes Pixelfed's follow request
+	 * between the two accounts. Run after a follow made straight after the
+	 * unfollow, it takes the new request with it, and Pixelfed then drops our
+	 * `Accept` (`handleAcceptActivity` finds no request to accept). Asking
+	 * again is what its user would do: Pixelfed makes the request again, and
+	 * this side answers a repeated `Follow` of a follow it counts with the
+	 * `Accept` again.
+	 */
+	protected function awaitPixelfedFollowsUs(): bool {
 		$asked = time();
-		$followed = $this->pixelfed->await(function () use (&$asked): ?bool {
+
+		return $this->pixelfed->await(function () use (&$asked): ?bool {
 			// the Accept is ours to send: it waits in the queue
 			$this->drainQueue();
 			if ($this->pixelfed->relationship($this->ourIdThere)['following'] === true) {
 				return true;
 			}
 
-			// Pixelfed clears an unfollow up in a queued job, which can land
-			// after the Accept of a follow made straight afterwards and take
-			// that follow with it; asking again is what its user would do,
-			// and this side answers a repeated Follow with the Accept again
 			if (time() - $asked >= 30) {
 				$this->pixelfed->follow($this->ourIdThere);
 				$asked = time();
 			}
 
 			return null;
-		});
-
-		$this->assertTrue($followed, 'Pixelfed asked to follow ' . $this->ourHandle . ' and never got to');
+		}) === true;
 	}
 
 	/** Makes our account follow Pixelfed's, unless it already does. */
