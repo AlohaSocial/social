@@ -25,6 +25,7 @@ use OCA\Social\Model\ActivityPub\Actor\Person;
 use OCA\Social\Model\ActivityPub\Internal\SocialAppNotification;
 use OCA\Social\Model\ActivityPub\Object\Follow;
 use OCA\Social\Model\ActorRelation;
+use OCA\Social\Model\Details;
 use OCA\Social\Model\InstancePath;
 use OCA\Social\Service\AccountService;
 use OCA\Social\Service\ActivityService;
@@ -671,6 +672,38 @@ class FollowInterfaceTest extends ActivityPubTestCase {
 		$this->assertNotSame('', (string)($wire['id'] ?? ''));
 		$this->assertSame('Accept', $wire['type'] ?? null);
 		$this->assertSame($this->alice->getId(), $wire['actor'] ?? null);
+		$this->assertSame('Follow', $wire['object']['type'] ?? null);
+		$this->assertSame($this->bob->getId() . '#follow/42', $wire['object']['id'] ?? null);
+		$this->assertSame($this->bob->getId(), $wire['object']['actor'] ?? null);
+		$this->assertSame($wire['actor'], $wire['object']['object'] ?? null);
+	}
+
+	/**
+	 * Approving a waiting request sends the `Accept` of the follow as it was
+	 * stored, which `FollowsRequest` hands back with the follower's cached
+	 * actor attached. Pixelfed (0.15.2) reads an inbox body no deeper than 8
+	 * levels (`json_decode($payload, true, 8)` in
+	 * `FederationController::userInbox`) and silently drops a deeper one.
+	 */
+	public function testOurAcceptOfAStoredPixelfedRequestIsOnePixelfedCanRead(): void {
+		$this->lockAlice();
+		$stored = $this->incomingFollow();
+		$stored->setId($this->bob->getId() . '#follow/42');
+		$cached = $this->person($this->bob->getId());
+		$cached->setPublicKey("-----BEGIN PUBLIC KEY-----\nMIIB\n-----END PUBLIC KEY-----\n");
+		$cached->setDetailBool(Details::FOLLOWING, false);
+		$cached->setDetailBool(Details::FOLLOWED, true);
+		$cached->setCompleteDetails(true);
+		$stored->setCompleteDetails(true);
+		$stored->setActor($cached);
+		$sent = null;
+		$this->capture($this->activityService, 'request', $sent, '');
+
+		$this->handler->confirmFollowRequest($stored);
+
+		$this->assertInstanceOf(Accept::class, $sent);
+		$wire = json_decode((string)json_encode($sent), true, 8);
+		$this->assertIsArray($wire, 'Pixelfed cannot read the Accept: ' . json_last_error_msg());
 		$this->assertSame('Follow', $wire['object']['type'] ?? null);
 		$this->assertSame($this->bob->getId() . '#follow/42', $wire['object']['id'] ?? null);
 		$this->assertSame($this->bob->getId(), $wire['object']['actor'] ?? null);

@@ -140,8 +140,17 @@ the stored follow, so a Pixelfed unfollow takes effect here.
 A follow request withdrawn on Pixelfed before it was answered is not
 withdrawn here: Pixelfed (0.15.2, `accountUnfollowById`) deletes its own
 pending request and sends no `Undo`. The request stays waiting on this side
-until our account's owner approves or declines it; approving it then makes
-the Pixelfed account a follower, which Pixelfed accepts.
+until our account's owner approves or declines it; approving it then counts
+the Pixelfed account as a follower here, while Pixelfed, holding no request
+any more, ignores the `Accept` (`handleAcceptActivity` accepts only a request
+it still holds) and does not count the follow.
+
+Pixelfed clears an unfollow up in a queued job (`UnfollowPipeline`) that also
+deletes its follow request between the two accounts. A follow made straight
+after an unfollow can lose its request to that job, and Pixelfed then ignores
+our `Accept` in the same way. Following again on Pixelfed makes the request
+again, and this side answers a repeated `Follow` of a follow it counts with
+the `Accept` again.
 
 ### Picture formats and sizes
 
