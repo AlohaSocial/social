@@ -31,6 +31,8 @@ use OCA\Social\Interfaces\Activity\ReplyRequestInterface;
 use OCA\Social\Model\ActivityPub\ACore;
 use OCA\Social\Model\ActivityPub\Actor\InstanceActor;
 use OCA\Social\Model\ActivityPub\Actor\Person;
+use OCA\Social\Model\ActivityPub\Object\AnnounceAuthorization;
+use OCA\Social\Model\ActivityPub\Object\LikeAuthorization;
 use OCA\Social\Model\ActivityPub\Object\Note;
 use OCA\Social\Model\ActivityPub\Object\QuoteAuthorization;
 use OCA\Social\Model\ActivityPub\Object\ReplyAuthorization;
@@ -38,17 +40,20 @@ use OCA\Social\Model\ActivityPub\Object\Story as ApStory;
 use OCA\Social\Model\ActivityPub\OrderedCollection;
 use OCA\Social\Model\ActivityPub\OrderedCollectionPage;
 use OCA\Social\Model\ActivityPub\Stream;
+use OCA\Social\Model\Client\MediaAttachment;
 use OCA\Social\Model\Client\Story as ClientStory;
 use OCA\Social\Model\QuoteGrant;
 use OCA\Social\Service\AccountService;
 use OCA\Social\Service\AuthorizedFetchService;
 use OCA\Social\Service\CacheActorService;
 use OCA\Social\Service\ConfigService;
+use OCA\Social\Service\FediverseDirectoryService;
 use OCA\Social\Service\FediverseService;
 use OCA\Social\Service\FollowService;
 use OCA\Social\Service\ImportService;
 use OCA\Social\Service\InboxLimiter;
 use OCA\Social\Service\InstanceActorService;
+use OCA\Social\Service\InteractionAuthorizationService;
 use OCA\Social\Service\PinService;
 use OCA\Social\Service\SignatureService;
 use OCA\Social\Service\StoryService;
@@ -1277,6 +1282,95 @@ class ActivityPubControllerTest extends TestCase {
 		$this->assertFailure($response, StreamNotFoundException::class, Http::STATUS_NOT_FOUND);
 	}
 
+	/**
+	 * The controller with a directory that knows what tube.example,
+	 * tube.local:9000 and pixelfed.example run, and `publish_video_objects`
+	 * at `$mode`.
+	 */
+	private function controllerKnowingSoftware(string $mode): AsyncFreeActivityPubController {
+		$directory = $this->createStub(FediverseDirectoryService::class);
+		$directory->method('knownSoftware')->willReturnCallback(
+			static fn (string $server): string => [
+				'tube.example' => 'peertube', 'tube.local:9000' => 'peertube', 'pixelfed.example' => 'pixelfed',
+			][$server] ?? ''
+		);
+		$config = $this->createStub(ConfigService::class);
+		$config->method('getSocialUrl')->willReturn(self::SOCIAL_URL);
+		$config->method('videoObjectMode')->willReturn($mode);
+
+		return new AsyncFreeActivityPubController(
+			$this->request, $this->socialPubController, $this->fediverseService, $this->cacheActorService,
+			$this->signatureService, $this->streamQueueService, $this->importService, $this->inboxLimiter,
+			$this->accountService, $this->followService, $this->streamService, $this->streamRequest,
+			$this->pinService, $this->instanceActorService, $this->authorizedFetchService, $this->storyService,
+			$this->createStub(\OCA\Social\Service\FeedService::class), $this->quoteGrantRequest,
+			$this->systemConfig, $config, $this->logger, null, $directory,
+		);
+	}
+
+	/** A local post that is one video, which records the shape it is asked for. */
+	private function servedVideo(): Note&MockObject {
+		$video = $this->createMock(Note::class);
+		$video->method('isLocal')->willReturn(true);
+		$video->method('getAttachments')->willReturn([(new MediaAttachment())->setId('7')->setType('video')]);
+		$this->accountService->method('getCurrentViewer')->willThrowException(new AccountDoesNotExistException());
+		$this->streamService->method('getStreamById')->willReturn($video);
+
+		return $video;
+	}
+
+	private function signedBy(string $actorId): void {
+		$reader = new Person();
+		$reader->setId($actorId);
+		$this->signedReader = $reader;
+	}
+
+	/**
+	 * PeerTube fetches the object it was sent, signed by its instance actor,
+	 * and drops it unless it is a `Video`: a server known to run PeerTube is
+	 * served the `Video`, whatever the default.
+	 */
+	public function testAVideoFetchedByPeerTubeIsServedAsAVideo(): void {
+		$this->acceptHeader('application/activity+json');
+		$this->signedBy('https://tube.example/accounts/peertube');
+		$video = $this->servedVideo();
+		$video->expects($this->once())->method('setVideoRepresentationOverride')->with(true);
+
+		$this->controllerKnowingSoftware(ConfigService::VIDEO_OBJECTS_AUTO)->displayPost('alice', 'abc123');
+	}
+
+	/** A PeerTube on a port of its own is known by host and port. */
+	public function testAVideoFetchedByPeerTubeOnItsOwnPortIsServedAsAVideo(): void {
+		$this->acceptHeader('application/activity+json');
+		$this->signedBy('http://tube.local:9000/accounts/peertube');
+		$video = $this->servedVideo();
+		$video->expects($this->once())->method('setVideoRepresentationOverride')->with(true);
+
+		$this->controllerKnowingSoftware(ConfigService::VIDEO_OBJECTS_AUTO)->displayPost('alice', 'abc123');
+	}
+
+	public function testAVideoFetchedByPixelfedIsServedAsANote(): void {
+		$this->acceptHeader('application/activity+json');
+		$this->signedBy('https://pixelfed.example/i/actor');
+		$video = $this->servedVideo();
+		$video->expects($this->once())->method('setVideoRepresentationOverride')->with(false);
+
+		$this->controllerKnowingSoftware(ConfigService::VIDEO_OBJECTS_ON)->displayPost('alice', 'abc123');
+	}
+
+	/** An unsigned fetch, an unknown server, or `off`: the default, untouched. */
+	public function testOtherwiseTheDefaultShapeIsServed(): void {
+		$this->acceptHeader('application/activity+json');
+		$video = $this->servedVideo();
+		$video->expects($this->never())->method('setVideoRepresentationOverride');
+
+		$this->controllerKnowingSoftware(ConfigService::VIDEO_OBJECTS_AUTO)->displayPost('alice', 'abc123');
+		$this->signedBy('https://mastodon.example/actor');
+		$this->controllerKnowingSoftware(ConfigService::VIDEO_OBJECTS_AUTO)->displayPost('alice', 'abc123');
+		$this->signedBy('https://tube.example/accounts/peertube');
+		$this->controllerKnowingSoftware(ConfigService::VIDEO_OBJECTS_OFF)->displayPost('alice', 'abc123');
+	}
+
 	public function testDisplayPostOfUnknownStreamIs404WithTheLookedUpId(): void {
 		$this->acceptHeader('application/activity+json');
 		$this->accountService->method('getCurrentViewer')->willThrowException(new AccountDoesNotExistException());
@@ -1693,6 +1787,50 @@ class ActivityPubControllerTest extends TestCase {
 		$response = $this->controller->displayReplyAuthorization('alice', 'abc123', $stamp);
 
 		$this->assertFailure($response, ItemUnknownException::class, Http::STATUS_NOT_FOUND);
+	}
+
+	/**
+	 * The `LikeAuthorization` and `AnnounceAuthorization` named in the Accept
+	 * of a GoToSocial `LikeRequest` or `AnnounceRequest` are served at their
+	 * id, as GoToSocial dereferences them to verify an interaction.
+	 */
+	public function testLikeAndAnnounceAuthorizationsAreDereferenceable(): void {
+		$target = $this->quotablePost();
+		$like = 'https://gts.example/users/erin/liked/01J0GTS';
+		$boost = 'https://gts.example/users/erin/statuses/01J0GTS';
+		$likeStamp = InteractionAuthorizationService::stamp(InteractionAuthorizationService::KIND_LIKE, $like, $target->getId(), 'test-secret');
+		$boostStamp = InteractionAuthorizationService::stamp(InteractionAuthorizationService::KIND_ANNOUNCE, $boost, $target->getId(), 'test-secret');
+
+		$liked = $this->controller->displayLikeAuthorization('alice', 'abc123', $likeStamp);
+		$boosted = $this->controller->displayAnnounceAuthorization('alice', 'abc123', $boostStamp);
+
+		$this->assertSame(Http::STATUS_OK, $liked->getStatus());
+		$this->assertInstanceOf(LikeAuthorization::class, $liked->getData());
+		$this->assertSame($target->getId() . '/like_authorizations/' . $likeStamp, $liked->getData()->getId());
+		$this->assertSame($like, $liked->getData()->getInteractingObject());
+		$this->assertSame($target->getId(), $liked->getData()->getInteractionTarget());
+		$this->assertSame('gts:LikeAuthorization', $liked->getData()->exportAsActivityPub()['@context'][1]['LikeAuthorization']);
+		$this->assertInstanceOf(AnnounceAuthorization::class, $boosted->getData());
+		$this->assertSame($boost, $boosted->getData()->getInteractingObject());
+	}
+
+	/** A stamp issued for one kind of interaction authorizes no other. */
+	public function testAnInteractionAuthorizationIsNotServedForAnotherKind(): void {
+		$target = $this->quotablePost();
+		$like = 'https://gts.example/users/erin/liked/01J0GTS';
+		$likeStamp = InteractionAuthorizationService::stamp(InteractionAuthorizationService::KIND_LIKE, $like, $target->getId(), 'test-secret');
+
+		$this->assertFailure($this->controller->displayAnnounceAuthorization('alice', 'abc123', $likeStamp), ItemUnknownException::class, Http::STATUS_NOT_FOUND);
+		$this->assertFailure($this->controller->displayReplyAuthorization('alice', 'abc123', $likeStamp), ItemUnknownException::class, Http::STATUS_NOT_FOUND);
+	}
+
+	public function testALikeAuthorizationIsNotDereferenceableForRestrictedPosts(): void {
+		$post = $this->quotablePost();
+		$post->setVisibility(Stream::TYPE_FOLLOWERS);
+		$like = 'https://gts.example/users/erin/liked/01J0GTS';
+		$stamp = InteractionAuthorizationService::stamp(InteractionAuthorizationService::KIND_LIKE, $like, $post->getId(), 'test-secret');
+
+		$this->assertFailure($this->controller->displayLikeAuthorization('alice', 'abc123', $stamp), ItemUnknownException::class, Http::STATUS_NOT_FOUND);
 	}
 
 	// authorized fetch, and secure mode

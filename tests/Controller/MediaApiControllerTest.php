@@ -12,10 +12,30 @@ namespace OCA\Social\Tests\Controller;
 use OCA\Social\Controller\MediaApiController;
 use OCA\Social\Middleware\AnonymousRateLimit;
 use OCA\Social\Model\ActivityPub\Object\Document;
+use OCA\Social\Service\AccountService;
+use OCA\Social\Service\CacheActorService;
+use OCA\Social\Service\CacheDocumentService;
+use OCA\Social\Service\ClientService;
+use OCA\Social\Service\ConfigService;
+use OCA\Social\Service\DocumentService;
+use OCA\Social\Service\FileCommentsService;
+use OCA\Social\Service\FollowService;
+use OCA\Social\Service\GifService;
+use OCA\Social\Service\InstanceService;
+use OCA\Social\Service\StreamService;
+use OCP\AppFramework\Http;
 use OCP\AppFramework\Http\Attribute\FrontpageRoute;
 use OCP\AppFramework\Http\Attribute\UserRateLimit;
+use OCP\AppFramework\Http\DataDisplayResponse;
+use OCP\AppFramework\Utility\ITimeFactory;
+use OCP\Files\IRootFolder;
 use OCP\Files\SimpleFS\ISimpleFile;
+use OCP\IRequest;
+use OCP\ITempManager;
+use OCP\IURLGenerator;
+use OCP\IUserSession;
 use PHPUnit\Framework\TestCase;
+use Psr\Log\LoggerInterface;
 use ReflectionClass;
 use ReflectionMethod;
 
@@ -157,6 +177,93 @@ class MediaApiControllerTest extends TestCase {
 		$video->setMediaType('video/mp4');
 		$this->assertSame('image/jpeg', $method->invoke(null, $video, 'poster', $this->storedFile($png)));
 		$this->assertSame('video/mp4', $method->invoke(null, $video, 'local', $this->storedFile($png)));
+	}
+
+	protected function tearDown(): void {
+		\OC::$server->reset();
+	}
+
+	/** The controller over a mocked `DocumentService`, with every other collaborator a stub. */
+	private function controller(DocumentService $documentService): MediaApiController {
+		// Response::getHeaders() reads both from the container
+		\OC::$server->register(IRequest::class, $this->createStub(IRequest::class));
+		$clock = $this->createStub(ITimeFactory::class);
+		$clock->method('getDateTime')->willReturn(new \DateTime('@1760000000'));
+		\OC::$server->register(ITimeFactory::class, $clock);
+		$urlGenerator = $this->createStub(IURLGenerator::class);
+		$urlGenerator->method('linkToRouteAbsolute')->willReturnCallback(
+			static fn (string $route, array $args): string => 'https://cloud.example/' . $route . '?' . http_build_query($args)
+		);
+
+		return new MediaApiController(
+			$this->createStub(IRequest::class),
+			$urlGenerator,
+			$this->createStub(IUserSession::class),
+			$this->createStub(LoggerInterface::class),
+			$this->createStub(ClientService::class),
+			$this->createStub(AccountService::class),
+			$this->createStub(CacheActorService::class),
+			$this->createStub(StreamService::class),
+			$this->createStub(FollowService::class),
+			$this->createStub(InstanceService::class),
+			$this->createStub(CacheDocumentService::class),
+			$documentService,
+			$this->createStub(ConfigService::class),
+			$this->createStub(IRootFolder::class),
+			$this->createStub(ITempManager::class),
+			$this->createStub(GifService::class),
+			$this->createStub(FileCommentsService::class),
+			$this->createStub(\OCA\Social\Service\MediaPurgeService::class),
+		);
+	}
+
+	/**
+	 * A live stream's playlist gains a segment every few seconds, so a player
+	 * that may keep one for a year never sees the stream move on. Every
+	 * playlist route has to be asked again each time.
+	 */
+	public function testEveryPlaylistIsRevalidatedOnEachRequest(): void {
+		$documentService = $this->createStub(DocumentService::class);
+		$documentService->method('openPlaylist')->willReturn(['document' => new Document(), 'playlist' => "#EXTM3U\n"]);
+		$documentService->method('masterPlaylist')->willReturn("#EXTM3U\n");
+		$documentService->method('rungPlaylist')->willReturn("#EXTM3U\n");
+		$controller = $this->controller($documentService);
+
+		$responses = [
+			'the proxied playlist' => $controller->mediaPlaylist('42'),
+			'a nested playlist out of it' => $controller->mediaPlaylistFile('42', 'https://peer.example/live/0.m3u8'),
+			'a ladder\'s master playlist' => $controller->mediaLadder('uuid'),
+			'a ladder rung\'s playlist' => $controller->mediaLadderRung('uuid', 720),
+		];
+
+		foreach ($responses as $what => $response) {
+			$this->assertSame(Http::STATUS_OK, $response->getStatus(), $what);
+			$this->assertSame('private, no-cache', $response->getHeaders()['Cache-Control'] ?? null, $what);
+			$this->assertSame('application/vnd.apple.mpegurl', $response->getHeaders()['Content-Type'] ?? null, $what);
+		}
+	}
+
+	/**
+	 * A variant playlist names its segments relative to itself; passed through
+	 * as it came, they resolved against the proxy's address and every one of
+	 * them was a 404. It is read through `openPlaylist()` with its own address.
+	 */
+	public function testANestedPlaylistIsRewrittenAndASegmentIsStreamedLongCached(): void {
+		$documentService = $this->createMock(DocumentService::class);
+		$documentService->expects($this->once())->method('openPlaylist')
+			->with('42', null, $this->isCallable(), 'https://peer.example/live/0.m3u8')
+			->willReturn(['document' => new Document(), 'playlist' => "#EXTM3U\nrewritten\n"]);
+		$documentService->expects($this->once())->method('openPlaylistFile')
+			->with('42', null, 'https://peer.example/live/0-000012.mp4')
+			->willReturn(['type' => 'video/mp4', 'stream' => fopen('php://memory', 'r'), 'status' => 200, 'headers' => []]);
+		$controller = $this->controller($documentService);
+
+		$nested = $controller->mediaPlaylistFile('42', 'https://peer.example/live/0.m3u8');
+		$this->assertInstanceOf(DataDisplayResponse::class, $nested);
+		$this->assertSame("#EXTM3U\nrewritten\n", $nested->getData());
+
+		$segment = $controller->mediaPlaylistFile('42', 'https://peer.example/live/0-000012.mp4');
+		$this->assertSame('private, max-age=31536000', $segment->getHeaders()['Cache-Control'] ?? null);
 	}
 
 	/** The verb a route was declared with. */

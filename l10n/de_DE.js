@@ -3264,12 +3264,6 @@ OC.L10N.register(
     "text posts" : "Textbeiträge",
     "video posts" : "Videobeiträge",
     "posts like this" : "ähnliche Beiträge",
-    "Pause remote discovery" : "Externe Beitragsuche pausieren",
-    "Pauses Fediverse and Bluesky discovery; cached posts remain available." : "Pausiert die Suche in Fediverse und Bluesky; zwischengespeicherte Beiträge bleiben verfügbar.",
-    "Pause behavioral learning" : "Verhaltensbasiertes Lernen pausieren",
-    "Stops instance-wide behavioral learning, including for opted-in users." : "Stoppt das verhaltensbasierte Lernen für die gesamte Instanz, auch bei Nutzern mit Zustimmung.",
-    "Recommendation settings saved" : "Empfehlungseinstellungen gespeichert",
-    "Could not save recommendation settings" : "Empfehlungseinstellungen konnten nicht gespeichert werden",
     "Move your account to another server, taking your followers with it" : "Ihr Konto auf einen anderen Server umziehen und Ihre Follower mitnehmen",
     "This application asks to administer this server as you: to see and act on accounts, reports and blocks wherever your account is an administrator. Because that is more than any ordinary app needs, you will be asked for your password." : "Diese Anwendung möchte diesen Server in Ihrem Namen verwalten: Konten, Meldungen und Sperren sehen und bearbeiten, wo immer Ihr Konto Administrator ist. Weil das mehr ist, als eine gewöhnliche App braucht, werden Sie nach Ihrem Passwort gefragt.",
     "Read the administration data of this server: accounts, reports and blocks" : "Die Verwaltungsdaten dieses Servers lesen: Konten, Meldungen und Sperren",
@@ -3432,9 +3426,6 @@ OC.L10N.register(
     "New video" : "Neues Video",
     "Post hidden from For you" : "Beitrag aus ‚Für dich‘ ausgeblendet",
     "For you recommendations" : "Empfehlungen „Für dich“",
-    "Enable For you recommendations" : "Empfehlungen „Für dich“ aktivieren",
-    "This enables automatic ranking in the existing For you feed; it does not add a second feed. The ranker combines learned hashtag interests, post content, freshness, follows and discovery. Readers do not choose topics. Activity learning stays off until each reader separately enables it. Discovery uses bounded background jobs and eligible public posts; the chronological Following feed is unchanged." : "Diese Option aktiviert die automatische Rangfolge im bestehenden Feed „Für dich“; sie fügt keinen zweiten Feed hinzu. Die Rangfolge berücksichtigt gelernte Hashtag-Interessen, Beitragsinhalte, Aktualität, gefolgte Konten und Entdeckungen. Nutzer wählen keine Themen aus. Das Lernen aus Aktivitäten bleibt ausgeschaltet, bis Nutzer es gesondert aktivieren. Die Suche läuft über begrenzte Hintergrundaufgaben und berücksichtigt nur zulässige öffentliche Beiträge; der chronologische Feed „Folge ich“ bleibt unverändert.",
-    "Keeps automatically learned hashtag interests available in For you and as its compatibility fallback. Readers do not choose topics; this is the same feed route, not a separate timeline." : "Erhält automatisch gelernte Hashtag-Interessen in „Für dich“ und als Kompatibilitäts-Fallback. Nutzer wählen keine Themen aus; es bleibt derselbe Feed und wird keine zusätzliche Zeitleiste.",
     "Hide this post from For you" : "Diesen Beitrag aus ‚Für dich‘ ausblenden"
 },
 "nplurals=2; plural=(n != 1);");

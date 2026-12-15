@@ -23,7 +23,8 @@ use OCA\Social\Model\ActivityPub\ACore;
  * Two shapes exist only for Pixelfed: `object` is a bearcap
  * (`bear:?t=…&u=…`, FEP-d8c2) that its `StoryFetch` follows, so an `Add`
  * without one is dropped there; and `attachment` is one object of type
- * `Image` or `Video`, not a list, as Pixelfed validates.
+ * `Image` or `Video`, not a list, as Pixelfed validates. Pixelfed's own
+ * `Add` carries the bearcap and nothing else, which `StoryService` follows.
  */
 class Story extends ACore implements JsonSerializable {
 	public const TYPE = 'Story';
@@ -89,8 +90,8 @@ class Story extends ACore implements JsonSerializable {
 	}
 
 	/**
-	 * The capability that fetches this story: `bear:?t=<token>&u=<url>`. Empty
-	 * on a story that arrived: this app reads the fields beside it instead.
+	 * The capability that fetches this story: `bear:?t=<token>&u=<url>`. On a
+	 * story that arrived, what it came with, if anything.
 	 */
 	public function getBearcap(): string {
 		return $this->bearcap;
@@ -122,6 +123,11 @@ class Story extends ACore implements JsonSerializable {
 
 		$expires = strtotime($this->get('expiresAt', $data, ''));
 		$this->setExpiresAt(($expires === false) ? 0 : $expires);
+
+		$bearcap = $data['object'] ?? '';
+		if (is_string($bearcap) && str_starts_with($bearcap, 'bear:')) {
+			$this->setBearcap($bearcap);
+		}
 
 		// one picture: a story is one thing shown for a few seconds
 		$attachments = $this->getArray('attachment', $data, []);

@@ -1172,10 +1172,13 @@ class CacheDocumentService {
 	 * A remote file read whole, up to a ceiling: an HLS playlist of a
 	 * streamed document, which has to be rewritten before a player sees it.
 	 *
+	 * @param bool $sameOrigin whether a redirect may only lead to the file's
+	 *                         own scheme, host and port
+	 *
 	 * @throws RequestServerException
 	 */
-	public function readRemoteFile(Document $document, int $max): string {
-		$opened = $this->openRemoteFile($document, '', $max);
+	public function readRemoteFile(Document $document, int $max, bool $sameOrigin = false): string {
+		$opened = $this->openRemoteFile($document, '', $max, $sameOrigin);
 		$body = stream_get_contents($opened['stream'], $max + 1);
 		fclose($opened['stream']);
 

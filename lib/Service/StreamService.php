@@ -246,7 +246,8 @@ class StreamService {
 	/**
 	 * Addresses an activity about a video post to the followers of its
 	 * channel as well as the author's, as PeerTube follows the channel. Only
-	 * for a public or unlisted post published as a `Video`.
+	 * for a public or unlisted post, and not where videos are never published
+	 * as a `Video`.
 	 */
 	public function addChannelFollowers(Stream $stream): void {
 		$visibility = $stream->getVisibility();
@@ -255,7 +256,7 @@ class StreamService {
 		}
 
 		if (!in_array($visibility, [Stream::TYPE_PUBLIC, Stream::TYPE_UNLISTED], true)
-			|| !$this->configService->getAppValueBool(ConfigService::SOCIAL_PUBLISH_VIDEO)) {
+			|| $this->configService->videoObjectMode() === ConfigService::VIDEO_OBJECTS_OFF) {
 			return;
 		}
 
@@ -439,11 +440,16 @@ class StreamService {
 		$parent ??= $this->streamRequest->getStreamById($replyTo, true);
 
 		// what the author said may be done with their post: a reply their server
-		// will not take is refused here, before anything is written or addressed
-		if (!$parent->allowsInteraction(Stream::INTERACTION_REPLY, $note->getAttributedTo())) {
-			throw new InvalidActionException(
-				'the author of this post does not allow replies to it'
-			);
+		// will not take is refused here, before anything is written or
+		// addressed, and one it takes on approval waits for it (PostService
+		// sends nothing until InteractionApprovalService has the answer)
+		$refusal = InteractionRequestService::refusalOf($parent, Stream::INTERACTION_REPLY, $note->getAttributedTo());
+		if ($refusal !== '') {
+			throw new InvalidActionException($refusal);
+		}
+		if (InteractionRequestService::mustAsk($parent, Stream::INTERACTION_REPLY, $note->getAttributedTo())) {
+			$note->setReplyState(Stream::REPLY_PENDING);
+			$note->setApprovalRequest($parent->approvalProtocol());
 		}
 
 		$author = $this->cacheActorService->getFromId($parent->getAttributedTo());

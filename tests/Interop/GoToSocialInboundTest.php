@@ -9,6 +9,10 @@ declare(strict_types=1);
 
 namespace OCA\Social\Tests\Interop;
 
+use OCA\Social\Db\StreamRequest;
+use OCA\Social\Interfaces\Activity\FeaturedCollection;
+use OCA\Social\Service\CacheActorService;
+use OCP\Server;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -178,5 +182,62 @@ class GoToSocialInboundTest extends TestCase {
 			$this->here->awaitStatusThat((string)$ours['id'], static fn (array $s): bool => (int)($s['favourites_count'] ?? 0) === 1),
 			'the favourite was not counted here'
 		);
+	}
+
+	/**
+	 * GoToSocial sends a video attachment typed `Video`, where Mastodon says
+	 * `Document`; it arrives here as a video with its description.
+	 */
+	public function testAVideoAttachmentArrivesAsAVideo(): void {
+		$mediaId = $this->gts->uploadMedia(__DIR__ . '/fixtures/shorts-landscape.mp4', 'video/mp4', 'a short clip, described');
+		[, $ourCopy] = $this->gtsPostsAndWeHoldIt($this->unique('with a video'), ['media_ids' => [$mediaId]]);
+
+		$media = $ourCopy['media_attachments'][0] ?? null;
+		$this->assertIsArray($media, 'the video GoToSocial attached did not arrive');
+		$this->assertSame('video', $media['type'] ?? '');
+		$this->assertSame('a short clip, described', $media['description'] ?? '');
+	}
+
+	/** A GoToSocial poll arrives with its options. */
+	public function testAPollArrivesWithItsOptions(): void {
+		[, $ourCopy] = $this->gtsPostsAndWeHoldIt($this->unique('a poll'), [
+			'poll' => ['options' => ['beans', 'peas'], 'expires_in' => 3600],
+		]);
+
+		$this->assertSame(['beans', 'peas'], array_column($ourCopy['poll']['options'] ?? [], 'title'), 'the poll did not arrive with its options');
+	}
+
+	/**
+	 * GoToSocial lists pinned posts in `featured` by id only. A pinned post
+	 * this side does not hold is fetched by the refresh of the account's
+	 * details, and shows as pinned on the profile here.
+	 */
+	public function testAPinnedPostThisSideNeverHeldShowsOnTheProfile(): void {
+		[$theirs] = $this->gtsPostsAndWeHoldIt($this->unique('pinned'));
+		$this->gts->post('/api/v1/statuses/' . rawurlencode((string)$theirs['id']) . '/pin');
+		// as if it had never reached this side
+		Server::get(StreamRequest::class)->deleteById((string)$theirs['uri']);
+
+		$actor = Server::get(CacheActorService::class)->getFromId($this->gts->actorUri());
+		Server::get(FeaturedCollection::class)->refresh($actor);
+
+		$pinned = $this->here->get('/api/v1/accounts/' . rawurlencode($this->interopHere) . '/statuses', ['pinned' => 'true']);
+		$this->assertNotNull(ClientApi::findByUri($pinned, (string)$theirs['uri']), 'the post GoToSocial pinned is not shown pinned here: ' . json_encode(array_column($pinned, 'uri')));
+	}
+
+	/**
+	 * Our posts state every clause of their policy, as GoToSocial reads a
+	 * missing one as unenforced: a public post may be favourited, answered
+	 * and boosted by anybody, a followers-only one boosted by nobody else.
+	 */
+	public function testGoToSocialReadsEveryClauseOfOurPolicy(): void {
+		$public = $this->awaitOnGts($this->here->publish($this->unique('open'), ['visibility' => 'public']));
+		foreach (['can_favourite', 'can_reply', 'can_reblog'] as $clause) {
+			$this->assertContains('public', $public['interaction_policy'][$clause]['automatic_approval'] ?? [], 'GoToSocial does not read ' . $clause . ' of our public post as open: ' . json_encode($public['interaction_policy'] ?? null));
+		}
+
+		$private = $this->awaitOnGts($this->here->publish($this->unique('followers only'), ['visibility' => 'private']));
+		$this->assertNotContains('public', $private['interaction_policy']['can_reblog']['automatic_approval'] ?? ['public'], 'GoToSocial offers a boost of our followers-only post');
+		$this->assertNotContains('public', $private['interaction_policy']['can_reblog']['manual_approval'] ?? [], 'GoToSocial offers to ask for a boost of our followers-only post');
 	}
 }

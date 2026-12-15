@@ -11,6 +11,7 @@ namespace OCA\Social\Tests\Interfaces\Object;
 
 use OCA\Social\AP;
 use OCA\Social\Db\CacheActorsRequest;
+use OCA\Social\Db\PlacesRequest;
 use OCA\Social\Db\StreamRequest;
 use OCA\Social\Exceptions\CacheActorDoesNotExistException;
 use OCA\Social\Exceptions\InvalidOriginException;
@@ -30,12 +31,14 @@ use OCA\Social\Model\ActivityPub\Object\Note;
 use OCA\Social\Model\ActivityPub\Object\Question;
 use OCA\Social\Model\ActivityPub\Stream;
 use OCA\Social\Model\Client\MediaAttachment;
+use OCA\Social\Model\Client\Place;
 use OCA\Social\Model\Details;
 use OCA\Social\Model\StreamQueue;
 use OCA\Social\Service\DocumentService;
 use OCA\Social\Service\DurableCache;
 use OCA\Social\Service\FileCommentsService;
 use OCA\Social\Service\ForwardService;
+use OCA\Social\Service\InteractionAuthorizationService;
 use OCA\Social\Service\LinkPreviewService;
 use OCA\Social\Service\PollService;
 use OCA\Social\Service\PushService;
@@ -229,6 +232,42 @@ class NoteInterfaceTest extends ActivityPubTestCase {
 		$this->handler->activity($create, $note);
 
 		$this->assertSame($create->getId(), $note->getActivityId());
+	}
+
+	/**
+	 * A post's `location` (Pixelfed's) is kept as one of this instance's
+	 * places, so the post shows it and the place's page lists it.
+	 */
+	public function testANoteKeepsThePlaceItWasTakenAt(): void {
+		$this->nothingStored();
+		$places = $this->createMock(PlacesRequest::class);
+		$places->expects($this->once())->method('findOrCreate')
+			->with($this->callback(static fn (Place $place): bool => $place->getName() === 'Ordino, Andorra'))
+			->willReturnCallback(static fn (Place $place): Place => $place->setId(12));
+		$handler = new NoteInterface(
+			$this->streamRequest, $this->cacheActorsRequest, $this->pollService, $this->pushService,
+			$this->streamQueueService, $this->linkPreviewService, $this->forwardService,
+			$this->createStub(\OCA\Social\Service\NotificationService::class), $this->revisionService,
+			$this->fileCommentsService, $this->replyRules, null, placesRequest: $places,
+		);
+		$note = $this->incomingNote();
+		$note->import([
+			'id' => self::NOTE,
+			'type' => 'Note',
+			'attributedTo' => $this->bob->getId(),
+			'location' => ['type' => 'Place', 'name' => 'Ordino', 'country' => 'Andorra', 'latitude' => '42.55623', 'longitude' => '1.53319'],
+		]);
+		$saved = 0;
+		$this->streamRequest->expects($this->once())->method('save')
+			->willReturnCallback(static function (Note $stored) use (&$saved): bool {
+				$saved = $stored->getPlaceId();
+
+				return true;
+			});
+
+		$handler->activity($this->wrap(Create::TYPE, $note), $note);
+
+		$this->assertSame(12, $saved);
 	}
 
 	/** @return iterable<string, array{string, bool}> */
@@ -434,6 +473,72 @@ class NoteInterfaceTest extends ActivityPubTestCase {
 		$this->streamRequest->expects($this->never())->method('recountReplies');
 
 		$this->handler->activity($this->wrap(Create::TYPE, $note), $note);
+	}
+
+	private function handlerWithAuthorizations(): NoteInterface {
+		$config = $this->createStub(\OCP\IConfig::class);
+		$config->method('getSystemValueString')->willReturn('test-secret');
+
+		return new NoteInterface(
+			$this->streamRequest, $this->cacheActorsRequest, $this->pollService, $this->pushService,
+			$this->streamQueueService, $this->linkPreviewService, $this->forwardService,
+			$this->createStub(\OCA\Social\Service\NotificationService::class), $this->revisionService,
+			$this->fileCommentsService, $this->replyRules, null,
+			authorizations: new InteractionAuthorizationService(
+				$config,
+				$this->createStub(\OCA\Social\Service\CacheActorService::class),
+				$this->createStub(\OCA\Social\Service\ActivityService::class),
+				new \Psr\Log\NullLogger()
+			),
+		);
+	}
+
+	/**
+	 * A reply GoToSocial sends once this instance accepted its ReplyRequest
+	 * carries the authorization in `replyAuthorization` (`approvedBy` up to
+	 * GoToSocial 0.20); one this instance issued for exactly that reply lets
+	 * it through even when the rule would refuse its author now.
+	 */
+	public function testAReplyApprovedHereIsKeptAgainstTheRule(): void {
+		$parent = $this->note(self::PARENT, $this->alice->getId(), true);
+		$this->streamRequest->method('getStreamById')->willReturnCallback(static fn (string $id): Stream => $id === self::PARENT ? $parent : throw new StreamNotFoundException());
+		$this->replyRules->method('refusal')->willReturn(ReplyRuleService::describe(Stream::REPLY_RULE_FOLLOWERS));
+		$note = $this->incomingNote();
+		$note->setInReplyTo(self::PARENT);
+		$note->setReplyAuthorization(
+			self::PARENT . '/reply_authorizations/'
+			. InteractionAuthorizationService::stamp(InteractionAuthorizationService::KIND_REPLY, self::NOTE, self::PARENT, 'test-secret')
+		);
+
+		$this->streamRequest->expects($this->once())->method('save');
+
+		$this->handlerWithAuthorizations()->activity($this->wrap(Create::TYPE, $note), $note);
+	}
+
+	/** @return iterable<string, array{string}> */
+	public static function authorizationsNotIssuedHere(): iterable {
+		yield 'on the replier\'s own server' => [self::REMOTE_URL . '/approvals/1'];
+		yield 'for another reply' => [self::PARENT . '/reply_authorizations/'
+			. InteractionAuthorizationService::stamp(InteractionAuthorizationService::KIND_REPLY, self::REMOTE_URL . '/notes/2', self::PARENT, 'test-secret')];
+		yield 'for a like' => [self::PARENT . '/like_authorizations/'
+			. InteractionAuthorizationService::stamp(InteractionAuthorizationService::KIND_LIKE, self::NOTE, self::PARENT, 'test-secret')];
+		yield 'under another secret' => [self::PARENT . '/reply_authorizations/'
+			. InteractionAuthorizationService::stamp(InteractionAuthorizationService::KIND_REPLY, self::NOTE, self::PARENT, 'other-secret')];
+	}
+
+	/** An authorization this instance did not issue for the reply approves nothing. */
+	#[\PHPUnit\Framework\Attributes\DataProvider('authorizationsNotIssuedHere')]
+	public function testAReplyClaimingAnApprovalNotIssuedHereIsRefused(string $authorization): void {
+		$parent = $this->note(self::PARENT, $this->alice->getId(), true);
+		$this->streamRequest->method('getStreamById')->willReturnCallback(static fn (string $id): Stream => $id === self::PARENT ? $parent : throw new StreamNotFoundException());
+		$this->replyRules->method('refusal')->willReturn(ReplyRuleService::describe(Stream::REPLY_RULE_FOLLOWERS));
+		$note = $this->incomingNote();
+		$note->setInReplyTo(self::PARENT);
+		$note->setReplyAuthorization($authorization);
+
+		$this->streamRequest->expects($this->never())->method('save');
+
+		$this->handlerWithAuthorizations()->activity($this->wrap(Create::TYPE, $note), $note);
 	}
 
 	/**

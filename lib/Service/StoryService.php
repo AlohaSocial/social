@@ -47,6 +47,7 @@ class StoryService {
 		private MediaPurgeService $mediaPurgeService,
 		private LoggerInterface $logger,
 		private ?ITimeFactory $timeFactory = null,
+		private ?CurlService $curlService = null,
 	) {
 	}
 
@@ -212,6 +213,9 @@ class StoryService {
 	 * @throws InvalidResourceException when there is nobody here it is for
 	 */
 	public function receive(ApStory $object, Person $author): Story {
+		if ($object->getId() !== '' && $object->getAttachment() === null && $object->getBearcap() !== '') {
+			$object = $this->fetchByBearcap($object, $author);
+		}
 		if ($object->getId() === '' || $object->getAttachment() === null) {
 			throw new InvalidResourceException('a story with no picture is nothing to show');
 		}
@@ -261,6 +265,76 @@ class StoryService {
 			->setExpiresAt($expires);
 
 		return $this->storiesRequest->save($story);
+	}
+
+	/**
+	 * The story an `Add` named only by its bearcap, as Pixelfed sends one:
+	 * fetched from the bearcap's address with its token as a bearer token,
+	 * as Pixelfed's `StoryFetch` does, which its server answers only for 20
+	 * minutes after posting. The address has to be on the story's own
+	 * origin and the answer has to be that story by that author. Only worth
+	 * the request when somebody here follows the author.
+	 *
+	 * @throws InvalidResourceException
+	 */
+	private function fetchByBearcap(ApStory $object, Person $author): ApStory {
+		if ($this->curlService === null || $this->followService->getFollowers($author, 1) === []) {
+			throw new InvalidResourceException('nobody here follows ' . $author->getId());
+		}
+
+		[$token, $url] = self::decodeBearcap($object->getBearcap());
+		if ($token === '' || self::originOf($url) === '' || self::originOf($url) !== self::originOf($object->getId())) {
+			throw new InvalidResourceException('the bearcap does not name this story');
+		}
+
+		try {
+			$data = $this->curlService->retrieveJson('get', $url, [
+				'headers' => ['Accept' => 'application/activity+json', 'Authorization' => 'Bearer ' . $token],
+				'same_host' => true,
+			]);
+		} catch (Throwable $e) {
+			throw new InvalidResourceException('the story could not be fetched: ' . $e->getMessage());
+		}
+
+		$fetched = new ApStory();
+		$fetched->import($data);
+		$by = $fetched->getAttributedTo();
+		if ($fetched->getId() !== $object->getId() || ($by !== '' && $by !== $object->getAttributedTo())) {
+			throw new InvalidResourceException('the bearcap led to another story');
+		}
+
+		return $fetched->setAttributedTo($object->getAttributedTo());
+	}
+
+	/**
+	 * The token and the address of `bear:?t=<token>&u=<url>`, read as
+	 * Pixelfed's `Bearcap::decode()` reads them: neither half is
+	 * URL-encoded, so the address runs to the end or the next `&`.
+	 *
+	 * @return array{0: string, 1: string}
+	 */
+	private static function decodeBearcap(string $bearcap): array {
+		$token = '';
+		$url = '';
+		foreach (explode('&', substr($bearcap, strlen('bear:?'))) as $part) {
+			if (str_starts_with($part, 't=')) {
+				$token = substr($part, 2);
+			} elseif (str_starts_with($part, 'u=')) {
+				$url = substr($part, 2);
+			}
+		}
+
+		return [$token, $url];
+	}
+
+	/** Scheme, host and port of an address, or '' for something else. */
+	private static function originOf(string $url): string {
+		$parts = parse_url($url);
+		if (!is_array($parts) || !in_array(strtolower($parts['scheme'] ?? ''), ['http', 'https'], true) || ($parts['host'] ?? '') === '') {
+			return '';
+		}
+
+		return strtolower($parts['scheme'] . '://' . $parts['host']) . (isset($parts['port']) ? ':' . $parts['port'] : '');
 	}
 
 	/**

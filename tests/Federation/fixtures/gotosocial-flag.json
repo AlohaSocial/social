@@ -1,0 +1,11 @@
+{
+  "@context": "https://www.w3.org/ns/activitystreams",
+  "actor": "https://gts.example/users/gts.example",
+  "content": "spam",
+  "id": "https://gts.example/reports/01J0GTS0000000000000000030",
+  "object": [
+    "{{ALICE}}",
+    "{{LOCAL_POST}}"
+  ],
+  "type": "Flag"
+}

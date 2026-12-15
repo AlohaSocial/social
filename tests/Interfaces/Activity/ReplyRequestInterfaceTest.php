@@ -18,6 +18,7 @@ use OCA\Social\Model\ActivityPub\Object\Note;
 use OCA\Social\Model\ActivityPub\Stream;
 use OCA\Social\Service\ActivityService;
 use OCA\Social\Service\CacheActorService;
+use OCA\Social\Service\InteractionAuthorizationService;
 use OCA\Social\Service\ReplyRuleService;
 use OCA\Social\Service\SignatureService;
 use OCA\Social\Tests\Interfaces\ActivityPubTestCase;
@@ -49,7 +50,12 @@ class ReplyRequestInterfaceTest extends ActivityPubTestCase {
 		$this->activities = $this->createMock(ActivityService::class);
 		$config = $this->createMock(IConfig::class);
 		$config->method('getSystemValueString')->with('secret', '')->willReturn('test-secret');
-		$this->handler = new ReplyRequestInterface($this->streams, $this->rules, $this->actors, $this->activities, $config, new NullLogger());
+		$this->handler = new ReplyRequestInterface(
+			$this->streams,
+			$this->rules,
+			new InteractionAuthorizationService($config, $this->actors, $this->activities, new NullLogger()),
+			new NullLogger()
+		);
 	}
 
 	private function target(string $visibility): Note {
@@ -174,5 +180,32 @@ class ReplyRequestInterfaceTest extends ActivityPubTestCase {
 		$this->assertInstanceOf(Reject::class, $sent);
 		$this->assertSame('gts:ReplyRequest', $sent->exportAsActivityPub()['@context'][1]['ReplyRequest']);
 		$this->assertArrayNotHasKey('result', $sent->exportAsActivityPub());
+	}
+
+	/**
+	 * The authorization keeps the form the first ones were issued in, so a
+	 * reply approved before stays approved.
+	 */
+	public function testTheAcceptedAuthorizationIsTheStampTheControllerServes(): void {
+		$this->streams->method('getStreamById')->with(self::LOCAL_POST)->willReturn($this->target(Stream::TYPE_PUBLIC));
+		$this->rules->method('refusal')->willReturn('');
+		$this->actors->method('getFromId')->with(self::BOB)->willReturn($this->person(self::BOB));
+		$sent = null;
+		$this->activities->method('request')->willReturnCallback(
+			function (ACore $activity) use (&$sent): string {
+				$sent = $activity;
+
+				return 'token';
+			}
+		);
+
+		$this->handler->processIncomingRequest($this->request());
+
+		$encoded = rtrim(strtr(base64_encode(self::REMOTE_REPLY), '+/', '-_'), '=');
+		$this->assertSame(
+			self::LOCAL_POST . '/reply_authorizations/' . $encoded . '.' . hash_hmac('sha256', self::LOCAL_POST . "\n" . self::REMOTE_REPLY, 'test-secret'),
+			$sent->exportAsActivityPub()['result']
+		);
+		$this->assertStringContainsString('#accept/reply-requests/', $sent->getId());
 	}
 }

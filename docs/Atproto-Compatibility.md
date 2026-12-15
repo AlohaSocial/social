@@ -4,7 +4,7 @@
 -->
 # Bluesky and AT Protocol compatibility
 
-**Reviewed against:** Aloha Social **0.26.302** on **2026-10-27**.
+**Reviewed against:** Aloha Social **1.0.0** on **2026-10-27**.
 
 **Current scope:** native AT Protocol hosting is an optional integration in
 Aloha Social. It runs alongside ActivityPub; it does not convert a Fediverse
@@ -23,7 +23,7 @@ checklist is [Atproto-Live-Test.md](Atproto-Live-Test.md).
 |---|---|---|
 | Identity | Local accounts can have a `did:plc`; assigned and verified custom handles are resolved; profiles and ordered profile links are served | PLC directory and DNS/HTTPS handle proofs must be reachable and valid. ActivityPub identity remains separate. |
 | Repository | Signed local repositories, commits, records and blobs; repository export/import and account moves | Social records are projected into Aloha's social model. Other valid collections are retained as opaque records; without a vendored Lexicon their schema cannot be checked locally. |
-| Posts | Public posts, replies, embeds, images/galleries, video, self-labels, edits, deletes and supported reply/quote rules | The social model and publication pipeline define supported post records. Long text or unsupported embeds may be mapped or refused; inspect the specific write path. |
+| Posts | Public posts, replies, embeds, images/galleries, video, self-labels, edits, deletes and supported reply/quote rules. Sensitive media carries the self-label its author chose in the composer (`porn`, `sexual`, `nudity`, `graphic-media`), `porn` when none was chosen; a content warning adds `!warn`. Those labels on a Bluesky post read here, or written by a Bluesky app, make the post sensitive with the label named as its warning | The social model and publication pipeline define supported post records. Long text or unsupported embeds may be mapped or refused; inspect the specific write path. |
 | Other records | Supported profile links, lists and list items, starter packs, feed records, thread gates and post gates can be retained or processed | Keeping a record does not mean Aloha provides a native editor or operates the referenced feed generator. |
 | Client authentication | PDS sessions, app passwords and OAuth are available for supported clients and permissions | OAuth scopes and permission sets are checked. A request may include at most five permission sets (`include:`); the reference PDS sets no number. A request spends at most ten seconds fetching sets that are not cached. General Nextcloud account password/email administration is not delegated to XRPC. App passwords are made and revoked in the account's settings only: `createAppPassword` and `revokeAppPassword` are refused to every app, and `listAppPasswords` to OAuth apps. `updateHandle` needs an app password or an `identity:` grant, not `transition:generic`. |
 | XRPC | PDS methods are handled locally; supported `app.bsky.*` and `chat.bsky.*` methods not hosted locally are proxied to configured services | Proxying depends on AppView/Chat service authentication and availability. A successful response does not prove feed indexing. |
@@ -31,7 +31,7 @@ checklist is [Atproto-Live-Test.md](Atproto-Live-Test.md).
 | Synchronization | Relay firehose, background polling and optional Jetstream listening can ingest remote activity. Following a Bluesky account imports its posts of the last 30 days, at most ten pages of 50, while its newest posts keep arriving. An account Bluesky deactivates, suspends or takes down is hidden and restored when it returns; only a deleted one is removed with the follows of it | Cron, relay configuration and optional daemons must be running. A stopped or delayed source can leave the local view stale. Older history of a followed account is read on demand when its profile is opened, not imported. |
 | Chat and notifications | Supported Bluesky chat methods are proxied; inbound messages, messages sent in Bluesky clients, unread backfill, read state, and emoji reactions in both directions are synchronized where a message has a known local-to-remote mapping. Reactions use the existing local message reaction summaries; a reaction cannot be displayed if its message is not stored locally. The first backfill paginates until it has found the conversation's reported number of unread incoming messages, retains own messages in that range, and counts deleted-message placeholders without importing them as content. If history ends before the boundary is found (messages deleted since they were counted), what was found is imported and the conversation counts as complete. Incremental `getLog` is revision-based and has no page-size or page-cursor parameter; Aloha handles each returned event before its revision counts. Unknown or incomplete event records, and messages from accounts Bluesky no longer knows, are logged and passed over; any other failure keeps the revision of the last event handled and retries the failing one up to five times before passing it over. The mapping between a message sent from here and its Bluesky id is kept in the database for the lifetime of the message. | The Chat lexicon exposes `unreadCount` but no per-conversation read cursor in `convoView`, so the boundary is derived from sender identities and the count. `getLog` is not a multi-page endpoint; pagination applies to `listConvos` and `getMessages`. A structurally valid but incomplete `getLog` batch cannot be detected if the service does not report an error. The Chat service is separate from the PDS and requires its own service-auth configuration. Group membership and invitation management have no complete native UI. Verify live behavior with the checklist. |
 | Moderation | Supported labels, blocks/mutes, reports and moderation-list behavior are integrated with local controls | Labeler and AppView decisions remain external; not every moderation method has a local UI. |
-| Account migration | Supported flows can bring an account and repository here or move one away, including supported Bridgy Fed twins | Migration is a multi-step protocol operation. Follow the UI/commands and keep backups; it is not a generic identity takeover. |
+| Account migration | Supported flows can bring an account and repository here or move one away, including supported Bridgy Fed twins. A repository moving here may be as large as `atproto_move_repo_mb` (256 MB by default) | Migration is a multi-step protocol operation. Follow the UI/commands and keep backups; it is not a generic identity takeover. The repository CAR is read into memory whole (about three times its size at the peak), so the limit is also kept within a quarter of PHP's memory limit; the reference PDS streams it. |
 
 ## Blob lifecycle boundary
 
@@ -48,12 +48,20 @@ policy; this does not accept every possible file format. Normal Social uploads
 continue to remove image metadata and prepare media for publishing. ATProto
 clients must remove unwanted metadata before uploading.
 
-The general blob lifecycle is still incomplete. Registered blobs currently have
-no separate temporary/unreferenced state:
-`getBlob` and `listBlobs` read their registrations directly. Reference-aware
-publication, temporary-upload expiry and removal after the last record
-reference are remaining work against the [ATProto blob specification](https://atproto.com/specs/blob).
-Generic record storage does not by itself establish full blob-lifecycle parity.
+Blobs no record names any more are removed, as the reference PDS removes a
+blob once it is unreferenced, after a grace period. An hourly job
+(`Cron\AtprotoBlobSweep`) reads a bounded number of repositories per run,
+notes since when each blob has been named by no record, and removes a blob
+that has been unreferenced for a day and was registered more than a day ago.
+An upload an app has not used in a record yet, a video the video service is
+still working on, and a write in progress keep theirs. A blob any record names
+is never removed, and nothing is removed while the repository is moving or when
+a commit came in while the records were read. The removal takes the blob's
+registration and its bytes off the repository; the stored file goes with the
+media sweep once nothing else uses it. Until then `getBlob` and `listBlobs`
+serve every registered blob, unreferenced or not, as the reference PDS does
+until it deletes one; there is no separate temporary-upload state with its own
+expiry. See the [ATProto blob specification](https://atproto.com/specs/blob).
 
 ## How posting works
 
@@ -97,7 +105,12 @@ version is returned, while a different version answers `RecordNotFound` rather
 than silently returning the latest bytes. Older record revisions are not
 retained as a historical read API. An omitted CID reads the latest version.
 Conditional writes are checked against the repository under its write lock.
-Post updates preserve the record URI where supported. External link embeds,
+Post updates preserve the record URI where supported.
+A post's `langs` names its language first. A Bluesky app may name up to three
+languages; Social keeps the first as the post's language and the list with the
+post (`Details::ATPROTO_LANGS`), so a republished record names all of them. An
+edit that changes the language elsewhere (the Mastodon API, the web) publishes
+that language alone. External link embeds,
 record embeds, combined media and supported profile-link records are mapped
 explicitly. The collection mapping is defined in
 `lib/Atproto/Client/WriteService.php` and

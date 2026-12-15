@@ -373,6 +373,10 @@ jobs:
           # Nextcloud it has to fetch our actor and our video from is on this
           # very runner, at a private address
           PEERTUBE_FEDERATION_PREVENT_SSRF=false
+          # a view is kept in Redis and written to the video's count, which
+          # its API answers with, only every 30 minutes by default; the test
+          # of a view sent from here waits three
+          PEERTUBE_VIEWS_VIDEOS_LOCAL_BUFFER_UPDATE_INTERVAL=5 seconds
           NODE_ENV=production
           # its validators say which field they refused only at debug level
           PEERTUBE_LOG_LEVEL=debug
@@ -549,7 +553,7 @@ jobs:
           ' 2>&1 | tail -30 || true
           echo '--- the last Update we queued, and what Mastodon makes of it ---'
           sqlite3 data/nextcloud.db \
-            "select activity from oc_social_req_queue where json_extract(activity, '$.type') = 'Update' order by id desc limit 1" \
+            "select activity from oc_social_req_queue where (case when json_valid(activity) then json_extract(activity, '$.type') end) = 'Update' order by id desc limit 1" \
             > /tmp/update.json || true
           python3 -c 'import json; d=json.load(open("/tmp/update.json")); o=d.get("object",{}); print({k: d.get(k) for k in ("id","type","actor")}); print({k: o.get(k) for k in ("id","type","published","updated","content")})' || true
           if [ -s /tmp/update.json ]; then
@@ -566,9 +570,14 @@ jobs:
               puts "after: #{status&.text.inspect} edited_at=#{status&.edited_at.inspect}"
             ' 2>&1 | tail -10 || true
           fi
-          echo '--- the last Create we sent PeerTube ---'
+          echo '--- what this side found PeerTube runs (NodeInfo, as the delivery job asked it) ---'
+          # the shared cache row of FediverseDirectoryService::lookupSoftware():
+          # "peertube" makes a video go there as a `Video`, anything else as a `Note`
+          sqlite3 -header data/nextcloud.db \
+            "select cache_value, expires from oc_social_durable_cache where cache_key = '$(printf 'social.peer-software\nlocalhost:9000' | sha256sum | cut -d' ' -f1)'" 2>&1 || true
+          echo '--- the last Create queued for PeerTube and not delivered (a delivered row keeps no body) ---'
           sqlite3 data/nextcloud.db \
-            "select activity from oc_social_req_queue where instance like '%localhost:9000%' and json_extract(activity, '$.type') = 'Create' order by id desc limit 1" \
+            "select activity from oc_social_req_queue where instance like '%localhost:9000%' and (case when json_valid(activity) then json_extract(activity, '$.type') end) = 'Create' order by id desc limit 1" \
             | python3 -c 'import json,sys
           raw=sys.stdin.read().strip()
           if not raw: print("none"); sys.exit()
@@ -584,4 +593,4 @@ jobs:
           # the one that matters: PeerTube refuses a video in its own log and
           # answers the delivery 204, so this is where a silent drop is visible
           docker logs peertube 2>&1 | grep -i -E "not valid|invalid|refus|Receiving inbox|error|cannot" \
-            | grep -v -E "SMTP|GET /api/v1/(video-channels|search)" | cut -c1-600 | tail -60 || true
+            | grep -v -E "SMTP|GET /api/v1/(video-channels|search)|Executed SQL request|\"stderr\":" | cut -c1-600 | tail -100 || true

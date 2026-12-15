@@ -53,7 +53,7 @@ class InboundCorpusTest extends InboxTestCase {
 		return array_column($this->rows('social_stream_queue', 'stream_id', $streamId), 'type');
 	}
 
-	public function testAMisskeyNoteIsStoredWithItsQuotePendingApproval(): void {
+	public function testAMisskeyNoteIsStoredWithItsQuoteAcceptedByOurPolicy(): void {
 		$this->receive('misskey-create-note', 'yuki');
 		$id = 'https://misskey.example/notes/9fq0z1y2x3';
 
@@ -62,7 +62,9 @@ class InboundCorpusTest extends InboxTestCase {
 		$this->assertSame('yuki@misskey.example', $status['account']['acct']);
 		$this->assertStringContainsString('look at this', $status['content']);
 		$this->assertNull($status['language'], 'no contentMap, no language');
-		$this->assertSame('pending', $status['quote']['state'] ?? null, 'a quote nobody here approved');
+		// a quote of one of our posts is decided by that post's quote policy,
+		// which lets anybody quote it, whatever the quoting server asked
+		$this->assertSame('accepted', $status['quote']['state'] ?? null, 'a quote our post\'s policy allows');
 		$this->assertSame(['garden'], array_column($status['tags'], 'name'));
 		$this->assertSame(['LinkPreview'], $this->queued($id));
 	}
@@ -132,13 +134,13 @@ class InboundCorpusTest extends InboxTestCase {
 
 	/**
 	 * Mastodon 4.5's quote of a local post, and the QuoteRequest it sends for
-	 * it: the quote is pending until approved, and the request is approved
-	 * with a grant and an Accept queued back to Mastodon carrying the
-	 * QuoteAuthorization as its `result`.
+	 * it: the quote is accepted at once, as the post's policy allows it, and
+	 * the request is approved with a grant and an Accept queued back to
+	 * Mastodon carrying the QuoteAuthorization as its `result`.
 	 */
 	public function testAMastodonQuoteAndItsRequestAreApproved(): void {
 		$this->receive('mastodon-create-quote-note', 'carol');
-		$this->assertSame('pending', $this->statusEntity('https://mastodon.example/users/carol/statuses/115000000000000001')['quote']['state'] ?? null);
+		$this->assertSame('accepted', $this->statusEntity('https://mastodon.example/users/carol/statuses/115000000000000001')['quote']['state'] ?? null, 'our post\'s policy lets anybody quote it');
 
 		$this->assertTrue($this->deliver($this->fixture('mastodon-quote-request')));
 

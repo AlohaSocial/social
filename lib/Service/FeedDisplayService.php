@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace OCA\Social\Service;
 
+use OCA\Social\Db\ListsRequest;
 use OCA\Social\Model\ActivityPub\Actor\Person;
 use OCA\Social\Model\ActivityPub\Object\Announce;
 use OCA\Social\Model\ActivityPub\Stream;
@@ -18,7 +19,29 @@ use OCA\Social\Model\Details;
 class FeedDisplayService {
 	public function __construct(
 		private ConfigService $configService,
+		private ListsRequest $listsRequest,
 	) {
+	}
+
+	/**
+	 * Mastodon's exclusive lists: what an account in one of the reader's
+	 * exclusive lists posts or boosts is read in that list and left off the
+	 * home timeline. The reader's own posts stay.
+	 *
+	 * @param Stream[] $posts
+	 * @return Stream[]
+	 */
+	public function withoutExclusiveListMembers(array $posts, Person $viewer): array {
+		$members = array_flip($this->listsRequest->getExclusiveMemberIds($viewer->getId()));
+		unset($members[$viewer->getId()]);
+		if ($members === []) {
+			return $posts;
+		}
+
+		return array_values(array_filter(
+			$posts,
+			static fn (Stream $post): bool => !isset($members[$post->getAttributedTo()])
+		));
 	}
 
 	/**

@@ -32,6 +32,7 @@ use OCA\Social\Service\ChannelService;
 use OCA\Social\Service\ConfigService;
 use OCA\Social\Service\CurlService;
 use OCA\Social\Service\EmojiService;
+use OCA\Social\Service\InteractionRequestService;
 use OCA\Social\Service\LinkPreviewService;
 use OCA\Social\Service\ModerationService;
 use OCA\Social\Service\PostDecorationService;
@@ -568,5 +569,89 @@ class BoostServiceTest extends TestCase {
 
 		$this->expectException(InvalidActionException::class);
 		$this->service->create($this->alice(), self::POST_ID);
+	}
+
+	// boosts the author approves on request (GoToSocial's manualApproval)
+
+	/** BoostService as wired with the interaction requests. */
+	private function askingService(InteractionRequestService $requests): BoostService {
+		$streamService = (new ReflectionClass($this->service))->getProperty('streamService')->getValue($this->service);
+
+		return new BoostService(
+			$this->streamRequest, $streamService, $this->signatureService, $this->activityService,
+			$this->streamActionService, $this->streamQueueService, $this->cacheActorService,
+			new NullLogger(), $this->moderationService, null, $requests,
+		);
+	}
+
+	/** Bob's post as GoToSocial writes one whose boosts he approves by hand. */
+	private function noteBoostedOnApproval(): Note {
+		$note = new Note();
+		$note->import([
+			'id' => self::POST_ID,
+			'type' => 'Note',
+			'attributedTo' => self::BOB_ID,
+			'to' => [ACore::CONTEXT_PUBLIC],
+			'interactionPolicy' => [
+				'canAnnounce' => ['automaticApproval' => [self::BOB_ID], 'manualApproval' => [ACore::CONTEXT_PUBLIC]],
+			],
+		]);
+
+		return $note;
+	}
+
+	/** Asked for, and published only once approved: nothing goes to the followers yet. */
+	public function testABoostTheAuthorApprovesIsAskedForAndNotPublished(): void {
+		$requests = $this->createMock(InteractionRequestService::class);
+		$requests->expects($this->once())->method('requestBoost')->willReturn('token-request');
+		$this->noBoostStored();
+		$this->streamRequest->method('getStreamById')->willReturn($this->noteBoostedOnApproval());
+		$this->cacheActorService->method('getFromId')->willReturn($this->bob());
+		$this->announceInterface->expects($this->never())->method('save');
+		$this->activityService->expects($this->never())->method('request');
+		$this->streamActionService->expects($this->once())->method('setActionBool')
+			->with(self::ALICE_ID, self::POST_ID, StreamAction::BOOSTED, true);
+
+		$token = '';
+		$this->askingService($requests)->create($this->alice(), self::POST_ID, $token);
+
+		$this->assertSame('token-request', $token);
+	}
+
+	public function testASecondBoostWhileTheFirstWaitsIsRefused(): void {
+		$requests = $this->createMock(InteractionRequestService::class);
+		$requests->expects($this->never())->method('requestBoost');
+		$this->noBoostStored();
+		$this->streamRequest->method('getStreamById')->willReturn($this->noteBoostedOnApproval());
+		$waiting = new StreamAction(self::ALICE_ID, self::POST_ID);
+		$waiting->updateValue(StreamAction::BOOST_REQUEST_ID, self::ANNOUNCE_ID);
+		$this->streamActionService->method('getAction')->willReturn($waiting);
+
+		$this->expectException(ItemAlreadyExistsException::class);
+		$this->askingService($requests)->create($this->alice(), self::POST_ID);
+	}
+
+	/** Taken back while it waits, the request is withdrawn with an Undo of the boost it named. */
+	public function testUnboostingWhileItWaitsWithdrawsTheRequest(): void {
+		$requests = $this->createMock(InteractionRequestService::class);
+		$requests->expects($this->once())->method('forget')->with(self::ALICE_ID, self::POST_ID, 'boost');
+		$this->streamRequest->method('getStreamById')->willReturn($this->noteBoostedOnApproval());
+		$this->cacheActorService->method('getFromId')->willReturn($this->bob());
+		$waiting = new StreamAction(self::ALICE_ID, self::POST_ID);
+		$waiting->updateValue(StreamAction::BOOST_REQUEST_ID, self::ANNOUNCE_ID);
+		$this->streamActionService->method('getAction')->willReturn($waiting);
+		$this->announceInterface->expects($this->never())->method('delete');
+		$sent = null;
+		$this->activityService->expects($this->once())->method('request')
+			->willReturnCallback(function (ACore $undo) use (&$sent): string {
+				$sent = $undo;
+
+				return 'token-undo';
+			});
+
+		$this->askingService($requests)->delete($this->alice(), self::POST_ID);
+
+		$this->assertInstanceOf(Undo::class, $sent);
+		$this->assertSame(self::ANNOUNCE_ID, $sent->getObject()->getId());
 	}
 }

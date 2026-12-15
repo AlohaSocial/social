@@ -133,6 +133,25 @@ class RecordMapperTest extends TestCase {
 		$this->lexicon->validateRecord($record);
 	}
 
+	/**
+	 * `app.bsky.feed.post` `langs` takes up to three languages. A post a
+	 * Bluesky app wrote in several keeps them when it is published; the
+	 * post's own language comes first, and only while it is one of them.
+	 */
+	public function testEveryLanguageABlueskyAppNamedIsPublishedUpToThree(): void {
+		$post = $this->post('<p>Bom dia, good morning</p>');
+		$post->setLanguage('pt');
+		$post->setDetailArray(Details::ATPROTO, [Details::ATPROTO_LANGS => ['en', 'pt', 'de', 'fr', 'not a language']]);
+
+		$record = $this->mapper->post($post, $this->identity, $this->author)['record'];
+
+		$this->assertSame(['pt', 'en', 'de'], $record['langs']);
+		$this->lexicon->validateRecord($record);
+
+		$post->setLanguage('es');
+		$this->assertSame(['es'], $this->mapper->post($post, $this->identity, $this->author)['record']['langs'], 'the language was changed since: the old list no longer says what the post is in');
+	}
+
 	public function testAContentWarningBecomesAPrefixAndASelfLabel(): void {
 		$post = $this->post('<p>the <a href="https://x.example">spoiler</a></p>');
 		$post->setSpoilerText('Spoilers');
@@ -294,7 +313,44 @@ class RecordMapperTest extends TestCase {
 		$this->lexicon->validateRecord($record);
 	}
 
+	/**
+	 * Sensitive media whose author chose no label is labelled `porn`, the
+	 * self-label Bluesky apps hide by default (`@atproto/api` label
+	 * definitions: `porn` hide, `sexual` and `graphic-media` warn, `nudity`
+	 * shown; all but `nudity` hidden while adult content is off, the default).
+	 */
 	public function testASensitivePictureIsLabelled(): void {
+		$post = $this->sensitivePicture();
+
+		$record = $this->mapper->post($post, $this->identity, $this->author)['record'];
+
+		$this->assertSame([['val' => 'porn']], $record['labels']['values']);
+		$this->lexicon->validateRecord($record);
+	}
+
+	public function testTheLabelTheAuthorChoseForSensitiveMediaIsTheOneSent(): void {
+		foreach (['sexual', 'nudity', 'graphic-media', 'porn'] as $label) {
+			$post = $this->sensitivePicture();
+			$post->setDetailArray(Details::ATPROTO, [Details::ATPROTO_SELF_LABELS => [$label]]);
+
+			$record = $this->mapper->post($post, $this->identity, $this->author)['record'];
+
+			$this->assertSame([['val' => $label]], $record['labels']['values'], $label);
+			$this->lexicon->validateRecord($record);
+		}
+	}
+
+	public function testAMediaLabelGoesWhenTheSensitiveMarkIsTakenOff(): void {
+		$post = $this->sensitivePicture();
+		$post->setSensitive(false);
+		$post->setDetailArray(Details::ATPROTO, [Details::ATPROTO_SELF_LABELS => ['nudity', 'custom-label']]);
+
+		$record = $this->mapper->post($post, $this->identity, $this->author)['record'];
+
+		$this->assertSame([['val' => 'custom-label']], $record['labels']['values']);
+	}
+
+	private function sensitivePicture(): Note {
 		$post = $this->post('<p>Look</p>');
 		$post->setSensitive(true);
 		$document = new Document();
@@ -307,10 +363,7 @@ class RecordMapperTest extends TestCase {
 		$this->documents->method('getMediaFromArray')->willReturn([$document]);
 		$this->pictures->method('blobFor')->willReturn(['blob' => new BlobRef(self::DID, Cid::forRaw('x'), 'https://social.test/doc/1', 'image/jpeg', 100), 'width' => 1, 'height' => 1]);
 
-		$record = $this->mapper->post($post, $this->identity, $this->author)['record'];
-
-		$this->assertSame([['val' => 'graphic-media']], $record['labels']['values']);
-		$this->lexicon->validateRecord($record);
+		return $post;
 	}
 
 	public function testAReplyToAPostThatIsOnBlueskyIsAReplyThere(): void {

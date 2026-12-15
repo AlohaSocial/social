@@ -26,6 +26,7 @@ use OCA\Social\Model\InstancePath;
 use OCA\Social\Model\QuoteGrant;
 use OCA\Social\Service\ActivityService;
 use OCA\Social\Service\CacheActorService;
+use OCA\Social\Service\QuoteApprovalUpdate;
 use Psr\Log\LoggerInterface;
 
 /**
@@ -51,6 +52,7 @@ class QuoteRequestInterface extends AbstractActivityPubInterface implements IAct
 		private QuoteGrantRequest $quoteGrantRequest,
 		private FollowsRequest $followsRequest,
 		private LoggerInterface $logger,
+		private ?QuoteApprovalUpdate $approvalUpdate = null,
 	) {
 	}
 
@@ -280,9 +282,11 @@ class QuoteRequestInterface extends AbstractActivityPubInterface implements IAct
 
 		if ($withdrawn) {
 			// the stamp comes off the wire object too, or later deliveries keep
-			// claiming a withdrawn approval
+			// claiming a withdrawn approval, and the servers that were sent the
+			// stamp are told it is gone
 			$post->setSource(json_encode($post, JSON_UNESCAPED_SLASHES));
 			$this->streamRequest->update($post);
+			$this->approvalUpdate?->federate($post);
 		}
 	}
 
@@ -290,15 +294,22 @@ class QuoteRequestInterface extends AbstractActivityPubInterface implements IAct
 	 * Writes the approval onto our quoting post: the column and the stored
 	 * source, written together by `StreamRequest::update()` as for an edit,
 	 * so every later delivery carries the stamp and Mastodon renders the
-	 * quote inline.
+	 * quote inline. The servers that already hold the post get it in an
+	 * `Update`.
 	 */
 	private function approve(Stream $post, ACore $accept): void {
-		$post->setQuoteAuthorization($this->resultOf($accept));
+		$authorization = $this->resultOf($accept);
+		$changed = ($authorization !== $post->getQuoteAuthorization());
+		$post->setQuoteAuthorization($authorization);
 		$post->setQuoteState(Stream::QUOTE_ACCEPTED);
 		$post->setSource(json_encode($post, JSON_UNESCAPED_SLASHES));
 
 		$this->streamRequest->update($post);
 		$this->streamRequest->updateDetails($post, Details::QUOTE_STATE);
+		// an Accept delivered twice changes nothing and is not federated again
+		if ($changed) {
+			$this->approvalUpdate?->federate($post);
+		}
 	}
 
 	/**

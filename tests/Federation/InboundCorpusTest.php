@@ -96,6 +96,10 @@ class InboundCorpusTest extends TestCase {
 		yield 'Mastodon block' => ['mastodon-block', 'Block', $ms, self::ALICE, '', ''];
 		yield 'Mastodon report' => ['mastodon-flag', 'Flag', 'https://mastodon.example/actor', self::ALICE, '', ''];
 		yield 'Mastodon move' => ['mastodon-move', 'Move', $ms, $ms, '', ''];
+		yield 'GoToSocial poll' => ['gotosocial-create-question', 'Create', 'https://gts.example/users/erin', 'https://gts.example/users/erin/statuses/01J0GTS0000000000000000010', 'Question', ''];
+		yield 'GoToSocial post with media' => ['gotosocial-note-with-media', 'Create', 'https://gts.example/users/erin', 'https://gts.example/users/erin/statuses/01J0GTS0000000000000000011', 'Note', ''];
+		yield 'GoToSocial move' => ['gotosocial-move', 'Move', 'https://gts.example/users/erin', 'https://gts.example/users/erin', '', ''];
+		yield 'GoToSocial report' => ['gotosocial-flag', 'Flag', 'https://gts.example/users/gts.example', self::ALICE, '', ''];
 		yield 'PeerTube dislike' => ['peertube-dislike', 'Dislike', 'https://peertube.example/accounts/hank', self::LOCAL_POST, '', ''];
 		yield 'PeerTube view' => ['peertube-view', 'View', 'https://peertube.example/accounts/peertube', 'https://peertube.example/videos/watch/9c9de5e8-0a1b-4c2d-8e3f-123456789abc', '', ''];
 		// a type with no model: the Create keeps the id and nothing else
@@ -130,6 +134,9 @@ class InboundCorpusTest extends TestCase {
 		yield 'WordPress' => ['wordpress-create-article', 'https://blog.example/author/jules/', true, 'en', ''];
 		yield 'Ghost' => ['ghost-create-article', 'https://ghost.example/.ghost/activitypub/users/index', true, '', ''];
 		yield 'Bridgy Fed' => ['bridgyfed-create-note', 'https://bsky.brid.gy/ap/did:plc:3jpt2mvvsumj2r7eqk4gzzjz', true, 'en', ''];
+		// GoToSocial writes a one-entry `to` as a plain string
+		yield 'GoToSocial poll' => ['gotosocial-create-question', 'https://gts.example/users/erin', true, 'en', ''];
+		yield 'GoToSocial post with media' => ['gotosocial-note-with-media', 'https://gts.example/users/erin', true, 'en', ''];
 	}
 
 	/**
@@ -186,9 +193,11 @@ class InboundCorpusTest extends TestCase {
 	}
 
 	/**
-	 * GoToSocial's interaction policy is read for quotes (the only clause this
-	 * app acts on): only the author may quote automatically, which is
-	 * "nobody else" here. `approvedBy` is not read.
+	 * GoToSocial's interaction policy is read for quotes: only the author may
+	 * quote automatically, which is "nobody else" here. The approval the
+	 * reply claims (`approvedBy`, as GoToSocial up to 0.20 sends it) is read,
+	 * for NoteInterface to check against the authorizations this instance
+	 * issued, and not sent on as the reply's own.
 	 */
 	public function testAGoToSocialPolicyIsReadForQuotes(): void {
 		/** @var Note $note */
@@ -196,7 +205,18 @@ class InboundCorpusTest extends TestCase {
 
 		$this->assertSame(self::LOCAL_POST, $note->getInReplyTo());
 		$this->assertNotSame(Stream::QUOTE_POLICY_PUBLIC, $note->getQuotePolicy());
+		$this->assertSame(self::LOCAL_POST . '/approvals/01J0GTS', $note->getReplyAuthorization());
 		$this->assertStringNotContainsString('approvedBy', (string)json_encode($note->exportAsActivityPub()));
+	}
+
+	/** GoToSocial from 0.21 names the approval `replyAuthorization`, which wins over `approvedBy`. */
+	public function testAGoToSocialReplyAuthorizationIsRead(): void {
+		$data = self::fixture('gotosocial-create-note');
+		$data['object']['replyAuthorization'] = self::LOCAL_POST . '/reply_authorizations/x';
+		/** @var Note $note */
+		$note = AP::instance()->getItemFromData($data)->getObject();
+
+		$this->assertSame(self::LOCAL_POST . '/reply_authorizations/x', $note->getReplyAuthorization());
 	}
 
 	/**
@@ -252,12 +272,53 @@ class InboundCorpusTest extends TestCase {
 		$this->assertSame('https://mastodon.example/users/carol/statuses/115000000000000001', $request->getInstrument());
 	}
 
+	/**
+	 * GoToSocial's poll, shaped after `addPollToAS()` in its
+	 * internal/typeutils/internaltoas.go: the options are `oneOf` Notes whose
+	 * `replies.totalItems` is the vote count, beside `votersCount` and
+	 * `endTime`.
+	 */
+	public function testAGoToSocialPollCarriesItsOptionsAndCounts(): void {
+		/** @var Question $poll */
+		$poll = $this->read('gotosocial-create-question')->getObject();
+
+		$this->assertInstanceOf(Question::class, $poll);
+		$this->assertSame([['title' => 'beans', 'votes_count' => 3], ['title' => 'peas', 'votes_count' => 1]], $poll->getOptions());
+		$this->assertFalse($poll->isMultiple());
+		$this->assertSame(4, $poll->getVotersCount());
+		$this->assertSame('2026-04-05T08:00:00Z', $poll->getEndTime());
+	}
+
 	public function testAMoveNamesItsTarget(): void {
 		$this->assertSame('https://new.example/users/carol', $this->read('mastodon-move')->getTarget());
 	}
 
+	/**
+	 * GoToSocial's Move, as `federate.go` builds it: the account as `actor`
+	 * and `object`, addressed to its followers and copied to the public.
+	 */
+	public function testAGoToSocialMoveNamesItsTarget(): void {
+		$move = $this->read('gotosocial-move');
+
+		$this->assertSame('https://new.example/users/erin', $move->getTarget());
+		$this->assertSame('https://gts.example/users/erin', $move->getObjectId());
+	}
+
 	public function testAReportNamesTheAccountAndThePost(): void {
 		$flag = $this->read('mastodon-flag');
+
+		$this->assertInstanceOf(\OCA\Social\Model\ActivityPub\Object\Flag::class, $flag);
+		$this->assertSame([self::ALICE, self::LOCAL_POST], $flag->getObjectIds());
+		$this->assertSame('spam', $flag->getContent());
+	}
+
+	/**
+	 * GoToSocial reports as its instance actor, whose id looks like a user's
+	 * (`/users/<host>`), with the account and the posts as `object`
+	 * (`ReportToASFlag()` in internal/typeutils/internaltoas.go).
+	 */
+	public function testAGoToSocialReportNamesTheAccountAndThePost(): void {
+		$flag = $this->read('gotosocial-flag');
 
 		$this->assertInstanceOf(\OCA\Social\Model\ActivityPub\Object\Flag::class, $flag);
 		$this->assertSame([self::ALICE, self::LOCAL_POST], $flag->getObjectIds());

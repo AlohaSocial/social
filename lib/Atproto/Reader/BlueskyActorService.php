@@ -145,11 +145,11 @@ class BlueskyActorService {
 		return (string)($actor->getDetails(ActorMapper::DETAIL)['status'] ?? '');
 	}
 
-	private function pdsOf(string $did): string {
+	private function pdsOf(string $did, bool $fresh = false): string {
 		if (!Syntax::isDidPlc($did) && !str_starts_with($did, 'did:web:')) {
 			return '';
 		}
-		if (isset($this->pdsEndpoints[$did])) {
+		if (!$fresh && isset($this->pdsEndpoints[$did])) {
 			return $this->pdsEndpoints[$did];
 		}
 		try {
@@ -177,9 +177,14 @@ class BlueskyActorService {
 		return '';
 	}
 
-	/** The public PDS endpoint for a DID, or '' when it cannot be resolved safely. */
-	public function pdsEndpoint(string $did): string {
-		return $this->pdsOf($did);
+	/**
+	 * The public PDS endpoint for a DID, or '' when it cannot be resolved
+	 * safely. An endpoint once resolved is kept for the rest of the process;
+	 * `$fresh` reads the DID document again, for a long-running process that
+	 * must not ask a PDS the account has moved away from.
+	 */
+	public function pdsEndpoint(string $did, bool $fresh = false): string {
+		return $this->pdsOf($did, $fresh);
 	}
 
 	private static function validatedPdsEndpoint(string $endpoint, bool $allowLocal): string {

@@ -1,0 +1,85 @@
+{
+  "@context": [
+    "https://w3id.org/security/v1",
+    "https://www.w3.org/ns/activitystreams",
+    {
+      "Hashtag": "as:Hashtag",
+      "sensitive": "as:sensitive",
+      "schema": "http://schema.org/",
+      "pixelfed": "http://pixelfed.org/ns#",
+      "commentsEnabled": {
+        "@id": "pixelfed:commentsEnabled",
+        "@type": "schema:Boolean"
+      },
+      "capabilities": {
+        "@id": "pixelfed:capabilities",
+        "@container": "@set"
+      },
+      "announce": {
+        "@id": "pixelfed:canAnnounce",
+        "@type": "@id"
+      },
+      "like": {
+        "@id": "pixelfed:canLike",
+        "@type": "@id"
+      },
+      "reply": {
+        "@id": "pixelfed:canReply",
+        "@type": "@id"
+      },
+      "toot": "http://joinmastodon.org/ns#",
+      "Emoji": "toot:Emoji",
+      "blurhash": "toot:blurhash"
+    }
+  ],
+  "id": "https://pixelfed.social/p/carol/712000000000000032/activity",
+  "type": "Create",
+  "actor": "https://pixelfed.social/users/carol",
+  "published": "2026-09-12T11:20:00+00:00",
+  "to": [
+    "https://www.w3.org/ns/activitystreams#Public"
+  ],
+  "cc": [
+    "https://pixelfed.social/users/carol/followers"
+  ],
+  "object": {
+    "id": "https://pixelfed.social/p/carol/712000000000000032",
+    "type": "Note",
+    "summary": null,
+    "content": "no comments on this one",
+    "inReplyTo": null,
+    "published": "2026-09-12T11:20:00+00:00",
+    "url": "https://pixelfed.social/p/carol/712000000000000032",
+    "attributedTo": "https://pixelfed.social/users/carol",
+    "to": [
+      "https://www.w3.org/ns/activitystreams#Public"
+    ],
+    "cc": [
+      "https://pixelfed.social/users/carol/followers"
+    ],
+    "sensitive": false,
+    "attachment": [
+      {
+        "type": "Document",
+        "mediaType": "image/jpeg",
+        "url": "https://pixelfed.social/storage/m/_v2/713/dunes.jpg",
+        "name": "dunes at dusk",
+        "blurhash": "U6Pj0^jE.AyE_3t7t7R**0o#DgR4",
+        "focalPoint": [
+          0,
+          0
+        ],
+        "width": 1080,
+        "height": 1350
+      }
+    ],
+    "tag": [],
+    "commentsEnabled": false,
+    "capabilities": {
+      "announce": "https://www.w3.org/ns/activitystreams#Public",
+      "like": "https://www.w3.org/ns/activitystreams#Public",
+      "reply": "[]"
+    },
+    "location": null
+  }
+}

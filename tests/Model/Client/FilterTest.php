@@ -105,7 +105,8 @@ class FilterTest extends TestCase {
 
 	public function testAnUnknownActionIsNotAnAction(): void {
 		// the caller answers 422 rather than storing an action nothing applies
-		$this->assertSame('', Filter::normaliseAction('blur'));
+		$this->assertSame('', Filter::normaliseAction('mute'));
+		$this->assertSame('blur', Filter::normaliseAction('Blur'));
 		$this->assertSame('warn', Filter::normaliseAction('WARN'));
 		$this->assertSame('hide', Filter::normaliseAction(' hide '));
 	}

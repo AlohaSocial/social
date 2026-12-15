@@ -122,4 +122,55 @@ class PlaceTest extends TestCase {
 		$this->assertSame('PT', $place->getCountry());
 		$this->assertTrue($place->hasCoordinates());
 	}
+
+	/**
+	 * Pixelfed's `location` (`CreateNote` at 472b4c4): coordinates as decimal
+	 * strings and the country by its English name, which the code-only
+	 * column cannot hold, so it stays in the name as Pixelfed shows it.
+	 */
+	public function testPixelfedsLocationBecomesAPlace(): void {
+		$place = Place::fromActivityPub([
+			'type' => 'Place',
+			'name' => 'Ordino',
+			'longitude' => '1.53319',
+			'latitude' => '42.55623',
+			'country' => 'Andorra',
+		]);
+
+		$this->assertSame('Ordino, Andorra', $place?->getName());
+		$this->assertSame('', $place?->getCountry());
+		$this->assertSame('42.55623', $place?->getLat());
+		$this->assertSame('1.53319', $place?->getLon());
+	}
+
+	public function testACountryCodeIsKeptAsTheCountry(): void {
+		$place = Place::fromActivityPub(['type' => 'Place', 'name' => 'Berlin', 'country' => 'de', 'latitude' => 52.52, 'longitude' => 13.405]);
+
+		$this->assertSame('Berlin', $place?->getName());
+		$this->assertSame('DE', $place?->getCountry());
+		$this->assertSame('52.52', $place?->getLat());
+	}
+
+	/** @return iterable<string, array{mixed}> */
+	public static function noPlace(): iterable {
+		yield 'null, as Pixelfed sends for a post without one' => [null];
+		yield 'no name' => [['type' => 'Place', 'latitude' => 1, 'longitude' => 2]];
+		yield 'not a Place' => [['type' => 'Note', 'name' => 'Berlin']];
+		yield 'markup only' => [['type' => 'Place', 'name' => '<b></b>']];
+	}
+
+	#[DataProvider('noPlace')]
+	public function testSomethingThatNamesNoPlaceIsNone(mixed $location): void {
+		$this->assertNull(Place::fromActivityPub($location));
+	}
+
+	public function testOurPlaceGoesOutAsAnActivityStreamsPlace(): void {
+		$place = (new Place())->setId(3)->setName('Berlin')->setCountry('DE')->setCoordinates('52.52', '13.405');
+
+		$this->assertSame(
+			['type' => 'Place', 'name' => 'Berlin', 'latitude' => 52.52, 'longitude' => 13.405],
+			$place->asActivityPub()
+		);
+		$this->assertSame(['type' => 'Place', 'name' => 'Berlin'], (new Place())->setName('Berlin')->asActivityPub());
+	}
 }

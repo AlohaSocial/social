@@ -728,6 +728,32 @@ class ActivityServiceTest extends TestCase {
 		$this->assertSame($ids[0], $ids[1]);
 	}
 
+	/**
+	 * An Update that is not an edit (a quote approval) keeps the post's edit
+	 * time, so it is given an id of its own; the edit's id would be dropped
+	 * as a repeat by a peer that saw the edit.
+	 */
+	public function testAnUpdateWithASerialOfItsOwnIsNotTheEditsActivity(): void {
+		$ids = [];
+		$this->requestQueueService->method('generateRequestQueue')->willReturnCallback(
+			function (array $paths, ACore $item) use (&$ids): string {
+				$ids[] = $item->getId();
+
+				return self::TOKEN;
+			}
+		);
+		$this->requestQueueService->method('getPriorityRequest')->willThrowException(new NoHighPriorityRequestException());
+		$this->requestQueueService->method('hasStandby')->willReturn(false);
+		$note = $this->note();
+		$note->setUpdated('2026-09-01T10:00:00+00:00');
+
+		$this->service->updateActivity($this->alice(), $note);
+		$this->service->updateActivity($this->alice(), $note, 0, 'quote-1');
+
+		$this->assertSame(self::NOTE_ID . '#updates/quote-1', $ids[1]);
+		$this->assertNotSame($ids[0], $ids[1]);
+	}
+
 	public function testAnUpdateOfAPublicPostAlsoGoesToEveryAcceptedRelay(): void {
 		$this->configService->method('getSocialUrl')->willReturn('https://social.example/');
 		$this->relayRequest->method('acceptedInboxes')->willReturn(['https://relay.example/inbox']);
@@ -1328,6 +1354,317 @@ class ActivityServiceTest extends TestCase {
 		}
 
 		return array_map(static fn (string $body): string => json_decode($body, true)['object']['type'], $bodies);
+	}
+
+	// the shape of a video post, decided in the delivery job
+
+	private const TUBE_INBOX = 'https://tube.example/inbox';
+
+	/**
+	 * The service under `publish_video_objects` = `$mode`, with a directory
+	 * that knows `$cached` about tube.example and finds `$found` when asked
+	 * (null: no lookup left); `$lookups` counts the times it was asked.
+	 * `$server` and `$scheme` are what the directory is asked about.
+	 */
+	private function deliveringVideos(
+		string $mode, ?string $cached, ?string $found, int &$lookups,
+		string $server = 'tube.example', string $scheme = 'https',
+	): ActivityService {
+		$config = $this->createStub(ConfigService::class);
+		$config->method('getCloudHost')->willReturn(self::CLOUD_HOST);
+		$config->method('getSocialUrl')->willReturn('https://social.example/');
+		$config->method('videoObjectMode')->willReturn($mode);
+
+		$directory = $this->createStub(FediverseDirectoryService::class);
+		$directory->method('cachedSoftware')->willReturn($cached);
+		$directory->method('lookupSoftware')->willReturnCallback(
+			function (string $asked, string $askedScheme) use ($found, &$lookups, $server, $scheme): ?string {
+				$lookups++;
+				// a server asked at the wrong address does not answer
+				return ($asked === $server && $askedScheme === $scheme) ? $found : '';
+			}
+		);
+		$container = $this->createStub(ContainerInterface::class);
+		$container->method('get')->willReturnMap([[FediverseDirectoryService::class, $directory]]);
+
+		$channel = $this->createStub(ChannelService::class);
+		$channel->method('attributionOf')->willReturn([
+			['type' => 'Group', 'id' => 'https://social.example/@alice_channel'],
+			['type' => 'Person', 'id' => self::ALICE_ID],
+		]);
+		\OC::$server->register(ChannelService::class, $channel);
+
+		$this->streamRequest->method('getStreamById')->with(self::NOTE_ID)->willReturn($this->videoNote());
+		$this->actorsRequest->method('getFromId')->with(self::ALICE_ID)->willReturn($this->alice());
+		$this->signatureService->method('signObject')->willReturnCallback(static function (Person $actor, ACore $activity): void {
+			$activity->setSignature((new LinkedDataSignature())->setSignatureValue('signed-as-video'));
+		});
+
+		return new ActivityService(
+			$this->followsRequest, $this->cacheActorsRequest, $this->signatureService,
+			$this->requestQueueService, $this->curlService, $config,
+			$this->actorsRequest, $this->relayRequest, $this->hostBreakerRequest,
+			$this->logger, $this->streamRequest, $container
+		);
+	}
+
+	private function videoNote(): Note {
+		$meta = new AttachmentMeta();
+		$meta->setDuration(60);
+		$meta->setOriginal(new AttachmentMetaDim([1280, 720]));
+		$meta->setSmall(new AttachmentMetaDim([640, 360]));
+		$note = $this->note();
+		$note->setLocal(true);
+		$note->setAttachments([(new MediaAttachment())
+			->setId('7')->setType('video')->setMediaType('video/mp4')
+			->setUrl('https://social.example/media/video.mp4')
+			->setPreviewUrl('https://social.example/media/poster.jpg')
+			->setSizeBytes(1_048_576)->setMeta($meta)]);
+
+		return $note;
+	}
+
+	/** The row a video post's `Create` is queued as for `$inbox`, in its `Note` shape. */
+	private function videoRow(string $inbox = self::TUBE_INBOX): RequestQueue {
+		$create = new Create();
+		$create->setId(self::NOTE_ID . '/activity');
+		$create->setObject($this->videoNote());
+		$create->setActor($this->alice());
+		$row = new RequestQueue(
+			(string)json_encode($create, JSON_UNESCAPED_SLASHES),
+			new InstancePath($inbox, InstancePath::TYPE_INBOX, InstancePath::PRIORITY_MEDIUM),
+			self::ALICE_ID
+		);
+		$row->setToken(self::TOKEN);
+		$row->setTimeout(10);
+		$this->assertSame('Note', json_decode($row->getActivity(), true)['object']['type']);
+
+		return $row;
+	}
+
+	/**
+	 * A video post queued for a server whose software nobody knew went out
+	 * as a `Note`, which PeerTube drops. The delivery job asks the server's
+	 * NodeInfo, and a PeerTube gets the post as a signed `Video`, written
+	 * back onto the row so a retry sends the same.
+	 */
+	public function testAVideoForAServerFoundToBePeerTubeGoesOutAsAVideo(): void {
+		$lookups = 0;
+		$service = $this->deliveringVideos(ConfigService::VIDEO_OBJECTS_AUTO, null, 'peertube', $lookups);
+		$sent = [];
+		$this->curlService->method('retrieveJson')->willReturnCallback(
+			function (string $method, string $url, array $options) use (&$sent): array {
+				$sent = json_decode((string)$options['body'], true);
+
+				return [];
+			}
+		);
+		$released = '';
+		$this->requestQueueService->expects($this->once())->method('releaseRequest')->willReturnCallback(
+			static function (RequestQueue $queue, string $body) use (&$released): bool {
+				$released = $body;
+				$queue->setActivity($body);
+
+				return true;
+			}
+		);
+
+		$service->manageInit();
+		$this->assertTrue($service->manageRequest($this->videoRow()));
+
+		$this->assertSame(1, $lookups);
+		$this->assertSame('Create', $sent['type']);
+		$this->assertSame('Video', $sent['object']['type']);
+		$this->assertSame(self::NOTE_ID, $sent['object']['id']);
+		$this->assertSame('signed-as-video', $sent['signature']['signatureValue']);
+		$this->assertSame($released, (string)json_encode($sent, JSON_UNESCAPED_SLASHES));
+	}
+
+	/**
+	 * A PeerTube on a port of its own (`http://localhost:9000` in a test
+	 * setup) is asked on that port: on the scheme's default port nothing
+	 * answers, and the post would go out as a `Note` it drops.
+	 */
+	public function testAPeerTubeOnItsOwnPortIsAskedThereAndGetsAVideo(): void {
+		$lookups = 0;
+		$service = $this->deliveringVideos(ConfigService::VIDEO_OBJECTS_AUTO, null, 'peertube', $lookups, 'tube.example:9000', 'http');
+		$sent = [];
+		$this->curlService->method('retrieveJson')->willReturnCallback(
+			function (string $method, string $url, array $options) use (&$sent): array {
+				$sent = json_decode((string)$options['body'], true);
+
+				return [];
+			}
+		);
+		$this->requestQueueService->expects($this->once())->method('releaseRequest')->willReturnCallback(
+			static function (RequestQueue $queue, string $body): bool {
+				$queue->setActivity($body);
+
+				return true;
+			}
+		);
+
+		$service->manageInit();
+		$this->assertTrue($service->manageRequest($this->videoRow('http://tube.example:9000/inbox')));
+
+		$this->assertSame(1, $lookups);
+		$this->assertSame('Video', $sent['object']['type']);
+	}
+
+	/** What is known about a server on its own port shapes the post when it is queued. */
+	public function testAKnownPeerTubeOnItsOwnPortGetsAVideoWhenQueued(): void {
+		$directory = $this->createStub(FediverseDirectoryService::class);
+		$directory->method('knownSoftware')->willReturnCallback(
+			static fn (string $server): string => ($server === 'tube.example:9000') ? 'peertube' : ''
+		);
+		$container = $this->createStub(ContainerInterface::class);
+		$container->method('get')->with(FediverseDirectoryService::class)->willReturn($directory);
+		$service = new ActivityService(
+			$this->followsRequest, $this->cacheActorsRequest, $this->signatureService,
+			$this->requestQueueService, $this->curlService, $this->configService,
+			$this->actorsRequest, $this->relayRequest, $this->hostBreakerRequest,
+			$this->logger, $this->streamRequest, $container
+		);
+		$channel = $this->createStub(ChannelService::class);
+		$channel->method('attributionOf')->willReturn([
+			['type' => 'Group', 'id' => 'https://social.example/@alice_channel'],
+			['type' => 'Person', 'id' => self::ALICE_ID],
+		]);
+		\OC::$server->register(ChannelService::class, $channel);
+		$create = new Create();
+		$create->setId(self::NOTE_ID . '/activity');
+		$create->setObject($this->videoNote());
+		$create->setActor($this->alice());
+		$create->setToArray([ACore::CONTEXT_PUBLIC]);
+		$create->setInstancePaths([new InstancePath('http://tube.example:9000/inbox', InstancePath::TYPE_INBOX, InstancePath::PRIORITY_LOW)]);
+		$variants = [];
+		$this->requestQueueService->expects($this->once())->method('generateRequestQueueWithVariants')
+			->willReturnCallback(function (array $paths, string $default, array $perInbox) use (&$variants): string {
+				$variants = $perInbox;
+
+				return self::TOKEN;
+			});
+
+		$this->assertSame(self::TOKEN, $service->request($create, time() + 600));
+		$this->assertSame('Video', json_decode($variants['http://tube.example:9000/inbox'], true)['object']['type']);
+	}
+
+	/** Any other server keeps the `Note`, and what is cached is not asked again. */
+	public function testAVideoForAnotherServerStaysANote(): void {
+		$lookups = 0;
+		$service = $this->deliveringVideos(ConfigService::VIDEO_OBJECTS_AUTO, null, 'mastodon', $lookups);
+		$sent = [];
+		$this->curlService->method('retrieveJson')->willReturnCallback(
+			function (string $method, string $url, array $options) use (&$sent): array {
+				$sent = json_decode((string)$options['body'], true);
+
+				return [];
+			}
+		);
+		$this->requestQueueService->expects($this->never())->method('releaseRequest');
+
+		$service->manageInit();
+		$service->manageRequest($this->videoRow());
+
+		$this->assertSame(1, $lookups);
+		$this->assertSame('Note', $sent['object']['type']);
+	}
+
+	public function testAServerAlreadyKnownIsNotAskedAgain(): void {
+		$lookups = 0;
+		$service = $this->deliveringVideos(ConfigService::VIDEO_OBJECTS_AUTO, 'peertube', null, $lookups);
+		$this->curlService->method('retrieveJson')->willReturn([]);
+		$this->requestQueueService->expects($this->once())->method('releaseRequest')->willReturn(true);
+
+		$service->manageInit();
+		$service->manageRequest($this->videoRow());
+
+		$this->assertSame(0, $lookups);
+	}
+
+	/**
+	 * The inline delivery runs inside somebody's web request on a three
+	 * second budget: it asks nobody, and leaves the row to the queue worker
+	 * the token is handed to.
+	 */
+	public function testTheInlineDeliveryLeavesAnUnknownServerToTheWorker(): void {
+		$lookups = 0;
+		$service = $this->deliveringVideos(ConfigService::VIDEO_OBJECTS_AUTO, null, 'peertube', $lookups);
+		$this->requestQueueService->expects($this->never())->method('initRequest');
+		$this->curlService->expects($this->never())->method('retrieveJson');
+
+		$service->manageInit();
+		$this->assertFalse($service->manageRequest($this->videoRow(), true));
+		$this->assertSame(0, $lookups);
+	}
+
+	/** With no lookup left in this process, the row waits a minute rather than going out as a guess. */
+	public function testARowWaitsWhenNoLookupIsLeft(): void {
+		$lookups = 0;
+		$service = $this->deliveringVideos(ConfigService::VIDEO_OBJECTS_AUTO, null, null, $lookups);
+		$row = $this->videoRow();
+		$this->requestQueueService->expects($this->once())->method('postponeRequest')
+			->with($this->identicalTo($row), $this->greaterThan(time()));
+		$this->requestQueueService->expects($this->never())->method('initRequest');
+		$this->curlService->expects($this->never())->method('retrieveJson');
+
+		$service->manageInit();
+		$this->assertFalse($service->manageRequest($row));
+	}
+
+	/** `on` sends `Video` to every unknown server already, and `off` never does: neither asks. */
+	public function testOnlyAutoAsks(): void {
+		foreach ([ConfigService::VIDEO_OBJECTS_ON, ConfigService::VIDEO_OBJECTS_OFF] as $mode) {
+			$lookups = 0;
+			$service = $this->deliveringVideos($mode, null, 'peertube', $lookups);
+			$this->curlService->method('retrieveJson')->willReturn([]);
+
+			$service->manageInit();
+			$this->assertTrue($service->manageRequest($this->videoRow()));
+			$this->assertSame(0, $lookups, $mode);
+		}
+	}
+
+	/** A row that is not a video post is never looked at. */
+	public function testAnythingButAVideoPostIsSentAsQueued(): void {
+		$lookups = 0;
+		$service = $this->deliveringVideos(ConfigService::VIDEO_OBJECTS_AUTO, null, 'peertube', $lookups);
+		$this->curlService->method('retrieveJson')->willReturn([]);
+		$this->requestQueueService->expects($this->never())->method('releaseRequest');
+
+		$service->manageInit();
+		$service->manageRequest($this->queue(self::TUBE_INBOX));
+
+		$this->assertSame(0, $lookups);
+	}
+
+	/** The batched drain decides the same way. */
+	public function testTheBatchedDrainAsksToo(): void {
+		$lookups = 0;
+		$service = $this->deliveringVideos(ConfigService::VIDEO_OBJECTS_AUTO, null, 'peertube', $lookups);
+		$sent = [];
+		$this->curlService->method('sendMany')->willReturnCallback(
+			function (array $requests) use (&$sent): array {
+				foreach ($requests as $i => $request) {
+					$sent[$i] = json_decode((string)$request['options']['body'], true);
+				}
+
+				return array_fill_keys(array_keys($requests), null);
+			}
+		);
+		$this->requestQueueService->method('releaseRequest')->willReturnCallback(
+			static function (RequestQueue $queue, string $body): bool {
+				$queue->setActivity($body);
+
+				return true;
+			}
+		);
+
+		$service->manageInit();
+		$service->manageRequests([$this->videoRow()], 0, $this->nothingHandedBack());
+
+		$this->assertSame(1, $lookups);
+		$this->assertSame('Video', $sent[0]['object']['type']);
 	}
 
 	public function testDelayedVideoVariantsKeepTheirSignedRepresentationWhenNodeInfoExpires(): void {

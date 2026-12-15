@@ -26,6 +26,7 @@ use OCA\Social\Model\Client\Story;
 use OCA\Social\Service\ActivityService;
 use OCA\Social\Service\CacheActorService;
 use OCA\Social\Service\ConfigService;
+use OCA\Social\Service\CurlService;
 use OCA\Social\Service\DocumentService;
 use OCA\Social\Service\FollowService;
 use OCA\Social\Service\MediaPurgeService;
@@ -560,6 +561,117 @@ class StoryServiceTest extends TestCase {
 		$story->setAttachment($this->document());
 
 		return $story;
+	}
+
+	/** The service with an HTTP client of the test's own choosing. */
+	private function serviceFetchingWith(CurlService $curlService): StoryService {
+		$configService = $this->createStub(ConfigService::class);
+		$configService->method('getSocialUrl')->willReturn('https://cloud.example/apps/social/');
+
+		return new StoryService(
+			$this->storiesRequest,
+			$this->documentService,
+			$this->followService,
+			$this->createStub(CacheActorService::class),
+			$this->createStub(IURLGenerator::class),
+			$this->activityService,
+			$configService,
+			$this->createStub(DocumentInterface::class),
+			$this->storyInteractionService,
+			$this->mediaPurgeService,
+			new NullLogger(),
+			FrozenClock::at('2026-09-12T11:25:00Z'),
+			$curlService,
+		);
+	}
+
+	/**
+	 * The `Story` of Pixelfed's own `Add` (`CreateStory` at 472b4c4): an id
+	 * and a bearcap, nothing to show.
+	 */
+	private function pixelfedAdd(): ApStory {
+		$add = json_decode((string)file_get_contents(__DIR__ . '/../Federation/fixtures/pixelfed-add-story.json'), true);
+		$story = new ApStory();
+		$story->import($add['object']);
+		$story->setAttributedTo($add['actor']);
+
+		return $story;
+	}
+
+	/** What Pixelfed answers the bearcap with (`StoryVerb` at 472b4c4). */
+	private static function pixelfedStory(array $overrides = []): array {
+		return $overrides + json_decode((string)file_get_contents(__DIR__ . '/../Federation/fixtures/pixelfed-story.json'), true);
+	}
+
+	/**
+	 * Pixelfed's `Add` names a story only by its bearcap; the picture comes
+	 * from fetching it with the token as a bearer token, as Pixelfed's own
+	 * `StoryFetch` does.
+	 */
+	public function testAPixelfedStoryIsFetchedThroughItsBearcap(): void {
+		$this->followService->method('getFollowers')->willReturn([$this->createMock(Follow::class)]);
+		$this->storiesRequest->method('getBySourceId')->willThrowException(new ItemNotFoundException());
+		$this->storiesRequest->method('save')->willReturnCallback(static fn (Story $story): Story => $story->setId(3));
+		$curl = $this->createMock(CurlService::class);
+		$curl->expects($this->once())->method('retrieveJson')
+			->with('get', 'https://pixelfed.social/stories/carol/712000000000000077', $this->callback(
+				static fn (array $options): bool => ($options['headers']['Authorization'] ?? '') === 'Bearer Xq3vN8sYkP2rTq7mWc4ZbL9hD5jF1gHaUeR6oIyM0nKs3tVwBxCzE8dQ2pAiGl7f'
+					&& ($options['same_host'] ?? false) === true
+			))
+			->willReturn(self::pixelfedStory());
+
+		$story = $this->serviceFetchingWith($curl)->receive($this->pixelfedAdd(), $this->person('https://pixelfed.social/users/carol'));
+
+		$this->assertSame('https://pixelfed.social/stories/carol/712000000000000077', $story->getSourceId());
+		$this->assertSame('https://pixelfed.social/users/carol', $story->getOwnerId());
+		$this->assertSame('https://pixelfed.social/storage/_esm.t3/carol/story-712.jpg', $story->getDocumentId());
+		$this->assertSame(10, $story->getDuration());
+		$this->assertSame((int)strtotime('2026-09-13T11:20:00Z'), $story->getExpiresAt());
+	}
+
+	/**
+	 * A bearcap is followed only to the story's own origin, and only to that
+	 * story by that author: otherwise one server's `Add` could have this
+	 * instance fetch anywhere, or show somebody else's story as its author's.
+	 *
+	 * @return array<string, array{string|null, array<string, mixed>}>
+	 */
+	public static function bearcapsNotFollowed(): array {
+		return [
+			'pointing at another host' => ['bear:?t=0123456789abcdef&u=https://elsewhere.example/stories/carol/712000000000000077', []],
+			'pointing at another scheme' => ['bear:?t=0123456789abcdef&u=http://pixelfed.social/stories/carol/712000000000000077', []],
+			'without a token' => ['bear:?u=https://pixelfed.social/stories/carol/712000000000000077', []],
+			'answered with another story' => [null, ['id' => 'https://pixelfed.social/stories/carol/1']],
+			'answered with another author' => [null, ['attributedTo' => 'https://pixelfed.social/users/dave']],
+			'answered without a picture' => [null, ['attachment' => null]],
+		];
+	}
+
+	/** @param array<string, mixed> $answer */
+	#[DataProvider('bearcapsNotFollowed')]
+	public function testABearcapIsFollowedOnlyToItsOwnStory(?string $bearcap, array $answer): void {
+		$this->followService->method('getFollowers')->willReturn([$this->createMock(Follow::class)]);
+		$this->storiesRequest->method('getBySourceId')->willThrowException(new ItemNotFoundException());
+		$this->storiesRequest->expects($this->never())->method('save');
+		$curl = $this->createMock(CurlService::class);
+		$curl->expects($bearcap === null ? $this->once() : $this->never())->method('retrieveJson')
+			->willReturn(array_filter(self::pixelfedStory($answer), static fn ($value): bool => $value !== null));
+		$story = $this->pixelfedAdd();
+		if ($bearcap !== null) {
+			$story->setBearcap($bearcap);
+		}
+
+		$this->expectException(InvalidResourceException::class);
+		$this->serviceFetchingWith($curl)->receive($story, $this->person('https://pixelfed.social/users/carol'));
+	}
+
+	public function testABearcapIsNotFetchedForAnAuthorNobodyHereFollows(): void {
+		$this->followService->method('getFollowers')->willReturn([]);
+		$curl = $this->createMock(CurlService::class);
+		$curl->expects($this->never())->method('retrieveJson');
+
+		$this->expectException(InvalidResourceException::class);
+		$this->serviceFetchingWith($curl)->receive($this->pixelfedAdd(), $this->person('https://pixelfed.social/users/carol'));
 	}
 
 	/**

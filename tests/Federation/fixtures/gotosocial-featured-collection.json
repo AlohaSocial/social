@@ -1,0 +1,10 @@
+{
+  "@context": "https://www.w3.org/ns/activitystreams",
+  "id": "https://gts.example/users/erin/collections/featured",
+  "type": "OrderedCollection",
+  "orderedItems": [
+    "https://gts.example/users/erin/statuses/01J0GTS0000000000000000002",
+    "https://gts.example/users/erin/statuses/01J0GTS0000000000000000003"
+  ],
+  "totalItems": 2
+}

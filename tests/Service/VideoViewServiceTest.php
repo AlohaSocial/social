@@ -184,6 +184,79 @@ class VideoViewServiceTest extends TestCase {
 		$this->service->attach([$this->video(false), $this->video(true, 'image')]);
 	}
 
+	// views reported by other servers
+
+	private const PEERTUBE = 'https://peertube.example/accounts/peertube';
+
+	/**
+	 * PeerTube signs every viewer's `View` with its one instance actor and
+	 * gives each viewer its own activity id, so the id is what tells two
+	 * viewers apart: each counts once a day.
+	 */
+	public function testARemoteViewIsCountedOncePerActivityIdAndDay(): void {
+		$this->request->method('countSeen')->willReturn(0);
+		$this->request->expects($this->exactly(3))->method('increment')->with(self::VIDEO);
+
+		$this->assertTrue($this->service->countRemote($this->video(), self::PEERTUBE . '/views/videos/42/one', self::PEERTUBE));
+		$this->assertTrue($this->service->countRemote($this->video(), self::PEERTUBE . '/views/videos/42/two', self::PEERTUBE), 'another viewer there');
+		$this->assertFalse($this->service->countRemote($this->video(), self::PEERTUBE . '/views/videos/42/one', self::PEERTUBE), 'the same viewer again today');
+
+		$this->now += 86400;
+		$this->assertTrue($this->service->countRemote($this->video(), self::PEERTUBE . '/views/videos/42/one', self::PEERTUBE));
+	}
+
+	/**
+	 * The ids are the sender's to choose, so one server adds at most
+	 * `REMOTE_DAILY_CAP` views to a video a day, counted over its own share
+	 * of the day's rows: every row it wrote starts with the same prefix.
+	 */
+	public function testOneServerAddsAtMostTheDailyCap(): void {
+		$prefixes = [];
+		$this->request->method('countSeen')->willReturnCallback(
+			function (string $post, string $prefix) use (&$prefixes): int {
+				$prefixes[] = $prefix;
+
+				return (count($prefixes) > 1) ? VideoViewService::REMOTE_DAILY_CAP : 0;
+			}
+		);
+		$this->request->expects($this->once())->method('increment');
+
+		$this->assertTrue($this->service->countRemote($this->video(), self::PEERTUBE . '/views/1', self::PEERTUBE));
+		$this->assertFalse($this->service->countRemote($this->video(), self::PEERTUBE . '/views/2', self::PEERTUBE), 'the cap is reached');
+
+		$this->assertCount(2, $prefixes);
+		$this->assertSame($prefixes[0], $prefixes[1], 'one server, one share');
+		$this->assertStringStartsWith('r', $prefixes[0]);
+		$this->assertSame(16, strlen($prefixes[0]));
+		$this->assertStringStartsWith($prefixes[0], $this->seen[0][1], 'the row is in that share');
+		$this->assertSame(64, strlen($this->seen[0][1]), 'as long as a local viewer hash');
+	}
+
+	public function testAnotherServerHasAShareOfItsOwn(): void {
+		$prefixes = [];
+		$this->request->method('countSeen')->willReturnCallback(
+			function (string $post, string $prefix) use (&$prefixes): int {
+				$prefixes[] = $prefix;
+
+				return 0;
+			}
+		);
+
+		$this->service->countRemote($this->video(), self::PEERTUBE . '/views/1', self::PEERTUBE);
+		$this->service->countRemote($this->video(), 'https://tube.example/views/1', 'https://tube.example/accounts/peertube');
+
+		$this->assertNotSame($prefixes[0], $prefixes[1]);
+	}
+
+	/** Only videos posted here, and only with an id to tell a view by. */
+	public function testARemoteViewOfAnythingElseIsNotCounted(): void {
+		$this->request->expects($this->never())->method('seen');
+
+		$this->assertFalse($this->service->countRemote($this->video(false), self::PEERTUBE . '/views/1', self::PEERTUBE));
+		$this->assertFalse($this->service->countRemote($this->video(true, 'image'), self::PEERTUBE . '/views/1', self::PEERTUBE));
+		$this->assertFalse($this->service->countRemote($this->video(), '', self::PEERTUBE));
+	}
+
 	public function testOnlyTheDaysBeforeTodayAreForgotten(): void {
 		$this->request->expects($this->once())->method('forgetBefore')->with(19844)->willReturn(7);
 

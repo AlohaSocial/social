@@ -102,6 +102,20 @@ class AtprotoMoveRequest extends CoreRequestBuilder {
 		return $this->one($qb);
 	}
 
+	/** Whether a move of the DID, either way, is under way or waits for somebody. */
+	public function hasOpen(string $did): bool {
+		$qb = $this->getQueryBuilder();
+		$qb->select('id')->from(self::TABLE_ATPROTO_MOVE)
+			->where($qb->expr()->eq('did', $qb->createNamedParameter($did)))
+			->andWhere($qb->expr()->in('state', $qb->createNamedParameter([Move::RUNNING, Move::WAITING, Move::NEEDS_DECISION], IQueryBuilder::PARAM_STR_ARRAY)))
+			->setMaxResults(1);
+		$cursor = $qb->executeQuery();
+		$row = $cursor->fetch();
+		$cursor->closeCursor();
+
+		return $row !== false;
+	}
+
 	/** The latest move of a DID in one direction. */
 	public function latestOfDid(string $did, string $direction): ?Move {
 		$qb = $this->getQueryBuilder();

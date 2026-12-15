@@ -83,6 +83,9 @@ class AccountApiController extends MastodonApiController {
 
 	private const FAMILIAR_FOLLOWERS_MAX = 20;
 
+	/** The most accounts `GET /api/v1/accounts` answers, Mastodon's `DEFAULT_ACCOUNTS_LIMIT`. */
+	public const MAX_BATCH = 40;
+
 	public function __construct(
 		IRequest $request,
 		IURLGenerator $urlGenerator,
@@ -548,6 +551,52 @@ class AccountApiController extends MastodonApiController {
 			$account->setExportFormat(ACore::FORMAT_LOCAL);
 
 			return new DataResponse($this->hiddenCollections->annotate($account), Http::STATUS_OK);
+		} catch (Throwable $e) {
+			return $this->error($e);
+		}
+	}
+
+	/**
+	 * Several accounts at once (Mastodon 4.3's `GET /api/v1/accounts?id[]=`),
+	 * by numeric id, in the order asked for, read as `accountGet()` reads one
+	 * by id. An id nobody holds is left out rather than refused; more than
+	 * `MAX_BATCH` ids is a 422, as on Mastodon.
+	 *
+	 * @param array<mixed>|string $id
+	 */
+	#[NoCSRFRequired]
+	#[PublicPage]
+	#[AnonymousRateLimit(limit: 60, period: 60)]
+	#[UserRateLimit(limit: 300, period: 60)]
+	#[FrontpageRoute(verb: 'GET', url: '/api/v1/accounts')]
+	public function accountsGet(array|string $id = []): DataResponse {
+		try {
+			$this->initViewer(false);
+
+			$ids = [];
+			foreach ((array)$id as $one) {
+				if ((is_int($one) || is_string($one)) && ctype_digit((string)$one) && (int)$one > 0) {
+					$ids[(int)$one] = true;
+				}
+			}
+			if (count($ids) > self::MAX_BATCH) {
+				throw new InvalidActionException('at most ' . self::MAX_BATCH . ' accounts can be asked for at once');
+			}
+
+			$found = [];
+			foreach (($ids === []) ? [] : $this->cacheActorService->getFromNids(array_keys($ids)) as $account) {
+				$found[(int)$account->getNid()] = $account;
+			}
+
+			$accounts = [];
+			foreach (array_keys($ids) as $nid) {
+				if (isset($found[$nid])) {
+					$found[$nid]->setExportFormat(ACore::FORMAT_LOCAL);
+					$accounts[] = $this->hiddenCollections->annotate($found[$nid]);
+				}
+			}
+
+			return new DataResponse($accounts, Http::STATUS_OK);
 		} catch (Throwable $e) {
 			return $this->error($e);
 		}

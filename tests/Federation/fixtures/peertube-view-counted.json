@@ -1,0 +1,23 @@
+{
+  "@context": [
+    "https://www.w3.org/ns/activitystreams",
+    "https://w3id.org/security/v1",
+    {
+      "RsaSignature2017": "https://w3id.org/security#RsaSignature2017"
+    },
+    {
+      "pt": "https://joinpeertube.org/ns#",
+      "sc": "http://schema.org/",
+      "expires": "sc:expires"
+    }
+  ],
+  "id": "https://peertube.example/accounts/peertube/views/videos/42/0f6a7c1d2e3b4a59",
+  "type": "View",
+  "actor": "https://peertube.example/accounts/peertube",
+  "object": "https://cloud.example/@alice/notes/7",
+  "to": [
+    "https://peertube.example/accounts/peertube/followers",
+    "https://www.w3.org/ns/activitystreams#Public"
+  ],
+  "cc": []
+}

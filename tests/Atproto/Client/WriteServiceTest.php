@@ -793,6 +793,7 @@ class WriteServiceTest extends TestCase {
 			$this->assertSame('Read https://example.com/a/very/long/path?x=1 now @bob.bsky.social', $post->getContent(), 'the whole link, as Social links what the text says');
 			$this->assertSame('public', $post->getType());
 			$this->assertSame('de', $post->getLanguage());
+			$this->assertSame(['de', 'en', 'pt-BR'], $post->getAtprotoLangs(), 'every language the app named, as many as a record takes, cased as the post language is');
 			$this->assertSame('https://bsky.app/profile/' . self::BOB . '/post/3kbob', $post->getReplyTo());
 			$this->assertSame(['custom-label', 'porn'], $post->getAtprotoSelfLabels());
 			$this->assertTrue($post->isSensitive());
@@ -816,7 +817,7 @@ class WriteServiceTest extends TestCase {
 			'$type' => RecordMapper::POST,
 			'text' => $text,
 			'facets' => [['index' => ['byteStart' => $start, 'byteEnd' => $end], 'features' => [['$type' => 'app.bsky.richtext.facet#link', 'uri' => 'https://example.com/a/very/long/path?x=1']]]],
-			'langs' => ['de'],
+			'langs' => ['de', 'EN', 'pt-br', 'fr'],
 			'reply' => ['root' => ['uri' => 'at://' . self::BOB . '/app.bsky.feed.post/3kbob', 'cid' => 'x'], 'parent' => ['uri' => 'at://' . self::BOB . '/app.bsky.feed.post/3kbob', 'cid' => 'x']],
 			'labels' => ['$type' => 'com.atproto.label.defs#selfLabels', 'values' => [['val' => 'custom-label'], ['val' => 'porn']]],
 			'createdAt' => '2026-10-08T10:00:00.000Z',
@@ -1251,13 +1252,14 @@ class WriteServiceTest extends TestCase {
 		$this->documents->expects($this->once())->method('updateDescription')
 			->with($this->callback(static fn (Document $document): bool => $document->getDescription() === 'New alt text'));
 		$this->posts->expects($this->once())->method('editPost')
-			->with(44, $this->alice, 'After', '', false, '', [], null, false, [22], null, false, false, '', null, [])
+			->with(44, $this->alice, 'After', '', false, 'en', [], null, false, [22], null, false, false, '', null, [], $this->anything(), ['en', 'de'])
 			->willReturn($post);
 		$this->publisher->expects($this->once())->method('editPost')->with($post);
 
 		$record = [
 			'$type' => RecordMapper::POST,
 			'text' => 'After',
+			'langs' => ['en', 'de'],
 			'createdAt' => '2026-10-08T10:00:00.000Z',
 			'embed' => ['$type' => 'app.bsky.embed.images', 'images' => [[
 				'image' => ['$type' => 'blob', 'ref' => ['$link' => $cid->toString()], 'mimeType' => 'image/jpeg', 'size' => 20],

@@ -96,6 +96,34 @@ class MastodonInboundTest extends TestCase {
 		$this->assertContains((string)$reply['uri'], array_column($descendants, 'uri'), 'the stranger\'s reply is not in the conversation here');
 	}
 
+	/**
+	 * Replies to replies by strangers, four levels down, deeper than the
+	 * `replies` climb goes: Mastodon 4.5 names the conversation's `context`
+	 * collection, which lists them all.
+	 */
+	public function testTheWholeConversationIsReadFromItsContextCollection(): void {
+		$version = (string)($this->mastodon->get('/api/v1/instance')['version'] ?? '');
+		if (version_compare(preg_replace('/[^0-9.].*$/', '', $version) ?? '', '4.5', '<')) {
+			$this->markTestSkipped('Mastodon ' . $version . ' has no context collections: they arrived in Mastodon 4.5');
+		}
+		$stranger = Mastodon::fromEnvironment('MASTODON_TOKEN_STRANGER', 'stranger');
+		if ($stranger === null) {
+			$this->markTestSkipped('no token for Mastodon\'s stranger: set MASTODON_TOKEN_STRANGER');
+		}
+		$sent = $this->mastodon->publish($this->unique(), ['visibility' => 'public']);
+		$status = $this->here->awaitOnTimeline('home', (string)$sent['uri']);
+		$this->assertNotNull($status, 'the post never reached the home timeline of a follower here');
+		$parent = $sent;
+		for ($depth = 0; $depth < 4; $depth++) {
+			$parent = $stranger->publish($this->unique('reply'), ['visibility' => 'public', 'in_reply_to_id' => (string)$parent['id']]);
+		}
+
+		Server::get(ThreadService::class)->fill((string)$sent['uri']);
+
+		$descendants = $this->here->get('/api/v1/statuses/' . $status['id'] . '/context')['descendants'] ?? [];
+		$this->assertContains((string)$parent['uri'], array_column($descendants, 'uri'), 'the deepest reply is not in the conversation here');
+	}
+
 	/** A content warning travels as `summary`, the field most easily dropped. */
 	public function testAContentWarningArrivesAsOne(): void {
 		$sent = $this->mastodon->publish($this->unique(), [
@@ -331,6 +359,67 @@ class MastodonInboundTest extends TestCase {
 
 		$this->assertNotNull($status, 'the quote never reached the home timeline of a follower here');
 		$this->assertSame((string)$ours['uri'], (string)($status['quote']['quoted_status']['uri'] ?? $status['quote']['uri'] ?? ''));
+		// a quote of our post is decided by our author's policy, public here
+		$this->assertSame('accepted', $status['quote']['state'] ?? null);
+	}
+
+	/**
+	 * A Mastodon user quoting their own post: FEP-044f needs no approval for
+	 * that, so the quote is accepted here without anybody being asked.
+	 */
+	public function testASelfQuoteFromMastodonIsAccepted(): void {
+		$version = (string)($this->mastodon->get('/api/v1/instance')['version'] ?? '');
+		if (version_compare(preg_replace('/[^0-9.].*$/', '', $version) ?? '', '4.4', '<')) {
+			$this->markTestSkipped('Mastodon ' . $version . ' cannot write a quote: quote posts arrived in Mastodon 4.4');
+		}
+
+		$original = $this->mastodon->publish($this->unique(), ['visibility' => 'public']);
+		$sent = $this->mastodon->publish($this->unique('quote'), ['visibility' => 'public', 'quoted_status_id' => $original['id']]);
+
+		$status = $this->here->await(function () use ($sent): ?array {
+			$this->drainQueue();
+			$status = ClientApi::findByUri($this->here->timeline('home'), (string)$sent['uri']);
+
+			return (($status['quote']['state'] ?? '') === 'accepted') ? $status : null;
+		});
+		$this->assertNotNull($status, 'the self-quote from Mastodon is not accepted here');
+		$this->assertSame((string)$original['uri'], (string)($status['quote']['quoted_status']['uri'] ?? ''));
+	}
+
+	/**
+	 * Our quote of a Mastodon post: the `QuoteRequest` is accepted there, the
+	 * approval is written onto our post here and federated in an `Update`, and
+	 * Mastodon's copy of the quote is `accepted`. Mastodon answers quote
+	 * requests from 4.5 on.
+	 */
+	public function testOurQuoteOfAMastodonPostIsAcceptedOnBothSides(): void {
+		$version = (string)($this->mastodon->get('/api/v1/instance')['version'] ?? '');
+		if (version_compare(preg_replace('/[^0-9.].*$/', '', $version) ?? '', '4.5', '<')) {
+			$this->markTestSkipped('Mastodon ' . $version . ' does not answer a QuoteRequest: quote approvals arrived in Mastodon 4.5');
+		}
+
+		$sent = $this->mastodon->publish($this->unique(), ['visibility' => 'public']);
+		$ourCopy = $this->here->awaitOnTimeline('home', (string)$sent['uri']);
+		$this->assertNotNull($ourCopy, 'the post never reached this side');
+
+		$quote = $this->here->publish($this->unique('quote'), ['visibility' => 'public', 'quote_id' => $ourCopy['id']]);
+		$this->drainQueue();
+
+		$this->assertNotNull(
+			$this->here->awaitStatusThat((string)$quote['id'], function (array $s): bool {
+				$this->drainQueue();
+
+				return ($s['quote']['state'] ?? '') === 'accepted';
+			}),
+			'the approval from Mastodon was not applied to our quote'
+		);
+		$theirs = $this->mastodon->await(function () use ($quote): ?array {
+			$this->drainQueue();
+			$status = $this->mastodon->resolveStatus((string)$quote['uri']);
+
+			return (($status['quote']['state'] ?? '') === 'accepted') ? $status : null;
+		});
+		$this->assertNotNull($theirs, 'Mastodon does not show our quote as accepted');
 	}
 
 	/** An `Update` of the actor refreshes the copy of it held here. */

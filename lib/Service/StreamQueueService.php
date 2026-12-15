@@ -75,6 +75,7 @@ class StreamQueueService {
 		private LoggerInterface $logger,
 		HostBreakerRequest $hostBreakerRequest,
 		private ?RemoteMediaPrefetcher $mediaPrefetcher = null,
+		private ?QuoteAuthorizationService $quoteAuthorizations = null,
 	) {
 		$this->breaker = new FetchHostBreaker($hostBreakerRequest);
 	}
@@ -124,6 +125,23 @@ class StreamQueueService {
 		}
 
 		$this->generateStreamQueue($token, StreamQueue::TYPE_MEDIA, $streamId);
+
+		return true;
+	}
+
+	/**
+	 * Queues the check of a stored quote's `quoteAuthorization`, under the
+	 * token of the delivery that brought it, after anything the same delivery
+	 * queued to fetch: the quoted post is what the stamp is checked against.
+	 *
+	 * @return bool whether it was queued
+	 */
+	public function queueQuoteAuthorization(string $token, string $streamId): bool {
+		if ($this->quoteAuthorizations === null || $streamId === '' || strlen($streamId) > 255) {
+			return false;
+		}
+
+		$this->generateStreamQueue($token, StreamQueue::TYPE_QUOTE_AUTHORIZATION, $streamId);
 
 		return true;
 	}
@@ -201,14 +219,16 @@ class StreamQueueService {
 	 * @param StreamQueue $queue
 	 */
 	public function manageStreamQueue(StreamQueue $queue) {
-		if ($queue->getType() === StreamQueue::TYPE_FETCH) {
-			$openUntil = $this->breaker->openUntil(ConfigService::authorityOf($queue->getStreamId()));
-			if ($openUntil > 0) {
-				// held back until the breaker closes, without spending a try
-				$this->postponeCache($queue, $openUntil);
+		$openUntil = match ($queue->getType()) {
+			StreamQueue::TYPE_FETCH => $this->breaker->openUntil(ConfigService::authorityOf($queue->getStreamId())),
+			StreamQueue::TYPE_QUOTE_AUTHORIZATION => $this->quoteAuthorizations?->heldUntil($queue->getStreamId()) ?? 0,
+			default => 0,
+		};
+		if ($openUntil > 0) {
+			// held back until the breaker closes, without spending a try
+			$this->postponeCache($queue, $openUntil);
 
-				return;
-			}
+			return;
 		}
 
 		try {
@@ -233,6 +253,10 @@ class StreamQueueService {
 
 				case StreamQueue::TYPE_MEDIA:
 					$this->manageStreamQueueMedia($queue);
+					break;
+
+				case StreamQueue::TYPE_QUOTE_AUTHORIZATION:
+					$this->manageStreamQueueQuoteAuthorization($queue);
 					break;
 
 				default:
@@ -301,6 +325,17 @@ class StreamQueueService {
 		}
 
 		$this->endCache($queue, false);
+	}
+
+	/**
+	 * Checks a quote's stamp; asked again while it cannot be decided yet.
+	 */
+	private function manageStreamQueueQuoteAuthorization(StreamQueue $queue): void {
+		if ($this->quoteAuthorizations === null || $this->quoteAuthorizations->verify($queue->getStreamId())) {
+			$this->deleteCache($queue);
+		} else {
+			$this->endCache($queue, false);
+		}
 	}
 
 	/**

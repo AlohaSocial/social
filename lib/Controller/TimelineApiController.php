@@ -178,6 +178,7 @@ class TimelineApiController extends MastodonApiController {
 				$pagePosts = $this->feedDisplayService->filterBlueskyHomePosts(
 					$pagePosts, $this->viewer->getUserId(), $this->viewer, $this->followService
 				);
+				$pagePosts = $this->feedDisplayService->withoutExclusiveListMembers($pagePosts, $this->viewer);
 			}
 			if ($this->feedDisplayService->hidesReplies($this->viewer?->getUserId() ?? '')
 				&& in_array(strtolower($timeline), [ProbeOptions::HOME, ProbeOptions::PUBLIC], true)) {

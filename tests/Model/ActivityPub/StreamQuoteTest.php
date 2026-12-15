@@ -74,6 +74,7 @@ class StreamQuoteTest extends TestCase {
 		$quoted->setId(self::QUOTED);
 		$quoted->setNid(11);
 		$quoted->setActor($author);
+		$quoted->setAttributedTo('https://mastodon.social/users/bob');
 		$quoted->setContent('<p>the original</p>');
 		$quoted->setExportFormat(ACore::FORMAT_LOCAL);
 
@@ -256,6 +257,64 @@ class StreamQuoteTest extends TestCase {
 	public function testAQuoteNobodyHasApprovedIsPendingEvenWhenWeHoldThePost(): void {
 		$this->holdingTheQuoted();
 		$stream = $this->incoming(['quote' => self::QUOTED]);
+		$stream->setNid(22);
+
+		$this->assertSame(
+			['state' => Stream::QUOTE_PENDING, 'quoted_status' => null],
+			$stream->exportAsLocal()['quote']
+		);
+	}
+
+	/**
+	 * A stamp is believed once it is checked (`QuoteAuthorizationService`):
+	 * until then the quote is stored as `pending`, whatever it claims.
+	 */
+	public function testAStampStillBeingCheckedIsPending(): void {
+		$this->holdingTheQuoted();
+		$stream = $this->approved();
+		$stream->setQuoteState(Stream::QUOTE_PENDING);
+
+		$this->assertSame(
+			['state' => Stream::QUOTE_PENDING, 'quoted_status' => null],
+			$stream->exportAsLocal()['quote']
+		);
+	}
+
+	/** A quote decided here (a quote of our post, by our author's policy) needs no stamp. */
+	public function testAQuoteDecidedHereIsAcceptedWithoutAStamp(): void {
+		$this->holdingTheQuoted();
+		$stream = $this->incoming(['quote' => self::QUOTED]);
+		$stream->setNid(22);
+		$stream->setQuoteState(Stream::QUOTE_ACCEPTED);
+
+		$this->assertSame(Stream::QUOTE_ACCEPTED, $stream->exportAsLocal()['quote']['state']);
+	}
+
+	/**
+	 * FEP-044f: a quote of the quoting author's own post needs no approval,
+	 * which is how Mastodon shows a Misskey or Akkoma user quoting
+	 * themselves (`_misskey_quote`, `quoteUri`, no `quoteAuthorization`).
+	 */
+	#[DataProvider('quoteAliasProvider')]
+	public function testALegacyQuoteOfTheAuthorsOwnPostIsAccepted(array $wire): void {
+		$this->holdingTheQuoted();
+		$stream = $this->incoming(array_merge($wire, ['attributedTo' => 'https://mastodon.social/users/bob']));
+		$stream->setNid(22);
+
+		$quote = $stream->exportAsLocal()['quote'];
+
+		$this->assertSame(Stream::QUOTE_ACCEPTED, $quote['state']);
+		$this->assertSame('11', $quote['quoted_status']['id']);
+	}
+
+	/**
+	 * A legacy quote of somebody else's post asked nobody, and FEP-044f says
+	 * a server implementing it should not display it: pending, as on Mastodon.
+	 */
+	#[DataProvider('quoteAliasProvider')]
+	public function testALegacyQuoteOfSomebodyElsesPostIsPending(array $wire): void {
+		$this->holdingTheQuoted();
+		$stream = $this->incoming($wire);
 		$stream->setNid(22);
 
 		$this->assertSame(
@@ -455,10 +514,10 @@ class StreamQuoteTest extends TestCase {
 		$this->assertSame(
 			// the author beside the collection: they are always allowed, and
 			// naming them is what lets a peer see that without special-casing
-			['canQuote' => ['automaticApproval' => [
+			['automaticApproval' => [
 				ACore::CONTEXT_PUBLIC, 'https://cloud.example.org/apps/social/@alice',
-			]]],
-			$note->exportAsActivityPub()['interactionPolicy']
+			]],
+			$note->exportAsActivityPub()['interactionPolicy']['canQuote']
 		);
 	}
 
@@ -470,8 +529,8 @@ class StreamQuoteTest extends TestCase {
 		$note->setAttributedTo('https://cloud.example.org/apps/social/@alice');
 
 		$this->assertSame(
-			['canQuote' => ['automaticApproval' => ['https://cloud.example.org/apps/social/@alice']]],
-			$note->exportAsActivityPub()['interactionPolicy']
+			['automaticApproval' => ['https://cloud.example.org/apps/social/@alice']],
+			$note->exportAsActivityPub()['interactionPolicy']['canQuote']
 		);
 	}
 
@@ -555,18 +614,18 @@ class StreamQuoteTest extends TestCase {
 			->exportAsActivityPub()['interactionPolicy'];
 
 		$this->assertSame(
-			['canQuote' => ['automaticApproval' => [
+			['automaticApproval' => [
 				'https://cloud.example.org/apps/social/@alice/followers',
 				'https://cloud.example.org/apps/social/@alice',
-			]]],
-			$policy
+			]],
+			$policy['canQuote']
 		);
 	}
 
 	public function testNobodyMeansTheAuthorAlone(): void {
 		$this->assertSame(
-			['canQuote' => ['automaticApproval' => ['https://cloud.example.org/apps/social/@alice']]],
-			$this->localPost(Stream::QUOTE_POLICY_NOBODY)->exportAsActivityPub()['interactionPolicy']
+			['automaticApproval' => ['https://cloud.example.org/apps/social/@alice']],
+			$this->localPost(Stream::QUOTE_POLICY_NOBODY)->exportAsActivityPub()['interactionPolicy']['canQuote']
 		);
 	}
 

@@ -44,6 +44,8 @@ final class Details {
 	public const ATPROTO_RECORD_EMBED = 'record_embed';
 	/** the self-label values received with an AT Protocol post record */
 	public const ATPROTO_SELF_LABELS = 'self_labels';
+	/** the languages a Bluesky app named for a local post (`langs`), the post's own language among them */
+	public const ATPROTO_LANGS = 'langs';
 
 	/**
 	 * The page a post is at on the server it came from.
@@ -67,6 +69,37 @@ final class Details {
 	 * `automaticApproval`, which are a "yes" for those they name.
 	 */
 	public const POLICY_GRANTEES = 'policy_grantees';
+
+	/**
+	 * Whom a policy names under `manualApproval`, as `interaction => [ids]`:
+	 * the public collection, actors or the author's collections, who may
+	 * interact once the author approves (`InteractionRequestService`).
+	 */
+	public const POLICY_MANUAL = 'policy_manual';
+
+	/**
+	 * Set where the policy carries GoToSocial's names from before 0.21
+	 * (`always`, `approvalRequired`): a server that does not know
+	 * interaction requests, and is asked by sending the interaction itself
+	 * to the author.
+	 */
+	public const POLICY_LEGACY = 'policy_legacy';
+
+	/**
+	 * How the approval of a reply of ours was asked for: `polite` (a
+	 * GoToSocial interaction request), or '' where nobody was asked. A reply
+	 * with it set and `REPLY_STATE` pending has been sent to nobody yet.
+	 */
+	public const APPROVAL_REQUEST = 'approval_request';
+
+	/** the authorization the author's server returned for this interaction */
+	public const APPROVAL_AUTHORIZATION = 'approval_authorization';
+
+	/**
+	 * The author turned comments off (Pixelfed's `commentsEnabled: false`):
+	 * nobody may reply, not even an account the post mentions.
+	 */
+	public const COMMENTS_DISABLED = 'comments_disabled';
 
 	/**
 	 * Whether this post may be quoted, and whether a quote was let through. A

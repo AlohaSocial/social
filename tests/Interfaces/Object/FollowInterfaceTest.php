@@ -25,6 +25,7 @@ use OCA\Social\Model\ActivityPub\Actor\Person;
 use OCA\Social\Model\ActivityPub\Internal\SocialAppNotification;
 use OCA\Social\Model\ActivityPub\Object\Follow;
 use OCA\Social\Model\ActorRelation;
+use OCA\Social\Model\Details;
 use OCA\Social\Model\InstancePath;
 use OCA\Social\Service\AccountService;
 use OCA\Social\Service\ActivityService;
@@ -579,6 +580,134 @@ class FollowInterfaceTest extends ActivityPubTestCase {
 		$this->accountService->expects($this->never())->method('bumpActorCount');
 
 		$this->handler->activity($undo, $asBob);
+	}
+
+	/**
+	 * Pixelfed sends its follow as `<actor>#follow/<n>` and takes it back
+	 * with an `Undo` naming `<actor>#follows/<n>` (`FollowerController` at
+	 * 472b4c4; `tests/Federation/fixtures/pixelfed-undo-follow.json`); the
+	 * stored follow is found under either id. Pixelfed 0.15.2 sends that
+	 * `Undo` for an accepted follow only and drops a pending request without
+	 * one; the pending case keeps the same lookup for a Pixelfed that sends it.
+	 *
+	 * @return iterable<string, array{bool}>
+	 */
+	public static function pixelfedFollowStates(): iterable {
+		yield 'an accepted follow' => [true];
+		yield 'a request to a locked account' => [false];
+	}
+
+	#[\PHPUnit\Framework\Attributes\DataProvider('pixelfedFollowStates')]
+	public function testPixelfedsUndoFindsTheFollowItSentUnderAnotherId(bool $accepted): void {
+		$follow = $this->incomingFollow();
+		$follow->setId($this->bob->getId() . '#follow/42');
+		$stored = $this->stored($follow, $accepted);
+		$named = clone $follow;
+		$named->setId($this->bob->getId() . '#follows/42');
+		$undo = $this->incoming(Undo::TYPE, $this->bob->getId() . '#follow/42/undo', $this->bob->getId(), $named);
+
+		$this->followsRequest->expects($this->once())->method('delete')->with($this->identicalTo($stored));
+		$this->accountService->expects($accepted ? $this->once() : $this->never())->method('bumpActorCount')
+			->with($this->alice->getId(), 'count_followers', -1);
+
+		$this->handler->activity($undo, $named);
+	}
+
+	/** The alias is Pixelfed's id for that pair only, not a way to name somebody else's follow. */
+	public function testPixelfedsAliasDoesNotReachAnotherAccountsFollow(): void {
+		$carols = $this->incomingFollow();
+		$carols->setId($this->bob->getId() . '#follow/42');
+		$carols->setActorId(self::REMOTE_URL . '/users/carol');
+		$this->stored($carols, true);
+		$named = clone $carols;
+		$named->setId($this->bob->getId() . '#follows/42');
+		$named->setActorId($this->bob->getId());
+
+		$this->followsRequest->expects($this->never())->method('delete');
+
+		$this->handler->activity($this->incoming(Undo::TYPE, self::REMOTE_URL . '/undo/9', $this->bob->getId(), $named), $named);
+	}
+
+	/**
+	 * A locked Pixelfed account answers our request with `AcceptFollow` or
+	 * `RejectFollow`, both embedding our `Follow` by our own id
+	 * (`tests/Federation/fixtures/pixelfed-accept-follow.json`,
+	 * `pixelfed-reject-follow.json`).
+	 */
+	public function testALockedPixelfedAccountsAcceptAndRejectNameOurFollow(): void {
+		$follow = $this->ourFollowOfBob();
+		$stored = $this->stored($follow, false);
+
+		$this->followsRequest->expects($this->once())->method('accepted')->with($this->identicalTo($follow));
+		$this->handler->activity(
+			$this->incoming(Accept::TYPE, $this->bob->getId() . '#accepts/follows/7', $this->bob->getId(), $follow),
+			$follow
+		);
+
+		$this->followsRequest->expects($this->once())->method('delete')->with($this->identicalTo($stored));
+		$this->handler->activity(
+			$this->incoming(Reject::TYPE, $this->bob->getId() . '#rejects/follows/7', $this->bob->getId(), $follow),
+			$follow
+		);
+	}
+
+	/**
+	 * What we send when alice, locked, lets a Pixelfed account follow her:
+	 * the shape Pixelfed's `Validator\Accept` requires (at 472b4c4), with
+	 * `object.object` the same as `actor`, or Pixelfed leaves the request
+	 * pending.
+	 */
+	public function testOurAcceptOfAPixelfedFollowPassesPixelfedsValidator(): void {
+		$this->lockAlice();
+		$follow = $this->incomingFollow();
+		$follow->setId($this->bob->getId() . '#follow/42');
+		$sent = null;
+		$this->capture($this->activityService, 'request', $sent, '');
+
+		$this->handler->confirmFollowRequest($follow);
+
+		$this->assertInstanceOf(Accept::class, $sent);
+		$wire = json_decode((string)json_encode($sent), true);
+		$this->assertNotEmpty($wire['@context'] ?? null);
+		$this->assertNotSame('', (string)($wire['id'] ?? ''));
+		$this->assertSame('Accept', $wire['type'] ?? null);
+		$this->assertSame($this->alice->getId(), $wire['actor'] ?? null);
+		$this->assertSame('Follow', $wire['object']['type'] ?? null);
+		$this->assertSame($this->bob->getId() . '#follow/42', $wire['object']['id'] ?? null);
+		$this->assertSame($this->bob->getId(), $wire['object']['actor'] ?? null);
+		$this->assertSame($wire['actor'], $wire['object']['object'] ?? null);
+	}
+
+	/**
+	 * Approving a waiting request sends the `Accept` of the follow as it was
+	 * stored, which `FollowsRequest` hands back with the follower's cached
+	 * actor attached. Pixelfed (0.15.2) reads an inbox body no deeper than 8
+	 * levels (`json_decode($payload, true, 8)` in
+	 * `FederationController::userInbox`) and silently drops a deeper one.
+	 */
+	public function testOurAcceptOfAStoredPixelfedRequestIsOnePixelfedCanRead(): void {
+		$this->lockAlice();
+		$stored = $this->incomingFollow();
+		$stored->setId($this->bob->getId() . '#follow/42');
+		$cached = $this->person($this->bob->getId());
+		$cached->setPublicKey("-----BEGIN PUBLIC KEY-----\nMIIB\n-----END PUBLIC KEY-----\n");
+		$cached->setDetailBool(Details::FOLLOWING, false);
+		$cached->setDetailBool(Details::FOLLOWED, true);
+		$cached->setCompleteDetails(true);
+		$stored->setCompleteDetails(true);
+		$stored->setActor($cached);
+		$sent = null;
+		$this->capture($this->activityService, 'request', $sent, '');
+
+		$this->handler->confirmFollowRequest($stored);
+
+		$this->assertInstanceOf(Accept::class, $sent);
+		$wire = json_decode((string)json_encode($sent), true, 8);
+		$this->assertIsArray($wire, 'Pixelfed cannot read the Accept: ' . json_last_error_msg());
+		$this->assertSame('Follow', $wire['object']['type'] ?? null);
+		$this->assertSame($this->bob->getId() . '#follow/42', $wire['object']['id'] ?? null);
+		$this->assertSame($this->bob->getId(), $wire['object']['actor'] ?? null);
+		$this->assertSame($wire['actor'], $wire['object']['object'] ?? null);
 	}
 
 	public function testUndoNotComingFromTheFollowersServerIsRefused(): void {

@@ -17,6 +17,7 @@ use OCA\Social\AP;
 use OCA\Social\Atproto\Reader\BlueskyIds;
 use OCA\Social\Db\CacheActorsRequest;
 use OCA\Social\Db\FollowsRequest;
+use OCA\Social\Db\PlacesRequest;
 use OCA\Social\Db\StreamRequest;
 use OCA\Social\Exceptions\InvalidResourceEntryException;
 use OCA\Social\Exceptions\ItemUnknownException;
@@ -190,6 +191,16 @@ class Stream extends ACore implements IQueryRow, JsonSerializable {
 	public const INTERACTION_BOOST = 'boost';
 	public const INTERACTION_LIKE = 'like';
 
+	/** GoToSocial's names, before 0.21, for the two lists of a policy clause. */
+	private const LEGACY_APPROVAL_NAMES = [
+		'automaticApproval' => 'always',
+		'manualApproval' => 'approvalRequired',
+	];
+
+	/** How the approval of an interaction is asked for; see `Details::APPROVAL_REQUEST`. */
+	public const APPROVAL_POLITE = 'polite';
+	public const APPROVAL_LEGACY = 'legacy';
+
 	/** Which `interactionPolicy` clause each of them is. */
 	public const INTERACTION_CLAUSES = [
 		self::INTERACTION_REPLY => 'canReply',
@@ -210,6 +221,12 @@ class Stream extends ACore implements IQueryRow, JsonSerializable {
 		self::QUOTE_POLICY_PUBLIC,
 		self::QUOTE_POLICY_FOLLOWERS,
 		self::QUOTE_POLICY_NOBODY,
+	];
+
+	/** Pixelfed's definition of `commentsEnabled`, for a document that carries it. */
+	public const CONTEXT_COMMENTS_ENABLED = [
+		'pixelfed' => 'http://pixelfed.org/ns#',
+		'commentsEnabled' => 'pixelfed:commentsEnabled',
 	];
 
 	/** Replies to this post are held until somebody approves them. */
@@ -406,6 +423,8 @@ class Stream extends ACore implements IQueryRow, JsonSerializable {
 	private string $quote = '';
 	/** FEP-044f: the quoted author's stamp of approval, once one has been granted */
 	private string $quoteAuthorization = '';
+	/** GoToSocial: the replied-to author's approval of this reply, as it arrived */
+	private string $replyAuthorization = '';
 	private ?bool $hiddenByAuthor = null;
 	private ?bool $readerMayHide = null;
 	/** who the author said may quote this post; '' means the visibility rule decides */
@@ -508,6 +527,9 @@ class Stream extends ACore implements IQueryRow, JsonSerializable {
 	 * @var array<string, ?array>
 	 */
 	private static array $quotedStatuses = [];
+
+	/** @var array<string, string> the author of each quoted status above, '' where it was not resolved */
+	private static array $quotedAuthors = [];
 
 	/** @var array<string, bool> whether the reader follows an author, for this request */
 	private static array $followChecks = [];
@@ -763,6 +785,21 @@ class Stream extends ACore implements IQueryRow, JsonSerializable {
 
 	public function setQuoteAuthorization(string $quoteAuthorization): self {
 		$this->quoteAuthorization = $quoteAuthorization;
+
+		return $this;
+	}
+
+	/**
+	 * The approval a reply claims from the author of the post it answers:
+	 * GoToSocial's `replyAuthorization`, or `approvedBy`, which GoToSocial up
+	 * to 0.20 sent instead. Read off the wire object and not stored.
+	 */
+	public function getReplyAuthorization(): string {
+		return $this->replyAuthorization;
+	}
+
+	public function setReplyAuthorization(string $replyAuthorization): self {
+		$this->replyAuthorization = $replyAuthorization;
 
 		return $this;
 	}
@@ -1342,6 +1379,25 @@ class Stream extends ACore implements IQueryRow, JsonSerializable {
 		return $this;
 	}
 
+	/**
+	 * Takes no replies from anybody but the author and whom the post
+	 * addresses, as an `interactionPolicy.canReply` naming nobody would: for
+	 * a server that says so in its own words (PeerTube's comments turned
+	 * off). `allowsInteraction()` then refuses a reply, and the client reads
+	 * `interaction_policy.reply` as false.
+	 */
+	public function closeReplies(): self {
+		$details = $this->getDetailsAll();
+		$policies = is_array($details[Details::POLICIES] ?? null) ? $details[Details::POLICIES] : [];
+		$grantees = is_array($details[Details::POLICY_GRANTEES] ?? null) ? $details[Details::POLICY_GRANTEES] : [];
+		$policies[self::INTERACTION_REPLY] = self::QUOTE_POLICY_NOBODY;
+		$grantees[self::INTERACTION_REPLY] = [];
+		$this->setDetailArray(Details::POLICIES, $policies);
+		$this->setDetailArray(Details::POLICY_GRANTEES, $grantees);
+
+		return $this;
+	}
+
 	/** Whether replies here need approving before anybody sees them. */
 	public function repliesNeedApproval(): bool {
 		return $this->getReplyPolicy() === self::REPLY_POLICY_APPROVAL;
@@ -1833,6 +1889,8 @@ class Stream extends ACore implements IQueryRow, JsonSerializable {
 		);
 		$this->setQuote($this->quoteIdOf($data));
 		$this->setQuoteAuthorization($this->validate(self::AS_ID, 'quoteAuthorization', $data, ''));
+		$this->setReplyAuthorization($this->validate(self::AS_ID, 'replyAuthorization', $data, '')
+			?: $this->validate(self::AS_ID, 'approvedBy', $data, ''));
 		$this->setQuotePolicy(self::quotePolicyOf($data));
 		$this->importInteractionPolicies($data);
 		// `social_stream` has no column for it, and `details` survives the round
@@ -1849,6 +1907,11 @@ class Stream extends ACore implements IQueryRow, JsonSerializable {
 		$this->setUpdated($this->validate(self::AS_DATE, 'updated', $data, ''));
 		$this->importAttachments(self::listOf('attachment', $data));
 		$this->convertPublished();
+		// resolved to a row of its own by `NoteInterface` when the post is kept
+		$location = Place::fromActivityPub($data['location'] ?? null);
+		if ($location !== null && $this->getPlaceId() === 0) {
+			$this->setPlace($location);
+		}
 
 		$remoteLikes = self::statedCount($data, 'likes');
 		if ($remoteLikes !== null) {
@@ -1877,6 +1940,7 @@ class Stream extends ACore implements IQueryRow, JsonSerializable {
 	private function importInteractionPolicies(array $data): void {
 		$policies = [];
 		$grantees = [];
+		$manual = [];
 		foreach (self::INTERACTION_CLAUSES as $interaction => $clause) {
 			$policy = self::policyOf($data, $clause);
 			if ($policy !== '') {
@@ -1885,6 +1949,17 @@ class Stream extends ACore implements IQueryRow, JsonSerializable {
 			if ($policy === self::QUOTE_POLICY_NOBODY) {
 				$grantees[$interaction] = self::granteesOf($data, $clause);
 			}
+			$stated = $data['interactionPolicy'][$clause] ?? null;
+			$asked = is_array($stated) ? self::approvalList($stated, 'manualApproval') : [];
+			if ($asked !== []) {
+				$manual[$interaction] = array_slice($asked, 0, 200);
+			}
+		}
+
+		if (self::commentsDisabled($data)) {
+			$policies[self::INTERACTION_REPLY] = self::QUOTE_POLICY_NOBODY;
+			$grantees[self::INTERACTION_REPLY] = [];
+			$this->setDetailBool(Details::COMMENTS_DISABLED, true);
 		}
 
 		if ($policies !== []) {
@@ -1893,6 +1968,60 @@ class Stream extends ACore implements IQueryRow, JsonSerializable {
 		if ($grantees !== []) {
 			$this->setDetailArray(Details::POLICY_GRANTEES, $grantees);
 		}
+		if ($manual !== []) {
+			$this->setDetailArray(Details::POLICY_MANUAL, $manual);
+		}
+		if (self::isLegacyPolicy($data)) {
+			$this->setDetailBool(Details::POLICY_LEGACY, true);
+		}
+	}
+
+	/**
+	 * Whether a policy comes from a GoToSocial older than 0.21, which knew no
+	 * interaction requests: before 0.20 it wrote only the old names
+	 * (`always`, `approvalRequired`), 0.20 wrote them beside the current
+	 * ones, and from 0.21 on only the current ones are written. Any old name
+	 * marks it (GoToSocial's docs/federation/interaction_controls.md).
+	 *
+	 * @param array<string, mixed> $data the wire object
+	 */
+	private static function isLegacyPolicy(array $data): bool {
+		$policy = $data['interactionPolicy'] ?? null;
+		if (!is_array($policy)) {
+			return false;
+		}
+		foreach ($policy as $clause) {
+			if (is_array($clause)
+				&& (array_key_exists('always', $clause) || array_key_exists('approvalRequired', $clause))) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/**
+	 * Whether the author turned comments off: `commentsEnabled: false`
+	 * (Pixelfed, PeerTube, Mobilizon), or Pixelfed's `capabilities.reply`
+	 * stated without the public collection (it writes the string `"[]"`).
+	 * Pixelfed keeps a reply to such a post but shows it to nobody and tells
+	 * the author nothing.
+	 *
+	 * @param array<string, mixed> $data the wire object
+	 */
+	private static function commentsDisabled(array $data): bool {
+		if (($data['commentsEnabled'] ?? null) === false) {
+			return true;
+		}
+
+		$capabilities = $data['capabilities'] ?? null;
+		if (!is_array($capabilities) || !array_key_exists('reply', $capabilities)) {
+			return false;
+		}
+		$reply = $capabilities['reply'];
+		$reply = is_array($reply) ? $reply : [$reply];
+
+		return !in_array(self::CONTEXT_PUBLIC, $reply, true);
 	}
 
 	/**
@@ -1902,10 +2031,25 @@ class Stream extends ACore implements IQueryRow, JsonSerializable {
 	 * @return string[]
 	 */
 	private static function granteesOf(array $data, string $clause): array {
-		$automatic = $data['interactionPolicy'][$clause]['automaticApproval'] ?? [];
-		$automatic = is_array($automatic) ? $automatic : [$automatic];
+		$stated = $data['interactionPolicy'][$clause] ?? null;
 
-		return array_values(array_filter($automatic, static fn ($id): bool => is_string($id) && $id !== ''));
+		return is_array($stated) ? self::approvalList($stated, 'automaticApproval') : [];
+	}
+
+	/**
+	 * One list of a policy clause, `automaticApproval` or `manualApproval`,
+	 * under the name GoToSocial before 0.21 gave it (`always`,
+	 * `approvalRequired`) where the current one is missing. A single id is a
+	 * list of one.
+	 *
+	 * @param array<array-key, mixed> $stated the clause
+	 * @return list<string>
+	 */
+	private static function approvalList(array $stated, string $list): array {
+		$ids = $stated[$list] ?? $stated[self::LEGACY_APPROVAL_NAMES[$list]] ?? [];
+		$ids = is_array($ids) ? $ids : [$ids];
+
+		return array_values(array_filter($ids, static fn ($id): bool => is_string($id) && $id !== ''));
 	}
 
 	/**
@@ -1992,6 +2136,10 @@ class Stream extends ACore implements IQueryRow, JsonSerializable {
 			// the type is checked before parsing, so an attachment that is
 			// itself a post does not import attachments of its own
 			$type = $this->get('type', $item);
+			if (self::isTypedMediaFile($item)) {
+				$item['type'] = Document::TYPE;
+				$type = Document::TYPE;
+			}
 			if ($type !== Document::TYPE && $type !== Image::TYPE) {
 				$dropped[] = ['reason' => 'not a document or image', 'type' => $type];
 				continue;
@@ -2045,6 +2193,23 @@ class Stream extends ACore implements IQueryRow, JsonSerializable {
 		$this->pendingAttachments = function () use ($documents, $dropped, $arrived, $defer): array {
 			return $this->storeAttachments($documents, $dropped, $arrived, $defer);
 		};
+	}
+
+	/**
+	 * An attachment typed by its file, as GoToSocial types a video `Video` and
+	 * a sound `Audio` where Mastodon says `Document`: a file with its media
+	 * type and a link, not a post of that type.
+	 *
+	 * @param array<array-key, mixed> $item
+	 */
+	private static function isTypedMediaFile(array $item): bool {
+		$type = $item['type'] ?? '';
+		$mediaType = $item['mediaType'] ?? '';
+
+		return in_array($type, ['Video', 'Audio'], true)
+			&& is_string($mediaType)
+			&& (str_starts_with($mediaType, 'video/') || str_starts_with($mediaType, 'audio/'))
+			&& is_string($item['url'] ?? null);
 	}
 
 	/**
@@ -2398,6 +2563,9 @@ class Stream extends ACore implements IQueryRow, JsonSerializable {
 			$this->exportQuoteAsActivityPub(),
 			$this->exportRepliesAsActivityPub(),
 			$this->exportInteractionPolicy(),
+			$this->exportApprovalAsActivityPub(),
+			$this->exportCommentsEnabled(),
+			$this->exportLocation(),
 			$this->exportLanguageMaps(),
 			$this->exportPageAsActivityPub()
 		);
@@ -2544,6 +2712,9 @@ class Stream extends ACore implements IQueryRow, JsonSerializable {
 			// rather than offer an action that will be refused; absent on a
 			// local post
 			'interaction_policy' => $this->exportAllowedInteractions(),
+			// where the reader stands with the author's approval of a like,
+			// a boost or a reply that needs one; null for most posts
+			'interaction_requests' => $this->exportInteractionRequests($actions),
 			// PeerTube's other counter; null for anything that is not a video,
 			// so no client draws a dislike button on a post
 			'dislikes_count' => $this->isVideo() ? $this->getDetailInt(Details::DISLIKES) : null,
@@ -2692,6 +2863,7 @@ class Stream extends ACore implements IQueryRow, JsonSerializable {
 	/** Forgets the memoised quoted statuses; for tests, which share one process. */
 	public static function resetQuoteCache(): void {
 		self::$quotedStatuses = [];
+		self::$quotedAuthors = [];
 		self::$quoteDepth = 0;
 		self::$followChecks = [];
 		self::$authorCollections = [];
@@ -2746,9 +2918,17 @@ class Stream extends ACore implements IQueryRow, JsonSerializable {
 	}
 
 	/**
-	 * Who may quote this post, for our own posts only. Mastodon 4.5 offers no
-	 * quote button for a post without `interactionPolicy.canQuote`. Mirrors
-	 * what QuoteRequestInterface answers.
+	 * What may be done with this post, for our own posts only, as GoToSocial
+	 * and Mastodon 4.5 read `interactionPolicy`. Every clause this instance
+	 * enforces is stated, as GoToSocial asks of a server that enforces one,
+	 * and each says what the inbox applies: anybody who can see the post may
+	 * like it (`LikeInterface`); a public or unlisted post may be boosted by
+	 * anybody and any other by its author alone (`AnnounceInterface`); the
+	 * reply rule decides who may reply (`ReplyRuleService`); and who may
+	 * quote mirrors what QuoteRequestInterface answers. Mastodon 4.5 offers
+	 * no quote button for a post without `canQuote`. Nothing is under
+	 * `manualApproval`: a request is answered on arrival
+	 * (`InteractionRequestInterface`, `ReplyRequestInterface`).
 	 *
 	 * @return array<string, array<string, array<string, string[]>>>
 	 */
@@ -2758,9 +2938,10 @@ class Stream extends ACore implements IQueryRow, JsonSerializable {
 		}
 
 		$author = array_filter([$this->getAttributedTo()]);
+		$anybody = array_merge([self::CONTEXT_PUBLIC], $author);
 		$allowed = match ($this->effectiveQuotePolicy()) {
 			// the author is always allowed; naming them lets a peer see that
-			self::QUOTE_POLICY_PUBLIC => array_merge([self::CONTEXT_PUBLIC], $author),
+			self::QUOTE_POLICY_PUBLIC => $anybody,
 			// the followers collection, the address FEP-044f expects here.
 			// Derived from the author's id, as `ActorsRequestBuilder` does,
 			// because a post read from the database carries no actor object.
@@ -2770,13 +2951,80 @@ class Stream extends ACore implements IQueryRow, JsonSerializable {
 			default => $author,
 		};
 
-		$policy = ['canQuote' => ['automaticApproval' => $allowed]];
-		$canReply = $this->replyApproval();
-		if ($canReply !== null) {
-			$policy['canReply'] = ['automaticApproval' => $canReply];
-		}
+		$policy = [
+			'canLike' => ['automaticApproval' => $anybody],
+			'canReply' => ['automaticApproval' => $this->replyApproval() ?? $anybody],
+			'canAnnounce' => ['automaticApproval' => ($this->isPublic() || $this->isOpenToAnyone()) ? $anybody : $author],
+			'canQuote' => ['automaticApproval' => $allowed],
+		];
 
 		return ['interactionPolicy' => $policy];
+	}
+
+	/**
+	 * The name the approval of this interaction of ours goes out under, or ''
+	 * where it has none: `replyAuthorization` or `announceAuthorization`, as
+	 * GoToSocial reads them. Only a server that takes interaction requests
+	 * issues one; a boost or reply that an older one would have to approve is
+	 * refused before it is made (`InteractionRequestService::refusalOf()`).
+	 */
+	public function approvalKey(): string {
+		if (!$this->isLocal() || $this->getApprovalAuthorization() === '') {
+			return '';
+		}
+
+		return ($this->getType() === Announce::TYPE) ? 'announceAuthorization' : 'replyAuthorization';
+	}
+
+	/** @return array<string, string> */
+	private function exportApprovalAsActivityPub(): array {
+		$key = $this->approvalKey();
+
+		return ($key === '') ? [] : [$key => $this->getApprovalAuthorization()];
+	}
+
+	/**
+	 * Pixelfed's `commentsEnabled: false` on one of our own posts whose reply
+	 * rule keeps the public out. Pixelfed reads no `interactionPolicy` and
+	 * has no narrower setting, so its comment box goes for everybody there,
+	 * including those the rule lets through, rather than taking a comment
+	 * this instance would not keep. Nothing for a post open to everybody.
+	 *
+	 * @return array<string, bool>
+	 */
+	private function exportCommentsEnabled(): array {
+		return $this->commentsOffOnTheWire() ? ['commentsEnabled' => false] : [];
+	}
+
+	private function commentsOffOnTheWire(): bool {
+		return $this->isLocal() && $this->getReplyRuleParts() !== [];
+	}
+
+	#[\Override]
+	public function wireContextTerms(): array {
+		return $this->commentsOffOnTheWire() ? self::CONTEXT_COMMENTS_ENABLED : [];
+	}
+
+	/**
+	 * Where one of our own posts was taken, as its `location`, when the
+	 * author named a place; Pixelfed sends its own the same way. The place
+	 * is looked up once when the post was read without it.
+	 *
+	 * @return array<string, array<string, string|float>>
+	 */
+	private function exportLocation(): array {
+		if (!$this->isLocal() || $this->getPlaceId() === 0) {
+			return [];
+		}
+		if ($this->getPlace() === null) {
+			try {
+				$this->setPlace(Server::get(PlacesRequest::class)->getById($this->getPlaceId()));
+			} catch (\Throwable) {
+				return [];
+			}
+		}
+
+		return ['location' => $this->getPlace()?->asActivityPub() ?? []];
 	}
 
 	/**
@@ -2884,11 +3132,41 @@ class Stream extends ACore implements IQueryRow, JsonSerializable {
 		$policy = [];
 		foreach (array_keys(self::INTERACTION_CLAUSES) as $interaction) {
 			if ($this->getInteractionPolicy($interaction) !== '') {
-				$policy[$interaction] = $this->allowsInteraction($interaction);
+				$policy[$interaction] = $this->allowsInteraction($interaction) || $this->interactionNeedsApproval($interaction);
 			}
 		}
 
 		return ($policy === []) ? null : $policy;
+	}
+
+	/**
+	 * Where the reader stands with the author's approval of an interaction
+	 * with somebody else's post, as `interaction => state`: `required` (doing
+	 * it asks the author), `pending` (asked, not answered) or `rejected` (the
+	 * author refused, and it was taken back here). Null where there is none.
+	 *
+	 * @param array<string, mixed> $actions the reader's actions on the post
+	 * @return array<string, string>|null
+	 */
+	private function exportInteractionRequests(array $actions): ?array {
+		if ($this->isLocal()) {
+			return null;
+		}
+
+		$states = [];
+		foreach (array_keys(self::INTERACTION_CLAUSES) as $interaction) {
+			if ($this->interactionNeedsApproval($interaction)) {
+				$states[$interaction] = 'required';
+			}
+		}
+		foreach ([self::INTERACTION_LIKE => StreamAction::LIKE_REQUEST, self::INTERACTION_BOOST => StreamAction::BOOST_REQUEST] as $interaction => $key) {
+			$state = $actions[$key] ?? '';
+			if (is_string($state) && $state !== '') {
+				$states[$interaction] = $state;
+			}
+		}
+
+		return ($states === []) ? null : $states;
 	}
 
 	/**
@@ -3028,15 +3306,9 @@ class Stream extends ACore implements IQueryRow, JsonSerializable {
 			return '';
 		}
 
-		$automatic = $stated['automaticApproval'] ?? [];
-		$automatic = is_array($automatic) ? $automatic : [$automatic];
-		foreach ($automatic as $allowed) {
-			if (is_string($allowed) && $allowed === self::CONTEXT_PUBLIC) {
-				return self::QUOTE_POLICY_PUBLIC;
-			}
-		}
-
-		return self::QUOTE_POLICY_NOBODY;
+		return in_array(self::CONTEXT_PUBLIC, self::approvalList($stated, 'automaticApproval'), true)
+			? self::QUOTE_POLICY_PUBLIC
+			: self::QUOTE_POLICY_NOBODY;
 	}
 
 	/**
@@ -3073,8 +3345,13 @@ class Stream extends ACore implements IQueryRow, JsonSerializable {
 		if ($viewerId === '' || $author === '') {
 			return false;
 		}
-		if ($viewerId === $author
-			|| ($interaction === self::INTERACTION_REPLY && in_array($viewerId, $this->addressed(), true))) {
+		if ($viewerId === $author) {
+			return true;
+		}
+		if ($interaction === self::INTERACTION_REPLY && ($this->getDetailsAll()[Details::COMMENTS_DISABLED] ?? false) === true) {
+			return false;
+		}
+		if ($interaction === self::INTERACTION_REPLY && in_array($viewerId, $this->addressed(), true)) {
 			return true;
 		}
 
@@ -3088,6 +3365,92 @@ class Stream extends ACore implements IQueryRow, JsonSerializable {
 
 		return ($followers !== '' && in_array($followers, $grantees, true) && self::viewerFollows($viewerId, $author))
 			|| ($following !== '' && in_array($following, $grantees, true) && self::viewerFollows($author, $viewerId));
+	}
+
+	/**
+	 * Whether one reader may do this only once the author approves it: the
+	 * author's policy names them, a collection they are in, or the public
+	 * collection under `manualApproval`, and nothing grants it outright.
+	 * Named there by id, they are asked even where `automaticApproval` names
+	 * the public collection, as the more specific entry wins. Never for a
+	 * local post, whose policy is this instance's own.
+	 *
+	 * @param string|null $viewerId the reader's actor id; the reader the
+	 *                              stream reads were scoped for when null
+	 */
+	public function interactionNeedsApproval(string $interaction, ?string $viewerId = null): bool {
+		$manual = $this->getDetailsAll()[Details::POLICY_MANUAL][$interaction] ?? [];
+		if ($this->isLocal() || !is_array($manual) || $manual === []) {
+			return false;
+		}
+
+		$viewerId ??= self::currentViewerId();
+		$author = $this->getAttributedTo();
+		if ($viewerId === '' || $viewerId === $author) {
+			return false;
+		}
+		if (in_array($viewerId, $manual, true)) {
+			$grantees = $this->getDetailsAll()[Details::POLICY_GRANTEES][$interaction] ?? [];
+
+			return !is_array($grantees) || !in_array($viewerId, $grantees, true);
+		}
+		if ($this->allowsInteraction($interaction, $viewerId)) {
+			return false;
+		}
+
+		[$followers, $following] = $this->authorCollections();
+
+		return in_array(self::CONTEXT_PUBLIC, $manual, true)
+			|| ($followers !== '' && in_array($followers, $manual, true) && self::viewerFollows($viewerId, $author))
+			|| ($following !== '' && in_array($following, $manual, true) && self::viewerFollows($author, $viewerId));
+	}
+
+	/**
+	 * How this post's author is asked to approve an interaction: with a
+	 * GoToSocial interaction request, or, for a GoToSocial older than 0.21
+	 * (`isLegacyPolicy()`), by sending it the interaction alone.
+	 */
+	public function approvalProtocol(): string {
+		return ($this->getDetailsAll()[Details::POLICY_LEGACY] ?? false) === true
+			? self::APPROVAL_LEGACY
+			: self::APPROVAL_POLITE;
+	}
+
+	/**
+	 * Whether this post of ours waits for the author of the post it answers
+	 * to approve it, and so has not been sent to anybody else yet.
+	 */
+	public function awaitsReplyApproval(): bool {
+		return $this->getReplyState() === self::REPLY_PENDING && $this->getApprovalRequest() !== '';
+	}
+
+	/**
+	 * How the approval of this interaction of ours was asked for, one of
+	 * `APPROVAL_POLITE` and `APPROVAL_LEGACY`, or '' where nobody was asked.
+	 */
+	public function getApprovalRequest(): string {
+		$asked = $this->getDetailsAll()[Details::APPROVAL_REQUEST] ?? '';
+
+		return is_string($asked) ? $asked : '';
+	}
+
+	public function setApprovalRequest(string $protocol): self {
+		$this->setDetail(Details::APPROVAL_REQUEST, $protocol);
+
+		return $this;
+	}
+
+	/** The authorization the author's server returned for this interaction of ours, or ''. */
+	public function getApprovalAuthorization(): string {
+		$authorization = $this->getDetailsAll()[Details::APPROVAL_AUTHORIZATION] ?? '';
+
+		return is_string($authorization) ? $authorization : '';
+	}
+
+	public function setApprovalAuthorization(string $authorization): self {
+		$this->setDetail(Details::APPROVAL_AUTHORIZATION, $authorization);
+
+		return $this;
 	}
 
 	/**
@@ -3132,15 +3495,40 @@ class Stream extends ACore implements IQueryRow, JsonSerializable {
 		}
 
 		// The approval, not holding the quoted post, makes a quote accepted:
-		// FEP-044f renders a quote without one as a link. Bluesky asks nobody's
-		// permission, so a quote there or of a post there stands until detached.
-		if ($this->getQuoteAuthorization() === '' && !self::isBlueskyPost($this->getId()) && !self::isBlueskyPost($this->getQuote())) {
-			return ['state' => self::QUOTE_PENDING, 'quoted_status' => null];
+		// FEP-044f renders a quote without one as a link. An approval counts
+		// once it is checked (`QuoteAuthorizationService`, which stores
+		// `accepted`); a stamp still being checked is stored as `pending`, and
+		// one on a row from before stamps were checked has no state at all.
+		// Bluesky asks nobody's permission, so a quote there or of a post
+		// there stands until detached.
+		if ($state === self::QUOTE_ACCEPTED
+			|| ($state === '' && $this->getQuoteAuthorization() !== '')
+			|| self::isBlueskyPost($this->getId()) || self::isBlueskyPost($this->getQuote())) {
+			// Approved, but the post may be missing here or closed to this
+			// reader; still not `pending`, since the author has answered.
+			return ['state' => self::QUOTE_ACCEPTED, 'quoted_status' => $this->resolveQuoted()];
 		}
 
-		// Approved, but the post may be missing here or closed to this reader;
-		// still not `pending`, since the author has answered.
-		return ['state' => self::QUOTE_ACCEPTED, 'quoted_status' => $this->resolveQuoted()];
+		// FEP-044f, and Mastodon with it, needs no approval for a quote of the
+		// quoting author's own post, however the quoting server asked; such a
+		// post is on the author's host, so no other is looked up
+		$author = $this->getAttributedTo();
+		$authorHost = strtolower((string)parse_url($author, PHP_URL_HOST));
+		if ($authorHost !== '' && $authorHost === strtolower((string)parse_url($this->getQuote(), PHP_URL_HOST))) {
+			$quoted = $this->resolveQuoted();
+			if ($quoted !== null && $this->quotedAuthor() === $author) {
+				return ['state' => self::QUOTE_ACCEPTED, 'quoted_status' => $quoted];
+			}
+		}
+
+		return ['state' => self::QUOTE_PENDING, 'quoted_status' => null];
+	}
+
+	/** The author of the quoted post `resolveQuoted()` found, '' when it found none. */
+	private function quotedAuthor(): string {
+		$key = Server::get(StreamRequest::class)->getViewerId() . "\0" . $this->getQuote();
+
+		return self::$quotedAuthors[$key] ?? '';
 	}
 
 	/**
@@ -3162,8 +3550,10 @@ class Stream extends ACore implements IQueryRow, JsonSerializable {
 		try {
 			$quoted = $streamRequest->getStreamById($this->getQuote(), true, ACore::FORMAT_LOCAL);
 			self::$quotedStatuses[$key] = $quoted->exportAsLocal();
+			self::$quotedAuthors[$key] = $quoted->getAttributedTo();
 		} catch (\Throwable $e) {
 			self::$quotedStatuses[$key] = null;
+			self::$quotedAuthors[$key] = '';
 		} finally {
 			self::$quoteDepth--;
 		}

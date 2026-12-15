@@ -41,9 +41,14 @@ class Filter implements JsonSerializable {
 	public const ACTION_WARN = 'warn';
 	/** The status is not sent at all. */
 	public const ACTION_HIDE = 'hide';
+	/**
+	 * Mastodon 4.4: the status is sent with `filtered`, as for `warn`, and a
+	 * client that knows the action blurs only its media.
+	 */
+	public const ACTION_BLUR = 'blur';
 
 	/** @var string[] */
-	public const ACTIONS = [self::ACTION_WARN, self::ACTION_HIDE];
+	public const ACTIONS = [self::ACTION_WARN, self::ACTION_HIDE, self::ACTION_BLUR];
 
 	/** The width of `social_filter.title`. */
 	public const MAX_TITLE = 255;

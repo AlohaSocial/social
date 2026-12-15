@@ -35,6 +35,9 @@ class PeerTube extends RestClient {
 
 	private string $token = '';
 
+	/** @var array<string, string> tokens already issued, by base URL and user */
+	private static array $tokens = [];
+
 	public function __construct(
 		string $baseUrl,
 		private string $username,
@@ -183,10 +186,11 @@ class PeerTube extends RestClient {
 	/**
 	 * Uploads a video to one of PeerTube's own channels, public at once.
 	 *
+	 * @param array<string, string> $fields more of PeerTube's upload fields
 	 * @return array{id: int, uuid: string, shortUUID: string}
 	 */
-	public function uploadVideo(int $channelId, string $file, string $name, string $description): array {
-		$answer = $this->upload('/api/v1/videos/upload', [
+	public function uploadVideo(int $channelId, string $file, string $name, string $description, array $fields = []): array {
+		$answer = $this->upload('/api/v1/videos/upload', $fields + [
 			'channelId' => (string)$channelId,
 			'name' => $name,
 			'description' => $description,
@@ -204,6 +208,17 @@ class PeerTube extends RestClient {
 			'uuid' => (string)$video['uuid'],
 			'shortUUID' => (string)($video['shortUUID'] ?? ''),
 		];
+	}
+
+	/**
+	 * Watches a video through PeerTube's player API, reporting the playhead
+	 * as its player does until PeerTube's view threshold is passed. For a
+	 * video held elsewhere, PeerTube then sends a `View` to its origin.
+	 */
+	public function watch(string $uuid, int $seconds): void {
+		foreach ([0, intdiv($seconds, 2), $seconds] as $at) {
+			$this->post('/api/v1/videos/' . rawurlencode($uuid) . '/views', ['currentTime' => $at]);
+		}
 	}
 
 	/**
@@ -298,6 +313,12 @@ class PeerTube extends RestClient {
 		if ($this->token !== '') {
 			return $this->token;
 		}
+		// shared by every test of the run: PeerTube allows 15 logins per 5
+		// minutes by default, and each test builds its own client
+		$key = $this->baseUrl . "\0" . $this->username;
+		if (isset(self::$tokens[$key])) {
+			return $this->token = self::$tokens[$key];
+		}
 
 		// unauthenticated: headers() asks for this very token
 		$client = $this->exchange('GET', $this->baseUrl . '/api/v1/oauth-clients/local', null, [
@@ -317,7 +338,7 @@ class PeerTube extends RestClient {
 			throw new RuntimeException('PeerTube would not issue a token: ' . json_encode($answer));
 		}
 
-		return $this->token = $token;
+		return $this->token = self::$tokens[$key] = $token;
 	}
 
 	/**

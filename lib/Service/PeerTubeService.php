@@ -61,6 +61,45 @@ class PeerTubeService {
 	private const MAX_TITLE = 120;
 
 	/**
+	 * PeerTube's video categories. The ids are fixed across every PeerTube
+	 * (`VIDEO_CATEGORIES` in server/core/initializers/constants.ts), so they are
+	 * what goes on the wire; the labels are PeerTube's English ones.
+	 */
+	public const CATEGORIES = [
+		1 => 'Music', 2 => 'Films', 3 => 'Vehicles', 4 => 'Art', 5 => 'Sports',
+		6 => 'Travels', 7 => 'Gaming', 8 => 'People', 9 => 'Comedy', 10 => 'Entertainment',
+		11 => 'News & Politics', 12 => 'How To', 13 => 'Education', 14 => 'Activism',
+		15 => 'Science & Technology', 16 => 'Animals', 17 => 'Kids', 18 => 'Food',
+	];
+
+	/** PeerTube's licences, fixed the same way (`VIDEO_LICENCES`). */
+	public const LICENCES = [
+		1 => 'Attribution',
+		2 => 'Attribution - Share Alike',
+		3 => 'Attribution - No Derivatives',
+		4 => 'Attribution - Non Commercial',
+		5 => 'Attribution - Non Commercial - Share Alike',
+		6 => 'Attribution - Non Commercial - No Derivatives',
+		7 => 'Public Domain Dedication',
+	];
+
+	/** Other words for a category, normalised as `normalisedLabel()` leaves them. */
+	private const CATEGORY_ALIASES = [
+		'film' => 2, 'movie' => 2, 'movies' => 2, 'vehicle' => 3, 'cars' => 3, 'arts' => 4,
+		'sport' => 5, 'travel' => 6, 'games' => 7, 'news' => 11, 'politics' => 11,
+		'howtos' => 12, 'tutorial' => 12, 'tutorials' => 12, 'science' => 15,
+		'technology' => 15, 'tech' => 15, 'scienceandtech' => 15, 'animal' => 16,
+		'pets' => 16, 'children' => 17, 'cooking' => 18,
+	];
+
+	/** The Creative Commons short forms of the licences, normalised. */
+	private const LICENCE_ALIASES = [
+		'ccby' => 1, 'by' => 1, 'ccbysa' => 2, 'bysa' => 2, 'ccbynd' => 3, 'bynd' => 3,
+		'ccbync' => 4, 'bync' => 4, 'ccbyncsa' => 5, 'byncsa' => 5, 'ccbyncnd' => 6,
+		'byncnd' => 6, 'cczero' => 7, 'publicdomain' => 7,
+	];
+
+	/**
 	 * The file to play, as a `Document` that is never mirrored. The row is what
 	 * the streaming route checks a request against, so it cannot proxy any URL.
 	 *
@@ -176,6 +215,26 @@ class PeerTubeService {
 	}
 
 	/**
+	 * Whether the video takes no comments at all: PeerTube's `commentsPolicy`
+	 * `2` (disabled), plain or as `{id, label}`, or, from a PeerTube older than
+	 * 6.2 that sends no policy, `commentsEnabled: false`. PeerTube drops a
+	 * comment on such a video without answering.
+	 *
+	 * @param array $data the wire `Video`
+	 */
+	public function commentsClosed(array $data): bool {
+		$policy = $data['commentsPolicy'] ?? null;
+		if (is_array($policy)) {
+			$policy = $policy['id'] ?? null;
+		}
+		if (is_numeric($policy)) {
+			return (int)$policy === 2;
+		}
+
+		return ($data['commentsEnabled'] ?? null) === false;
+	}
+
+	/**
 	 * How long it runs, in whole seconds, from the `PT113S` xsd:duration form
 	 * PeerTube writes; only the time half is read.
 	 *
@@ -210,10 +269,10 @@ class PeerTubeService {
 		$meta = array_filter([
 			// the title, for a watch page's heading; a `Note` has none
 			'title' => mb_substr($this->title($data), 0, self::MAX_TITLE),
-			// PeerTube sends these as `{id, label}`; the label is what a reader
-			// wants and the id means nothing off its own instance
-			'category' => $this->labelOf($data['category'] ?? null),
-			'licence' => $this->labelOf($data['licence'] ?? null),
+			// PeerTube sends these as `{identifier, name}`; the name is what a
+			// reader wants
+			'category' => $this->labelOf($data['category'] ?? null, self::CATEGORIES),
+			'licence' => $this->labelOf($data['licence'] ?? null, self::LICENCES),
 			'language' => $this->labelOf($data['language'] ?? null),
 			'support' => trim(self::text($data['support'] ?? '')),
 			'originally_published_at' => trim(self::text($data['originallyPublishedAt'] ?? '')),
@@ -255,19 +314,33 @@ class PeerTubeService {
 	}
 
 	/**
-	 * A field PeerTube sends as `{id, label}`, as the label — or as itself
-	 * where an instance sends a bare string.
+	 * A field PeerTube sends as `{identifier, name}` (its ActivityPub shape),
+	 * as the name; `{id, label}` (its REST shape, which archives carry) as the
+	 * label; a bare string as itself. An identifier alone is looked up in
+	 * `$known`, as the category and licence ids are the same on every
+	 * PeerTube, and is taken as it is otherwise (a language code).
+	 *
+	 * @param array<int, string> $known
 	 */
-	private function labelOf(mixed $value): string {
+	private function labelOf(mixed $value, array $known = []): string {
 		if (is_string($value)) {
 			return trim($value);
 		}
 
-		if (is_array($value)) {
-			return trim(self::text($value['label'] ?? $value['identifier'] ?? ''));
+		if (!is_array($value)) {
+			return '';
 		}
 
-		return '';
+		$label = trim(self::text($value['name'] ?? $value['label'] ?? ''));
+		if ($label !== '') {
+			return $label;
+		}
+
+		$identifier = trim(self::text($value['identifier'] ?? $value['id'] ?? ''));
+
+		return (ctype_digit($identifier) && isset($known[(int)$identifier]))
+			? $known[(int)$identifier]
+			: $identifier;
 	}
 
 	/**
@@ -679,9 +752,14 @@ class PeerTubeService {
 			? mb_substr((string)$stated['title'], 0, self::MAX_TITLE)
 			: self::titleFor($note, $video);
 
-		foreach (['category', 'licence'] as $field) {
-			if (($stated[$field] ?? '') !== '') {
-				$note[$field] = (string)$stated[$field];
+		// PeerTube's `{identifier, name}`, with its own numeric id: a category
+		// or licence it has no id for is left out, since PeerTube refuses a
+		// whole video over a malformed one
+		foreach (['category' => self::categoryId(...), 'licence' => self::licenceId(...)] as $field => $idOf) {
+			$id = $idOf((string)($stated[$field] ?? ''));
+			if ($id !== null) {
+				$labels = ($field === 'category') ? self::CATEGORIES : self::LICENCES;
+				$note[$field] = ['identifier' => (string)$id, 'name' => $labels[$id]];
 			}
 		}
 		$note['attributedTo'] = $attributedTo;
@@ -724,6 +802,58 @@ class PeerTubeService {
 		$note['dislikes'] = $id . Stream::DISLIKES_PATH;
 
 		return $note;
+	}
+
+	/**
+	 * PeerTube's id for a category as somebody typed it: its number, its
+	 * English name or a common other word for it (`Science`, `Movies`), in
+	 * any case and spacing. Null when it is none of PeerTube's categories.
+	 */
+	public static function categoryId(string $text): ?int {
+		return self::idFor($text, self::CATEGORIES, self::CATEGORY_ALIASES);
+	}
+
+	/**
+	 * PeerTube's id for a licence as somebody typed it: its number, its
+	 * English name, or a Creative Commons short form (`CC BY-SA 4.0`, `CC0`).
+	 * Null when it is none of PeerTube's licences, such as "all rights
+	 * reserved", which PeerTube says by giving none.
+	 */
+	public static function licenceId(string $text): ?int {
+		$text = preg_replace(['/creative\s*commons/i', '/\bcc\s*-?\s*0\b/i'], ['cc', 'cczero'], $text) ?? $text;
+		// a version, `4.0`, says nothing about which licence it is
+		$text = preg_replace('/\b\d+\.\d+\b/', '', $text) ?? $text;
+
+		return self::idFor($text, self::LICENCES, self::LICENCE_ALIASES);
+	}
+
+	/**
+	 * @param array<int, string> $labels
+	 * @param array<string, int> $aliases
+	 */
+	private static function idFor(string $text, array $labels, array $aliases): ?int {
+		$text = trim($text);
+		if (ctype_digit($text)) {
+			return isset($labels[(int)$text]) ? (int)$text : null;
+		}
+
+		$wanted = self::normalisedLabel($text);
+		if ($wanted === '') {
+			return null;
+		}
+
+		foreach ($labels as $id => $label) {
+			if (self::normalisedLabel($label) === $wanted) {
+				return $id;
+			}
+		}
+
+		return $aliases[$wanted] ?? null;
+	}
+
+	/** Lower case, `&` as `and`, and nothing but letters and digits. */
+	private static function normalisedLabel(string $text): string {
+		return (string)preg_replace('/[^a-z0-9]/', '', str_replace('&', 'and', mb_strtolower($text)));
 	}
 
 	/**

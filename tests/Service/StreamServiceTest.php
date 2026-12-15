@@ -86,7 +86,7 @@ class StreamServiceTest extends TestCase {
 	private string $emojiScanned = '';
 	private IURLGenerator|MockObject $urlGenerator;
 	private ChannelService|MockObject $channelService;
-	private bool $publishVideo = true;
+	private string $videoObjectMode = ConfigService::VIDEO_OBJECTS_AUTO;
 	private StreamService $service;
 
 	protected function setUp(): void {
@@ -105,9 +105,7 @@ class StreamServiceTest extends TestCase {
 
 		$this->configService->method('generateId')->willReturn(self::GENERATED_ID);
 		$this->configService->method('getSocialUrl')->willReturn(self::SOCIAL_URL);
-		$this->configService->method('getAppValueBool')->willReturnCallback(
-			fn (string $key): bool => ($key === ConfigService::SOCIAL_PUBLISH_VIDEO) && $this->publishVideo
-		);
+		$this->configService->method('videoObjectMode')->willReturnCallback(fn (): string => $this->videoObjectMode);
 		$this->channelService = $this->createMock(ChannelService::class);
 		$this->channelService->method('attributionOf')->willReturnCallback(
 			static fn (string $authorId): array => ($authorId === self::ACTOR_ID) ? [
@@ -220,7 +218,7 @@ class StreamServiceTest extends TestCase {
 
 	/** With video publishing off a video goes out as a Note, which a channel's follower has no use for. */
 	public function testNoChannelIsAddressedWhileVideosArePublishedAsNotes(): void {
-		$this->publishVideo = false;
+		$this->videoObjectMode = ConfigService::VIDEO_OBJECTS_OFF;
 		$note = $this->videoPost(Stream::TYPE_PUBLIC);
 
 		$this->service->addChannelFollowers($note);
@@ -822,6 +820,55 @@ class StreamServiceTest extends TestCase {
 		$this->service->replyTo($note, $parentId);
 
 		$this->assertNotContains($alice->getId(), $note->getCcArray());
+	}
+
+	/**
+	 * A reply GoToSocial's author approves on request (`manualApproval`)
+	 * waits for that approval; one the policy does not let through at all is
+	 * refused before anything is written.
+	 */
+	public function testAReplyTheAuthorApprovesOnRequestWaitsForIt(): void {
+		$parentId = 'https://remote.example/notes/parent';
+		$bob = $this->remoteActor();
+		$parent = new Note();
+		$parent->import([
+			'id' => $parentId,
+			'type' => 'Note',
+			'attributedTo' => $bob->getId(),
+			'to' => [ACore::CONTEXT_PUBLIC],
+			'interactionPolicy' => [
+				'canReply' => ['automaticApproval' => [$bob->getId()], 'manualApproval' => [ACore::CONTEXT_PUBLIC]],
+			],
+		]);
+		$this->streamRequest->method('getStreamById')->willReturn($parent);
+		$this->cacheActorService->method('getFromId')->willReturn($bob);
+
+		$note = new Note();
+		$note->setAttributedTo(self::ACTOR_ID);
+		$note->setVisibility(Stream::TYPE_PUBLIC);
+		$this->service->replyTo($note, $parentId);
+
+		$this->assertSame(Stream::REPLY_PENDING, $note->getReplyState());
+		$this->assertTrue($note->awaitsReplyApproval());
+	}
+
+	public function testAReplyThePolicyLeavesNobodyToApproveIsRefused(): void {
+		$parentId = 'https://remote.example/notes/parent';
+		$bob = $this->remoteActor();
+		$parent = new Note();
+		$parent->import([
+			'id' => $parentId,
+			'type' => 'Note',
+			'attributedTo' => $bob->getId(),
+			'to' => [ACore::CONTEXT_PUBLIC],
+			'interactionPolicy' => ['canReply' => ['automaticApproval' => [$bob->getId()]]],
+		]);
+		$this->streamRequest->method('getStreamById')->willReturn($parent);
+
+		$note = new Note();
+		$note->setAttributedTo(self::ACTOR_ID);
+		$this->expectException(\OCA\Social\Exceptions\InvalidActionException::class);
+		$this->service->replyTo($note, $parentId);
 	}
 
 	public function testReplyToWithoutParentIsANoop(): void {

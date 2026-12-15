@@ -49,8 +49,17 @@ class ConfigService {
 	public const SOCIAL_MAX_SIZE = 'max_size';
 	/** The size limit for a video, separate from the one for a photo. */
 	public const SOCIAL_MAX_VIDEO_SIZE = 'max_video_size';
-	/** Whether a post that is a video is federated as a `Video` object. */
+	/**
+	 * Whether a post that is a video is federated as a `Video` object:
+	 * `auto`, `on` or `off` (`videoObjectMode()`).
+	 */
 	public const SOCIAL_PUBLISH_VIDEO = 'publish_video_objects';
+	/** `Video` to servers known or found to be PeerTube, `Note` to the rest. */
+	public const VIDEO_OBJECTS_AUTO = 'auto';
+	/** `Video` to every server not known to be Pixelfed. */
+	public const VIDEO_OBJECTS_ON = 'on';
+	/** `Note` to every server, PeerTube included. */
+	public const VIDEO_OBJECTS_OFF = 'off';
 	public const SOCIAL_ACCESS_TYPE = 'access_type';
 	public const SOCIAL_ACCESS_LIST = 'access_list';
 
@@ -354,6 +363,13 @@ class ConfigService {
 	public const SOCIAL_MEDIA_USAGE = 'media_usage';
 
 	/**
+	 * When the streaming daemon last said it was serving, as a timestamp, `0`
+	 * once it stopped (bookkeeping, written by the daemon). See
+	 * `MastodonStreamingStatus`.
+	 */
+	public const SOCIAL_MASTODON_STREAM_HEARTBEAT = 'mastodon_stream_heartbeat';
+
+	/**
 	 * Days a cached copy of another server's media is kept before the daily
 	 * purge removes it; it is fetched again when somebody next looks at it.
 	 * 0 disables the age limit. See `MediaPurgeService::purgeCache()`.
@@ -485,6 +501,8 @@ class ConfigService {
 	/** where the deletion sweep's fast pass over the last week's Bluesky posts got to */
 	public const ATPROTO_DELETE_RECENT_CURSOR = 'atproto_delete_recent_cursor';
 	public const ATPROTO_DETACH_CURSOR = 'atproto_detach_cursor';
+	/** the DID the sweep of unreferenced blobs got to (`BlobSweep`) */
+	public const ATPROTO_BLOB_SWEEP_CURSOR = 'atproto_blob_sweep_cursor';
 	public const ATPROTO_MODERATION_DID = 'atproto_moderation_did';
 	/** where reports to that service are sent; empty for the endpoint its DID document names */
 	public const ATPROTO_MODERATION_ENDPOINT = 'atproto_moderation_endpoint';
@@ -496,6 +514,8 @@ class ConfigService {
 	public const ATPROTO_OPAQUE_RECORDS = 'atproto_opaque_records';
 	/** the most megabytes those records take; 0 is no limit */
 	public const ATPROTO_OPAQUE_MB = 'atproto_opaque_mb';
+	/** the largest repository, in megabytes, a Bluesky account moving here may bring; 0 is no limit but memory's */
+	public const ATPROTO_MOVE_REPO_MB = 'atproto_move_repo_mb';
 
 	/**
 	 * The local account this instance verifies people in the name of
@@ -521,6 +541,7 @@ class ConfigService {
 		self::ATPROTO_DELETE_MAX_NID => '0',
 		self::ATPROTO_DELETE_RECENT_CURSOR => '0',
 		self::ATPROTO_DETACH_CURSOR => '0',
+		self::ATPROTO_BLOB_SWEEP_CURSOR => '',
 		self::ATPROTO_MODERATION_DID => 'did:plc:ar7c4by46qjdydhdevvrndac',
 		self::ATPROTO_MODERATION_ENDPOINT => '',
 		self::ATPROTO_VIDEO_SERVICE => 'https://video.bsky.app',
@@ -528,6 +549,7 @@ class ConfigService {
 		self::ATPROTO_OAUTH_TRUSTED => '[]',
 		self::ATPROTO_OPAQUE_RECORDS => '10000',
 		self::ATPROTO_OPAQUE_MB => '50',
+		self::ATPROTO_MOVE_REPO_MB => '256',
 		self::VERIFICATION_ACCOUNT => '',
 		self::CLOUD_URL => '',
 		self::SOCIAL_URL => '',
@@ -535,7 +557,7 @@ class ConfigService {
 		self::SOCIAL_SERVICE => 1,
 		self::SOCIAL_MAX_SIZE => 10,
 		self::SOCIAL_MAX_VIDEO_SIZE => 2048,
-		self::SOCIAL_PUBLISH_VIDEO => '0',
+		self::SOCIAL_PUBLISH_VIDEO => self::VIDEO_OBJECTS_AUTO,
 		self::SOCIAL_ACCESS_TYPE => 'all_but',
 		self::SOCIAL_ACCESS_LIST => '[]',
 		self::SOCIAL_SELF_SIGNED => '0',
@@ -694,6 +716,21 @@ class ConfigService {
 		}
 
 		return (int)$this->appConfig->getValueString(Application::APP_ID, $key, (string)$defaultValue);
+	}
+
+	/**
+	 * How a post that is one video goes onto the wire (`SOCIAL_PUBLISH_VIDEO`):
+	 * `on` for `1`, `true`, `yes` or `on`, `off` for `0`, `false`, `no` or
+	 * `off`, and `auto` for anything else, the default included.
+	 */
+	public function videoObjectMode(): string {
+		$value = strtolower(trim((string)$this->getAppValue(self::SOCIAL_PUBLISH_VIDEO)));
+
+		return match (true) {
+			in_array($value, ['1', 'true', 'yes', 'on'], true) => self::VIDEO_OBJECTS_ON,
+			in_array($value, ['0', 'false', 'no', 'off'], true) => self::VIDEO_OBJECTS_OFF,
+			default => self::VIDEO_OBJECTS_AUTO,
+		};
 	}
 
 	/**

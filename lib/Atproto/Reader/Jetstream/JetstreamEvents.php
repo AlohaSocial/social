@@ -15,6 +15,7 @@ use OCA\Social\Atproto\Reader\BlueskyIds;
 use OCA\Social\Atproto\Reader\FeedPoller;
 use OCA\Social\Atproto\Reader\LocalRecordResolver;
 use OCA\Social\Atproto\Reader\PostStore;
+use OCA\Social\Atproto\Reader\RepoStatusCheck;
 use OCA\Social\Db\AtprotoWatchRequest;
 use OCA\Social\Db\StreamRequest;
 use OCA\Social\Exceptions\StreamNotFoundException;
@@ -24,12 +25,21 @@ use Psr\Log\LoggerInterface;
 use Throwable;
 
 /**
- * What a Jetstream event about a watched Bluesky account does here. A post or
- * repost triggers a feed read (`FeedPoller::pollWatch()`) a moment later,
- * retried briefly while the AppView lags. Deletions, profile and handle
- * changes, blocks (`BlockedByService`) and account status (`AccountStatus`)
- * take effect at once; a deleted block names nobody, so the blocker's
- * recorded blocks are re-checked shortly after.
+ * What a Jetstream event about a watched Bluesky account does here.
+ * Jetstream sends plain JSON without the commit's signature, so an event is
+ * a hint to ask an authoritative source, never acted on as it is. A post or
+ * repost triggers a feed read through the AppView (`FeedPoller::pollWatch()`)
+ * a moment later, retried briefly while the AppView lags; a profile or handle
+ * change is read again from the AppView. A deleted post goes once the AppView,
+ * or the author's PDS, no longer has it (`PostStore::deleteGone()`); a block
+ * of a local account is recorded once the AppView says so
+ * (`BlockedByService::ask()`), and a deleted one, which names nobody, has the
+ * blocker's recorded blocks asked about again. An account's status is taken
+ * from its own PDS (`RepoStatusCheck`): hidden or restored as that says, and
+ * never purged from here; a deleted account is hidden, and purged once the
+ * poller has heard the same from the AppView. Each check is retried along
+ * DELAYS and then left to the regular sweeps; at most MAX_QUEUED wait at
+ * once, and an account's status is asked at most once per STATUS_TTL.
  */
 class JetstreamEvents {
 	public const POST = 'app.bsky.feed.post';
@@ -39,6 +49,12 @@ class JetstreamEvents {
 	public const COLLECTIONS = [self::POST, self::REPOST, self::PROFILE, self::BLOCK];
 	/** seconds after an event, and after each read that did not find it yet */
 	public const DELAYS = [2, 5, 20];
+	/** confirmations of each kind waiting at once; past that an event is left to the regular sweeps */
+	public const MAX_QUEUED = 1000;
+	/** confirmations of each kind sent per pass */
+	public const PER_PASS = 25;
+	/** seconds an account's status, once asked, is not asked again */
+	public const STATUS_TTL = 60;
 
 	/** @var array<string, true> the DIDs whose events are acted on */
 	private array $watched = [];
@@ -46,6 +62,14 @@ class JetstreamEvents {
 	private array $pending = [];
 	/** @var array<string, array{due: int, attempts: int}> by DID: a blocker whose blocks are to be asked about again */
 	private array $rechecks = [];
+	/** @var array<string, array{due: int, attempts: int}> by post id: a deletion to confirm */
+	private array $deletes = [];
+	/** @var array<string, array{did: string, local: string, due: int, attempts: int}> by blocker and local account: a block to confirm */
+	private array $blocks = [];
+	/** @var array<string, array{due: int, attempts: int}> by DID: an account status to confirm */
+	private array $statuses = [];
+	/** @var array<string, int> by DID: when its status was last asked */
+	private array $statusAsked = [];
 
 	public function __construct(
 		private AtprotoWatchRequest $watches,
@@ -58,6 +82,7 @@ class JetstreamEvents {
 		private ?BlockedByService $blockedBy = null,
 		private ?LocalRecordResolver $local = null,
 		private ?AccountStatus $status = null,
+		private ?RepoStatusCheck $repoStatus = null,
 	) {
 	}
 
@@ -69,7 +94,7 @@ class JetstreamEvents {
 	}
 
 	public function hasPending(): bool {
-		return $this->pending !== [] || $this->rechecks !== [];
+		return $this->pending !== [] || $this->rechecks !== [] || $this->deletes !== [] || $this->blocks !== [] || $this->statuses !== [];
 	}
 
 	/**
@@ -84,7 +109,7 @@ class JetstreamEvents {
 			match ((string)($event['kind'] ?? '')) {
 				'commit' => $this->commit($did, is_array($event['commit'] ?? null) ? $event['commit'] : []),
 				'identity' => $this->identity($did),
-				'account' => $this->account($did, is_array($event['account'] ?? null) ? $event['account'] : []),
+				'account' => $this->account($did),
 				default => null,
 			};
 		} catch (Throwable $e) {
@@ -101,6 +126,9 @@ class JetstreamEvents {
 	public function due(): int {
 		$now = $this->time->getTime();
 		$this->recheckBlocks($now);
+		$this->confirmDeletes($now);
+		$this->confirmBlocks($now);
+		$this->confirmStatuses($now);
 		$stored = 0;
 		foreach ($this->pending as $did => $pending) {
 			if ($pending['due'] > $now) {
@@ -142,7 +170,10 @@ class JetstreamEvents {
 		if ($collection === self::POST && $operation === 'create') {
 			$this->expect($did, ['post', BlueskyIds::postId($did, $rkey)]);
 		} elseif ($collection === self::POST && $operation === 'delete') {
-			$this->store->delete(BlueskyIds::postId($did, $rkey));
+			$id = BlueskyIds::postId($did, $rkey);
+			if ($this->store->isKnown($id) && count($this->deletes) < self::MAX_QUEUED) {
+				$this->deletes[$id] ??= ['due' => $this->time->getTime() + self::DELAYS[0], 'attempts' => 0];
+			}
 		} elseif ($collection === self::REPOST && $operation === 'create') {
 			$subject = BlueskyIds::postIdOfUri((string)($commit['record']['subject']['uri'] ?? ''));
 			if ($subject !== '') {
@@ -156,9 +187,9 @@ class JetstreamEvents {
 	}
 
 	/**
-	 * A block made by `$did`: recorded when it names a local account; when
-	 * it was deleted, asked about again for the local accounts it may have
-	 * named.
+	 * A block made by `$did`: asked about when it names a local account;
+	 * when it was deleted, asked about again for the local accounts it may
+	 * have named.
 	 */
 	private function block(string $did, string $operation, string $subject): void {
 		if ($this->blockedBy === null) {
@@ -166,8 +197,8 @@ class JetstreamEvents {
 		}
 		if ($operation === 'create') {
 			$local = $this->local?->actorId($subject) ?? '';
-			if ($local !== '') {
-				$this->blockedBy->record($local, [BlueskyIds::actorId($did) => true]);
+			if ($local !== '' && count($this->blocks) < self::MAX_QUEUED) {
+				$this->blocks[$did . ' ' . $local] ??= ['did' => $did, 'local' => $local, 'due' => $this->time->getTime() + self::DELAYS[0], 'attempts' => 0];
 			}
 		} elseif ($operation === 'delete') {
 			$this->rechecks[$did] ??= ['due' => $this->time->getTime() + self::DELAYS[0], 'attempts' => 0];
@@ -210,12 +241,111 @@ class JetstreamEvents {
 	}
 
 	/**
-	 * Bluesky stopped serving the account, or serves it again: `active`
-	 * says which, `status` why (`deactivated`, `suspended`, `takendown`,
-	 * `deleted`) when it does not.
+	 * Bluesky stopped serving the account, or serves it again, the event
+	 * says: its PDS is asked, at once unless it was asked within STATUS_TTL.
 	 */
-	private function account(string $did, array $account): void {
-		$this->status?->apply($did, (bool)($account['active'] ?? true), (string)($account['status'] ?? ''));
+	private function account(string $did): void {
+		if ($this->status === null || isset($this->statuses[$did])) {
+			return;
+		}
+		$now = $this->time->getTime();
+		if ($this->repoStatus === null || count($this->statuses) >= self::MAX_QUEUED) {
+			$this->watches->wake($did, $now);
+
+			return;
+		}
+		$this->statuses[$did] = ['due' => max($now, ($this->statusAsked[$did] ?? 0) + self::STATUS_TTL), 'attempts' => 0];
+	}
+
+	/**
+	 * The deleted posts whose time has come asked about, a `getPosts` at a
+	 * time: deleted here once the AppView, or the author's PDS, no longer
+	 * has them; asked again later while it still does.
+	 */
+	private function confirmDeletes(int $now): void {
+		$due = array_slice(array_keys(array_filter($this->deletes, static fn (array $delete): bool => $delete['due'] <= $now)), 0, self::PER_PASS);
+		if ($due === []) {
+			return;
+		}
+		try {
+			$this->store->deleteGone($due);
+		} catch (Throwable $e) {
+			$this->logger->info('Jetstream: deleted posts not confirmed', ['exception' => $e]);
+		}
+		foreach ($due as $id) {
+			$attempts = max(1, $this->deletes[$id]['attempts'] + 1);
+			unset($this->deletes[$id]);
+			if ($this->store->isKnown($id) && $attempts < count(self::DELAYS)) {
+				$this->deletes[$id] = ['due' => $now + self::DELAYS[$attempts], 'attempts' => $attempts];
+			}
+		}
+	}
+
+	/**
+	 * The blocks of local accounts whose time has come asked about as each
+	 * local account (`BlockedByService::ask()` records the answer); asked
+	 * again later while the AppView does not know of the block yet.
+	 */
+	private function confirmBlocks(int $now): void {
+		$checked = 0;
+		foreach ($this->blocks as $key => $block) {
+			if ($block['due'] > $now || $checked >= self::PER_PASS) {
+				continue;
+			}
+			$checked++;
+			unset($this->blocks[$key]);
+			$blocker = BlueskyIds::actorId($block['did']);
+			try {
+				$blocked = $this->blockedBy?->ask($block['local'], [$blocker], true)[$blocker] ?? false;
+			} catch (Throwable $e) {
+				$this->logger->info('Jetstream: block not confirmed', ['did' => $block['did'], 'exception' => $e]);
+				$blocked = false;
+			}
+			$attempts = max(1, $block['attempts'] + 1);
+			if (!$blocked && $attempts < count(self::DELAYS)) {
+				$this->blocks[$key] = ['due' => $now + self::DELAYS[$attempts], 'attempts' => $attempts] + $block;
+			}
+		}
+	}
+
+	/**
+	 * The account statuses whose time has come asked of each account's PDS
+	 * and applied as it answers. One the PDS has no repository of is hidden
+	 * and left for the poller to purge; one whose PDS does not answer is
+	 * asked again, then left to the poller.
+	 */
+	private function confirmStatuses(int $now): void {
+		$checked = 0;
+		foreach ($this->statuses as $did => $check) {
+			if ($check['due'] > $now || $checked >= self::PER_PASS) {
+				continue;
+			}
+			$checked++;
+			unset($this->statuses[$did]);
+			$answer = $this->repoStatus?->check($did);
+			if ($answer === null) {
+				$attempts = max(1, $check['attempts'] + 1);
+				if ($attempts < count(self::DELAYS)) {
+					$this->statuses[$did] = ['due' => $now + self::DELAYS[$attempts], 'attempts' => $attempts];
+				} else {
+					$this->watches->wake($did, $now);
+				}
+				continue;
+			}
+			$this->statusAsked[$did] = $now;
+			try {
+				if ($answer['active']) {
+					$this->status?->restore($did);
+				} else {
+					$this->status?->hide($did, $answer['status']);
+					if (AccountStatus::isGone($answer['status'])) {
+						$this->watches->wake($did, $now);
+					}
+				}
+			} catch (Throwable $e) {
+				$this->logger->info('Jetstream: account status not applied', ['did' => $did, 'exception' => $e]);
+			}
+		}
 	}
 
 	/**

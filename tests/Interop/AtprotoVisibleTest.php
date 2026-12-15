@@ -40,6 +40,39 @@ class AtprotoVisibleTest extends TestCase {
 		$this->alice = LocalAccount::create('atp');
 	}
 
+	/**
+	 * Sensitive media reaches the AppView with the self-label its author
+	 * chose, and with `porn`, the one Bluesky apps hide, when none was.
+	 */
+	public function testSensitiveMediaCarriesTheLabelItsAuthorChose(): void {
+		$identity = Server::get(IdentityService::class)->forActor($this->alice->actor);
+		$this->assertNotNull($identity);
+		$image = imagecreatetruecolor(32, 24);
+		imagefill($image, 0, 0, (int)imagecolorallocate($image, 20, 120, 200));
+		$path = (string)tempnam(sys_get_temp_dir(), 'atp') . '.png';
+		imagepng($image, $path);
+		$chosen = 'Life drawing ' . bin2hex(random_bytes(4));
+		$unnamed = 'Behind a warning ' . bin2hex(random_bytes(4));
+		$this->alice->postFile($path, 'image/png', $chosen, ['spoiler_text' => 'nudity', 'sensitive' => true, 'bluesky_label' => 'nudity']);
+		$this->alice->postFile($path, 'image/png', $unnamed, ['spoiler_text' => 'spoilers', 'sensitive' => true]);
+		@unlink($path);
+		Server::get(Publisher::class)->reconcile();
+
+		foreach ([$chosen => 'nudity', $unnamed => 'porn'] as $words => $label) {
+			$labels = $this->network->await(function () use ($identity, $words): ?array {
+				foreach ($this->network->authorFeed($identity->did) as $item) {
+					if (str_contains((string)($item['post']['record']['text'] ?? ''), $words)) {
+						return array_column($item['post']['record']['labels']['values'] ?? [], 'val');
+					}
+				}
+
+				return null;
+			});
+			$this->assertNotNull($labels, 'the AppView indexed the post');
+			$this->assertEqualsCanonicalizing(['!warn', $label], $labels);
+		}
+	}
+
 	public function testALocalAccountIsVisibleOnBlueskyAndFollowedFromThere(): void {
 		// the identity: made on first need, registered with the directory the
 		// job runs, and resolvable from the Bluesky side both ways

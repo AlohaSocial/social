@@ -43,6 +43,7 @@ use OCA\Social\Service\CurlService;
 use OCA\Social\Service\DocumentService;
 use OCA\Social\Service\EmojiService;
 use OCA\Social\Service\InstanceService;
+use OCA\Social\Service\InteractionRequestService;
 use OCA\Social\Service\LinkPreviewService;
 use OCA\Social\Service\ModerationService;
 use OCA\Social\Service\PostDecorationService;
@@ -106,6 +107,8 @@ class PostServiceTest extends TestCase {
 	private ContainerInterface $container;
 	/** @var BlockedByService&MockObject */
 	private BlockedByService $blockedBy;
+	/** the GoToSocial interaction requests, once a test puts them in the container */
+	private ?InteractionRequestService $interactionRequests = null;
 	/** the review queue, once a test puts one in the container */
 	private ?PostReviewService $postReview = null;
 
@@ -123,6 +126,8 @@ class PostServiceTest extends TestCase {
 		$configService = $this->createStub(ConfigService::class);
 		$configService->method('generateId')->willReturn(self::GENERATED_ID);
 		$configService->method('getSocialUrl')->willReturn(self::SOCIAL_URL);
+		// the channel a video post is filed under is `StreamServiceTest`'s
+		$configService->method('videoObjectMode')->willReturn(ConfigService::VIDEO_OBJECTS_OFF);
 
 		// hashtag hrefs are built through the router, the way the app's own
 		// timeline URLs are
@@ -168,6 +173,7 @@ class PostServiceTest extends TestCase {
 			ReplyRuleService::class => $this->replyRules,
 			BlockedByService::class => $this->blockedBy,
 			PostReviewService::class => $this->postReview ?? $this->threadgates,
+			InteractionRequestService::class => $this->interactionRequests ?? $this->threadgates,
 			default => $this->threadgates,
 		});
 		$this->service = new PostService(
@@ -724,6 +730,37 @@ class PostServiceTest extends TestCase {
 
 		$this->expectException(InvalidActionException::class);
 		$this->expectExceptionMessage('allows no replies');
+		$this->service->createPost($post);
+	}
+
+	/**
+	 * A reply GoToSocial's author approves on request is stored and asked
+	 * for, and sent to nobody else until the author's server accepts it:
+	 * every other server drops it without the authorization.
+	 */
+	public function testAReplyTheAuthorApprovesOnRequestIsAskedForAndSentNowhere(): void {
+		$parentId = 'https://remote.example/notes/parent';
+		$parent = new Stream();
+		$parent->import([
+			'id' => $parentId,
+			'type' => 'Note',
+			'attributedTo' => self::BOB_ID,
+			'to' => [ACore::CONTEXT_PUBLIC],
+			'interactionPolicy' => [
+				'canReply' => ['automaticApproval' => [self::BOB_ID], 'manualApproval' => [ACore::CONTEXT_PUBLIC]],
+			],
+		]);
+		$this->streamRequest->method('getStreamById')->willReturn($parent);
+		$this->cacheActorService->method('getFromId')->willReturn($this->bob());
+		$requests = $this->createMock(InteractionRequestService::class);
+		$this->interactionRequests = $requests;
+		$this->activityService->expects($this->never())->method('createActivity');
+		$this->activityService->expects($this->once())->method('storeWithoutDelivery');
+		$requests->expects($this->once())->method('requestReply')
+			->with($this->anything(), $this->callback(static fn (Stream $reply): bool => $reply->awaitsReplyApproval()), $parent);
+
+		$post = $this->post('I agree');
+		$post->setReplyTo($parentId);
 		$this->service->createPost($post);
 	}
 
@@ -1864,6 +1901,34 @@ class PostServiceTest extends TestCase {
 		$reloaded = new Note();
 		$reloaded->importFromDatabase(['id' => $note->getId(), 'type' => 'Note', 'content' => 'Hallo', 'source' => $note->getSource()]);
 		$this->assertSame('de', $reloaded->getLanguage());
+	}
+
+	public function testTheLanguagesABlueskyAppNamedAreKeptWithThePost(): void {
+		$this->expectCreateActivity($note);
+
+		$post = $this->post('Bom dia, good morning');
+		$post->setLanguage('pt');
+		$post->setAtprotoLangs(['pt', 'en']);
+		$this->service->createPost($post);
+
+		$this->assertSame(['pt', 'en'], $note->getDetails(Details::ATPROTO)[Details::ATPROTO_LANGS]);
+	}
+
+	public function testAnAtProtoEditReplacesTheLanguagesAndAnyOtherEditKeepsThem(): void {
+		$stored = $this->storedNote();
+		$stored->setLanguage('pt');
+		$stored->setDetailArray(Details::ATPROTO, [Details::ATPROTO_LANGS => ['pt', 'en']]);
+		$this->streamRequest->method('getStreamByNid')->willReturn($stored);
+		$this->activityService->method('updateActivity')->willReturn('token');
+
+		$this->service->editPost(7, $this->actor(), 'still both');
+		$this->assertSame(['pt', 'en'], $stored->getDetails(Details::ATPROTO)[Details::ATPROTO_LANGS]);
+
+		$this->service->editPost(7, $this->actor(), 'nur deutsch', null, null, 'de', atprotoLangs: ['de', 'en', 'de']);
+		$this->assertSame(['de', 'en'], $stored->getDetails(Details::ATPROTO)[Details::ATPROTO_LANGS]);
+
+		$this->service->editPost(7, $this->actor(), 'none named', atprotoLangs: []);
+		$this->assertArrayNotHasKey(Details::ATPROTO_LANGS, $stored->getDetails(Details::ATPROTO));
 	}
 
 	public function testEditPostAppliesTheLanguageTheClientSent(): void {

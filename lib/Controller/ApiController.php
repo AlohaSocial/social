@@ -11,6 +11,7 @@ namespace OCA\Social\Controller;
 
 use OCA\Social\Middleware\AnonymousRateLimit;
 use OCA\Social\Model\ActivityPub\ACore;
+use OCA\Social\Model\ActivityPub\Actor\Person;
 use OCA\Social\Model\ActivityPub\Object\Like;
 use OCA\Social\Model\Client\Status;
 use OCA\Social\Model\Post;
@@ -191,8 +192,9 @@ class ApiController extends MastodonApiController {
 	public function search(
 		string $q = '', string $type = '', int $limit = 20, bool $resolve = false,
 		string $account_id = '', int $offset = 0, int|string $max_id = 0, int|string $min_id = 0,
+		bool $following = false,
 	): DataResponse {
-		return $this->searchV2($q, $type, $limit, $resolve, $account_id, $offset, $max_id, $min_id);
+		return $this->searchV2($q, $type, $limit, $resolve, $account_id, $offset, $max_id, $min_id, $following);
 	}
 
 	/**
@@ -200,6 +202,8 @@ class ApiController extends MastodonApiController {
 	 * full-text search) and hashtags, optionally narrowed with `type`.
 	 *
 	 * `account_id` narrows only `statuses`; an unknown account finds no posts.
+	 * `following` narrows only `accounts`, to those the viewer follows, as
+	 * `/api/v1/accounts/search` does.
 	 * With `resolve`, an account address or post URL is looked up remotely on
 	 * the first page of an unnarrowed search that found nothing here; without
 	 * it, an unknown account is queued and found by a later search.
@@ -212,6 +216,7 @@ class ApiController extends MastodonApiController {
 	public function searchV2(
 		string $q = '', string $type = '', int $limit = 20, bool $resolve = false,
 		string $account_id = '', int $offset = 0, int|string $max_id = 0, int|string $min_id = 0,
+		bool $following = false,
 	): DataResponse {
 		try {
 			$this->initViewer(true);
@@ -220,9 +225,18 @@ class ApiController extends MastodonApiController {
 
 			$accounts = [];
 			if ($type === '' || $type === 'accounts') {
+				$byUri = $this->searchService->searchUri($q, $resolve);
+				if ($following) {
+					$byUri = array_filter(
+						$byUri,
+						fn (Person $account): bool => $this->followService->getRelationshipWith($account)->isFollowing()
+					);
+				}
+				// the search itself is narrowed, not its answer, so followed
+				// accounts outside the first `limit` matches are still found
 				$found = array_merge(
-					$this->searchService->searchUri($q, $resolve),
-					$this->searchService->searchAccounts($q, $limit, '', $resolve)
+					$byUri,
+					$this->searchService->searchAccounts($q, $limit, $following ? $this->viewer->getId() : '', $resolve)
 				);
 				$unique = [];
 				foreach ($found as $account) {

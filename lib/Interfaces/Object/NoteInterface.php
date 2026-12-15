@@ -11,6 +11,7 @@ namespace OCA\Social\Interfaces\Object;
 
 use OCA\Social\AP;
 use OCA\Social\Db\CacheActorsRequest;
+use OCA\Social\Db\PlacesRequest;
 use OCA\Social\Db\StreamRequest;
 use OCA\Social\Exceptions\CacheActorDoesNotExistException;
 use OCA\Social\Exceptions\InvalidOriginException;
@@ -36,16 +37,19 @@ use OCA\Social\Model\StreamQueue;
 use OCA\Social\Service\DurableCache;
 use OCA\Social\Service\FileCommentsService;
 use OCA\Social\Service\ForwardService;
+use OCA\Social\Service\InteractionAuthorizationService;
 use OCA\Social\Service\LinkPreviewService;
 use OCA\Social\Service\NotificationService;
 use OCA\Social\Service\PollService;
 use OCA\Social\Service\PushService;
+use OCA\Social\Service\QuoteAuthorizationService;
 use OCA\Social\Service\ReplyRuleService;
 use OCA\Social\Service\SignatureService;
 use OCA\Social\Service\StatusRevisionService;
 use OCA\Social\Service\StreamQueueService;
 use OCA\Social\Tools\ActivityPubEvent;
 use OCA\Social\Tools\Traits\TArrayTools;
+use Throwable;
 
 class NoteInterface extends AbstractActivityPubInterface implements IActivityPubInterface {
 	/** An edit may overtake the post it updates: keep it across that gap for one delivery window. */
@@ -68,6 +72,9 @@ class NoteInterface extends AbstractActivityPubInterface implements IActivityPub
 		private FileCommentsService $fileCommentsService,
 		private ?ReplyRuleService $replyRules = null,
 		private ?DurableCache $durableCache = null,
+		private ?QuoteAuthorizationService $quoteAuthorizations = null,
+		private ?InteractionAuthorizationService $authorizations = null,
+		private ?PlacesRequest $placesRequest = null,
 	) {
 	}
 
@@ -148,6 +155,7 @@ class NoteInterface extends AbstractActivityPubInterface implements IActivityPub
 			}
 			$this->streamRequest->update($item);
 			$this->queueMedia($item);
+			$this->reassessQuote($stored, $item);
 			if ($stored->getSubType() === 'Event' || $item->getSubType() === 'Event') {
 				// Event facts live in a dedicated key in `details`, which the general
 				// stream update leaves alone; merge just this key so a Gancio date or
@@ -370,6 +378,8 @@ class NoteInterface extends AbstractActivityPubInterface implements IActivityPub
 			// posts, and they travel in the one cache the queue entry works through
 			$fetchParent = $this->markUnknownParent($note);
 			$fetchQuote = $this->markUnknownQuote($note);
+			$checkStamp = $this->quoteAuthorizations?->assess($note) === true;
+			$this->resolvePlace($note);
 			// nothing below is for a post that was not written now: a
 			// redelivery overlapping the first copy passes the lookup above
 			// and is refused by the database instead
@@ -390,6 +400,47 @@ class NoteInterface extends AbstractActivityPubInterface implements IActivityPub
 					$note->getRequestToken(), StreamQueue::TYPE_CACHE, $note->getId()
 				);
 			}
+			if ($checkStamp) {
+				$this->streamQueueService->queueQuoteAuthorization($note->getRequestToken(), $note->getId());
+			}
+		}
+	}
+
+	/**
+	 * An edit that changes what a post quotes, or the approval it claims, is
+	 * judged again; otherwise the quote keeps the state it was given.
+	 */
+	private function reassessQuote(Stream $stored, Stream $item): void {
+		if ($this->quoteAuthorizations === null
+			|| ($stored->getQuote() === $item->getQuote()
+				&& $stored->getQuoteAuthorization() === $item->getQuoteAuthorization())) {
+			return;
+		}
+
+		$checkStamp = $this->quoteAuthorizations->assess($item);
+		if ($checkStamp === null) {
+			return;
+		}
+		$this->streamRequest->updateDetails($item, Details::QUOTE_STATE);
+		if ($checkStamp) {
+			$this->streamQueueService->queueQuoteAuthorization($item->getRequestToken(), $item->getId());
+		}
+	}
+
+	/**
+	 * The place a note's `location` names, as a row of this instance's
+	 * places (found or made), so the post shows it and the place's page
+	 * lists it. A place that cannot be written is left off the post.
+	 */
+	private function resolvePlace(Note $note): void {
+		$place = $note->getPlace();
+		if ($place === null || $note->getPlaceId() > 0) {
+			return;
+		}
+		try {
+			$note->setPlace($this->placesRequest?->findOrCreate($place));
+		} catch (Throwable) {
+			$note->setPlace(null);
 		}
 	}
 
@@ -397,6 +448,9 @@ class NoteInterface extends AbstractActivityPubInterface implements IActivityPub
 	 * Whether the note is a reply the author of one of this instance's own
 	 * posts does not let through (`ReplyRuleService`): not kept, from
 	 * another server or from Bluesky alike, as a reply from here is refused.
+	 * A reply that carries the `ReplyAuthorization` this instance issued for
+	 * it (`ReplyRequestInterface`) was approved and is kept; an authorization
+	 * from anywhere else approves nothing.
 	 */
 	private function refusedReply(Note $note): bool {
 		if ($this->replyRules === null || $note->getInReplyTo() === '') {
@@ -408,7 +462,14 @@ class NoteInterface extends AbstractActivityPubInterface implements IActivityPub
 			return false;
 		}
 
-		return $this->replyRules->refusal($parent, $note->getAttributedTo()) !== '';
+		if ($this->replyRules->refusal($parent, $note->getAttributedTo()) === '') {
+			return false;
+		}
+
+		return $note->getReplyAuthorization() === ''
+			|| $this->authorizations?->issuedHere(
+				InteractionAuthorizationService::KIND_REPLY, $note->getReplyAuthorization(), $note->getId(), $parent->getId()
+			) !== true;
 	}
 
 	/**

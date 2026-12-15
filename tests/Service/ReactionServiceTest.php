@@ -214,6 +214,120 @@ class ReactionServiceTest extends TestCase {
 		$service->create($actor, $post->getId(), '🔥');
 	}
 
+	/** The services around a reaction to bob's post on a server running $software. */
+	private function serviceFor(string $software, ReactionsRequest $reactions, ActivityService $activity, ?SignatureService $signature = null): ReactionService {
+		$args = [];
+		foreach ((new ReflectionClass(AP::class))->getConstructor()->getParameters() as $parameter) {
+			$class = $parameter->getType()->getName();
+			$mock = $this->createStub($class);
+			if ($class === ConfigService::class) {
+				$mock->method('getCloudUrl')->willReturn('https://social.example');
+			}
+			$args[] = $mock;
+		}
+		AP::set(new AP(...$args));
+
+		$post = new Stream();
+		$post->setId('https://remote.example/notes/1');
+		$post->setAttributedTo('https://remote.example/users/bob');
+		$streams = $this->createStub(StreamRequest::class);
+		$streams->method('getStreamById')->willReturn($post);
+		$activity->method('peerSoftware')->willReturnCallback(
+			static fn (string $host): string => ($host === 'remote.example') ? $software : ''
+		);
+		$actors = $this->createStub(CacheActorService::class);
+		$actors->method('getFromId')->willThrowException(new Exception('use the target actor id as inbox'));
+
+		return new ReactionService(
+			$reactions,
+			$streams,
+			$signature ?? $this->createStub(SignatureService::class),
+			$activity,
+			$actors,
+			$this->createStub(ModerationService::class),
+			new NullLogger(),
+			$this->createStub(EmojiService::class),
+			$this->createStub(ChatSender::class),
+		);
+	}
+
+	/**
+	 * Mastodon has no `EmojiReact` handler (its inbox drops unknown activity
+	 * types) and neither does GoToSocial: the reaction is kept here, nothing
+	 * is sent, and the client API says it does not reach the author.
+	 */
+	#[DataProvider('droppingSoftwareProvider')]
+	public function testAReactionToAServerThatDropsEmojiReactIsKeptHereAndNotSent(string $software): void {
+		$reactions = $this->createMock(ReactionsRequest::class);
+		$reactions->expects($this->once())->method('save');
+		$activity = $this->createMock(ActivityService::class);
+		$activity->expects($this->never())->method('request');
+		$signature = $this->createMock(SignatureService::class);
+		$signature->expects($this->never())->method('signObject');
+		$service = $this->serviceFor($software, $reactions, $activity, $signature);
+		$actor = new Person();
+		$actor->setId('https://social.example/users/alice');
+
+		$reaction = $service->create($actor, 'https://remote.example/notes/1', '🎉');
+
+		$this->assertSame('🎉', $reaction->getContent());
+		$post = new Stream();
+		$post->setAttributedTo('https://remote.example/users/bob');
+		$this->assertFalse($service->reachesAuthor($post));
+	}
+
+	public static function droppingSoftwareProvider(): array {
+		return ['mastodon' => ['mastodon'], 'gotosocial' => ['gotosocial']];
+	}
+
+	public function testTakingBackAReactionThatWasNeverSentSendsNoUndo(): void {
+		$reactions = $this->createMock(ReactionsRequest::class);
+		$kept = new EmojiReact();
+		$kept->setId('https://social.example/users/alice#emojireact/1');
+		$reactions->method('getReaction')->willReturn($kept);
+		$reactions->expects($this->once())->method('delete')->with($kept);
+		$activity = $this->createMock(ActivityService::class);
+		$activity->expects($this->never())->method('request');
+		$service = $this->serviceFor('mastodon', $reactions, $activity);
+		$actor = new Person();
+		$actor->setId('https://social.example/users/alice');
+
+		$service->delete($actor, 'https://remote.example/notes/1', '🎉');
+	}
+
+	#[DataProvider('takingSoftwareProvider')]
+	public function testAReactionToSoftwareThatShowsReactionsOrToAnUnknownServerIsSent(string $software, ?bool $reaches): void {
+		$reactions = $this->createStub(ReactionsRequest::class);
+		$activity = $this->createMock(ActivityService::class);
+		$activity->expects($this->once())->method('request')->willReturn('token');
+		$service = $this->serviceFor($software, $reactions, $activity);
+		$actor = new Person();
+		$actor->setId('https://social.example/users/alice');
+
+		$service->create($actor, 'https://remote.example/notes/1', '🎉');
+
+		$post = new Stream();
+		$post->setAttributedTo('https://remote.example/users/bob');
+		$this->assertSame($reaches, $service->reachesAuthor($post));
+	}
+
+	public static function takingSoftwareProvider(): array {
+		return [
+			'akkoma' => ['akkoma', true],
+			'misskey' => ['misskey', true],
+			'not in the NodeInfo cache' => ['', null],
+		];
+	}
+
+	public function testAReactionToALocalPostReachesItsAuthor(): void {
+		$service = $this->serviceFor('', $this->createStub(ReactionsRequest::class), $this->createStub(ActivityService::class));
+		$post = new Stream();
+		$post->setAttributedTo('https://social.example/users/carol');
+		$post->setLocal(true);
+
+		$this->assertTrue($service->reachesAuthor($post));
+	}
+
 	#[DataProvider('refusedProvider')]
 	public function testSomethingThatIsNotAnEmojiIsRefused(string $emoji): void {
 		$this->assertFalse(ReactionService::isUsableEmoji($emoji));

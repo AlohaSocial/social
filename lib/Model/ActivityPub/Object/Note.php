@@ -270,10 +270,11 @@ class Note extends Stream implements JsonSerializable {
 	 *
 	 * Only on the wire (the client API has no `Video`), only for local posts,
 	 * and only when the post is one video (`PeerTubeService::soleVideo()`).
-	 * The app value is the default for unknown peers; the outbound queue can
-	 * override it on a cloned post for a peer whose software is known
-	 * (PeerTube gets `Video`, Pixelfed `Note`) and signs each variant.
-	 * `attachment` is present either way.
+	 * Without an override it is a `Video` only where the administrator turned
+	 * `Video` on for everybody (`ConfigService::videoObjectMode()`); the
+	 * outbound queue and the object endpoint override it on a cloned post for
+	 * a peer whose software is known (PeerTube gets `Video`, Pixelfed `Note`),
+	 * and the queue signs each variant. `attachment` is present either way.
 	 */
 	private function asVideoIfItIsOne(array $result): array {
 		if ($this->getExportFormat() === self::FORMAT_LOCAL || !$this->isLocal()) {
@@ -293,7 +294,7 @@ class Note extends Stream implements JsonSerializable {
 
 		try {
 			if ($this->videoRepresentationOverride !== true
-				&& !Server::get(ConfigService::class)->getAppValueBool(ConfigService::SOCIAL_PUBLISH_VIDEO)) {
+				&& Server::get(ConfigService::class)->videoObjectMode() !== ConfigService::VIDEO_OBJECTS_ON) {
 				return $result;
 			}
 

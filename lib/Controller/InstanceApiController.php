@@ -17,6 +17,7 @@ use OCA\Social\Model\ActivityPub\Object\Document;
 use OCA\Social\Model\ActivityPub\Object\Like;
 use OCA\Social\Model\ActivityPub\Stream;
 use OCA\Social\Model\Client\AdminDomainBlock;
+use OCA\Social\Model\Client\InstanceLanguages;
 use OCA\Social\Model\Post;
 use OCA\Social\Service\AccountService;
 use OCA\Social\Service\AdminApiService;
@@ -53,6 +54,9 @@ use Throwable;
  * and the custom emoji and GIFs its posts may use.
  */
 class InstanceApiController extends MastodonApiController {
+	/** What a streaming request that reached PHP is told. */
+	public const STREAMING_UNAVAILABLE = 'Streaming is not available at this address; use the REST API instead';
+
 	public function __construct(
 		IRequest $request,
 		IURLGenerator $urlGenerator,
@@ -240,6 +244,32 @@ class InstanceApiController extends MastodonApiController {
 		} catch (Throwable $e) {
 			return $this->error($e);
 		}
+	}
+
+	/**
+	 * The languages apps offer for a post (Mastodon 4.0's
+	 * `GET /api/v1/instance/languages`), as `{code, name}` pairs.
+	 */
+	#[NoCSRFRequired]
+	#[PublicPage]
+	#[FrontpageRoute(verb: 'GET', url: '/api/v1/instance/languages')]
+	public function instanceLanguages(): JSONResponse {
+		return Revalidation::byContent($this->request, new DataResponse(InstanceLanguages::all(), Http::STATUS_OK));
+	}
+
+	/**
+	 * The streaming addresses, when they reach PHP: the web server's root
+	 * rules hand `/api/v1/streaming` to the `social:mastodon:stream` daemon,
+	 * so a request that arrives here has no daemon behind it. A 503 says so,
+	 * where the 404 of the catch-all would read to an app as "stream from this
+	 * host", and the health check fails as an app expects when it should poll.
+	 */
+	#[NoCSRFRequired]
+	#[PublicPage]
+	#[FrontpageRoute(verb: 'GET', url: '/api/v1/streaming')]
+	#[FrontpageRoute(verb: 'GET', url: '/api/v1/streaming/{path}', requirements: ['path' => '.+'], postfix: 'path')]
+	public function streamingUnavailable(string $path = ''): DataResponse {
+		return new DataResponse(['error' => self::STREAMING_UNAVAILABLE], Http::STATUS_SERVICE_UNAVAILABLE);
 	}
 
 	/**

@@ -1,7 +1,6 @@
 {
     "@context": [
         "https://www.w3.org/ns/activitystreams",
-        "https://w3id.org/security/v1",
         {
             "manuallyApprovesFollowers": "as:manuallyApprovesFollowers",
             "sensitive": "as:sensitive",
@@ -66,6 +65,18 @@
                 "@id": "gts:interactionPolicy",
                 "@type": "@id"
             },
+            "canLike": {
+                "@id": "gts:canLike",
+                "@type": "@id"
+            },
+            "canReply": {
+                "@id": "gts:canReply",
+                "@type": "@id"
+            },
+            "canAnnounce": {
+                "@id": "gts:canAnnounce",
+                "@type": "@id"
+            },
             "canQuote": {
                 "@id": "gts:canQuote",
                 "@type": "@id"
@@ -86,11 +97,5 @@
     "actor": "https://cloud.example/apps/social/@alice",
     "published": "<now>",
     "object": "https://remote.example/users/bob/statuses/110000000000000001",
-    "signature": {
-        "type": "RsaSignature2017",
-        "creator": "https://cloud.example/apps/social/@alice#main-key",
-        "created": "<now>",
-        "signatureValue": "<signatureValue>"
-    },
     "content": "🍅"
 }

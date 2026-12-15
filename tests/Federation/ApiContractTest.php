@@ -99,6 +99,10 @@ class ApiContractTest extends TestCase {
 		// 4.5 reads. Null unless they published one, which most do not, and
 		// always null on our own posts: those are this instance's to decide
 		// about when the interaction arrives.
+		// 'interaction_requests' is where the reader stands with a like,
+		// boost or reply that the author of somebody else's post approves on
+		// request (GoToSocial's `manualApproval`): required, pending or
+		// rejected. Null on almost every post.
 		// 'dislikes_count' is PeerTube's other counter, and null for everything
 		// that is not a video — which is almost every post. Mastodon has never
 		// had a dislike, and a key full of zeroes would invite a client to
@@ -115,7 +119,7 @@ class ApiContractTest extends TestCase {
 			'application', 'archived', 'bookmarked', 'card', 'content', 'created_at', 'edited_at', 'emojis', 'favourited', 'filtered', 'text',
 			'favourites_count', 'id', 'in_reply_to_account_id', 'in_reply_to_id', 'language',
 			'local', 'media_attachments', 'mentions', 'muted', 'nid', 'noindex', 'pinned', 'place', 'poll', 'quote', 'quotes_count',
-			'quote_approval', 'reply_approval', 'reply_policy', 'interaction_policy', 'video', 'video_card', 'watch_progress', 'hidden_by_author', 'can_hide',
+			'quote_approval', 'reply_approval', 'reply_policy', 'interaction_policy', 'interaction_requests', 'video', 'video_card', 'watch_progress', 'hidden_by_author', 'can_hide',
 			'dislikes_count', 'disliked',
 			'reactions', 'reblog', 'reblogged', 'reblogs_count', 'replies_count', 'sensitive', 'spoiler_text',
 			'tagged_people', 'tags', 'uri', 'url', 'view_count', 'visibility', 'interest', 'ai_generated', 'bluesky',

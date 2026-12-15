@@ -1,0 +1,78 @@
+{
+  "@context": [
+    "https://www.w3.org/ns/activitystreams",
+    "https://w3id.org/security/v1",
+    {
+      "RsaSignature2017": "https://w3id.org/security#RsaSignature2017"
+    },
+    {
+      "pt": "https://joinpeertube.org/ns#",
+      "sc": "http://schema.org/",
+      "Hashtag": "as:Hashtag",
+      "category": "sc:category",
+      "licence": "sc:license",
+      "subtitleLanguage": "sc:subtitleLanguage",
+      "sensitive": "as:sensitive",
+      "language": "sc:inLanguage",
+      "views": { "@type": "sc:Number", "@id": "pt:views" },
+      "state": { "@type": "sc:Number", "@id": "pt:state" },
+      "waitTranscoding": { "@type": "sc:Boolean", "@id": "pt:waitTranscoding" },
+      "commentsEnabled": { "@type": "sc:Boolean", "@id": "pt:commentsEnabled" },
+      "commentsPolicy": { "@type": "sc:Number", "@id": "pt:commentsPolicy" },
+      "downloadEnabled": { "@type": "sc:Boolean", "@id": "pt:downloadEnabled" },
+      "support": { "@type": "sc:Text", "@id": "pt:support" },
+      "uuid": { "@type": "sc:identifier", "@id": "sc:identifier" }
+    }
+  ],
+  "type": "Create",
+  "id": "https://peertube.example/videos/watch/0b4f8a52-7c1d-4e2a-9f36-5d8e1c2b3a40/activity",
+  "actor": "https://peertube.example/video-channels/news",
+  "to": ["https://www.w3.org/ns/activitystreams#Public"],
+  "cc": ["https://peertube.example/video-channels/news/followers"],
+  "object": {
+    "type": "Video",
+    "id": "https://peertube.example/videos/watch/0b4f8a52-7c1d-4e2a-9f36-5d8e1c2b3a40",
+    "name": "A statement, no discussion",
+    "duration": "PT95S",
+    "uuid": "0b4f8a52-7c1d-4e2a-9f36-5d8e1c2b3a40",
+    "views": 12,
+    "sensitive": false,
+    "waitTranscoding": true,
+    "state": 1,
+    "commentsEnabled": false,
+    "commentsPolicy": 2,
+    "downloadEnabled": true,
+    "published": "2026-11-30T10:00:00.000Z",
+    "originallyPublishedAt": null,
+    "updated": "2026-11-30T10:05:00.000Z",
+    "tag": [],
+    "mediaType": "text/markdown",
+    "content": "Comments are turned off for this one.",
+    "support": null,
+    "subtitleLanguage": [],
+    "icon": [
+      {
+        "type": "Image",
+        "url": "https://peertube.example/lazy-static/thumbnails/0b4f8a52.jpg",
+        "mediaType": "image/jpeg",
+        "width": 280,
+        "height": 157
+      }
+    ],
+    "url": [
+      { "type": "Link", "mediaType": "text/html", "href": "https://peertube.example/w/2VbqDAPf5ETzN7XoCnq3uq" },
+      { "type": "Link", "mediaType": "video/mp4", "href": "https://peertube.example/static/web-videos/0b4f8a52-720.mp4", "height": 720, "size": 9123123, "fps": 30 }
+    ],
+    "likes": "https://peertube.example/videos/watch/0b4f8a52-7c1d-4e2a-9f36-5d8e1c2b3a40/likes",
+    "dislikes": "https://peertube.example/videos/watch/0b4f8a52-7c1d-4e2a-9f36-5d8e1c2b3a40/dislikes",
+    "shares": "https://peertube.example/videos/watch/0b4f8a52-7c1d-4e2a-9f36-5d8e1c2b3a40/announces",
+    "comments": "https://peertube.example/videos/watch/0b4f8a52-7c1d-4e2a-9f36-5d8e1c2b3a40/comments",
+    "attributedTo": [
+      { "type": "Person", "id": "https://peertube.example/accounts/alice" },
+      { "type": "Group", "id": "https://peertube.example/video-channels/news" }
+    ],
+    "isLiveBroadcast": false,
+    "to": ["https://www.w3.org/ns/activitystreams#Public"],
+    "cc": ["https://peertube.example/video-channels/news/followers"]
+  }
+}

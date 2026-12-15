@@ -200,6 +200,11 @@ class PostService {
 			$atproto[Details::ATPROTO_SELF_LABELS] = $post->getAtprotoSelfLabels();
 			$note->setDetailArray(Details::ATPROTO, $atproto);
 		}
+		if ($post->getAtprotoLangs() !== []) {
+			$atproto = $note->getDetails(Details::ATPROTO);
+			$atproto[Details::ATPROTO_LANGS] = $post->getAtprotoLangs();
+			$note->setDetailArray(Details::ATPROTO, $atproto);
+		}
 		$quotedAuthor = $this->applyQuote($note, $post->getQuotedId(), $post->getActor());
 		$this->streamService->addRecipients($note, $post->getType(), $post->getTo());
 		$this->streamService->addChannelFollowers($note);
@@ -222,7 +227,17 @@ class PostService {
 		// a video still to be converted holds the delivery back, because servers
 		// that refuse the original never ask again; 0 for every other post
 		$holdUntil = $this->videoDeliveryHold->holdUntil($note);
-		$token = $this->activityService->createActivity($actor, $note, $activity, $holdUntil);
+		$interactionRequests = $note->awaitsReplyApproval() ? $this->interactionRequests() : null;
+		if ($interactionRequests !== null && $parent !== null) {
+			// a reply its parent's author approves on request goes nowhere until
+			// approved (InteractionApprovalService sends it then); the request
+			// carries it to the author meanwhile
+			$this->activityService->storeWithoutDelivery($actor, $note, $activity);
+			$interactionRequests->requestReply($actor, $note, $parent);
+			$token = '';
+		} else {
+			$token = $this->activityService->createActivity($actor, $note, $activity, $holdUntil);
+		}
 		$linkCard = $post->getLinkCard();
 		if ($linkCard !== null) {
 			try {
@@ -406,6 +421,12 @@ class PostService {
 		}
 	}
 
+	private function interactionRequests(): ?InteractionRequestService {
+		$service = $this->container?->get(InteractionRequestService::class);
+
+		return $service instanceof InteractionRequestService ? $service : null;
+	}
+
 	private function postgates(): ?Postgates {
 		$service = $this->container?->get(Postgates::class);
 
@@ -478,6 +499,7 @@ class PostService {
 	 * @param list<array<string, mixed>> $mediaAttributes Mastodon's `media_attributes`:
 	 *                                                    the new description and focal
 	 *                                                    point of attachments the post carries
+	 * @param ?list<string> $atprotoLangs the languages a Bluesky app named, null to keep them
 	 *
 	 * @throws \Exception
 	 */
@@ -486,7 +508,7 @@ class PostService {
 		?string $language = null, array $mediaAttributes = [], ?array $event = null, bool $eventProvided = false,
 		?array $mediaIds = null, ?array $linkCard = null, bool $linkCardProvided = false,
 		bool $atprotoEmbedProvided = false, string $quotedId = '', ?array $atprotoRecordEmbed = null,
-		?array $atprotoSelfLabels = null, ?string $replyTo = null,
+		?array $atprotoSelfLabels = null, ?string $replyTo = null, ?array $atprotoLangs = null,
 	): Stream {
 		$this->moderationService->assertNotSuspended($actor->getId());
 		$this->moderationService->assertNotMoved($actor);
@@ -543,6 +565,15 @@ class PostService {
 				unset($details[Details::ATPROTO_RECORD_EMBED]);
 			} else {
 				$details[Details::ATPROTO_RECORD_EMBED] = $atprotoRecordEmbed;
+			}
+			$stream->setDetailArray(Details::ATPROTO, $details);
+		}
+		if ($atprotoLangs !== null) {
+			$details = $stream->getDetails(Details::ATPROTO);
+			if ($atprotoLangs === []) {
+				unset($details[Details::ATPROTO_LANGS]);
+			} else {
+				$details[Details::ATPROTO_LANGS] = array_values(array_unique($atprotoLangs));
 			}
 			$stream->setDetailArray(Details::ATPROTO, $details);
 		}
@@ -655,7 +686,11 @@ class PostService {
 			// an edit to a post whose video is still being converted waits
 			// with it, so it cannot overtake the Create or carry the old file
 			$holdUntil = $this->videoDeliveryHold->holdUntil($updated);
-			$this->activityService->updateActivity($actor, $updated, $holdUntil);
+			// a reply still waiting for approval has gone to nobody: the Create
+			// sent once it is approved is built from the post as it is then
+			if (!$updated->awaitsReplyApproval()) {
+				$this->activityService->updateActivity($actor, $updated, $holdUntil);
+			}
 			if ($quotedAuthor !== null) {
 				$this->requestQuoteApproval($actor, $updated, $quotedAuthor);
 			}
@@ -718,7 +753,7 @@ class PostService {
 		}
 
 		try {
-			if (!$this->configService->getAppValueBool(ConfigService::SOCIAL_PUBLISH_VIDEO)) {
+			if ($this->configService->videoObjectMode() === ConfigService::VIDEO_OBJECTS_OFF) {
 				return;
 			}
 

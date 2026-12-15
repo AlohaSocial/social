@@ -46,6 +46,7 @@ class BoostService {
 		private LoggerInterface $logger,
 		private ModerationService $moderationService,
 		private ?InteractionQueue $bluesky = null,
+		private ?InteractionRequestService $interactionRequests = null,
 	) {
 	}
 
@@ -84,7 +85,7 @@ class BoostService {
 		// not rejected as predating its target.
 		$announce->setPublished((new \DateTimeImmutable())->format(\DateTimeInterface::RFC3339_EXTENDED));
 
-		if ($this->hasAnnounce($actor, $postId)) {
+		if ($this->hasAnnounce($actor, $postId) || $this->boostAwaitsApproval($actor->getId(), $postId)) {
 			throw new ItemAlreadyExistsException('this account has already boosted this post');
 		}
 
@@ -109,6 +110,17 @@ class BoostService {
 		$announce->setObjectId($note->getId());
 		$announce->setRequestToken($this->uuid());
 
+		// a boost the author approves on request is asked for and published
+		// only once approved (publishApproved()); it shows as given here
+		if ($this->interactionRequests !== null
+			&& InteractionRequestService::mustAsk($note, Stream::INTERACTION_BOOST, $actor->getId())) {
+			$this->streamActionService->setActionBool($actor->getId(), $postId, StreamAction::BOOSTED, true);
+			$token = $this->interactionRequests->requestBoost($actor, $note, $announce);
+
+			return $announce;
+		}
+		$this->interactionRequests?->forget($actor->getId(), $postId, Stream::INTERACTION_BOOST);
+
 		$interface = AP::instance()->getInterfaceFromType(Announce::TYPE);
 		$interface->save($announce);
 
@@ -121,6 +133,63 @@ class BoostService {
 		$this->streamQueueService->cacheStreamByToken($announce->getRequestToken());
 
 		return $announce;
+	}
+
+	/**
+	 * Publishes a boost its author's server approved: built again under the id
+	 * it was asked for with, carrying the authorization, and sent where a
+	 * boost goes, the followers and the author.
+	 *
+	 * @throws Exception
+	 */
+	public function publishApproved(Person $actor, Stream $note, string $announceId, string $authorization): void {
+		/** @var Announce $announce */
+		$announce = AP::instance()->getItemFromType(Announce::TYPE);
+		$this->streamService->assignItem($announce, $actor, Stream::TYPE_ANNOUNCE);
+		$announce->setId($announceId);
+		$announce->setActor($actor);
+		$announce->setPublished((new \DateTimeImmutable())->format(\DateTimeInterface::RFC3339_EXTENDED));
+		$announce->setTo(ACore::CONTEXT_PUBLIC);
+		$announce->addCc($actor->getFollowers());
+		$announce->setObjectId($note->getId());
+		$announce->setRequestToken($this->uuid());
+		$announce->setApprovalRequest(Stream::APPROVAL_POLITE);
+		$announce->setApprovalAuthorization($authorization);
+
+		try {
+			$target = $this->cacheActorService->getFromId($note->getAttributedTo());
+			$announce->addInstancePath(
+				new InstancePath($target->getInbox(), InstancePath::TYPE_INBOX, InstancePath::PRIORITY_LOW)
+			);
+		} catch (Exception $e) {
+			$this->logger->warning('Could not resolve actor inbox for an approved boost', [
+				'attributedTo' => $note->getAttributedTo(),
+				'exception' => $e,
+			]);
+		}
+
+		AP::instance()->getInterfaceFromType(Announce::TYPE)->save($announce);
+		$this->bluesky?->boosted($actor->getId(), $note->getId(), $announce->getId());
+		$this->signatureService->signObject($actor, $announce);
+		$this->activityService->request($announce);
+		$this->streamQueueService->cacheStreamByToken($announce->getRequestToken());
+	}
+
+	/**
+	 * Takes a boost back here that its author's server refused: the stored
+	 * boost, if it was published, and the mark on the post. Nothing is sent;
+	 * the refusing server holds none.
+	 */
+	public function withdrawRefused(string $actorId, Stream $note): void {
+		try {
+			$announce = $this->streamRequest->getAnnounceBy($note->getId(), $actorId);
+			AP::instance()->getInterfaceFromType(Announce::TYPE)->delete($announce);
+			$this->streamRequest->deleteById($announce->getId(), Announce::TYPE);
+			$this->bluesky?->unboosted($announce->getId());
+		} catch (StreamNotFoundException|ItemUnknownException $e) {
+		}
+
+		$this->streamActionService->setActionBool($actorId, $note->getId(), StreamAction::BOOSTED, false);
 	}
 
 	/**
@@ -204,6 +273,25 @@ class BoostService {
 			]);
 		}
 
+		$pending = $this->streamActionService->getAction($actor->getId(), $postId);
+		$pendingId = ($pending !== null && $pending->hasValue(StreamAction::BOOST_REQUEST_ID))
+			? $pending->getValue(StreamAction::BOOST_REQUEST_ID) : '';
+		if ($pendingId !== '') {
+			// asked for and not published: the author's server holds it as a
+			// request, which the Undo withdraws
+			$embedded = new Announce();
+			$embedded->setId($pendingId);
+			$embedded->setActorId($actor->getId());
+			$embedded->setObjectId($postId);
+			$undo->setObject($embedded);
+			$this->signatureService->signObject($actor, $undo);
+			$token = $this->activityService->request($undo);
+			$this->interactionRequests?->forget($actor->getId(), $postId, Stream::INTERACTION_BOOST);
+			$this->streamActionService->setActionBool($actor->getId(), $postId, StreamAction::BOOSTED, false);
+
+			return $undo;
+		}
+
 		try {
 			$announce = $this->findAnnounce($actor, $postId);
 			$announce->setActor($actor);
@@ -244,6 +332,14 @@ class BoostService {
 		$embedded->setPublished($announce->getPublished());
 
 		return $embedded;
+	}
+
+	/** Whether this actor's boost of the post was asked for and not answered yet. */
+	private function boostAwaitsApproval(string $actorId, string $postId): bool {
+		$action = $this->streamActionService->getAction($actorId, $postId);
+
+		return $action !== null && $action->hasValue(StreamAction::BOOST_REQUEST_ID)
+			&& $action->getValue(StreamAction::BOOST_REQUEST_ID) !== '';
 	}
 
 	/** Whether this actor has already boosted the post. */

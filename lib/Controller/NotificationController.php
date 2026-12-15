@@ -14,6 +14,7 @@ use OCA\Social\Exceptions\ItemNotFoundException;
 use OCA\Social\Model\ActivityPub\ACore;
 use OCA\Social\Model\ActivityPub\Stream;
 use OCA\Social\Model\Client\NotificationPolicy;
+use OCA\Social\Model\Client\Options\ProbeOptions;
 use OCA\Social\Service\AccountService;
 use OCA\Social\Service\CacheActorService;
 use OCA\Social\Service\ClientService;
@@ -216,13 +217,22 @@ class NotificationController extends ClientApiController {
 		try {
 			$this->initViewer(['read:notifications']);
 
+			$limit = max(1, min(ProbeOptions::MAX_LIMIT, $limit));
+			$rows = [];
 			$page = $this->visible(
-				$limit, $max_id, $min_id, $since_id, self::listParam($types), self::listParam($exclude_types), $account_id
+				$limit, $max_id, $min_id, $since_id, self::listParam($types), self::listParam($exclude_types), $account_id,
+				rows: $rows
 			);
 
-			return new DataResponse(
+			$response = new DataResponse(
 				$this->notificationGroupService->group($page, self::listParam($grouped_types)), Http::STATUS_OK
 			);
+			$link = $this->pageLink($rows, $limit);
+			if ($link !== '') {
+				$response->addHeader('Link', $link);
+			}
+
+			return $response;
 		} catch (Throwable $e) {
 			return $this->error($e);
 		}
@@ -561,6 +571,8 @@ class NotificationController extends ClientApiController {
 	 * @param string[] $excludeTypes
 	 * @param bool $lookback `$limit` is this server's own, not the client's
 	 *                       (`NotificationInboxService::timeline()`)
+	 * @param Stream[] $rows set to what the query returned, before the filter
+	 *                       and the policy, which is what paging goes by
 	 *
 	 * @return \OCA\Social\Model\ActivityPub\Stream[]
 	 */
@@ -573,6 +585,7 @@ class NotificationController extends ClientApiController {
 		array $excludeTypes = [],
 		string $accountId = '',
 		bool $lookback = false,
+		?array &$rows = null,
 	): array {
 		if ($accountId !== '') {
 			// Mastodon's `account_id` is numeric; an unknown one has caused nothing.
@@ -592,11 +605,43 @@ class NotificationController extends ClientApiController {
 		$page = $this->notificationInboxService->timeline(
 			$this->viewer, $limit, $maxId, $minId, $sinceId, $types, $excludeTypes, $accountId, $lookback
 		);
+		$rows = $page;
 
 		return $this->filterService->applyToNotifications(
 			$this->notificationPolicyService->partition($this->viewer, $page)['shown'],
 			$this->viewer
 		);
+	}
+
+	/**
+	 * The `Link` header of a page of grouped notifications, as Mastodon sends
+	 * it for `/api/v2/notifications`: notification ids, not group keys, so
+	 * `next` asks for what is older than the oldest notification read and
+	 * `prev` for what is newer than the newest. `next` only while the page
+	 * was full; nothing for an empty page.
+	 *
+	 * @param Stream[] $rows the notifications the query returned
+	 */
+	private function pageLink(array $rows, int $limit): string {
+		$ids = [];
+		foreach ($rows as $row) {
+			$nid = (string)$row->getNid();
+			if (Nid::compare($nid, '0') > 0) {
+				$ids[] = $nid;
+			}
+		}
+		if ($ids === []) {
+			return '';
+		}
+
+		usort($ids, Nid::compare(...));
+		$links = [];
+		if (count($rows) >= $limit) {
+			$links[] = '<' . $this->pageUrl(['max_id' => $ids[0]]) . '>; rel="next"';
+		}
+		$links[] = '<' . $this->pageUrl(['min_id' => $ids[count($ids) - 1]]) . '>; rel="prev"';
+
+		return implode(', ', $links);
 	}
 
 	/**

@@ -39,19 +39,64 @@ class PeerTubeVideoMetaTest extends TestCase {
 	}
 
 	/**
-	 * PeerTube sends these as `{id, label}`. The label is what a reader wants;
-	 * the id means nothing off its own instance.
+	 * PeerTube's ActivityPub `Video` sends these as `{identifier, name}`
+	 * (`videoModelToActivityPubObject()` in PeerTube's
+	 * server/core/models/video/formatter/video-activity-pub-format.ts). The
+	 * name is what a reader wants; reading `identifier` showed them "15".
 	 */
-	public function testTheLabelIsTakenRatherThanTheId(): void {
+	public function testTheNameIsTakenFromPeerTubesActivityPubShape(): void {
 		$meta = $this->service->videoMeta([
-			'category' => ['id' => 15, 'label' => 'Science & Technology'],
-			'licence' => ['id' => 2, 'label' => 'Attribution - Share Alike'],
+			'category' => ['identifier' => '15', 'name' => 'Science & Technology'],
+			'licence' => ['identifier' => '2', 'name' => 'Attribution - Share Alike'],
 			'language' => ['identifier' => 'en', 'name' => 'English'],
 		]);
 
 		$this->assertSame('Science & Technology', $meta['category']);
 		$this->assertSame('Attribution - Share Alike', $meta['licence']);
-		$this->assertSame('en', $meta['language']);
+		$this->assertSame('English', $meta['language']);
+	}
+
+	/** The same video as PeerTube actually federates it, read off the wire. */
+	public function testTheCategoryOfARealPeerTubeVideoReadsAsItsName(): void {
+		$create = json_decode((string)file_get_contents(__DIR__ . '/../Federation/fixtures/peertube-create-video-full.json'), true);
+
+		$meta = $this->service->videoMeta($create['object']);
+
+		$this->assertSame('Science & Technology', $meta['category']);
+		$this->assertSame('Attribution - Share Alike', $meta['licence']);
+		$this->assertSame('English', $meta['language']);
+		$this->assertSame('Support the lab on its website.', $meta['support']);
+	}
+
+	/**
+	 * An identifier with no name beside it: the category and licence ids are
+	 * the same on every PeerTube, so the name is looked up. A language code
+	 * is kept as it is.
+	 */
+	public function testAnIdentifierAloneIsLookedUp(): void {
+		$meta = $this->service->videoMeta([
+			'category' => ['identifier' => '15'],
+			'licence' => ['identifier' => '7'],
+			'language' => ['identifier' => 'fr'],
+		]);
+
+		$this->assertSame('Science & Technology', $meta['category']);
+		$this->assertSame('Public Domain Dedication', $meta['licence']);
+		$this->assertSame('fr', $meta['language']);
+	}
+
+	/**
+	 * PeerTube's REST shape, `{id, label}`, which its archives (`PostImportService`)
+	 * and older instances carry: the label is read there.
+	 */
+	public function testTheLabelIsTakenFromTheRestShape(): void {
+		$meta = $this->service->videoMeta([
+			'category' => ['id' => 15, 'label' => 'Science & Technology'],
+			'licence' => ['id' => 2, 'label' => 'Attribution - Share Alike'],
+		]);
+
+		$this->assertSame('Science & Technology', $meta['category']);
+		$this->assertSame('Attribution - Share Alike', $meta['licence']);
 	}
 
 	public function testABareStringIsTakenAsItIs(): void {

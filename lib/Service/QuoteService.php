@@ -39,6 +39,7 @@ class QuoteService {
 		private ActivityService $activityService,
 		private LoggerInterface $logger,
 		private ?ContainerInterface $container = null,
+		private ?QuoteApprovalUpdate $approvalUpdate = null,
 	) {
 	}
 
@@ -122,17 +123,21 @@ class QuoteService {
 	}
 
 	/**
-	 * A local quote, taken back without telling anybody: the stamp on it is
-	 * one this instance issued to itself, and there is no other server holding
-	 * a copy of the permission.
+	 * A local quote, taken back here: the stamp on it is one this instance
+	 * issued to itself. The servers the quoting post went to carry that
+	 * stamp, so a quoting post of ours is sent again without it.
 	 */
 	private function withdrawLocally(Stream $quoting): void {
+		$withdrawn = ($quoting->getQuoteAuthorization() !== '');
 		$quoting->setQuoteAuthorization('');
 		$quoting->setQuoteState(Stream::QUOTE_REVOKED);
 		$quoting->setSource($quoting->wireSource());
 
 		$this->streamRequest->update($quoting);
 		$this->streamRequest->updateDetails($quoting, Details::QUOTE_STATE);
+		if ($withdrawn) {
+			$this->approvalUpdate?->federate($quoting);
+		}
 	}
 
 	/**

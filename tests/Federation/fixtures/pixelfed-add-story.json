@@ -1,0 +1,14 @@
+{
+  "@context": "https://www.w3.org/ns/activitystreams",
+  "id": "https://pixelfed.social/stories/carol/712000000000000077/activity",
+  "type": "Add",
+  "actor": "https://pixelfed.social/users/carol",
+  "to": [
+    "https://pixelfed.social/users/carol/followers"
+  ],
+  "object": {
+    "id": "https://pixelfed.social/stories/carol/712000000000000077",
+    "type": "Story",
+    "object": "bear:?t=Xq3vN8sYkP2rTq7mWc4ZbL9hD5jF1gHaUeR6oIyM0nKs3tVwBxCzE8dQ2pAiGl7f&u=https://pixelfed.social/stories/carol/712000000000000077"
+  }
+}

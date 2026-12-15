@@ -240,8 +240,15 @@
 					"required": [],
 					"properties": {
 						"streaming": {
-							"type": "string",
-							"format": "websocket-url"
+							"anyOf": [
+								{
+									"type": "string",
+									"format": "websocket-url"
+								},
+								{
+									"const": ""
+								}
+							]
 						},
 						"status": {
 							"type": [

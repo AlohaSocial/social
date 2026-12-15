@@ -36,6 +36,7 @@ export function pollIsComplete(options) {
  * @param {string} post.postAs the team it is written as, '' for oneself
  * @param {string} [post.replyPolicy] who may reply, `everyone` when not narrowed
  * @param {string} post.language what it is written in
+ * @param {string} [post.blueskyLabel] the self-label of its media on Bluesky, absent when not asked
  * @param {{title: string, category: string, licence: string}|null} post.video what the poster said about the video, null when it is not a video post
  * @param {{id?: string, name?: string, country?: string}|null} post.place where it was taken
  * @param {Date|null} post.scheduledAt when it is to go out, null for now
@@ -60,6 +61,7 @@ export function statusPayload(post) {
 		// always: the server would fill in the same default, but what the poster saw
 		// is what goes
 		language: post.language,
+		...(post.blueskyLabel ? { bluesky_label: post.blueskyLabel } : {}),
 		...(post.video === null ? {} : videoFields(post.video)),
 		...(post.event === null ? {} : { event: post.event }),
 	}

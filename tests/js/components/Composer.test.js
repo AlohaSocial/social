@@ -2564,6 +2564,48 @@ describe('Composer', () => {
 			})
 		})
 
+		/**
+		 * Media behind a warning is sensitive; a public post takes it to
+		 * Bluesky, which hides or blurs it by the self-label it carries.
+		 */
+		describe('the Bluesky label of sensitive media', () => {
+			const select = (wrapper) => wrapper.find('.content-warning-bluesky select')
+
+			it('is asked for, porn unless changed, and sent', async () => {
+				const { wrapper, store } = mountComposer({ defaultVisibility: 'public' })
+				enableBluesky()
+				await attachFile(wrapper, new File(['x'], 'cat.png', { type: 'image/png' }))
+				await flushPromises()
+				await setContent(wrapper, 'life drawing')
+				await addWarning(wrapper, 'nudity')
+
+				expect(select(wrapper).element.value).toBe('porn')
+				await select(wrapper).setValue('nudity')
+				await submitButton(wrapper).trigger('click')
+				await flushPromises()
+
+				expect(postedStatus(store)).toMatchObject({ sensitive: true, spoiler_text: 'nudity', bluesky_label: 'nudity' })
+			})
+
+			it('is not asked for without media, off Bluesky or for a post that is not public', async () => {
+				const { wrapper, store } = mountComposer({ defaultVisibility: 'public' })
+				enableBluesky()
+				await setContent(wrapper, 'only words')
+				await addWarning(wrapper, 'spoilers')
+				expect(select(wrapper).exists()).toBe(false)
+
+				await attachFile(wrapper, new File(['x'], 'cat.png', { type: 'image/png' }))
+				await flushPromises()
+				expect(select(wrapper).exists()).toBe(true)
+				await selectVisibility(wrapper, 'unlisted')
+				expect(select(wrapper).exists()).toBe(false)
+
+				await submitButton(wrapper).trigger('click')
+				await flushPromises()
+				expect(postedStatus(store)).not.toHaveProperty('bluesky_label')
+			})
+		})
+
 		it('sends the plain text of the message with the attachments and visibility', async () => {
 			const { wrapper, store } = mountComposer({ defaultVisibility: 'public' })
 			await attachFile(wrapper, new File(['x'], 'cat.png', { type: 'image/png' }))

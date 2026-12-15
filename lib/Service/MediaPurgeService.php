@@ -12,6 +12,7 @@ namespace OCA\Social\Service;
 use OCA\Social\Db\CacheDocumentsRequest;
 use OCA\Social\Db\ScheduledStatusesRequest;
 use OCA\Social\Exceptions\CacheDocumentDoesNotExistException;
+use OCA\Social\Exceptions\InvalidActionException;
 use OCA\Social\Exceptions\SocialAppConfigException;
 use OCA\Social\Model\ActivityPub\Object\Document;
 use Psr\Log\LoggerInterface;
@@ -27,6 +28,9 @@ use Throwable;
 class MediaPurgeService {
 	/** Rows read per page by the media cache purge. */
 	public const CACHE_PAGE = 500;
+
+	/** What deleting an upload that something carries answers. */
+	public const IN_USE = 'Media attachment is currently used by a status';
 
 	public function __construct(
 		private CacheDocumentsRequest $cacheDocumentsRequest,
@@ -311,6 +315,27 @@ class MediaPurgeService {
 	public function purge(Document $document): void {
 		$this->forgetFiles($document);
 		$this->cacheDocumentsRequest->deleteById($document->getId());
+	}
+
+	/**
+	 * Deletes an account's own upload at its request (`DELETE /api/v1/media/{id}`),
+	 * only while nothing has taken it up: no post, scheduled post, banner or
+	 * Bluesky record carries it. The caller has checked that it is
+	 * `$actorId`'s.
+	 *
+	 * @throws InvalidActionException it is in use
+	 */
+	public function deleteUpload(Document $document, string $actorId): void {
+		if (!$this->cacheDocumentsRequest->isUnattachedUpload($document->getNid())) {
+			throw new InvalidActionException(self::IN_USE);
+		}
+		foreach ($this->scheduledStatusesRequest->getByActor($actorId, ScheduledStatusService::MAX_PENDING) as $scheduled) {
+			if (in_array((int)$document->getNid(), $scheduled->paramMediaIds(), true)) {
+				throw new InvalidActionException(self::IN_USE);
+			}
+		}
+
+		$this->purge($document);
 	}
 
 	/** One document by its ActivityPub id, when there is a row for it. */

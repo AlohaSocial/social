@@ -137,6 +137,25 @@ class FilterServiceTest extends TestCase {
 		$this->assertSame([], $page[0]['filtered'][0]['status_matches']);
 	}
 
+	/**
+	 * Mastodon 4.4's `blur` (docs.joinmastodon.org/methods/filters/: "4.4.0
+	 * (mastodon API version 5) - added blur value to filter_action"): the
+	 * status stays, as for `warn`, and the result names `blur` so a client
+	 * that knows it blurs only the media.
+	 */
+	public function testABlurFilterKeepsTheStatusAndSaysBlur(): void {
+		$this->stored[self::ALICE] = [
+			$this->filter('spoilers', [['banana', false]], [Filter::CONTEXT_HOME], Filter::ACTION_BLUR),
+		];
+
+		$page = $this->service->apply(
+			[$this->aStatus('<p>a banana split</p>')], Filter::CONTEXT_HOME, $this->viewer(self::ALICE)
+		);
+
+		$this->assertCount(1, $page, 'a blur filter leaves the status in the timeline');
+		$this->assertSame(Filter::ACTION_BLUR, $page[0]['filtered'][0]['filter']['filter_action']);
+	}
+
 	public function testAHideFilterTakesTheStatusOutOfTheTimeline(): void {
 		// the difference between the two actions, and the reason `hide` cannot
 		// be left to the client: the status must not be sent at all
