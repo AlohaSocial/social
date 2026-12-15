@@ -69,7 +69,9 @@ class ACore extends Item implements JsonSerializable, IQueryRow {
 		'conversation' => 'ostatus:conversation',
 		// quote posts: FEP-044f defines `quote`, `quoteAuthorization` and the
 		// `QuoteRequest` activity; the interaction policy that says who may
-		// quote a post is GoToSocial's vocabulary, which Mastodon 4.5 adopted.
+		// like, reply to, boost or quote a post is GoToSocial's vocabulary,
+		// which Mastodon 4.5 adopted for quotes. Every clause is defined, so
+		// an LD-signed post's signed part keeps the whole policy.
 		// `quoteUrl` and `_misskey_quote` are the pre-FEP aliases emitted
 		// beside `quote` — see Stream::exportQuoteAsActivityPub()
 		'fep044f' => 'https://w3id.org/fep/044f#',
@@ -84,6 +86,9 @@ class ACore extends Item implements JsonSerializable, IQueryRow {
 		'_misskey_quote' => ['@id' => 'misskey:_misskey_quote', '@type' => '@id'],
 		'gts' => 'https://gotosocial.org/ns#',
 		'interactionPolicy' => ['@id' => 'gts:interactionPolicy', '@type' => '@id'],
+		'canLike' => ['@id' => 'gts:canLike', '@type' => '@id'],
+		'canReply' => ['@id' => 'gts:canReply', '@type' => '@id'],
+		'canAnnounce' => ['@id' => 'gts:canAnnounce', '@type' => '@id'],
 		'canQuote' => ['@id' => 'gts:canQuote', '@type' => '@id'],
 		'automaticApproval' => ['@id' => 'gts:automaticApproval', '@type' => '@id'],
 		'manualApproval' => ['@id' => 'gts:manualApproval', '@type' => '@id'],
@@ -989,8 +994,15 @@ class ACore extends Item implements JsonSerializable, IQueryRow {
 	 */
 	protected function activityPubContextExtensions(): array {
 		$extensions = self::CONTEXT_EXTENSIONS;
-		if ($this->getObject() instanceof \OCA\Social\Model\ActivityPub\Activity\ReplyRequest) {
-			$extensions['ReplyRequest'] = 'gts:ReplyRequest';
+		$object = $this->getObject();
+		if ($object instanceof \OCA\Social\Model\ActivityPub\Activity\InteractionRequest) {
+			$extensions[$object->getType()] = 'gts:' . $object->getType();
+		}
+		foreach ([$this, $object] as $item) {
+			$key = ($item instanceof Stream) ? $item->approvalKey() : '';
+			if ($key !== '') {
+				$extensions[$key] = ['@id' => 'gts:' . $key, '@type' => '@id'];
+			}
 		}
 
 		return $extensions;

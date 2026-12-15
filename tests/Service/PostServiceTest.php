@@ -43,6 +43,7 @@ use OCA\Social\Service\CurlService;
 use OCA\Social\Service\DocumentService;
 use OCA\Social\Service\EmojiService;
 use OCA\Social\Service\InstanceService;
+use OCA\Social\Service\InteractionRequestService;
 use OCA\Social\Service\LinkPreviewService;
 use OCA\Social\Service\ModerationService;
 use OCA\Social\Service\PostDecorationService;
@@ -106,6 +107,8 @@ class PostServiceTest extends TestCase {
 	private ContainerInterface $container;
 	/** @var BlockedByService&MockObject */
 	private BlockedByService $blockedBy;
+	/** the GoToSocial interaction requests, once a test puts them in the container */
+	private ?InteractionRequestService $interactionRequests = null;
 	/** the review queue, once a test puts one in the container */
 	private ?PostReviewService $postReview = null;
 
@@ -168,6 +171,7 @@ class PostServiceTest extends TestCase {
 			ReplyRuleService::class => $this->replyRules,
 			BlockedByService::class => $this->blockedBy,
 			PostReviewService::class => $this->postReview ?? $this->threadgates,
+			InteractionRequestService::class => $this->interactionRequests ?? $this->threadgates,
 			default => $this->threadgates,
 		});
 		$this->service = new PostService(
@@ -724,6 +728,37 @@ class PostServiceTest extends TestCase {
 
 		$this->expectException(InvalidActionException::class);
 		$this->expectExceptionMessage('allows no replies');
+		$this->service->createPost($post);
+	}
+
+	/**
+	 * A reply GoToSocial's author approves on request is stored and asked
+	 * for, and sent to nobody else until the author's server accepts it:
+	 * every other server drops it without the authorization.
+	 */
+	public function testAReplyTheAuthorApprovesOnRequestIsAskedForAndSentNowhere(): void {
+		$parentId = 'https://remote.example/notes/parent';
+		$parent = new Stream();
+		$parent->import([
+			'id' => $parentId,
+			'type' => 'Note',
+			'attributedTo' => self::BOB_ID,
+			'to' => [ACore::CONTEXT_PUBLIC],
+			'interactionPolicy' => [
+				'canReply' => ['automaticApproval' => [self::BOB_ID], 'manualApproval' => [ACore::CONTEXT_PUBLIC]],
+			],
+		]);
+		$this->streamRequest->method('getStreamById')->willReturn($parent);
+		$this->cacheActorService->method('getFromId')->willReturn($this->bob());
+		$requests = $this->createMock(InteractionRequestService::class);
+		$this->interactionRequests = $requests;
+		$this->activityService->expects($this->never())->method('createActivity');
+		$this->activityService->expects($this->once())->method('storeWithoutDelivery');
+		$requests->expects($this->once())->method('requestReply')
+			->with($this->anything(), $this->callback(static fn (Stream $reply): bool => $reply->awaitsReplyApproval()), $parent);
+
+		$post = $this->post('I agree');
+		$post->setReplyTo($parentId);
 		$this->service->createPost($post);
 	}
 

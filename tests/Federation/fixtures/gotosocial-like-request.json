@@ -1,0 +1,18 @@
+{
+  "@context": [
+    "https://gotosocial.org/ns",
+    "https://www.w3.org/ns/activitystreams"
+  ],
+  "actor": "https://gts.example/users/erin",
+  "id": "https://gts.example/users/erin/interaction_requests/01J0GTS0000000000000000040",
+  "instrument": {
+    "actor": "https://gts.example/users/erin",
+    "id": "https://gts.example/users/erin/liked/01J0GTS0000000000000000041",
+    "object": "{{LOCAL_POST}}",
+    "to": "{{ALICE}}",
+    "type": "Like"
+  },
+  "object": "{{LOCAL_POST}}",
+  "to": "{{ALICE}}",
+  "type": "LikeRequest"
+}

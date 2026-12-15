@@ -31,6 +31,8 @@ use OCA\Social\Interfaces\Activity\ReplyRequestInterface;
 use OCA\Social\Model\ActivityPub\ACore;
 use OCA\Social\Model\ActivityPub\Actor\InstanceActor;
 use OCA\Social\Model\ActivityPub\Actor\Person;
+use OCA\Social\Model\ActivityPub\Object\AnnounceAuthorization;
+use OCA\Social\Model\ActivityPub\Object\LikeAuthorization;
 use OCA\Social\Model\ActivityPub\Object\Note;
 use OCA\Social\Model\ActivityPub\Object\QuoteAuthorization;
 use OCA\Social\Model\ActivityPub\Object\ReplyAuthorization;
@@ -49,6 +51,7 @@ use OCA\Social\Service\FollowService;
 use OCA\Social\Service\ImportService;
 use OCA\Social\Service\InboxLimiter;
 use OCA\Social\Service\InstanceActorService;
+use OCA\Social\Service\InteractionAuthorizationService;
 use OCA\Social\Service\PinService;
 use OCA\Social\Service\SignatureService;
 use OCA\Social\Service\StoryService;
@@ -1693,6 +1696,50 @@ class ActivityPubControllerTest extends TestCase {
 		$response = $this->controller->displayReplyAuthorization('alice', 'abc123', $stamp);
 
 		$this->assertFailure($response, ItemUnknownException::class, Http::STATUS_NOT_FOUND);
+	}
+
+	/**
+	 * The `LikeAuthorization` and `AnnounceAuthorization` named in the Accept
+	 * of a GoToSocial `LikeRequest` or `AnnounceRequest` are served at their
+	 * id, as GoToSocial dereferences them to verify an interaction.
+	 */
+	public function testLikeAndAnnounceAuthorizationsAreDereferenceable(): void {
+		$target = $this->quotablePost();
+		$like = 'https://gts.example/users/erin/liked/01J0GTS';
+		$boost = 'https://gts.example/users/erin/statuses/01J0GTS';
+		$likeStamp = InteractionAuthorizationService::stamp(InteractionAuthorizationService::KIND_LIKE, $like, $target->getId(), 'test-secret');
+		$boostStamp = InteractionAuthorizationService::stamp(InteractionAuthorizationService::KIND_ANNOUNCE, $boost, $target->getId(), 'test-secret');
+
+		$liked = $this->controller->displayLikeAuthorization('alice', 'abc123', $likeStamp);
+		$boosted = $this->controller->displayAnnounceAuthorization('alice', 'abc123', $boostStamp);
+
+		$this->assertSame(Http::STATUS_OK, $liked->getStatus());
+		$this->assertInstanceOf(LikeAuthorization::class, $liked->getData());
+		$this->assertSame($target->getId() . '/like_authorizations/' . $likeStamp, $liked->getData()->getId());
+		$this->assertSame($like, $liked->getData()->getInteractingObject());
+		$this->assertSame($target->getId(), $liked->getData()->getInteractionTarget());
+		$this->assertSame('gts:LikeAuthorization', $liked->getData()->exportAsActivityPub()['@context'][1]['LikeAuthorization']);
+		$this->assertInstanceOf(AnnounceAuthorization::class, $boosted->getData());
+		$this->assertSame($boost, $boosted->getData()->getInteractingObject());
+	}
+
+	/** A stamp issued for one kind of interaction authorizes no other. */
+	public function testAnInteractionAuthorizationIsNotServedForAnotherKind(): void {
+		$target = $this->quotablePost();
+		$like = 'https://gts.example/users/erin/liked/01J0GTS';
+		$likeStamp = InteractionAuthorizationService::stamp(InteractionAuthorizationService::KIND_LIKE, $like, $target->getId(), 'test-secret');
+
+		$this->assertFailure($this->controller->displayAnnounceAuthorization('alice', 'abc123', $likeStamp), ItemUnknownException::class, Http::STATUS_NOT_FOUND);
+		$this->assertFailure($this->controller->displayReplyAuthorization('alice', 'abc123', $likeStamp), ItemUnknownException::class, Http::STATUS_NOT_FOUND);
+	}
+
+	public function testALikeAuthorizationIsNotDereferenceableForRestrictedPosts(): void {
+		$post = $this->quotablePost();
+		$post->setVisibility(Stream::TYPE_FOLLOWERS);
+		$like = 'https://gts.example/users/erin/liked/01J0GTS';
+		$stamp = InteractionAuthorizationService::stamp(InteractionAuthorizationService::KIND_LIKE, $like, $post->getId(), 'test-secret');
+
+		$this->assertFailure($this->controller->displayLikeAuthorization('alice', 'abc123', $stamp), ItemUnknownException::class, Http::STATUS_NOT_FOUND);
 	}
 
 	// authorized fetch, and secure mode

@@ -1,0 +1,86 @@
+{
+  "@context": [
+    "https://gotosocial.org/ns",
+    "https://www.w3.org/ns/activitystreams",
+    {
+      "sensitive": "as:sensitive",
+      "toot": "http://joinmastodon.org/ns#",
+      "votersCount": "toot:votersCount"
+    }
+  ],
+  "actor": "https://gts.example/users/erin",
+  "cc": "https://gts.example/users/erin/followers",
+  "id": "https://gts.example/users/erin/statuses/01J0GTS0000000000000000010/activity#Create",
+  "object": {
+    "attachment": [],
+    "attributedTo": "https://gts.example/users/erin",
+    "cc": "https://gts.example/users/erin/followers",
+    "content": "<p>beans or peas?</p>",
+    "contentMap": {
+      "en": "<p>beans or peas?</p>"
+    },
+    "endTime": "2026-04-05T08:00:00Z",
+    "id": "https://gts.example/users/erin/statuses/01J0GTS0000000000000000010",
+    "interactionPolicy": {
+      "canAnnounce": {
+        "automaticApproval": [
+          "https://www.w3.org/ns/activitystreams#Public"
+        ]
+      },
+      "canLike": {
+        "automaticApproval": [
+          "https://www.w3.org/ns/activitystreams#Public"
+        ]
+      },
+      "canQuote": {
+        "automaticApproval": [
+          "https://gts.example/users/erin"
+        ]
+      },
+      "canReply": {
+        "automaticApproval": [
+          "https://www.w3.org/ns/activitystreams#Public"
+        ]
+      }
+    },
+    "oneOf": [
+      {
+        "name": "beans",
+        "replies": {
+          "totalItems": 3,
+          "type": "Collection"
+        },
+        "type": "Note"
+      },
+      {
+        "name": "peas",
+        "replies": {
+          "totalItems": 1,
+          "type": "Collection"
+        },
+        "type": "Note"
+      }
+    ],
+    "published": "2026-04-04T08:00:00Z",
+    "replies": {
+      "first": {
+        "id": "https://gts.example/users/erin/statuses/01J0GTS0000000000000000010/replies?page=true",
+        "next": "https://gts.example/users/erin/statuses/01J0GTS0000000000000000010/replies?page=true&only_other_accounts=false",
+        "partOf": "https://gts.example/users/erin/statuses/01J0GTS0000000000000000010/replies",
+        "type": "CollectionPage"
+      },
+      "id": "https://gts.example/users/erin/statuses/01J0GTS0000000000000000010/replies",
+      "type": "Collection"
+    },
+    "sensitive": false,
+    "summary": "",
+    "tag": [],
+    "to": "https://www.w3.org/ns/activitystreams#Public",
+    "type": "Question",
+    "url": "https://gts.example/@erin/statuses/01J0GTS0000000000000000010",
+    "votersCount": 4
+  },
+  "published": "2026-04-04T08:00:00Z",
+  "to": "https://www.w3.org/ns/activitystreams#Public",
+  "type": "Create"
+}

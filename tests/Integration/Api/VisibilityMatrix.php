@@ -162,6 +162,8 @@ final class VisibilityMatrix {
 		'ActivityPubController::dislikes' => 'the same openLocalPost() gate as likes, which is in the matrix',
 		'ActivityPubController::displayQuoteAuthorization' => 'a stamp naming two post ids, served for public quoted posts only; QuoteAuthorizationTest',
 		'ActivityPubController::displayReplyAuthorization' => 'a stamp naming one reply and its public target, no post content; ReplyAuthorizationTest',
+		'ActivityPubController::displayLikeAuthorization' => 'a stamp naming one like and its public target, no post content; ActivityPubControllerTest',
+		'ActivityPubController::displayAnnounceAuthorization' => 'a stamp naming one boost and its public target, no post content; ActivityPubControllerTest',
 		'ActivityPubController::outbox' => 'public posts only, built from an anonymous read; OutboundCollectionGoldenTest',
 		'ActivityPubController::featured' => 'pinned posts, public only; PinnedPostsTest',
 		'AdminApiController::trendStatuses' => 'an administrator reviewing trends, not a reader',

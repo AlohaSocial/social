@@ -16,20 +16,41 @@ use OCA\Social\Exceptions\ItemUnknownException;
 use OCA\Social\Interfaces\IActivityPubInterface;
 use OCA\Social\Model\ActivityPub\ACore;
 use OCA\Social\Model\ActivityPub\Object\Follow;
+use OCA\Social\Service\InteractionApprovalService;
+use Psr\Container\ContainerInterface;
 use Psr\Log\LoggerInterface;
 
 class RejectInterface extends AbstractActivityPubInterface implements IActivityPubInterface {
 	public function __construct(
 		private ActivityObjectResolver $objectResolver,
 		private LoggerInterface $logger,
+		private ?ContainerInterface $container = null,
 	) {
 	}
 
 	/**
-	 * @throws InvalidOriginException the follow was not addressed to this actor
+	 * Resolved when first needed, not injected: it publishes through the
+	 * boost and delivery services, which reach back to the interfaces.
+	 */
+	private function approvals(): ?InteractionApprovalService {
+		$service = $this->container?->get(InteractionApprovalService::class);
+
+		return ($service instanceof InteractionApprovalService) ? $service : null;
+	}
+
+	/**
+	 * @throws InvalidOriginException the follow was not addressed to this actor,
+	 *                                or an answer to a request of ours does
+	 *                                not come from the post's author
 	 */
 	#[\Override]
 	public function processIncomingRequest(ACore $item): void {
+		// the refusal of a like, boost or reply of ours that its author had
+		// to approve (InteractionRequestService)
+		if ($this->approvals()?->answered($item) === true) {
+			return;
+		}
+
 		// See AcceptInterface: `object` may be a link rather than embedded.
 		try {
 			$object = $this->objectResolver->resolve($item);

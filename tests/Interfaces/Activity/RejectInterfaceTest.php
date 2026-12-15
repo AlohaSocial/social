@@ -80,4 +80,20 @@ class RejectInterfaceTest extends DispatchingActivityTestCase {
 
 		$this->createHandler()->processIncomingRequest($reject);
 	}
+
+	/**
+	 * The refusal of a like, boost or reply of ours that a GoToSocial author
+	 * had to approve is taken by `InteractionApprovalService`, and nothing
+	 * else looks at it.
+	 */
+	public function testAnAnswerToOurInteractionRequestGoesToTheApprovals(): void {
+		$answer = $this->incoming(Reject::TYPE, self::REMOTE_URL . '/answers/1', self::REMOTE_URL . '/users/bob');
+		$approvals = $this->createMock(\OCA\Social\Service\InteractionApprovalService::class);
+		$approvals->expects($this->once())->method('answered')->with($this->identicalTo($answer))->willReturn(true);
+		$container = $this->createMock(\Psr\Container\ContainerInterface::class);
+		$container->method('get')->willReturn($approvals);
+		$this->followInterface->expects($this->never())->method('activity');
+
+		(new RejectInterface($this->objectResolverOver(), new NullLogger(), $container))->processIncomingRequest($answer);
+	}
 }

@@ -222,7 +222,17 @@ class PostService {
 		// a video still to be converted holds the delivery back, because servers
 		// that refuse the original never ask again; 0 for every other post
 		$holdUntil = $this->videoDeliveryHold->holdUntil($note);
-		$token = $this->activityService->createActivity($actor, $note, $activity, $holdUntil);
+		$interactionRequests = $note->awaitsReplyApproval() ? $this->interactionRequests() : null;
+		if ($interactionRequests !== null && $parent !== null) {
+			// a reply its parent's author approves on request goes nowhere until
+			// approved (InteractionApprovalService sends it then); the request
+			// carries it to the author meanwhile
+			$this->activityService->storeWithoutDelivery($actor, $note, $activity);
+			$interactionRequests->requestReply($actor, $note, $parent);
+			$token = '';
+		} else {
+			$token = $this->activityService->createActivity($actor, $note, $activity, $holdUntil);
+		}
 		$linkCard = $post->getLinkCard();
 		if ($linkCard !== null) {
 			try {
@@ -404,6 +414,12 @@ class PostService {
 		} catch (\Exception $e) {
 			return false;
 		}
+	}
+
+	private function interactionRequests(): ?InteractionRequestService {
+		$service = $this->container?->get(InteractionRequestService::class);
+
+		return $service instanceof InteractionRequestService ? $service : null;
 	}
 
 	private function postgates(): ?Postgates {
@@ -655,7 +671,11 @@ class PostService {
 			// an edit to a post whose video is still being converted waits
 			// with it, so it cannot overtake the Create or carry the old file
 			$holdUntil = $this->videoDeliveryHold->holdUntil($updated);
-			$this->activityService->updateActivity($actor, $updated, $holdUntil);
+			// a reply still waiting for approval has gone to nobody: the Create
+			// sent once it is approved is built from the post as it is then
+			if (!$updated->awaitsReplyApproval()) {
+				$this->activityService->updateActivity($actor, $updated, $holdUntil);
+			}
 			if ($quotedAuthor !== null) {
 				$this->requestQuoteApproval($actor, $updated, $quotedAuthor);
 			}

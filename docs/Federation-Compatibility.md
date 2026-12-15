@@ -162,16 +162,72 @@ taken-down and unsafe destinations. Link icons are not fetched for this view.
   management are not all ordinary-session handlers. Migration has its own
   restricted activation/status flow; Nextcloud owns the account credentials.
 
-## GoToSocial conditional replies
+## GoToSocial interaction policies
+
+Our posts publish a complete `interactionPolicy`, because GoToSocial reads a
+clause a server leaves out as one that server does not enforce: `canLike`
+names the public collection (whoever can see the post may like it),
+`canReply` names whom the reply rule lets through (the public collection when
+everybody may), `canAnnounce` names the public collection on a public or
+unlisted post and the author alone on any other, and `canQuote` follows the
+quote policy. Nothing is listed under `manualApproval`, since every request is
+answered on arrival.
 
 Incoming GoToSocial `ReplyRequest` activities are checked against the local
 target post and its current reply rules. A permitted request receives an
 `Accept` with a dereferenceable `ReplyAuthorization`; a refused request gets a
-`Reject`. The authorization binds the requesting reply URI to the local target
-using an instance-secret signature. This covers the request/authorization
-protocol path; verification against a live GoToSocial instance remains an
-interop check rather than a claim that every GoToSocial interaction policy is
-supported.
+`Reject`. A `LikeRequest` or `AnnounceRequest` for a public or unlisted post,
+whose embedded instrument is the requester's own `Like` or `Announce` of it,
+is accepted: the like or boost is stored and the `Accept` names a
+`LikeAuthorization` or `AnnounceAuthorization`. Other requests are rejected,
+including any for a followers-only or direct post, because the authorization
+is served to anybody. Each authorization binds the interaction's URI to the
+local post and its kind with an instance-secret signature and is served at its
+own id.
+
+A reply to one of our posts that carries a `replyAuthorization` (or
+`approvedBy`, which GoToSocial sent up to 0.20) is kept when this instance
+issued that authorization for exactly that reply, even if the reply rule
+would refuse its author by now. An authorization from anywhere else approves
+nothing: the reply rule decides, as for a reply that claims none.
+
+The other direction: a GoToSocial post whose policy lists the reader under
+`manualApproval` (by name, as the public collection, or as the author's
+followers or following collection the reader is in) is no longer refused here.
+The like, boost or reply is asked for with a `LikeRequest`, `AnnounceRequest`
+or `ReplyRequest` to the author alone, the interaction embedded as
+`instrument`, and waits: the like is stored here, the boost and the reply go
+to nobody else until the author's server sends its `Accept`. Then the boost is
+published and the reply delivered, carrying the authorization from the
+`Accept`'s `result` as `announceAuthorization` / `replyAuthorization`, which
+other GoToSocial servers check before they show it. A `Reject` takes the like
+or boost back and marks the reply rejected. The client sees the state as the
+status's `interaction_requests` (and `reply_approval` for a reply). GoToSocial
+before 0.21, which wrote `always` / `approvalRequired` and knew no requests,
+is sent a like as it is and holds it as pending; a boost or reply it would
+have to approve is refused, since it would reach everybody else before the
+approval. A follower whom `automaticApproval` lets in through the author's
+followers collection still interacts without asking, so GoToSocial servers
+other than the author's may drop that reply or boost for want of an
+authorization.
+
+This covers the request/authorization protocol path; verification against a
+live GoToSocial instance remains an interop check rather than a claim that
+every GoToSocial interaction policy is supported.
+
+GoToSocial types each attachment by its file: `Image`, `Video`, `Audio`, and
+`Document` for anything else, where Mastodon says `Document` for all of them.
+A `Video` or `Audio` attachment with a `video/*` or `audio/*` media type and a
+link is read as the file it is, so it shows as a video or a sound. Its polls
+(`oneOf`/`anyOf` with the counts in `replies.totalItems`), its `Move` and its
+`Flag`, which it sends as the instance actor `/users/<host>`, are read like
+Mastodon's.
+
+GoToSocial lists an account's pinned posts in its `featured` collection by id
+only. A pinned post this instance does not hold yet is fetched from the
+account's own server during the background refresh of the account's details,
+at most five per refresh and none while that server is behind the fetch
+breaker, so the pins show on the profile after one or a few refreshes.
 
 These gaps are distinct from an implemented endpoint returning a remote-service
 error. PDS, AppView, Chat, ActivityPub delivery and background jobs require their

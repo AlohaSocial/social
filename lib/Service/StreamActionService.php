@@ -58,6 +58,15 @@ class StreamActionService {
 		$this->saveAction($action);
 	}
 
+	/** Everything one actor has done with one post, or null for nothing. */
+	public function getAction(string $actorId, string $streamId): ?StreamAction {
+		try {
+			return $this->streamActionsRequest->getAction($actorId, $streamId);
+		} catch (StreamActionDoesNotExistException) {
+			return null;
+		}
+	}
+
 	/** Whether the reader currently holds a boolean action on this post. */
 	public function getActionBool(string $actorId, string $streamId, string $key): bool {
 		try {

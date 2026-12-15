@@ -65,6 +65,18 @@
                 "@id": "gts:interactionPolicy",
                 "@type": "@id"
             },
+            "canLike": {
+                "@id": "gts:canLike",
+                "@type": "@id"
+            },
+            "canReply": {
+                "@id": "gts:canReply",
+                "@type": "@id"
+            },
+            "canAnnounce": {
+                "@id": "gts:canAnnounce",
+                "@type": "@id"
+            },
             "canQuote": {
                 "@id": "gts:canQuote",
                 "@type": "@id"
@@ -98,6 +110,23 @@
             "first": "https://cloud.example/apps/social/@alice/vote/<hex:2>/replies?page=1"
         },
         "interactionPolicy": {
+            "canLike": {
+                "automaticApproval": [
+                    "https://www.w3.org/ns/activitystreams#Public",
+                    "https://cloud.example/apps/social/@alice"
+                ]
+            },
+            "canReply": {
+                "automaticApproval": [
+                    "https://www.w3.org/ns/activitystreams#Public",
+                    "https://cloud.example/apps/social/@alice"
+                ]
+            },
+            "canAnnounce": {
+                "automaticApproval": [
+                    "https://cloud.example/apps/social/@alice"
+                ]
+            },
             "canQuote": {
                 "automaticApproval": [
                     "https://cloud.example/apps/social/@alice"

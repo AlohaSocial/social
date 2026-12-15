@@ -41,6 +41,7 @@ class LikeService {
 		private LoggerInterface $logger,
 		private ModerationService $moderationService,
 		private ?InteractionQueue $bluesky = null,
+		private ?InteractionRequestService $interactionRequests = null,
 	) {
 	}
 
@@ -104,7 +105,15 @@ class LikeService {
 
 		$this->streamActionService->setActionBool($actor->getId(), $postId, StreamAction::LIKED, true);
 		$this->bluesky?->liked($actor->getId(), $note->getId(), $like->getId());
-		$token = $this->activityService->request($like);
+		// a like the author approves on request is asked for, and shows as
+		// given here while it waits
+		if ($this->interactionRequests !== null
+			&& InteractionRequestService::mustAsk($note, Stream::INTERACTION_LIKE, $actor->getId())) {
+			$token = $this->interactionRequests->requestLike($actor, $note, $like);
+		} else {
+			$this->interactionRequests?->forget($actor->getId(), $postId, Stream::INTERACTION_LIKE);
+			$token = $this->activityService->request($like);
+		}
 
 		$this->logger->info('LikeService::create - request done', [
 			'token' => AsyncRequestSigner::fingerprint($token),
@@ -194,6 +203,7 @@ class LikeService {
 		}
 
 		$this->streamActionService->setActionBool($actor->getId(), $postId, StreamAction::LIKED, false);
+		$this->interactionRequests?->forget($actor->getId(), $postId, Stream::INTERACTION_LIKE);
 
 		return $undo;
 	}

@@ -28,6 +28,14 @@ class StreamAction implements JsonSerializable {
 	public const LIKED_NID = 'liked_nid';
 	/** when the bookmark was set, likewise */
 	public const BOOKMARKED_NID = 'bookmarked_nid';
+	/**
+	 * Where the author's approval of this actor's like, or boost, of the post
+	 * stands: `pending` or `rejected`, '' once approved or never asked.
+	 */
+	public const LIKE_REQUEST = 'like_request';
+	public const BOOST_REQUEST = 'boost_request';
+	/** the id of a boost waiting for that approval, which is published only then */
+	public const BOOST_REQUEST_ID = 'boost_request_id';
 
 	private int $id = 0;
 	private string $actorId = '';
@@ -43,6 +51,9 @@ class StreamAction implements JsonSerializable {
 		self::POLL_VOTES,
 		self::LIKED_NID,
 		self::BOOKMARKED_NID,
+		self::LIKE_REQUEST,
+		self::BOOST_REQUEST,
+		self::BOOST_REQUEST_ID,
 	];
 
 	public function __construct(string $actorId = '', string $streamId = '') {

@@ -31,6 +31,7 @@ use OCA\Social\Model\StreamAction;
 use OCA\Social\Service\ActivityService;
 use OCA\Social\Service\CacheActorService;
 use OCA\Social\Service\ConfigService;
+use OCA\Social\Service\InteractionRequestService;
 use OCA\Social\Service\LikeService;
 use OCA\Social\Service\ModerationService;
 use OCA\Social\Service\SignatureService;
@@ -207,6 +208,39 @@ class LikeServiceTest extends TestCase {
 		$this->assertSame(self::BOB_ID . '/inbox', $paths[0]->getUri());
 		$this->assertSame(InstancePath::TYPE_INBOX, $paths[0]->getType());
 		$this->assertSame(InstancePath::PRIORITY_LOW, $paths[0]->getPriority());
+	}
+
+	/**
+	 * A like GoToSocial's author approves on request is stored, shows as
+	 * given, and is asked for with a `LikeRequest` instead of being sent.
+	 */
+	public function testALikeTheAuthorApprovesOnRequestIsAskedFor(): void {
+		$note = new Note();
+		$note->import([
+			'id' => self::POST_ID,
+			'type' => 'Note',
+			'attributedTo' => self::BOB_ID,
+			'to' => [ACore::CONTEXT_PUBLIC],
+			'interactionPolicy' => [
+				'canLike' => ['automaticApproval' => [self::BOB_ID], 'manualApproval' => [ACore::CONTEXT_PUBLIC]],
+			],
+		]);
+		$this->streamService->method('getStreamById')->willReturn($note);
+		$this->cacheActorService->method('getFromId')->willReturn($this->bob());
+		$this->likeInterface->expects($this->once())->method('save');
+		$this->activityService->expects($this->never())->method('request');
+		$requests = $this->createMock(InteractionRequestService::class);
+		$requests->expects($this->once())->method('requestLike')
+			->with($this->anything(), $note, $this->isInstanceOf(Like::class))->willReturn('token-request');
+		$service = new LikeService(
+			$this->streamService, $this->signatureService, $this->activityService, $this->streamActionService,
+			$this->cacheActorService, new NullLogger(), $this->moderationService, null, $requests,
+		);
+
+		$token = '';
+		$service->create($this->alice(), self::POST_ID, $token);
+
+		$this->assertSame('token-request', $token);
 	}
 
 	/**

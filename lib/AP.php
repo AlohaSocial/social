@@ -17,6 +17,7 @@ use OCA\Social\Interfaces\Activity\ApproveReplyInterface;
 use OCA\Social\Interfaces\Activity\BlockInterface;
 use OCA\Social\Interfaces\Activity\CreateInterface;
 use OCA\Social\Interfaces\Activity\DeleteInterface;
+use OCA\Social\Interfaces\Activity\InteractionRequestInterface;
 use OCA\Social\Interfaces\Activity\MoveInterface;
 use OCA\Social\Interfaces\Activity\QuoteRequestInterface;
 use OCA\Social\Interfaces\Activity\RejectInterface;
@@ -46,10 +47,12 @@ use OCA\Social\Interfaces\Object\StoryInterface;
 use OCA\Social\Model\ActivityPub\ACore;
 use OCA\Social\Model\ActivityPub\Activity\Accept;
 use OCA\Social\Model\ActivityPub\Activity\Add;
+use OCA\Social\Model\ActivityPub\Activity\AnnounceRequest;
 use OCA\Social\Model\ActivityPub\Activity\ApproveReply;
 use OCA\Social\Model\ActivityPub\Activity\Block;
 use OCA\Social\Model\ActivityPub\Activity\Create;
 use OCA\Social\Model\ActivityPub\Activity\Delete;
+use OCA\Social\Model\ActivityPub\Activity\LikeRequest;
 use OCA\Social\Model\ActivityPub\Activity\Move;
 use OCA\Social\Model\ActivityPub\Activity\QuoteRequest;
 use OCA\Social\Model\ActivityPub\Activity\Reject;
@@ -145,6 +148,7 @@ class AP {
 		public DislikeInterface $dislikeInterface,
 		public PlaylistInterface $playlistInterface,
 		public PeerTubeService $peerTubeService,
+		public ?InteractionRequestInterface $interactionRequestInterface = null,
 	) {
 	}
 
@@ -489,6 +493,12 @@ class AP {
 			case ReplyRequest::TYPE:
 				$item = new ReplyRequest();
 				break;
+			case LikeRequest::TYPE:
+				$item = new LikeRequest();
+				break;
+			case AnnounceRequest::TYPE:
+				$item = new AnnounceRequest();
+				break;
 			case ReplyAuthorization::TYPE:
 				$item = new ReplyAuthorization();
 				break;
@@ -634,6 +644,9 @@ class AP {
 				return $this->quoteRequestInterface;
 			case ReplyRequest::TYPE:
 				return $this->replyRequestInterface;
+			case LikeRequest::TYPE:
+			case AnnounceRequest::TYPE:
+				return $this->interactionRequestInterface ?? throw new ItemUnknownException($type);
 			default:
 				// an item built elsewhere than getSimpleItemFromData() can still
 				// carry the wire type; it is handled as the Note it was modelled as

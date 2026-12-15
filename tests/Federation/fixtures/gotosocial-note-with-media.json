@@ -1,0 +1,69 @@
+{
+  "@context": [
+    "https://gotosocial.org/ns",
+    "https://www.w3.org/ns/activitystreams",
+    {
+      "blurhash": "toot:blurhash",
+      "focalPoint": {
+        "@container": "@list",
+        "@id": "toot:focalPoint"
+      },
+      "sensitive": "as:sensitive",
+      "toot": "http://joinmastodon.org/ns#"
+    }
+  ],
+  "actor": "https://gts.example/users/erin",
+  "cc": "https://gts.example/users/erin/followers",
+  "id": "https://gts.example/users/erin/statuses/01J0GTS0000000000000000011/activity#Create",
+  "object": {
+    "attachment": [
+      {
+        "blurhash": "L3Q9_@4n9E?axW4mD$Mx~q00Di%L",
+        "focalPoint": [
+          -0.5,
+          0.25
+        ],
+        "mediaType": "image/jpeg",
+        "name": "the bean rows in the morning",
+        "type": "Image",
+        "url": "https://gts.example/fileserver/01J0GTSACCOUNT0000000000000/attachment/original/01J0GTSMEDIA00000000000001.jpg"
+      },
+      {
+        "blurhash": "LKE3VQ~qD%IU~qWBxuRjWBM{xuj[",
+        "mediaType": "video/mp4",
+        "name": "the beans in the wind",
+        "type": "Video",
+        "url": "https://gts.example/fileserver/01J0GTSACCOUNT0000000000000/attachment/original/01J0GTSMEDIA00000000000002.mp4"
+      },
+      {
+        "mediaType": "audio/mpeg",
+        "name": "the bees in the beans",
+        "type": "Audio",
+        "url": "https://gts.example/fileserver/01J0GTSACCOUNT0000000000000/attachment/original/01J0GTSMEDIA00000000000003.mp3"
+      },
+      {
+        "mediaType": "application/pdf",
+        "name": "planting plan",
+        "type": "Document",
+        "url": "https://gts.example/fileserver/01J0GTSACCOUNT0000000000000/attachment/original/01J0GTSMEDIA00000000000004.pdf"
+      }
+    ],
+    "attributedTo": "https://gts.example/users/erin",
+    "cc": "https://gts.example/users/erin/followers",
+    "content": "<p>the garden this week</p>",
+    "contentMap": {
+      "en": "<p>the garden this week</p>"
+    },
+    "id": "https://gts.example/users/erin/statuses/01J0GTS0000000000000000011",
+    "published": "2026-04-04T09:00:00Z",
+    "sensitive": false,
+    "summary": "",
+    "tag": [],
+    "to": "https://www.w3.org/ns/activitystreams#Public",
+    "type": "Note",
+    "url": "https://gts.example/@erin/statuses/01J0GTS0000000000000000011"
+  },
+  "published": "2026-04-04T09:00:00Z",
+  "to": "https://www.w3.org/ns/activitystreams#Public",
+  "type": "Create"
+}

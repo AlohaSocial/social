@@ -66,6 +66,18 @@
                 "@id": "gts:interactionPolicy",
                 "@type": "@id"
             },
+            "canLike": {
+                "@id": "gts:canLike",
+                "@type": "@id"
+            },
+            "canReply": {
+                "@id": "gts:canReply",
+                "@type": "@id"
+            },
+            "canAnnounce": {
+                "@id": "gts:canAnnounce",
+                "@type": "@id"
+            },
             "canQuote": {
                 "@id": "gts:canQuote",
                 "@type": "@id"
@@ -103,6 +115,21 @@
         "first": "https://cloud.example/apps/social/@alice/<stamp:1>/replies?page=1"
     },
     "interactionPolicy": {
+        "canLike": {
+            "automaticApproval": [
+                "https://www.w3.org/ns/activitystreams#Public"
+            ]
+        },
+        "canReply": {
+            "automaticApproval": [
+                "https://www.w3.org/ns/activitystreams#Public"
+            ]
+        },
+        "canAnnounce": {
+            "automaticApproval": [
+                "https://www.w3.org/ns/activitystreams#Public"
+            ]
+        },
         "canQuote": {
             "automaticApproval": [
                 "https://www.w3.org/ns/activitystreams#Public"

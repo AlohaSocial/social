@@ -65,6 +65,18 @@
                 "@id": "gts:interactionPolicy",
                 "@type": "@id"
             },
+            "canLike": {
+                "@id": "gts:canLike",
+                "@type": "@id"
+            },
+            "canReply": {
+                "@id": "gts:canReply",
+                "@type": "@id"
+            },
+            "canAnnounce": {
+                "@id": "gts:canAnnounce",
+                "@type": "@id"
+            },
             "canQuote": {
                 "@id": "gts:canQuote",
                 "@type": "@id"
@@ -111,6 +123,24 @@
                     "first": "https://cloud.example/apps/social/@alice/17000000002222222222/replies?page=1"
                 },
                 "interactionPolicy": {
+                    "canLike": {
+                        "automaticApproval": [
+                            "https://www.w3.org/ns/activitystreams#Public",
+                            "https://cloud.example/apps/social/@alice"
+                        ]
+                    },
+                    "canReply": {
+                        "automaticApproval": [
+                            "https://www.w3.org/ns/activitystreams#Public",
+                            "https://cloud.example/apps/social/@alice"
+                        ]
+                    },
+                    "canAnnounce": {
+                        "automaticApproval": [
+                            "https://www.w3.org/ns/activitystreams#Public",
+                            "https://cloud.example/apps/social/@alice"
+                        ]
+                    },
                     "canQuote": {
                         "automaticApproval": [
                             "https://www.w3.org/ns/activitystreams#Public",
@@ -152,6 +182,24 @@
                     "first": "https://cloud.example/apps/social/@alice/17000000001111111111/replies?page=1"
                 },
                 "interactionPolicy": {
+                    "canLike": {
+                        "automaticApproval": [
+                            "https://www.w3.org/ns/activitystreams#Public",
+                            "https://cloud.example/apps/social/@alice"
+                        ]
+                    },
+                    "canReply": {
+                        "automaticApproval": [
+                            "https://www.w3.org/ns/activitystreams#Public",
+                            "https://cloud.example/apps/social/@alice"
+                        ]
+                    },
+                    "canAnnounce": {
+                        "automaticApproval": [
+                            "https://www.w3.org/ns/activitystreams#Public",
+                            "https://cloud.example/apps/social/@alice"
+                        ]
+                    },
                     "canQuote": {
                         "automaticApproval": [
                             "https://www.w3.org/ns/activitystreams#Public",

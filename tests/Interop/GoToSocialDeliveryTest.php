@@ -302,4 +302,49 @@ class GoToSocialDeliveryTest extends TestCase {
 		$this->drainQueue();
 		$this->assertTrue((bool)($this->here->status((string)$ourCopy['id'])['favourited'] ?? false), 'the Accept from GoToSocial undid the favourite here');
 	}
+
+	/**
+	 * A post whose author approves favourites by hand (`manual_approval`):
+	 * the favourite is asked for with a `LikeRequest`, shows here as waiting,
+	 * and counts on GoToSocial once its author authorizes it, after which it
+	 * waits no longer here: the favourite stays given, and a new one would
+	 * be asked for again (`required`), since the author's policy still says
+	 * so.
+	 */
+	public function testAFavouriteGoToSocialsAuthorApprovesIsAskedForAndCountedOnceApproved(): void {
+		[$theirs, $ourCopy] = $this->gtsPostsAndWeHoldIt($this->unique('ask first'), [
+			'interaction_policy' => [
+				'can_favourite' => ['automatic_approval' => ['author'], 'manual_approval' => ['public']],
+				'can_reblog' => ['automatic_approval' => ['public']],
+				'can_reply' => ['automatic_approval' => ['public']],
+			],
+		]);
+		$this->assertTrue((bool)($ourCopy['interaction_policy']['like'] ?? false), 'a favourite the author approves on request is not offered here');
+		$this->assertSame('required', $ourCopy['interaction_requests']['like'] ?? null);
+
+		$id = rawurlencode((string)$ourCopy['id']);
+		$this->here->post('/api/v1/statuses/' . $id . '/favourite');
+		$this->drainQueue();
+		$this->assertSame('pending', $this->here->status((string)$ourCopy['id'])['interaction_requests']['like'] ?? null);
+
+		$request = $this->gts->awaitInteractionRequest(
+			static fn (array $r): bool => ($r['type'] ?? '') === 'favourite' && ($r['status']['id'] ?? '') === $theirs['id']
+		);
+		$this->assertNotNull($request, 'GoToSocial was not asked to approve the favourite');
+		$this->gts->post('/api/v1/interaction_requests/' . rawurlencode((string)$request['id']) . '/authorize');
+
+		$this->assertNotNull(
+			$this->gts->awaitStatusThat((string)$theirs['id'], static fn (array $s): bool => (int)($s['favourites_count'] ?? 0) === 1),
+			'the approved favourite does not count on GoToSocial'
+		);
+		$approved = $this->here->await(function () use ($ourCopy): ?array {
+			$this->drainQueue();
+			$status = $this->here->status((string)$ourCopy['id']);
+
+			return (($status['interaction_requests']['like'] ?? null) !== 'pending') ? $status : null;
+		});
+		$this->assertNotNull($approved, 'the favourite still waits here after GoToSocial approved it');
+		$this->assertSame('required', $approved['interaction_requests']['like'] ?? null, 'a new favourite is no longer asked for after one was approved');
+		$this->assertTrue((bool)($approved['favourited'] ?? false), 'the approved favourite is not given here');
+	}
 }

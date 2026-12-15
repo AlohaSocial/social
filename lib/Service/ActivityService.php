@@ -116,6 +116,27 @@ class ActivityService {
 		return $this->request($activity, $holdUntil);
 	}
 
+	/**
+	 * Stores a post as `createActivity()` does, and sends it nowhere: a reply
+	 * waiting for the approval of its parent's author goes out with
+	 * `deliverCreate()` once approved.
+	 */
+	public function storeWithoutDelivery(Person $actor, ACore $item, ?ACore &$activity = null): void {
+		$activity = $this->buildCreate($actor, $item);
+		$this->saveActivity($activity);
+	}
+
+	/**
+	 * Sends the `Create` of a stored post, built from it as it is now, to the
+	 * audience it was addressed to.
+	 *
+	 * @param int $holdUntil when the delivery may start, 0 for now; see
+	 *                       `request()`
+	 */
+	public function deliverCreate(Person $actor, Stream $post, int $holdUntil = 0): string {
+		return $this->request($this->buildCreate($actor, $post), $holdUntil);
+	}
+
 	private function buildCreate(Person $actor, ACore $item): Create {
 		$activity = new Create();
 		$item->setParent($activity);

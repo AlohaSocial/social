@@ -514,10 +514,10 @@ class StreamQuoteTest extends TestCase {
 		$this->assertSame(
 			// the author beside the collection: they are always allowed, and
 			// naming them is what lets a peer see that without special-casing
-			['canQuote' => ['automaticApproval' => [
+			['automaticApproval' => [
 				ACore::CONTEXT_PUBLIC, 'https://cloud.example.org/apps/social/@alice',
-			]]],
-			$note->exportAsActivityPub()['interactionPolicy']
+			]],
+			$note->exportAsActivityPub()['interactionPolicy']['canQuote']
 		);
 	}
 
@@ -529,8 +529,8 @@ class StreamQuoteTest extends TestCase {
 		$note->setAttributedTo('https://cloud.example.org/apps/social/@alice');
 
 		$this->assertSame(
-			['canQuote' => ['automaticApproval' => ['https://cloud.example.org/apps/social/@alice']]],
-			$note->exportAsActivityPub()['interactionPolicy']
+			['automaticApproval' => ['https://cloud.example.org/apps/social/@alice']],
+			$note->exportAsActivityPub()['interactionPolicy']['canQuote']
 		);
 	}
 
@@ -614,18 +614,18 @@ class StreamQuoteTest extends TestCase {
 			->exportAsActivityPub()['interactionPolicy'];
 
 		$this->assertSame(
-			['canQuote' => ['automaticApproval' => [
+			['automaticApproval' => [
 				'https://cloud.example.org/apps/social/@alice/followers',
 				'https://cloud.example.org/apps/social/@alice',
-			]]],
-			$policy
+			]],
+			$policy['canQuote']
 		);
 	}
 
 	public function testNobodyMeansTheAuthorAlone(): void {
 		$this->assertSame(
-			['canQuote' => ['automaticApproval' => ['https://cloud.example.org/apps/social/@alice']]],
-			$this->localPost(Stream::QUOTE_POLICY_NOBODY)->exportAsActivityPub()['interactionPolicy']
+			['automaticApproval' => ['https://cloud.example.org/apps/social/@alice']],
+			$this->localPost(Stream::QUOTE_POLICY_NOBODY)->exportAsActivityPub()['interactionPolicy']['canQuote']
 		);
 	}
 

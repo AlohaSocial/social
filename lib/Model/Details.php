@@ -69,6 +69,31 @@ final class Details {
 	public const POLICY_GRANTEES = 'policy_grantees';
 
 	/**
+	 * Whom a policy names under `manualApproval`, as `interaction => [ids]`:
+	 * the public collection, actors or the author's collections, who may
+	 * interact once the author approves (`InteractionRequestService`).
+	 */
+	public const POLICY_MANUAL = 'policy_manual';
+
+	/**
+	 * Set where the policy carries GoToSocial's names from before 0.21
+	 * (`always`, `approvalRequired`): a server that does not know
+	 * interaction requests, and is asked by sending the interaction itself
+	 * to the author.
+	 */
+	public const POLICY_LEGACY = 'policy_legacy';
+
+	/**
+	 * How the approval of a reply of ours was asked for: `polite` (a
+	 * GoToSocial interaction request), or '' where nobody was asked. A reply
+	 * with it set and `REPLY_STATE` pending has been sent to nobody yet.
+	 */
+	public const APPROVAL_REQUEST = 'approval_request';
+
+	/** the authorization the author's server returned for this interaction */
+	public const APPROVAL_AUTHORIZATION = 'approval_authorization';
+
+	/**
 	 * Whether this post may be quoted, and whether a quote was let through. A
 	 * refusal leaves no trace in the quoting post's wire object, which is
 	 * somebody else's document, so it is kept here.
