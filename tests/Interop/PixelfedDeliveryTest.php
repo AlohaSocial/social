@@ -69,6 +69,39 @@ class PixelfedDeliveryTest extends TestCase {
 	}
 
 	/**
+	 * A locked Pixelfed account: our follow waits as a request until it is
+	 * approved there, and Pixelfed's `AcceptFollow` then completes it here.
+	 */
+	public function testOurFollowOfALockedPixelfedAccountWaitsForItsApproval(): void {
+		$this->aloha->post('/api/v1/accounts/' . $this->theirIdHere . '/unfollow');
+		$this->drainQueue();
+		$this->assertTrue(
+			$this->pixelfed->await(fn (): ?bool => ($this->pixelfed->relationship($this->ourIdThere)['followed_by'] === false) ? true : null),
+			'Pixelfed still lists ' . $this->ourHandle . ' as a follower after the unfollow'
+		);
+		$this->pixelfed->setLocked(true);
+		try {
+			$this->aloha->post('/api/v1/accounts/' . $this->theirIdHere . '/follow');
+			$this->drainQueue();
+			$this->assertTrue(
+				$this->pixelfed->await(fn (): ?bool => in_array($this->ourIdThere, $this->pixelfed->followRequests(), true) ? true : null),
+				'Pixelfed has no follow request from ' . $this->ourHandle
+			);
+			$this->assertFalse($this->aloha->relationship($this->theirIdHere)['following'] ?? true, 'the request counts as a follow before it was approved');
+			$this->assertTrue($this->aloha->relationship($this->theirIdHere)['requested'] ?? false, 'this side does not show the request as waiting');
+
+			$this->pixelfed->authorizeFollowRequest($this->ourIdThere);
+
+			$this->assertTrue(
+				$this->aloha->await(fn (): ?bool => ($this->aloha->relationship($this->theirIdHere)['following'] === true) ? true : null),
+				'Pixelfed approved the request and this side never heard'
+			);
+		} finally {
+			$this->pixelfed->setLocked(false);
+		}
+	}
+
+	/**
 	 * The one that matters most: a photo with its description. Pixelfed drops
 	 * the whole post when an attachment fails its checks, so arriving at all
 	 * is half of this test.
@@ -85,6 +118,37 @@ class PixelfedDeliveryTest extends TestCase {
 		$this->assertSame('image', $media[0]['type'] ?? '');
 		$this->assertNotSame('', (string)($media[0]['url'] ?? ''), 'the picture has nothing to show');
 		$this->assertSame('a description for ' . $words . ' 1', $media[0]['description'] ?? null, 'the description was lost');
+	}
+
+	/**
+	 * A picture over 5000 pixels on an edge reaches Pixelfed: its
+	 * `verifyAttachments()` drops a post whose attachment states more, so the
+	 * size is left out.
+	 */
+	public function testAPictureWiderThanPixelfedsLimitArrives(): void {
+		$words = $this->words();
+		$media = $this->aloha->uploadPhoto($this->picture(5200, 400), 'a wide one ' . $words);
+		$ours = $this->aloha->publish(['status' => $words, 'media_ids' => [$media], 'visibility' => 'public']);
+		$this->drainQueue();
+
+		$theirs = $this->awaitOnPixelfed($ours);
+
+		$this->assertCount(1, $theirs['media_attachments'] ?? [], 'the picture did not come with the post');
+	}
+
+	/**
+	 * A post of ours that keeps the public's replies out turns Pixelfed's
+	 * comments off (`commentsEnabled: false`), so Pixelfed offers no comment
+	 * this side would drop.
+	 */
+	public function testAPostThatTakesNoRepliesHasCommentsOffThere(): void {
+		$words = $this->words();
+		$ours = $this->wePostPhotos($words, 1, ['reply_policy' => 'nobody']);
+
+		$theirs = $this->pixelfed->pixelfedStatus((string)$this->awaitOnPixelfed($ours)['id']);
+
+		$this->assertNotNull($theirs, 'Pixelfed does not serve ' . $ours['uri'] . ' in its own format');
+		$this->assertTrue((bool)($theirs['comments_disabled'] ?? false), 'Pixelfed still offers a comment box');
 	}
 
 	/** An album is one post with every picture, in the order it was made. */

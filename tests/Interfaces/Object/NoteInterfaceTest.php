@@ -11,6 +11,7 @@ namespace OCA\Social\Tests\Interfaces\Object;
 
 use OCA\Social\AP;
 use OCA\Social\Db\CacheActorsRequest;
+use OCA\Social\Db\PlacesRequest;
 use OCA\Social\Db\StreamRequest;
 use OCA\Social\Exceptions\CacheActorDoesNotExistException;
 use OCA\Social\Exceptions\InvalidOriginException;
@@ -30,6 +31,7 @@ use OCA\Social\Model\ActivityPub\Object\Note;
 use OCA\Social\Model\ActivityPub\Object\Question;
 use OCA\Social\Model\ActivityPub\Stream;
 use OCA\Social\Model\Client\MediaAttachment;
+use OCA\Social\Model\Client\Place;
 use OCA\Social\Model\Details;
 use OCA\Social\Model\StreamQueue;
 use OCA\Social\Service\DocumentService;
@@ -230,6 +232,42 @@ class NoteInterfaceTest extends ActivityPubTestCase {
 		$this->handler->activity($create, $note);
 
 		$this->assertSame($create->getId(), $note->getActivityId());
+	}
+
+	/**
+	 * A post's `location` (Pixelfed's) is kept as one of this instance's
+	 * places, so the post shows it and the place's page lists it.
+	 */
+	public function testANoteKeepsThePlaceItWasTakenAt(): void {
+		$this->nothingStored();
+		$places = $this->createMock(PlacesRequest::class);
+		$places->expects($this->once())->method('findOrCreate')
+			->with($this->callback(static fn (Place $place): bool => $place->getName() === 'Ordino, Andorra'))
+			->willReturnCallback(static fn (Place $place): Place => $place->setId(12));
+		$handler = new NoteInterface(
+			$this->streamRequest, $this->cacheActorsRequest, $this->pollService, $this->pushService,
+			$this->streamQueueService, $this->linkPreviewService, $this->forwardService,
+			$this->createStub(\OCA\Social\Service\NotificationService::class), $this->revisionService,
+			$this->fileCommentsService, $this->replyRules, null, placesRequest: $places,
+		);
+		$note = $this->incomingNote();
+		$note->import([
+			'id' => self::NOTE,
+			'type' => 'Note',
+			'attributedTo' => $this->bob->getId(),
+			'location' => ['type' => 'Place', 'name' => 'Ordino', 'country' => 'Andorra', 'latitude' => '42.55623', 'longitude' => '1.53319'],
+		]);
+		$saved = 0;
+		$this->streamRequest->expects($this->once())->method('save')
+			->willReturnCallback(static function (Note $stored) use (&$saved): bool {
+				$saved = $stored->getPlaceId();
+
+				return true;
+			});
+
+		$handler->activity($this->wrap(Create::TYPE, $note), $note);
+
+		$this->assertSame(12, $saved);
 	}
 
 	/** @return iterable<string, array{string, bool}> */

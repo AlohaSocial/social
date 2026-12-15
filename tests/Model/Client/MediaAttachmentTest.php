@@ -14,6 +14,7 @@ use OCA\Social\Model\ActivityPub\Object\Document;
 use OCA\Social\Model\Client\AttachmentMeta;
 use OCA\Social\Model\Client\MediaAttachment;
 use OCP\IURLGenerator;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 class MediaAttachmentTest extends TestCase {
@@ -212,6 +213,34 @@ class MediaAttachmentTest extends TestCase {
 
 		$this->assertArrayNotHasKey('width', $document);
 		$this->assertArrayNotHasKey('height', $document);
+	}
+
+	/**
+	 * Pixelfed's `verifyAttachments()` refuses a `width` or `height` over
+	 * 5000 (at 472b4c4) and drops the whole post. An original that large,
+	 * which `image_max_edge = 0` keeps, goes without its size; one at the
+	 * limit keeps it.
+	 *
+	 * @return iterable<string, array{int, int, bool}>
+	 */
+	public static function largeOriginals(): iterable {
+		yield 'a wide panorama' => [8000, 2000, false];
+		yield 'a tall phone photo' => [3024, 5040, false];
+		yield 'at the limit' => [5000, 5000, true];
+	}
+
+	#[DataProvider('largeOriginals')]
+	public function testAnOriginalPastPixelfedsLimitGoesWithoutItsSize(int $width, int $height, bool $stated): void {
+		$media = new MediaAttachment();
+		$media->import([
+			'id' => '1', 'url' => 'https://a.example/x.jpg',
+			'meta' => ['original' => ['width' => $width, 'height' => $height]],
+		]);
+
+		$document = $media->asDocument();
+
+		$this->assertSame($stated ? $width : null, $document['width'] ?? null);
+		$this->assertSame($stated ? $height : null, $document['height'] ?? null);
 	}
 
 	/**

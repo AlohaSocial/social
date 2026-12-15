@@ -1,0 +1,7 @@
+{
+  "@context": "https://www.w3.org/ns/activitystreams",
+  "id": "https://pixelfed.social/users/carol#follow/42",
+  "type": "Follow",
+  "actor": "https://pixelfed.social/users/carol",
+  "object": "https://cloud.example/apps/social/@alice"
+}

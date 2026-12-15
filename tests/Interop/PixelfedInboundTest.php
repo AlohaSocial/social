@@ -53,6 +53,49 @@ class PixelfedInboundTest extends TestCase {
 	}
 
 	/**
+	 * Our account locked: Pixelfed's follow waits as a request here until it
+	 * is approved, and Pixelfed reads the `Accept` sent then and counts the
+	 * follow.
+	 *
+	 * Withdrawing the request on Pixelfed is not part of this: Pixelfed
+	 * 0.15.2 (`accountUnfollowById`) deletes a pending request on its side
+	 * and sends no `Undo`, so the request stays waiting here until it is
+	 * answered (docs/Federation-Compatibility.md).
+	 */
+	public function testPixelfedsFollowOfOurLockedAccountWaitsForApproval(): void {
+		$this->pixelfed->unfollow($this->ourIdThere);
+		$this->assertTrue(
+			$this->aloha->await(fn (): ?bool => ($this->aloha->relationship($this->theirIdHere)['followed_by'] === false) ? true : null),
+			'this side still lists ' . $this->theirHandle . ' as a follower after the unfollow'
+		);
+		$this->aloha->patch('/api/v1/accounts/update_credentials', ['locked' => true]);
+		try {
+			$this->pixelfed->follow($this->ourIdThere);
+			$this->assertTrue(
+				$this->aloha->await(fn (): ?bool => ($this->aloha->relationship($this->theirIdHere)['requested_by'] ?? null) === true ? true : null),
+				'no follow request from ' . $this->theirHandle . ' arrived'
+			);
+			$this->assertFalse($this->aloha->relationship($this->theirIdHere)['followed_by'], 'the request counts as a follow before it was approved');
+
+			$this->aloha->post('/api/v1/follow_requests/' . $this->theirIdHere . '/authorize');
+			$this->assertTrue(
+				$this->aloha->await(fn (): ?bool => ($this->aloha->relationship($this->theirIdHere)['followed_by'] === true) ? true : null),
+				'the approved request does not make ' . $this->theirHandle . ' a follower here'
+			);
+			$this->assertTrue(
+				$this->pixelfed->await(function (): ?bool {
+					$this->drainQueue();
+
+					return ($this->pixelfed->relationship($this->ourIdThere)['following'] === true) ? true : null;
+				}),
+				'the request was approved here and Pixelfed never heard'
+			);
+		} finally {
+			$this->aloha->patch('/api/v1/accounts/update_credentials', ['locked' => false]);
+		}
+	}
+
+	/**
 	 * A Pixelfed photo is on the Photos page here, with its picture and its
 	 * description.
 	 */
@@ -68,6 +111,34 @@ class PixelfedInboundTest extends TestCase {
 		$this->assertSame('image', $media[0]['type'] ?? '');
 		$this->assertNotSame('', (string)($media[0]['url'] ?? ''), 'the picture has nothing to show');
 		$this->assertSame('described ' . $words . ' 1', $media[0]['description'] ?? null, 'the description was lost');
+	}
+
+	/**
+	 * A Pixelfed post with comments off (`commentsEnabled: false`) says here
+	 * that nobody may reply, so no reply box is offered for a comment Pixelfed
+	 * would show to nobody.
+	 */
+	public function testAPixelfedPostWithCommentsOffTakesNoReplyHere(): void {
+		$words = $this->words();
+		$theirs = $this->pixelfedPostsPhotos($words, 1, ['comments_disabled' => true]);
+
+		$ours = $this->awaitHere($theirs, fn (): array => $this->aloha->photos());
+
+		$this->assertSame(['reply' => false], $ours['interaction_policy'] ?? null, 'the post still offers a reply');
+	}
+
+	/** The place a Pixelfed post was taken at (its `location`) is shown here. */
+	public function testAPixelfedPostKeepsItsPlace(): void {
+		$placeId = $this->pixelfed->placeId('Berlin');
+		if ($placeId === '') {
+			$this->markTestSkipped('this Pixelfed has no places (php artisan import:cities was not run)');
+		}
+		$words = $this->words();
+		$theirs = $this->pixelfedPostsPhotos($words, 1, ['place_id' => $placeId]);
+
+		$ours = $this->awaitHere($theirs, fn (): array => $this->aloha->photos());
+
+		$this->assertStringStartsWith('Berlin', (string)($ours['place']['name'] ?? ''), 'the place was lost');
 	}
 
 	/** A Pixelfed album arrives as one post with every picture, in order. */

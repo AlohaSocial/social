@@ -96,6 +96,25 @@ class Pixelfed extends ApiClient {
 		$this->post('/api/v1/accounts/' . $accountId . '/unfollow');
 	}
 
+	/** Locks or unlocks this account: whether a follow has to be approved. */
+	public function setLocked(bool $locked): void {
+		$this->patch('/api/v1/accounts/update_credentials', ['locked' => $locked]);
+	}
+
+	/**
+	 * The accounts waiting for this one to approve their follow.
+	 *
+	 * @return list<string> their ids here
+	 */
+	public function followRequests(): array {
+		return array_values(array_map(static fn (array $account): string => (string)($account['id'] ?? ''), array_filter($this->get('/api/v1/follow_requests'), 'is_array')));
+	}
+
+	/** Approves the waiting follow request of one account. */
+	public function authorizeFollowRequest(string $accountId): void {
+		$this->post('/api/v1/follow_requests/' . $accountId . '/authorize');
+	}
+
 	/** @return array<string, mixed> */
 	public function relationship(string $accountId): array {
 		$relationships = $this->get('/api/v1/accounts/relationships', ['id' => [$accountId]]);
@@ -132,6 +151,17 @@ class Pixelfed extends ApiClient {
 	/** @return array<string, mixed>|null the status, or null when Pixelfed answers 404 */
 	public function status(string $id): ?array {
 		return $this->find('/api/v1/statuses/' . $id);
+	}
+
+	/**
+	 * A status in Pixelfed's own format (`_pe=1`) rather than the Mastodon
+	 * one: with `EXP_EMC` on, its default, the Mastodon entity leaves out
+	 * what only Pixelfed has, such as `comments_disabled`.
+	 *
+	 * @return array<string, mixed>|null the status, or null when Pixelfed answers 404
+	 */
+	public function pixelfedStatus(string $id): ?array {
+		return $this->find('/api/v1/statuses/' . $id, ['_pe' => '1']);
 	}
 
 	/**
@@ -172,6 +202,20 @@ class Pixelfed extends ApiClient {
 		}
 
 		return $id;
+	}
+
+	/**
+	 * The id of a place Pixelfed knows by that name, or '' when it knows none
+	 * (its places come from `php artisan import:cities`).
+	 */
+	public function placeId(string $name): string {
+		foreach ($this->get('/api/v1.1/compose/search/location', ['q' => $name]) as $place) {
+			if (is_array($place) && ($place['id'] ?? '') !== '') {
+				return (string)$place['id'];
+			}
+		}
+
+		return '';
 	}
 
 	/**

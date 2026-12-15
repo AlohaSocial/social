@@ -17,6 +17,7 @@ use OCA\Social\AP;
 use OCA\Social\Atproto\Reader\BlueskyIds;
 use OCA\Social\Db\CacheActorsRequest;
 use OCA\Social\Db\FollowsRequest;
+use OCA\Social\Db\PlacesRequest;
 use OCA\Social\Db\StreamRequest;
 use OCA\Social\Exceptions\InvalidResourceEntryException;
 use OCA\Social\Exceptions\ItemUnknownException;
@@ -220,6 +221,12 @@ class Stream extends ACore implements IQueryRow, JsonSerializable {
 		self::QUOTE_POLICY_PUBLIC,
 		self::QUOTE_POLICY_FOLLOWERS,
 		self::QUOTE_POLICY_NOBODY,
+	];
+
+	/** Pixelfed's definition of `commentsEnabled`, for a document that carries it. */
+	public const CONTEXT_COMMENTS_ENABLED = [
+		'pixelfed' => 'http://pixelfed.org/ns#',
+		'commentsEnabled' => 'pixelfed:commentsEnabled',
 	];
 
 	/** Replies to this post are held until somebody approves them. */
@@ -1881,6 +1888,11 @@ class Stream extends ACore implements IQueryRow, JsonSerializable {
 		$this->setUpdated($this->validate(self::AS_DATE, 'updated', $data, ''));
 		$this->importAttachments(self::listOf('attachment', $data));
 		$this->convertPublished();
+		// resolved to a row of its own by `NoteInterface` when the post is kept
+		$location = Place::fromActivityPub($data['location'] ?? null);
+		if ($location !== null && $this->getPlaceId() === 0) {
+			$this->setPlace($location);
+		}
 
 		$remoteLikes = self::statedCount($data, 'likes');
 		if ($remoteLikes !== null) {
@@ -1925,6 +1937,12 @@ class Stream extends ACore implements IQueryRow, JsonSerializable {
 			}
 		}
 
+		if (self::commentsDisabled($data)) {
+			$policies[self::INTERACTION_REPLY] = self::QUOTE_POLICY_NOBODY;
+			$grantees[self::INTERACTION_REPLY] = [];
+			$this->setDetailBool(Details::COMMENTS_DISABLED, true);
+		}
+
 		if ($policies !== []) {
 			$this->setDetailArray(Details::POLICIES, $policies);
 		}
@@ -1961,6 +1979,30 @@ class Stream extends ACore implements IQueryRow, JsonSerializable {
 		}
 
 		return false;
+	}
+
+	/**
+	 * Whether the author turned comments off: `commentsEnabled: false`
+	 * (Pixelfed, PeerTube, Mobilizon), or Pixelfed's `capabilities.reply`
+	 * stated without the public collection (it writes the string `"[]"`).
+	 * Pixelfed keeps a reply to such a post but shows it to nobody and tells
+	 * the author nothing.
+	 *
+	 * @param array<string, mixed> $data the wire object
+	 */
+	private static function commentsDisabled(array $data): bool {
+		if (($data['commentsEnabled'] ?? null) === false) {
+			return true;
+		}
+
+		$capabilities = $data['capabilities'] ?? null;
+		if (!is_array($capabilities) || !array_key_exists('reply', $capabilities)) {
+			return false;
+		}
+		$reply = $capabilities['reply'];
+		$reply = is_array($reply) ? $reply : [$reply];
+
+		return !in_array(self::CONTEXT_PUBLIC, $reply, true);
 	}
 
 	/**
@@ -2503,6 +2545,8 @@ class Stream extends ACore implements IQueryRow, JsonSerializable {
 			$this->exportRepliesAsActivityPub(),
 			$this->exportInteractionPolicy(),
 			$this->exportApprovalAsActivityPub(),
+			$this->exportCommentsEnabled(),
+			$this->exportLocation(),
 			$this->exportLanguageMaps(),
 			$this->exportPageAsActivityPub()
 		);
@@ -2921,6 +2965,50 @@ class Stream extends ACore implements IQueryRow, JsonSerializable {
 	}
 
 	/**
+	 * Pixelfed's `commentsEnabled: false` on one of our own posts whose reply
+	 * rule keeps the public out. Pixelfed reads no `interactionPolicy` and
+	 * has no narrower setting, so its comment box goes for everybody there,
+	 * including those the rule lets through, rather than taking a comment
+	 * this instance would not keep. Nothing for a post open to everybody.
+	 *
+	 * @return array<string, bool>
+	 */
+	private function exportCommentsEnabled(): array {
+		return $this->commentsOffOnTheWire() ? ['commentsEnabled' => false] : [];
+	}
+
+	private function commentsOffOnTheWire(): bool {
+		return $this->isLocal() && $this->getReplyRuleParts() !== [];
+	}
+
+	#[\Override]
+	public function wireContextTerms(): array {
+		return $this->commentsOffOnTheWire() ? self::CONTEXT_COMMENTS_ENABLED : [];
+	}
+
+	/**
+	 * Where one of our own posts was taken, as its `location`, when the
+	 * author named a place; Pixelfed sends its own the same way. The place
+	 * is looked up once when the post was read without it.
+	 *
+	 * @return array<string, array<string, string|float>>
+	 */
+	private function exportLocation(): array {
+		if (!$this->isLocal() || $this->getPlaceId() === 0) {
+			return [];
+		}
+		if ($this->getPlace() === null) {
+			try {
+				$this->setPlace(Server::get(PlacesRequest::class)->getById($this->getPlaceId()));
+			} catch (\Throwable) {
+				return [];
+			}
+		}
+
+		return ['location' => $this->getPlace()?->asActivityPub() ?? []];
+	}
+
+	/**
 	 * Who the author lets reply, as GoToSocial's `interactionPolicy.canReply`:
 	 * the author always, beside the collection or the accounts the rule names.
 	 * Null for everybody.
@@ -3238,8 +3326,13 @@ class Stream extends ACore implements IQueryRow, JsonSerializable {
 		if ($viewerId === '' || $author === '') {
 			return false;
 		}
-		if ($viewerId === $author
-			|| ($interaction === self::INTERACTION_REPLY && in_array($viewerId, $this->addressed(), true))) {
+		if ($viewerId === $author) {
+			return true;
+		}
+		if ($interaction === self::INTERACTION_REPLY && ($this->getDetailsAll()[Details::COMMENTS_DISABLED] ?? false) === true) {
+			return false;
+		}
+		if ($interaction === self::INTERACTION_REPLY && in_array($viewerId, $this->addressed(), true)) {
 			return true;
 		}
 

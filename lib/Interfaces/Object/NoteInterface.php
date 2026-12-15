@@ -11,6 +11,7 @@ namespace OCA\Social\Interfaces\Object;
 
 use OCA\Social\AP;
 use OCA\Social\Db\CacheActorsRequest;
+use OCA\Social\Db\PlacesRequest;
 use OCA\Social\Db\StreamRequest;
 use OCA\Social\Exceptions\CacheActorDoesNotExistException;
 use OCA\Social\Exceptions\InvalidOriginException;
@@ -48,6 +49,7 @@ use OCA\Social\Service\StatusRevisionService;
 use OCA\Social\Service\StreamQueueService;
 use OCA\Social\Tools\ActivityPubEvent;
 use OCA\Social\Tools\Traits\TArrayTools;
+use Throwable;
 
 class NoteInterface extends AbstractActivityPubInterface implements IActivityPubInterface {
 	/** An edit may overtake the post it updates: keep it across that gap for one delivery window. */
@@ -72,6 +74,7 @@ class NoteInterface extends AbstractActivityPubInterface implements IActivityPub
 		private ?DurableCache $durableCache = null,
 		private ?QuoteAuthorizationService $quoteAuthorizations = null,
 		private ?InteractionAuthorizationService $authorizations = null,
+		private ?PlacesRequest $placesRequest = null,
 	) {
 	}
 
@@ -376,6 +379,7 @@ class NoteInterface extends AbstractActivityPubInterface implements IActivityPub
 			$fetchParent = $this->markUnknownParent($note);
 			$fetchQuote = $this->markUnknownQuote($note);
 			$checkStamp = $this->quoteAuthorizations?->assess($note) === true;
+			$this->resolvePlace($note);
 			// nothing below is for a post that was not written now: a
 			// redelivery overlapping the first copy passes the lookup above
 			// and is refused by the database instead
@@ -420,6 +424,23 @@ class NoteInterface extends AbstractActivityPubInterface implements IActivityPub
 		$this->streamRequest->updateDetails($item, Details::QUOTE_STATE);
 		if ($checkStamp) {
 			$this->streamQueueService->queueQuoteAuthorization($item->getRequestToken(), $item->getId());
+		}
+	}
+
+	/**
+	 * The place a note's `location` names, as a row of this instance's
+	 * places (found or made), so the post shows it and the place's page
+	 * lists it. A place that cannot be written is left off the post.
+	 */
+	private function resolvePlace(Note $note): void {
+		$place = $note->getPlace();
+		if ($place === null || $note->getPlaceId() > 0) {
+			return;
+		}
+		try {
+			$note->setPlace($this->placesRequest?->findOrCreate($place));
+		} catch (Throwable) {
+			$note->setPlace(null);
 		}
 	}
 

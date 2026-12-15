@@ -1,0 +1,20 @@
+{
+  "@context": "https://www.w3.org/ns/activitystreams",
+  "id": "https://pixelfed.social/stories/carol/712000000000000077",
+  "type": "Story",
+  "to": [
+    "https://pixelfed.social/users/carol/followers"
+  ],
+  "cc": [],
+  "attributedTo": "https://pixelfed.social/users/carol",
+  "published": "2026-09-12T11:20:00+00:00",
+  "expiresAt": "2026-09-13T11:20:00+00:00",
+  "duration": 10,
+  "can_reply": true,
+  "can_react": true,
+  "attachment": {
+    "type": "Image",
+    "url": "https://pixelfed.social/storage/_esm.t3/carol/story-712.jpg",
+    "mediaType": "image/jpeg"
+  }
+}

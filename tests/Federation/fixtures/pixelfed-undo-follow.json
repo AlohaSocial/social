@@ -1,0 +1,12 @@
+{
+  "@context": "https://www.w3.org/ns/activitystreams",
+  "id": "https://pixelfed.social/users/carol#follow/42/undo",
+  "type": "Undo",
+  "actor": "https://pixelfed.social/users/carol",
+  "object": {
+    "id": "https://pixelfed.social/users/carol#follows/42",
+    "actor": "https://pixelfed.social/users/carol",
+    "object": "https://cloud.example/apps/social/@alice",
+    "type": "Follow"
+  }
+}

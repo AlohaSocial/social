@@ -70,6 +70,92 @@ FEP-3b86 `Follow` relation for both local users and the instance actor. Opening
 the intent does not follow an account automatically; the person confirms the
 action in Social.
 
+## Pixelfed
+
+What Pixelfed sends and reads is checked against its own source at
+`472b4c4`; `tests/Federation/fixtures/pixelfed-*` follow that shape.
+
+### Locked accounts and unfollows
+
+A Pixelfed account set to private says `manuallyApprovesFollowers: true` and
+is shown as locked. Our follow then waits as a request until its owner
+answers with `AcceptFollow` or `RejectFollow`, both of which name our
+`Follow` by our own id. A follow of one of our locked accounts waits for its
+owner too, and the `Accept` sent on approval has the shape Pixelfed's
+`Validator\Accept` requires (`object.object` equal to `actor`).
+
+Pixelfed sends its `Follow` as `<actor>#follow/<n>` but names it
+`<actor>#follows/<n>` in the `Undo` that withdraws it. That id is matched to
+the stored follow, so a Pixelfed unfollow takes effect here.
+
+A follow request withdrawn on Pixelfed before it was answered is not
+withdrawn here: Pixelfed (0.15.2, `accountUnfollowById`) deletes its own
+pending request and sends no `Undo`. The request stays waiting on this side
+until our account's owner approves or declines it; approving it then makes
+the Pixelfed account a follower, which Pixelfed accepts.
+
+### Picture formats and sizes
+
+Pixelfed's `Helpers::verifyAttachments()` drops a whole incoming post when one
+attachment fails it. Two of its rules matter here:
+
+- `width` and `height` may be at most 5000. With `image_max_edge = 0`, the
+  default, a picture is sent at full size, so an attachment over 5000 pixels on
+  either edge is sent without its size. Pixelfed works the size out itself.
+- `mediaType` has to be in the instance's `media_types`. Pixelfed's default is
+  JPEG, PNG and GIF; WebP, AVIF and MP4 are switches its administrator turns
+  on. This app transcodes HEIC to JPEG but keeps WebP and AVIF as uploaded,
+  and keeps no second JPEG copy to send instead. A post with a WebP or AVIF
+  picture, or an MP4 video, therefore does not reach a Pixelfed instance
+  that has not turned that format on, and nothing tells the author.
+
+### Comments turned off
+
+A Pixelfed post with comments off says `commentsEnabled: false` (and
+`capabilities.reply` without the public collection, which older versions
+send alone). Pixelfed stores a remote reply to such a post but shows it to
+nobody and tells its author nothing, so here the post's reply clause reads as
+nobody, not even an account it mentions: the status carries
+`interaction_policy: {"reply": false}`, as for GoToSocial's `canReply`, the
+web client offers no reply box, and a reply written anyway is refused before
+anything is sent.
+
+Pixelfed reads no `interactionPolicy`. One of our own posts whose reply rule
+is anything but everybody also says `commentsEnabled: false`, with the term
+defined in our `@context`, so Pixelfed shows no comment box at all, also to
+the followers or listed accounts the rule would let through: Pixelfed has
+nothing narrower, and a comment it lets them write might be one this instance
+does not keep. A rule changed after posting is not sent again. Pixelfed
+handles a `Reject` only for a `Follow`, so a reply from elsewhere that the rule
+keeps out is not answered with one.
+
+### Places and licences
+
+A Pixelfed post with a place carries `location`, a `Place` with `name`,
+`latitude`, `longitude` and the country's English name. It is kept as one of
+this instance's places and shown on the post. The `country` column holds
+two-letter codes only, so a country given by name stays in the place's name
+("Ordino, Andorra"), as Pixelfed shows it. One of our own posts with a place
+(which only its author sets) sends it as `location`, an ActivityStreams `Place`
+with `name` and the coordinates. Pixelfed itself reads no incoming `location`.
+
+Pixelfed keeps a licence per picture but sends none: `MediaService::activitypub()`
+leaves it out of every attachment. It reads an incoming attachment's `license`
+by its title ("CC BY", ...), but this app has no per-post or per-picture
+licence to send, so licences are not exchanged either way.
+
+### Stories
+
+Our stories reach Pixelfed followers: the `Add` carries a bearcap that
+Pixelfed's `StoryFetch` follows. Pixelfed's own stories never arrive here.
+`StoryFanout` sends them only to followers on instances whose NodeInfo
+`software.name` is `pixelfed`, and this one says `aloha-social`. The incoming
+side still reads Pixelfed's shape for any sender that delivers it: an `Add`
+whose `Story` names only a bearcap (`bear:?t=<token>&u=<url>`) is fetched with
+the token as a bearer token, when somebody here follows the author, from the
+story's own origin, and kept only when the answer is that story by that author
+with a picture. Pixelfed answers such a fetch for 20 minutes after posting.
+
 ## Emoji reactions
 
 Misskey `Like` activities carrying `_misskey_reaction` and Akkoma/Pleroma

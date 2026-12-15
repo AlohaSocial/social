@@ -1,0 +1,46 @@
+{
+  "@context": [
+    "https://w3id.org/security/v1",
+    "https://www.w3.org/ns/activitystreams",
+    {
+      "toot": "http://joinmastodon.org/ns#",
+      "manuallyApprovesFollowers": "as:manuallyApprovesFollowers",
+      "alsoKnownAs": {
+        "@id": "as:alsoKnownAs",
+        "@type": "@id"
+      },
+      "movedTo": {
+        "@id": "as:movedTo",
+        "@type": "@id"
+      },
+      "indexable": "toot:indexable",
+      "suspended": "toot:suspended"
+    }
+  ],
+  "id": "https://pixelfed.social/users/carol",
+  "type": "Person",
+  "following": "https://pixelfed.social/users/carol/following",
+  "followers": "https://pixelfed.social/users/carol/followers",
+  "inbox": "https://pixelfed.social/users/carol/inbox",
+  "outbox": "https://pixelfed.social/users/carol/outbox",
+  "preferredUsername": "carol",
+  "name": "Carol",
+  "summary": "photos from the coast",
+  "url": "https://pixelfed.social/carol",
+  "manuallyApprovesFollowers": true,
+  "indexable": true,
+  "published": "2025-03-01T00:00:00Z",
+  "publicKey": {
+    "id": "https://pixelfed.social/users/carol#main-key",
+    "owner": "https://pixelfed.social/users/carol",
+    "publicKeyPem": "-----BEGIN PUBLIC KEY-----\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA0\n-----END PUBLIC KEY-----\n"
+  },
+  "icon": {
+    "type": "Image",
+    "mediaType": "image/jpeg",
+    "url": "https://pixelfed.social/storage/avatars/carol.jpg"
+  },
+  "endpoints": {
+    "sharedInbox": "https://pixelfed.social/f/inbox"
+  }
+}

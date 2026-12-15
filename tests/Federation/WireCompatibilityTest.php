@@ -18,6 +18,8 @@ use OCA\Social\Model\ActivityPub\Actor\Person;
 use OCA\Social\Model\ActivityPub\Object\Announce;
 use OCA\Social\Model\ActivityPub\Object\Follow;
 use OCA\Social\Model\ActivityPub\Object\Note;
+use OCA\Social\Model\ActivityPub\Object\Story;
+use OCA\Social\Model\ActivityPub\Stream;
 use OCA\Social\Tests\Model\TActivityPubMocks;
 use PHPUnit\Framework\TestCase;
 
@@ -116,6 +118,39 @@ class WireCompatibilityTest extends TestCase {
 		$this->assertSame(['https://old.example/users/alice'], $person->getAlsoKnownAs(), 'the Move guard depends on this');
 	}
 
+	/**
+	 * A locked Pixelfed account and the follow lifecycle around it, as
+	 * Pixelfed writes each document at 472b4c4: `ProfileTransformer`,
+	 * `FollowerController::sendFollow()`/`sendUndoFollow()`, and the
+	 * `AcceptFollow`/`RejectFollow` transformers. The `Undo` names the
+	 * follow with `#follows/` where the `Follow` said `#follow/`, which
+	 * `FollowInterface` matches up.
+	 */
+	public function testALockedPixelfedAccountAndItsFollowLifecycleAreRead(): void {
+		/** @var Person $carol */
+		$carol = AP::instance()->getItemFromData($this->fixture('pixelfed-locked-actor'));
+		$this->assertInstanceOf(Person::class, $carol);
+		$this->assertTrue($carol->isLocked(), 'a follow request would look like a follow');
+		$this->assertSame('https://pixelfed.social/f/inbox', $carol->getSharedInbox());
+
+		$follow = AP::instance()->getItemFromData($this->fixture('pixelfed-follow'));
+		$this->assertInstanceOf(Follow::class, $follow);
+		$this->assertSame('https://pixelfed.social/users/carol#follow/42', $follow->getId());
+		$this->assertSame('https://cloud.example/apps/social/@alice', $follow->getObjectId());
+
+		$undo = AP::instance()->getItemFromData($this->fixture('pixelfed-undo-follow'));
+		$this->assertInstanceOf(Undo::class, $undo);
+		$this->assertInstanceOf(Follow::class, $undo->getObject());
+		$this->assertSame('https://pixelfed.social/users/carol#follows/42', $undo->getObject()->getId());
+
+		foreach (['pixelfed-accept-follow', 'pixelfed-reject-follow'] as $name) {
+			$answer = AP::instance()->getItemFromData($this->fixture($name));
+			$this->assertInstanceOf(Follow::class, $answer->getObject(), $name);
+			$this->assertSame('https://cloud.example/apps/social/@alice#follows/0f5c2e', $answer->getObject()->getId(), $name);
+			$this->assertSame('https://cloud.example/apps/social/@alice', $answer->getObject()->getActorId(), $name);
+		}
+	}
+
 	public function testAMastodonAnnounceKeepsTheBoostedObjectId(): void {
 		/** @var Announce $announce */
 		$announce = AP::instance()->getItemFromData($this->fixture('mastodon-announce'));
@@ -209,6 +244,12 @@ class WireCompatibilityTest extends TestCase {
 	 * `in_array($media['mediaType'], $allowed)`, so an empty one meant every
 	 * photo this app sent arrived there with no photo. Mastodon hid it by
 	 * sniffing the URL.
+	 *
+	 * The Pixelfed fixtures follow Pixelfed's own transformer at 472b4c4
+	 * (`app/Transformer/ActivityPub/Verb/CreateNote.php`, attachments from
+	 * `MediaService::activitypub()`): `Document` attachments with a
+	 * `focalPoint` of `[0, 0]` and `null` dimensions where Pixelfed has none,
+	 * and `commentsEnabled`, `capabilities` and `location` on every post.
 	 */
 	public function testAPixelfedAlbumImportsEveryPicture(): void {
 		/** @var Create $item */
@@ -217,7 +258,7 @@ class WireCompatibilityTest extends TestCase {
 		$note = $item->getObject();
 
 		$this->assertInstanceOf(Note::class, $note);
-		$this->assertSame('<p>three from the coast</p>', $note->getContent());
+		$this->assertStringStartsWith('three from the coast', $note->getContent());
 		$this->assertTrue($note->isPublic());
 
 		$attachments = $note->getAttachments();
@@ -228,22 +269,49 @@ class WireCompatibilityTest extends TestCase {
 		$this->assertSame('video', $attachments[2]->getType(), 'a video in an album is not an image');
 	}
 
-	/** The focal point Pixelfed sends is read rather than dropped to the centre. */
-	public function testAPixelfedFocalPointSurvivesTheImport(): void {
+	/**
+	 * Pixelfed sends `focalPoint: [0, 0]` on every attachment, which is the
+	 * centre, and `null` dimensions where it has none, which keep no picture
+	 * out.
+	 */
+	public function testAPixelfedFocalPointIsTheCentre(): void {
 		/** @var Create $item */
 		$item = AP::instance()->getItemFromData($this->fixture('pixelfed-create-note'));
 		/** @var Note $note */
 		$note = $item->getObject();
 
-		// the attachment is parsed as a Document, which reads `focalPoint`, and
-		// carried into the client entity's `meta.focus`
 		$attachments = $note->getAttachments();
-		$this->assertSame(-0.25, $attachments[0]->getMeta()?->getFocus()?->getX());
-		$this->assertSame(0.5, $attachments[0]->getMeta()?->getFocus()?->getY());
+		$this->assertSame(0.0, $attachments[0]->getMeta()?->getFocus()?->getX());
+		$this->assertSame(0.0, $attachments[0]->getMeta()?->getFocus()?->getY());
+		$this->assertCount(3, $attachments);
+	}
 
-		// the second picture sent none, so it stays centred
-		$this->assertSame(0.0, $attachments[1]->getMeta()?->getFocus()?->getX());
-		$this->assertSame(0.0, $attachments[1]->getMeta()?->getFocus()?->getY());
+	/** A Pixelfed post with comments on states nothing that keeps a reply out. */
+	public function testAPixelfedPostWithCommentsOnTakesReplies(): void {
+		/** @var Create $item */
+		$item = AP::instance()->getItemFromData($this->fixture('pixelfed-create-note'));
+		/** @var Note $note */
+		$note = $item->getObject();
+
+		$this->assertTrue($note->allowsInteraction(Stream::INTERACTION_REPLY, 'https://cloud.example/users/alice'));
+		$this->assertNull($note->exportAsLocal()['interaction_policy']);
+	}
+
+	/**
+	 * `commentsEnabled: false` is a post nobody may reply to: Pixelfed keeps
+	 * such a reply but shows it to nobody and tells the author nothing. The
+	 * client is told, as for GoToSocial's `canReply`, and a reply written
+	 * here is refused before it is sent.
+	 */
+	public function testAPixelfedPostWithCommentsOffRefusesReplies(): void {
+		/** @var Create $item */
+		$item = AP::instance()->getItemFromData($this->fixture('pixelfed-create-note-comments-off'));
+		/** @var Note $note */
+		$note = $item->getObject();
+
+		$this->assertSame(Stream::QUOTE_POLICY_NOBODY, $note->getInteractionPolicy(Stream::INTERACTION_REPLY));
+		$this->assertFalse($note->allowsInteraction(Stream::INTERACTION_REPLY, 'https://cloud.example/users/alice'));
+		$this->assertSame(['reply' => false], $note->exportAsLocal()['interaction_policy']);
 	}
 
 	/**
@@ -264,6 +332,36 @@ class WireCompatibilityTest extends TestCase {
 			$this->assertNotSame('', $wire['mediaType'], 'an empty mediaType is a photo Pixelfed will not draw');
 			$this->assertMatchesRegularExpression('#^(image|video|audio)/#', $wire['mediaType']);
 		}
+	}
+
+	/**
+	 * Pixelfed's `location` (`CreateNote` at 472b4c4) is read as the place
+	 * the post was taken at.
+	 */
+	public function testAPixelfedLocationIsRead(): void {
+		/** @var Create $item */
+		$item = AP::instance()->getItemFromData($this->fixture('pixelfed-create-note-place'));
+		/** @var Note $note */
+		$note = $item->getObject();
+
+		$this->assertSame('Ordino, Andorra', $note->getPlace()?->getName());
+		$this->assertSame('42.55623', $note->getPlace()?->getLat());
+		$this->assertSame('1.53319', $note->getPlace()?->getLon());
+	}
+
+	/**
+	 * Pixelfed's story `Add` (`CreateStory` at 472b4c4) carries nothing but
+	 * the story's id and a bearcap to fetch it with; the bearcap is kept for
+	 * `StoryService` to follow.
+	 */
+	public function testAPixelfedStoryAddKeepsItsBearcap(): void {
+		$item = AP::instance()->getItemFromData($this->fixture('pixelfed-add-story'));
+		$story = $item->getObject();
+
+		$this->assertInstanceOf(Story::class, $story);
+		$this->assertSame('https://pixelfed.social/stories/carol/712000000000000077', $story->getId());
+		$this->assertStringStartsWith('bear:?t=Xq3vN8', $story->getBearcap());
+		$this->assertNull($story->getAttachment());
 	}
 
 	/** A hashtag from Pixelfed is a hashtag here. */
