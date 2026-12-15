@@ -213,6 +213,7 @@ class MediaApiControllerTest extends TestCase {
 			$this->createStub(ITempManager::class),
 			$this->createStub(GifService::class),
 			$this->createStub(FileCommentsService::class),
+			$this->createStub(\OCA\Social\Service\MediaPurgeService::class),
 		);
 	}
 

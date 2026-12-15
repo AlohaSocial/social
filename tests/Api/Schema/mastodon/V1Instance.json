@@ -46,11 +46,18 @@
 			"required": [],
 			"properties": {
 				"streaming_api": {
-					"type": "string",
-					"format": "websocket-url"
+					"anyOf": [
+						{
+							"type": "string",
+							"format": "websocket-url"
+						},
+						{
+							"const": ""
+						}
+					]
 				}
 			},
-			"description": "`streaming_api` advertises this instance's streaming host; clients may poll when its optional streaming daemon is unavailable (docs/Mastodon-Compatibility.md, Tier 2 item 10)."
+			"description": "`streaming_api` advertises this instance's streaming host while its optional streaming daemon runs, and is empty while it does not, so apps poll (docs/Mastodon-Compatibility.md, Tier 2 item 10)."
 		},
 		"vapid_key": {
 			"type": "string",
