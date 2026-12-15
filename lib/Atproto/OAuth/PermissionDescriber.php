@@ -123,6 +123,9 @@ class PermissionDescriber {
 				if (($rule['attr'] ?? '') === 'email') {
 					return ($rule['action'][0] ?? 'read') === 'manage' ? $this->l10n->t('See and change your e-mail address') : $this->l10n->t('See your e-mail address');
 				}
+				if (($rule['attr'] ?? '') === 'status') {
+					return ($rule['action'][0] ?? 'read') === 'manage' ? $this->l10n->t('Switch your Bluesky account off and on') : $this->l10n->t('See the state of your account');
+				}
 
 				return ($rule['action'][0] ?? 'read') === 'manage' ? $this->l10n->t('Manage your account and repository') : $this->l10n->t('See the state of your account');
 			case 'identity':

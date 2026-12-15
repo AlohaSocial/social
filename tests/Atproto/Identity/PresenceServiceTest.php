@@ -76,6 +76,9 @@ class PresenceServiceTest extends TestCase {
 		$config->method('setUserValue')->willReturnCallback(function (string $user, string $app, string $key, $value): void {
 			$this->stored[$user . '/' . $key] = (string)$value;
 		});
+		$config->method('deleteUserValue')->willReturnCallback(function (string $user, string $app, string $key): void {
+			unset($this->stored[$user . '/' . $key]);
+		});
 		$time = $this->createStub(ITimeFactory::class);
 		$time->method('getTime')->willReturn(self::NOW);
 
@@ -103,6 +106,26 @@ class PresenceServiceTest extends TestCase {
 		$this->assertFalse($identity->isActive());
 		$this->assertSame(['j2'], array_keys($this->clients->sessions), 'only alice\'s apps are signed out');
 		$this->assertSame([], $this->stored, 'nothing remembered while off');
+	}
+
+	/**
+	 * Switched off from a Bluesky app, an app may sign in again to switch it
+	 * back on; switched off here, only here, even after an app did.
+	 */
+	public function testOnlyAnAppThatSwitchedItOffMaySwitchItOnAgain(): void {
+		$presence = $this->presence();
+		$presence->switchOff($this->alice, true);
+		$this->assertTrue($presence->switchedOffInApp('alice'));
+
+		$presence->switchOn($this->alice);
+		$this->assertFalse($presence->switchedOffInApp('alice'), 'on again: nothing left to switch on');
+
+		$presence->switchOff($this->alice, true);
+		$presence->switchOff($this->alice);
+		$this->assertFalse($presence->switchedOffInApp('alice'), 'switched off here as well');
+
+		$presence->switchOff($this->alice, true);
+		$this->assertFalse($presence->switchedOffInApp('alice'), 'an app cannot take over what was switched off here');
 	}
 
 	public function testOnActivatesAndRemembersWhenSoWhatWasWrittenWhileOffStaysOff(): void {

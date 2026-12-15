@@ -161,4 +161,11 @@ class BlueskyModerationListsTest extends TestCase {
 		$this->assertSame([BlueskyModerationLists::LISTBLOCK], $this->removed);
 		$this->assertSame([], $this->procedures);
 	}
+
+	public function testABlockListAnAppSubscribedToIsPublishedWhateverTheSetting(): void {
+		$this->publishesBlocks = false;
+		$this->lists()->published($this->alice(), self::LIST);
+
+		$this->assertSame([BlueskyModerationLists::LISTBLOCK . ' ' . self::LIST], $this->written);
+	}
 }

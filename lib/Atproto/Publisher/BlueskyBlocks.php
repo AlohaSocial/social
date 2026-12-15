@@ -25,7 +25,9 @@ use Throwable;
  * records when they choose to (D16). On Bluesky a block is public, and only a
  * published one stops replies, quotes and mentions there, so it is opt-in.
  * On, every Bluesky block they hold is published, and each new one; off,
- * every published block is withdrawn.
+ * every published block is withdrawn. A block made in a Bluesky app is
+ * published whatever the setting (`published()`): the app made a public
+ * record, as Bluesky does.
  */
 class BlueskyBlocks {
 	public const COLLECTION = 'app.bsky.graph.block';
@@ -74,12 +76,18 @@ class BlueskyBlocks {
 	}
 
 	/**
+	 * A block made in a Bluesky app: published whether or not the person
+	 * publishes the blocks they make here, under the DID the app named.
+	 */
+	public function published(Person $viewer, Person $target, string $did): void {
+		$this->write($viewer, $target->getId(), $did);
+	}
+
+	/**
 	 * A block taken back: its record goes, wherever it was published.
 	 */
 	public function unblocked(Person $viewer, Person $target): void {
-		if (BlueskyIds::isActorId($target->getId())) {
-			$this->withdraw($viewer, $target->getId());
-		}
+		$this->withdraw($viewer, $target->getId());
 	}
 
 	/**
@@ -89,11 +97,11 @@ class BlueskyBlocks {
 		return $viewerId . '#block/' . md5($targetId);
 	}
 
-	private function write(Person $viewer, string $targetId): void {
+	private function write(Person $viewer, string $targetId, string $did = ''): void {
 		try {
 			$this->publisher->writeRecord($viewer, self::COLLECTION, [
 				'$type' => self::COLLECTION,
-				'subject' => BlueskyIds::didOf($targetId),
+				'subject' => $did !== '' ? $did : BlueskyIds::didOf($targetId),
 				'createdAt' => Syntax::datetime($this->time->getTime()),
 			], self::localId($viewer->getId(), $targetId));
 		} catch (Throwable $e) {

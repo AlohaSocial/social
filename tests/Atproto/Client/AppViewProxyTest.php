@@ -17,7 +17,13 @@ use OCA\Social\Atproto\Crypto\Curve;
 use OCA\Social\Atproto\Crypto\PrivateKey;
 use OCA\Social\Atproto\Identity\IdentityService;
 use OCA\Social\Atproto\Model\Identity;
+use OCA\Social\Atproto\Model\RepoHead;
+use OCA\Social\Atproto\Model\StoredRecord;
+use OCA\Social\Atproto\Protocol\Cid;
+use OCA\Social\Atproto\Protocol\DagCbor;
 use OCA\Social\Atproto\Protocol\Encoding;
+use OCA\Social\Atproto\Publisher\RecordMapper;
+use OCA\Social\Atproto\Repository\RepositoryService;
 use OCA\Social\Atproto\Service\AtprotoConfig;
 use OCA\Social\Atproto\Xrpc\XrpcException;
 use OCA\Social\Db\AtprotoOAuthRequest;
@@ -35,6 +41,8 @@ class AppViewProxyTest extends TestCase {
 
 	/** @var CurlService&MockObject */
 	private CurlService $curl;
+	/** @var RepositoryService&MockObject */
+	private RepositoryService $repositories;
 	private AppViewProxy $proxy;
 	private ClientSession $session;
 	private PrivateKey $userKey;
@@ -47,13 +55,15 @@ class AppViewProxyTest extends TestCase {
 		$config->method('appViewAuth')->willReturn('https://api.bsky.app');
 		$config->method('chat')->willReturnCallback(fn (): string => $this->chat);
 		$config->method('chatDid')->willReturnCallback(fn (): string => $this->chat === '' ? '' : 'did:web:api.bsky.chat');
+		$config->method('pdsEndpoint')->willReturn('https://social.test');
 		$this->userKey = PrivateKey::generate(Curve::K256);
 		$identities = $this->createMock(IdentityService::class);
 		$identities->method('signingKey')->willReturn($this->userKey);
 		$time = $this->createMock(ITimeFactory::class);
 		$time->method('getTime')->willReturn(1760000000);
 		$this->curl = $this->createMock(CurlService::class);
-		$this->proxy = new AppViewProxy($config, $identities, new ServiceAuth($time, $this->createStub(AtprotoOAuthRequest::class)), $this->curl, new NullLogger());
+		$this->repositories = $this->createMock(RepositoryService::class);
+		$this->proxy = new AppViewProxy($config, $identities, new ServiceAuth($time, $this->createStub(AtprotoOAuthRequest::class)), $this->curl, new NullLogger(), $this->repositories);
 		$this->session = new ClientSession('alice', new Identity(1, 'https://social.test/@alice', self::DID, 'alice.social.test', 'sealed', '', '', Identity::STATE_ACTIVE, '', 0), 'jti');
 	}
 
@@ -91,6 +101,84 @@ class AppViewProxyTest extends TestCase {
 		$this->assertSame('{"feed":[]}', $answer->bytes);
 		$this->assertSame(200, $answer->status);
 		$this->assertSame('application/json; charset=utf-8', $answer->contentType);
+	}
+
+	/**
+	 * The headers the official app reads from an AppView answer
+	 * (`atproto-content-labelers`, which labelers were applied, and
+	 * `atproto-repo-rev`, as `@atproto/pds`'s proxy passes them) go back to
+	 * it; a personal answer is not kept by the browser for the next read.
+	 */
+	public function testTheHeadersTheAppReadsArePassedBack(): void {
+		$this->curl->expects($this->once())->method('doRequest')->with('get', $this->anything(), $this->callback(static fn (array $options): bool => in_array('atproto-content-labelers', $options['response_headers'], true)))
+			->willReturnCallback(static function (string $m, string $u, array $o, &$contentType, &$status, &$headers): string {
+				$contentType = 'application/json';
+				$status = 200;
+				$headers = ['atproto-content-labelers' => 'did:plc:ar7c4by46qjdydhdevvrndac;redact', 'atproto-repo-rev' => '3kznmn7xqxl22', 'content-language' => "en\r\nX-Evil: 1"];
+
+				return '{"feed":[]}';
+			});
+
+		$answer = $this->proxy->forward($this->session, 'app.bsky.feed.getTimeline', 'get', '', '', []);
+
+		$this->assertSame('did:plc:ar7c4by46qjdydhdevvrndac;redact', $answer->headers['atproto-content-labelers']);
+		$this->assertSame('3kznmn7xqxl22', $answer->headers['atproto-repo-rev']);
+		$this->assertArrayNotHasKey('Content-Language', $answer->headers, 'a header that would split the answer is dropped');
+		$this->assertSame('no-cache, no-store, must-revalidate', $answer->headers['Cache-Control']);
+	}
+
+	/**
+	 * Read-after-write for the account's own profile, as the reference PDS
+	 * does: the AppView indexed an older revision than the head, so the name,
+	 * description and avatar are the ones the profile record holds; another
+	 * account's profile is left as the AppView answered it.
+	 */
+	public function testTheOwnProfileIsAsWrittenWhileTheAppViewIsBehind(): void {
+		$avatar = Cid::forRaw('new avatar');
+		$banner = Cid::forRaw('banner');
+		$bytes = DagCbor::encode([
+			'$type' => RecordMapper::PROFILE, 'displayName' => 'Alice, renamed', 'description' => 'New words',
+			'avatar' => ['$type' => 'blob', 'ref' => $avatar, 'mimeType' => 'image/jpeg', 'size' => 9],
+			'banner' => ['$type' => 'blob', 'ref' => $banner, 'mimeType' => 'image/jpeg', 'size' => 9],
+		]);
+		$this->repositories->method('getHead')->willReturn(new RepoHead(self::DID, 'bafyhead', '3kznmn7xqxl25', 3, 0, 0));
+		$this->repositories->method('getRecord')->with(self::DID, RecordMapper::PROFILE, RecordMapper::PROFILE_RKEY)
+			->willReturn(new StoredRecord(self::DID, RecordMapper::PROFILE, RecordMapper::PROFILE_RKEY, Cid::forDagCbor($bytes), $bytes, '', 0));
+		$cdnBanner = 'https://cdn.bsky.app/img/banner/plain/' . self::DID . '/' . $banner->toString() . '@jpeg';
+		$this->curl->method('doRequest')->willReturnCallback(static function (string $m, string $u, array $o, &$contentType, &$status, &$headers) use ($cdnBanner): string {
+			$contentType = 'application/json';
+			$status = 200;
+			$headers = ['atproto-repo-rev' => '3kznmn7xqxl22'];
+
+			return (string)json_encode(['profiles' => [
+				['did' => self::DID, 'handle' => 'alice.social.test', 'displayName' => 'Alice', 'description' => 'Old words', 'avatar' => 'https://cdn.bsky.app/img/avatar/plain/' . self::DID . '/bafyold@jpeg', 'banner' => $cdnBanner],
+				['did' => 'did:plc:bob', 'handle' => 'bob.test', 'displayName' => 'Bob'],
+			]], JSON_UNESCAPED_SLASHES);
+		});
+
+		$answer = json_decode($this->proxy->forward($this->session, 'app.bsky.actor.getProfiles', 'get', 'actors=alice.social.test&actors=bob.test', '', [])->bytes, true);
+
+		$own = $answer['profiles'][0];
+		$this->assertSame('Alice, renamed', $own['displayName']);
+		$this->assertSame('New words', $own['description']);
+		$this->assertSame('https://social.test/xrpc/com.atproto.sync.getBlob?did=' . rawurlencode(self::DID) . '&cid=' . $avatar->toString(), $own['avatar']);
+		$this->assertSame($cdnBanner, $own['banner'], 'an unchanged picture keeps the AppView\'s copy');
+		$this->assertSame(['did' => 'did:plc:bob', 'handle' => 'bob.test', 'displayName' => 'Bob'], $answer['profiles'][1]);
+	}
+
+	/** Once the AppView has the head revision, its answer stands. */
+	public function testTheOwnProfileIsTheAppViewsOnceItCaughtUp(): void {
+		$this->repositories->method('getHead')->willReturn(new RepoHead(self::DID, 'bafyhead', '3kznmn7xqxl22', 3, 0, 0));
+		$this->repositories->expects($this->never())->method('getRecord');
+		$body = '{"did":"' . self::DID . '","handle":"alice.social.test","displayName":"Alice"}';
+		$this->curl->method('doRequest')->willReturnCallback(static function (string $m, string $u, array $o, &$contentType, &$status, &$headers) use ($body): string {
+			$status = 200;
+			$headers = ['atproto-repo-rev' => '3kznmn7xqxl22'];
+
+			return $body;
+		});
+
+		$this->assertSame($body, $this->proxy->forward($this->session, 'app.bsky.actor.getProfile', 'get', 'actor=' . self::DID, '', [])->bytes);
 	}
 
 	public function testTheAppViewsRefusalIsPassedOnAsItCame(): void {

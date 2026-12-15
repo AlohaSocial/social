@@ -382,9 +382,11 @@ class AtprotoRepoRequest extends CoreRequestBuilder {
 	 * Every record's bytes, for `getRepo`, read a page at a time so a large
 	 * repository is never whole in memory, not even in the driver's buffer.
 	 *
+	 * @param string $since a revision: only the records written after it, and
+	 *                      the ones whose revision is not known
 	 * @return Generator<int, array{0: Cid, 1: string, 2: string}> the CID, the bytes and the record's path
 	 */
-	public function recordBytes(string $did): Generator {
+	public function recordBytes(string $did, string $since = ''): Generator {
 		$after = 0;
 		do {
 			$qb = $this->getQueryBuilder();
@@ -394,6 +396,7 @@ class AtprotoRepoRequest extends CoreRequestBuilder {
 				->andWhere($qb->expr()->gt('id', $qb->createNamedParameter($after, IQueryBuilder::PARAM_INT)))
 				->orderBy('id', 'asc')
 				->setMaxResults(self::PAGE);
+			self::writtenSince($qb, $since);
 			$cursor = $qb->executeQuery();
 			$rows = 0;
 			while ($row = $cursor->fetch()) {
@@ -565,7 +568,10 @@ class AtprotoRepoRequest extends CoreRequestBuilder {
 		$qb->executeStatement();
 	}
 
-	public function putRecord(string $did, string $collection, string $rkey, Cid $cid, string $bytes, string $localId): void {
+	/**
+	 * @param string $rev the revision of the commit that writes it
+	 */
+	public function putRecord(string $did, string $collection, string $rkey, Cid $cid, string $bytes, string $localId, string $rev = ''): void {
 		$this->deleteRecord($did, $collection, $rkey);
 		$qb = $this->getQueryBuilder();
 		$qb->insert(self::TABLE_ATPROTO_RECORD)
@@ -577,6 +583,7 @@ class AtprotoRepoRequest extends CoreRequestBuilder {
 			->setValue('bytes', $qb->createNamedParameter($bytes, IQueryBuilder::PARAM_LOB))
 			->setValue('local_id', $qb->createNamedParameter($localId))
 			->setValue('local_id_prim', $qb->createNamedParameter($localId === '' ? '' : md5($localId)))
+			->setValue('rev', $qb->createNamedParameter($rev === '' ? null : $rev))
 			->setValue('creation', $qb->createNamedParameter(new DateTime('now'), IQueryBuilder::PARAM_DATE));
 		$qb->executeStatement();
 	}
@@ -590,14 +597,16 @@ class AtprotoRepoRequest extends CoreRequestBuilder {
 
 	/**
 	 * @param array<string, string> $blocks CID string => bytes
+	 * @param string $rev the revision of the commit that writes them
 	 */
-	public function putBlocks(string $did, string $kind, array $blocks): void {
+	public function putBlocks(string $did, string $kind, array $blocks, string $rev = ''): void {
 		foreach ($blocks as $cid => $bytes) {
 			$qb = $this->getQueryBuilder();
 			$qb->insert(self::TABLE_ATPROTO_BLOCK)
 				->setValue('did', $qb->createNamedParameter($did))
 				->setValue('cid', $qb->createNamedParameter((string)$cid))
 				->setValue('kind', $qb->createNamedParameter($kind))
+				->setValue('rev', $qb->createNamedParameter($rev === '' ? null : $rev))
 				->setValue('bytes', $qb->createNamedParameter($bytes, IQueryBuilder::PARAM_LOB));
 			$qb->executeStatement();
 		}
@@ -663,9 +672,11 @@ class AtprotoRepoRequest extends CoreRequestBuilder {
 	 * The tree nodes and commit of a repository, a page at a time, as
 	 * `recordBytes` reads the records.
 	 *
+	 * @param string $since a revision: only the blocks written after it, and
+	 *                      the ones whose revision is not known
 	 * @return Generator<int, array{0: Cid, 1: string, 2: string}> CID, kind, bytes
 	 */
-	public function blocks(string $did, string $kind = ''): Generator {
+	public function blocks(string $did, string $kind = '', string $since = ''): Generator {
 		$after = 0;
 		do {
 			$qb = $this->getQueryBuilder();
@@ -675,6 +686,7 @@ class AtprotoRepoRequest extends CoreRequestBuilder {
 				->andWhere($qb->expr()->gt('id', $qb->createNamedParameter($after, IQueryBuilder::PARAM_INT)))
 				->orderBy('id', 'asc')
 				->setMaxResults(self::PAGE);
+			self::writtenSince($qb, $since);
 			if ($kind !== '') {
 				$qb->andWhere($qb->expr()->eq('kind', $qb->createNamedParameter($kind)));
 			}
@@ -720,6 +732,19 @@ class AtprotoRepoRequest extends CoreRequestBuilder {
 		$cursor->closeCursor();
 
 		return $cids;
+	}
+
+	/**
+	 * Rows a commit after revision `$since` wrote, or whose revision is not
+	 * known; revisions are TIDs, which sort as they compare.
+	 */
+	private static function writtenSince(IQueryBuilder $qb, string $since): void {
+		if ($since !== '') {
+			$qb->andWhere($qb->expr()->orX(
+				$qb->expr()->isNull('rev'),
+				$qb->expr()->gt('rev', $qb->createNamedParameter($since)),
+			));
+		}
 	}
 
 	/** Everything of one repository: records, blocks and the head. */

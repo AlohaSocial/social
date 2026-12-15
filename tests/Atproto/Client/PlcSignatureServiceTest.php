@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace OCA\Social\Tests\Atproto\Client;
 
 use OCA\Social\Atproto\Client\ClientSession;
+use OCA\Social\Atproto\Client\EmailedCode;
 use OCA\Social\Atproto\Client\PlcSignatureService;
 use OCA\Social\Atproto\Crypto\Curve;
 use OCA\Social\Atproto\Crypto\PrivateKey;
@@ -111,12 +112,12 @@ class PlcSignatureServiceTest extends TestCase {
 		$time = $this->createMock(ITimeFactory::class);
 		$time->method('getTime')->willReturnCallback(fn (): int => $this->now);
 		$this->service = new PlcSignatureService(
-			$log, $keys, new Lexicon(), $users, $mailer, $factory, $config, $random, $limiter, $time, new NullLogger(),
+			$log, $keys, new Lexicon(), $users, $factory, new EmailedCode($mailer, $config, $random, $limiter, $time, new NullLogger()), new NullLogger(),
 		);
 	}
 
-	private function session(array $scopes = ['atproto', 'identity:*']): ClientSession {
-		return new ClientSession('alice', $this->alice, 'sid', $scopes);
+	private function session(array $scopes = ['atproto', 'identity:*'], bool $appPassword = false): ClientSession {
+		return new ClientSession('alice', $this->alice, 'sid', $scopes, appPassword: $appPassword);
 	}
 
 	private function assertRefused(int $status, string $error, callable $call): void {
@@ -137,12 +138,30 @@ class PlcSignatureServiceTest extends TestCase {
 		$this->assertSame($this->now + 900, json_decode($stored, true)['expires'], 'fifteen minutes, as the reference PDS');
 	}
 
-	public function testAnAppPasswordOrANarrowerGrantIsNotEnough(): void {
+	public function testAnOAuthGrantShortOfIdentityIsNotEnough(): void {
 		foreach ([['atproto', 'transition:generic', 'transition:email'], ['atproto', 'identity:handle']] as $scopes) {
 			$this->assertRefused(403, 'InsufficientScope', fn () => $this->service->procedure($this->session($scopes), PlcSignatureService::REQUEST, []));
 			$this->assertRefused(403, 'InsufficientScope', fn () => $this->service->procedure($this->session($scopes), PlcSignatureService::SIGN, ['token' => 'x']));
 		}
 		$this->assertSame([], $this->mailed);
+	}
+
+	/**
+	 * `goat account login` opens an app-password session (scopes as
+	 * SessionService gives them); `goat account plc request-token` and
+	 * `goat account plc sign --token` then work with the e-mailed code, as
+	 * against the reference PDS.
+	 */
+	public function testAnAppPasswordSessionSignsWithTheEmailedCode(): void {
+		$session = $this->session(['atproto', 'transition:generic', 'transition:email'], appPassword: true);
+
+		$this->assertSame([], $this->service->procedure($session, PlcSignatureService::REQUEST, []));
+		$this->assertContains('ABCDE-23456', $this->mailed);
+		$this->assertRefused(400, 'InvalidRequest', fn () => $this->service->procedure($session, PlcSignatureService::SIGN, []));
+		$operation = $this->service->procedure($session, PlcSignatureService::SIGN, ['token' => 'ABCDE-23456', 'services' => ['atproto_pds' => ['type' => PlcOperation::PDS_SERVICE_TYPE, 'endpoint' => 'https://new.example']]])['operation'];
+
+		$this->assertSame('https://new.example', $operation['services']['atproto_pds']['endpoint']);
+		$this->assertRefused(400, 'InvalidToken', fn () => $this->service->procedure($session, PlcSignatureService::SIGN, ['token' => 'ABCDE-23456']), 'the code is good once');
 	}
 
 	public function testAnAccountWithoutAnAddressGetsNoCode(): void {

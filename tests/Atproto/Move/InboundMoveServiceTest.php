@@ -11,6 +11,7 @@ namespace OCA\Social\Tests\Atproto\Move;
 
 use OCA\Social\Atproto\AppView\ServiceAuth;
 use OCA\Social\Atproto\Client\AppPasswordService;
+use OCA\Social\Atproto\Client\EmailConfirmation;
 use OCA\Social\Atproto\Client\Preferences;
 use OCA\Social\Atproto\Client\SessionService;
 use OCA\Social\Atproto\Crypto\Curve;
@@ -18,6 +19,7 @@ use OCA\Social\Atproto\Crypto\PrivateKey;
 use OCA\Social\Atproto\Identity\IdentityService;
 use OCA\Social\Atproto\Identity\InstanceKeyService;
 use OCA\Social\Atproto\Identity\PlcClient;
+use OCA\Social\Atproto\Identity\PresenceService;
 use OCA\Social\Atproto\Model\BlobRef;
 use OCA\Social\Atproto\Model\Identity;
 use OCA\Social\Atproto\Model\Move;
@@ -122,6 +124,7 @@ class InboundMoveServiceTest extends TestCase {
 			$config, $this->createMock(IdentityService::class), $keys, $this->createMock(AppPasswordService::class),
 			$this->createMock(AtprotoClientRequest::class), $this->createMock(ActorsRequest::class), $this->createMock(\OCP\Accounts\IAccountManager::class), $this->createMock(IUserManager::class),
 			$this->createMock(IThrottler::class), $time, $this->createStub(EnabledUserService::class),
+			$this->createStub(PresenceService::class), $this->createStub(EmailConfirmation::class),
 		);
 		$this->serviceAuth = new ServiceAuth($time, $this->replay());
 		$plc = $this->createMock(PlcClient::class);

@@ -48,6 +48,15 @@ class PermissionsTest extends TestCase {
 		$this->assertFalse(Permissions::of(['atproto', 'rpc:com.atproto.identity.updateHandle?aud=*'])->mayUpdateHandle());
 	}
 
+	public function testTheAccountIsManagedOnlyWithAnAccountGrant(): void {
+		$this->assertSame(['resource' => 'account', 'attr' => 'status', 'action' => ['manage']], Permissions::parse('account:status?action=manage'));
+		$this->assertTrue(Permissions::of(['atproto', 'account:status?action=manage'])->mayManageAccount('status'));
+		$this->assertFalse(Permissions::of(['atproto', 'account:status'])->mayManageAccount('status'), 'reading is not managing');
+		$this->assertFalse(Permissions::of(['atproto', 'account:email?action=manage'])->mayManageAccount('status'));
+		$this->assertTrue(Permissions::of(['atproto', 'account:email?action=manage'])->mayManageAccount('email'));
+		$this->assertFalse(Permissions::of(['atproto', 'transition:generic', 'transition:email'])->mayManageAccount('status'));
+	}
+
 	public function testTheChatScopeReachesTheDirectMessagesAndNothingElse(): void {
 		$chat = Permissions::of(['atproto', 'transition:chat.bsky']);
 

@@ -120,7 +120,18 @@ token it counts the route's `UserRateLimit` for the token's account, and the
 app's default budget for routes without a limit of their own is the account's
 too (`RateLimitService` resolves the token once per request, through
 `ClientService::getFromTokenOfRequest()`, which the controller then reuses).
-A route without `#[PublicPage]` is refused
+A Bluesky app's access token on `/xrpc/` — an app-password session's or an
+OAuth one — is such a token too: `Atproto\Client\XrpcCaller` checks its
+signature, scope and expiry and counts the call against its DID (600
+queries and 300 procedures a minute), so people behind one address keep
+their own budgets; the session behind it is checked when the call is
+answered. An XRPC call past its budget, the app's or Nextcloud's, is
+answered as the reference PDS answers it, `429 {"error":
+"RateLimitExceeded", "message"}` with `RateLimit-Limit`, `-Remaining`,
+`-Reset` (seconds since the epoch) and `-Policy` (`limit;w=seconds`)
+and `Retry-After`, CORS-readable (`AtprotoXrpcController::rateLimited()`);
+every XRPC answer carries the `RateLimit-*` headers beside the
+`X-RateLimit-*` ones. A route without `#[PublicPage]` is refused
 to a caller who is not signed in before any limit is read, so `UserRateLimit`
 alone is enough there. `RateLimitAttributesTest` holds every controller to it.
 
@@ -264,8 +275,8 @@ The tables are created by `lib/Migration/Version1000Date20221118000002.php` — 
 | `social_atproto_identity` | One row per local account that is also a Bluesky account: its `did:plc`, its handle (`alice.<host>`, stored, never recomputed), a custom handle on the person's own domain when they set one (`custom_handle`, with when it was last checked and how many checks in a row failed; the account's only while it is here: in `moved_away` and `tombstoned`, `Identity::HANDLE_RELEASED`, handle lookups and the uniqueness check pass it over, while the assigned handle stays the row's for good), its signing key sealed with the instance secret, the public halves, and its state (`active`, `deactivated` — switched off by its owner, `moved_away`, `tombstoned`) |
 | `social_atproto_instance_key` | The instance's own keys: the rotation key listed first on every account's DID and the service key its `did:web` names, sealed; a rotated rotation key stays, retired, for the PLC's 72-hour window |
 | `social_atproto_repo` | Each repository's signed head: the commit CID and revision, the record count and the blob bytes — written last in a commit, so a failure half-way leaves the previous commit as the repository |
-| `social_atproto_record` | The live records of every repository with their DAG-CBOR bytes, the collection and rkey (unique by the hash of the path), and the Social object each came from (`local_id`), so a post maps to its record and back in one lookup |
-| `social_atproto_block` | The Merkle search tree nodes and the commits, by CID: what `getRepo` and the firehose serve. Records are not duplicated here; they are read from their own table |
+| `social_atproto_record` | The live records of every repository with their DAG-CBOR bytes, the collection and rkey (unique by the hash of the path), and the Social object each came from (`local_id`), so a post maps to its record and back in one lookup, and the revision whose commit wrote it (`rev`, NULL for what was written before it was kept), for `getRepo` with `since` |
+| `social_atproto_block` | The Merkle search tree nodes and the commits, by CID: what `getRepo` and the firehose serve, each with the revision whose commit wrote it (`rev`). Records are not duplicated here; they are read from their own table. `getRepo` with `since` serves the head commit and the nodes and records written after that revision, or whose revision is not known (`RepositoryService::streamCar()`) |
 | `social_atproto_blob` | The pictures a repository refers to: a CID naming one of the app's stored documents, its type and size, and since when no record of the repository names it (`unreferenced`, null while one does; `BlobSweep`) |
 | `social_atproto_event` | The firehose, one frame per commit, identity or account change or `#sync`, numbered by the database (`seq`) and kept for the 72-hour replay window; `occ social:atproto:serve` reads it |
 | `social_atproto_plc_log` | Every PLC directory operation this instance made, logged before it is sent and marked when the directory took it, so `occ social:atproto:plc --repair` can resend what never got through |
@@ -632,7 +643,7 @@ path to this daemon.
 
 ## ActivityPub Federation
 
-ActivityPub is the federation protocol this app speaks; it is also a Bluesky host (AT Protocol), with every local account a `did:plc` identity whose repository, firehose and XRPC surface live in `lib/Atproto/` — [Atproto-Compatibility.md](Atproto-Compatibility.md) summarizes the current supported surface and its limits. Reading Bluesky (`lib/Atproto/Reader/`) goes through the ActivityPub import path: a Bluesky account is a cached actor with id `https://bsky.app/profile/<did>` and the bare handle as account (`BlueskyActorService`, `ActorMapper`), a post read off the public AppView by `FeedPoller` arrives as the `Create` of a `Note` from that actor (`PostMapper`, `FacetRenderer`, `PostStore` — `ImportService::parseIncomingRequest()` with origin `bsky.app`; image galleries, video playlists and external link cards are retained), a repost as the reposter's `Announce`, and what Bluesky did to a local account — follows, likes, reposts, replies, mentions, quotes — comes from the AppView's notifications asked for as that user (`NotificationPoller`, `AppViewClient::queryAs()` with a token `ServiceAuth` mints; on `BadJwtAudience` it retries with the legacy bare AppView DID for older deployments) and arrives as the `Follow`, `Like`, `Announce` or post it stands for. A Bluesky profile's author feed is fetched on demand through `BlueskyFeeds::authorPage()` before the ordinary account-status query, authenticated as the current reader when they have a linked Bluesky identity and public otherwise; one post beyond the requested page is fetched to cover posts already ingested by the firehose, and each opaque AppView cursor page is expanded once while local statuses are paged by `max_id`. An interactive profile request reads at most two cursor pages with a three-second timeout per page; posts beyond them are fetched as scrolling supplies the next `max_id`. AppView failures leave cached profile posts readable. Bluesky apps signed in here read through the same authenticated AppView, with `AppViewProxy` applying the same one-time audience fallback. A local follow, like or boost of something that exists on Bluesky is a record in the local repository (`BlueskyGraphService`, `InteractionPublisher`, through the queued `AtprotoPublish`). `LocalRecordResolver` turns an `at://` reference to one of this instance's own records back into the local post or account.
+ActivityPub is the federation protocol this app speaks; it is also a Bluesky host (AT Protocol), with every local account a `did:plc` identity whose repository, firehose and XRPC surface live in `lib/Atproto/` — [Atproto-Compatibility.md](Atproto-Compatibility.md) summarizes the current supported surface and its limits. Reading Bluesky (`lib/Atproto/Reader/`) goes through the ActivityPub import path: a Bluesky account is a cached actor with id `https://bsky.app/profile/<did>` and the bare handle as account (`BlueskyActorService`, `ActorMapper`), a post read off the public AppView by `FeedPoller` arrives as the `Create` of a `Note` from that actor (`PostMapper`, `FacetRenderer`, `PostStore` — `ImportService::parseIncomingRequest()` with origin `bsky.app`; image galleries, video playlists and external link cards are retained), a repost as the reposter's `Announce`, and what Bluesky did to a local account — follows, likes, reposts, replies, mentions, quotes — comes from the AppView's notifications asked for as that user (`NotificationPoller`, `AppViewClient::queryAs()` with a token `ServiceAuth` mints; on `BadJwtAudience` it retries with the legacy bare AppView DID for older deployments) and arrives as the `Follow`, `Like`, `Announce` or post it stands for. A Bluesky profile's author feed is fetched on demand through `BlueskyFeeds::authorPage()` before the ordinary account-status query, authenticated as the current reader when they have a linked Bluesky identity and public otherwise; one post beyond the requested page is fetched to cover posts already ingested by the firehose, and each opaque AppView cursor page is expanded once while local statuses are paged by `max_id`. An interactive profile request reads at most two cursor pages with a three-second timeout per page; posts beyond them are fetched as scrolling supplies the next `max_id`. AppView failures leave cached profile posts readable. Bluesky apps signed in here read through the same authenticated AppView, with `AppViewProxy` applying the same one-time audience fallback. It passes back the AppView headers an app reads (`atproto-content-labelers`, `atproto-repo-rev`, `Content-Language`, `Cache-Control`, `Retry-After`, captured through `CurlService`'s `response_headers` option), answers without a `Cache-Control` of the AppView's as not to be kept, so a read right after a write is not served from the browser's cache, and does the reference PDS's read-after-write for the account's own profile: where the AppView's `atproto-repo-rev` is older than the repository head, `getProfile` and `getProfiles` show the name, description, pronouns, website and pictures of the profile record (a changed picture as the blob `getBlob` serves). Posts written since are not merged into `getAuthorFeed`, `getPostThread` or `getTimeline`. A local follow, like or boost of something that exists on Bluesky is a record in the local repository (`BlueskyGraphService`, `InteractionPublisher`, through the queued `AtprotoPublish`). `LocalRecordResolver` turns an `at://` reference to one of this instance's own records back into the local post or account.
 
 Outbound Bluesky posts with up to four pictures keep the existing
 `app.bsky.embed.images` record. Posts with five to ten pictures use
@@ -682,6 +693,22 @@ whatever it was granted, as Bluesky's PDS does; it exposes names, creation
 times and `privileged`, without database ids. `com.atproto.identity.updateHandle`
 takes an app-password session, or an OAuth grant of `identity:handle` or
 `identity:*`; `transition:generic` does not include it.
+
+The account methods of a Bluesky app's settings are `AccountProcedures`'.
+`deactivateAccount` and `activateAccount` are the person's switch for their
+presence on Bluesky (`PresenceService`, below); `requestEmailConfirmation`
+and `confirmEmail` confirm the Nextcloud address for Bluesky with a code
+`EmailedCode` mails (as `PlcSignatureService` does for a PLC signature:
+stored hashed in a user setting, bound to the DID, good once for fifteen
+minutes). The address confirmed is kept in the user value
+`atproto_email_confirmed` (`EmailConfirmation`), apart from Nextcloud's own
+verification; `getSession` reports `emailConfirmed` when either holds for the
+address the account has now. Both need an app password, or an OAuth grant of
+`account:status?action=manage` and `account:email?action=manage`; no
+transitional scope includes them. A change of address, a password reset and
+a deletion are refused to everyone, naming where they are done: the
+reference PDS deletes an account only with the account password, which no
+app has here, and a Bluesky account here ends with its Aloha Social account.
 
 An app's `app.bsky.actor.profile` writes update the same local profile the
 Fediverse reads. `WriteService` validates a non-empty website before it
@@ -2937,6 +2964,15 @@ is, so nothing makes the identity again. Switching back on
 `atproto_on_since`; `PresenceService::writtenWhileOff()` keeps the publisher's
 reconcile pass from publishing what was written before it.
 
+A Bluesky app switches it the same way (`deactivateAccount`,
+`activateAccount`). Switched off from an app, the user value
+`atproto_off_in_app` is set, and as the reference PDS lets a deactivated
+account do, an app may still sign in: `SessionService` opens and refreshes
+the session, `getSession` says `active: false, status: deactivated`, and the
+session reaches `activateAccount` and nothing else, so the app can offer to
+switch it back on. Switched off in the settings, no app signs in until it is
+switched on there; switching either way in the settings clears the value.
+
 ### Shared lists to mute or block
 
 A person subscribes to somebody else's list of accounts, to mute or block
@@ -2952,7 +2988,22 @@ account leaves the list. `Cron\ModerationLists` reads each list again
 every six hours. Where the list lives is told too, as D16 of the Bluesky
 specification allows: a mute list is muted at the AppView, and a block
 list is published as a `listblock` record only for somebody who publishes
-their blocks.
+their blocks. A Bluesky app subscribing to a block list (an
+`app.bsky.graph.listblock` record through `WriteService`) subscribes here
+the same way, and its record is kept whatever that setting says
+(`BlueskyModerationLists::published()`), as on Bluesky a list block is
+public; deleting the record ends the subscription, and ending it here
+withdraws the record. A list the AppView cannot read, or a 21st, is refused
+with `InvalidRequest`.
+
+A block a Bluesky app makes (`app.bsky.graph.block`) is likewise a block
+here and a record kept in the repository whether or not the person
+publishes the blocks they make here (`BlueskyBlocks::published()`), a block
+of a local account under its DID too. The setting itself is not changed:
+it still decides for the blocks made here, and switching it off withdraws
+every published block, the ones made in an app included. An unblock,
+here or by deleting the record in an app, takes the block and its record
+away together (`RelationshipService::unblock()`).
 
 ### Accounts this instance verified
 

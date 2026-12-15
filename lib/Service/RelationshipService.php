@@ -131,6 +131,9 @@ class RelationshipService {
 	public function unblock(Person $viewer, Person $target): void {
 		$this->actorRelationRequest->delete($viewer->getId(), $target->getId(), ActorRelation::TYPE_BLOCK);
 		$this->timelineRevisionService->bumpForActor($viewer->getId());
+		// the block's Bluesky record goes, a local account's too: a Bluesky app
+		// can block one (`BlueskyBlocks::published()`)
+		$this->container?->get(BlueskyBlocks::class)->unblocked($viewer, $target);
 
 		if ($target->isLocal()) {
 			$this->actorRelationRequest->delete($target->getId(), $viewer->getId(), ActorRelation::TYPE_BLOCKED_BY);
@@ -138,8 +141,6 @@ class RelationshipService {
 
 			return;
 		}
-
-		$this->container?->get(BlueskyBlocks::class)->unblocked($viewer, $target);
 
 		if ($this->configService->isBlockFederationEnabled()) {
 			/** @var Block $block */

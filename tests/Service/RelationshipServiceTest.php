@@ -262,6 +262,19 @@ class RelationshipServiceTest extends TestCase {
 		$service->unblock($viewer, $bob);
 	}
 
+	/** A Bluesky app can block a local account; the block's record goes with the unblock. */
+	public function testUnblockingALocalAccountWithdrawsItsBlueskyRecord(): void {
+		$blocks = $this->createMock(BlueskyBlocks::class);
+		$container = $this->createMock(ContainerInterface::class);
+		$container->method('get')->with(BlueskyBlocks::class)->willReturn($blocks);
+		$service = new RelationshipService($this->actorRelationRequest, $this->followsRequest, $this->activityService, $this->cacheActorService, $this->configService, $this->timelineRevisionService, $this->logger, $container);
+		$viewer = (new Person())->setId('https://social.test/@alice');
+		$carol = (new Person())->setId('https://social.test/@carol')->setLocal(true);
+		$blocks->expects($this->once())->method('unblocked')->with($viewer, $carol);
+
+		$service->unblock($viewer, $carol);
+	}
+
 	public function testAMuteIsToldToBlueskyAndItsUnmuteToo(): void {
 		$mutes = $this->createMock(BlueskyMutes::class);
 		$container = $this->createMock(ContainerInterface::class);

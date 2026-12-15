@@ -29,7 +29,7 @@ final class FakeCurl extends CurlService {
 	}
 
 	#[\Override]
-	public function doRequest(string $method, string $url, array $options = [], ?string &$contentType = null, ?int &$statusCode = null): string {
+	public function doRequest(string $method, string $url, array $options = [], ?string &$contentType = null, ?int &$statusCode = null, ?array &$responseHeaders = null): string {
 		$this->sent[] = ['method' => strtoupper($method), 'url' => $url, 'options' => $options];
 		$answer = $this->answers[strtoupper($method) . ' ' . $url] ?? null;
 		if ($answer === null) {

@@ -15,6 +15,7 @@ use OCA\Social\Atproto\Protocol\Syntax;
 use OCA\Social\Atproto\Publisher\BlueskyBlocks;
 use OCA\Social\Atproto\Publisher\Publisher;
 use OCA\Social\Atproto\Service\AtprotoConfig;
+use OCA\Social\Exceptions\AtprotoException;
 use OCA\Social\Model\ActivityPub\Actor\Person;
 use OCA\Social\Model\ActorRelation;
 use OCA\Social\Service\ModerationList\AccountListSource;
@@ -27,7 +28,8 @@ use Throwable;
  * link or `at://` address and read from the AppView (`getList`). A mute list
  * is muted at the AppView (`muteActorList`); a block list is published as an
  * `app.bsky.graph.listblock` record only when the person publishes their
- * blocks (`BlueskyBlocks`), as a Bluesky block is public.
+ * blocks (`BlueskyBlocks`), as a Bluesky block is public, or when a Bluesky
+ * app subscribed to it (`published()`).
  */
 class BlueskyModerationLists implements AccountListSource {
 	public const LISTBLOCK = 'app.bsky.graph.listblock';
@@ -117,18 +119,31 @@ class BlueskyModerationLists implements AccountListSource {
 			if (!$on) {
 				$this->publisher->removeRecord(self::LISTBLOCK, self::localId($viewer, $uri));
 			} elseif ($this->blocks->isPublished($viewer->getUserId())) {
-				$this->publisher->writeRecord($viewer, self::LISTBLOCK, [
-					'$type' => self::LISTBLOCK,
-					'subject' => $uri,
-					'createdAt' => Syntax::datetime($this->time->getTime()),
-				], self::localId($viewer, $uri));
+				$this->published($viewer, $uri);
 			}
 		} catch (Throwable $e) {
 			$this->logger->warning('A list subscription not told to Bluesky', ['list' => $uri, 'exception' => $e]);
 		}
 	}
 
-	private static function localId(Person $viewer, string $uri): string {
+	/**
+	 * The `listblock` record of a block list the person subscribes to,
+	 * written unless it is there already.
+	 *
+	 * @throws AtprotoException
+	 */
+	public function published(Person $viewer, string $uri): void {
+		$this->publisher->writeRecord($viewer, self::LISTBLOCK, [
+			'$type' => self::LISTBLOCK,
+			'subject' => $uri,
+			'createdAt' => Syntax::datetime($this->time->getTime()),
+		], self::localId($viewer, $uri));
+	}
+
+	/**
+	 * What a list block's record is tied to: one per person and list.
+	 */
+	public static function localId(Person $viewer, string $uri): string {
 		return $viewer->getId() . '#listblock/' . md5($uri);
 	}
 

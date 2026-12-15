@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace OCA\Social\Service;
 
 use OCA\Social\AppInfo\Application;
+use OCA\Social\Atproto\Client\XrpcCaller;
 use OCA\Social\Controller\ActivityPubController;
 use OCA\Social\Controller\InstanceApiController;
 use OCA\Social\Controller\LocalController;
@@ -78,6 +79,7 @@ class RateLimitService {
 		private ?ITimeFactory $timeFactory = null,
 		private ?ClientService $clientService = null,
 		private ?DurableCache $durableCache = null,
+		private ?XrpcCaller $xrpcCaller = null,
 	) {
 	}
 
@@ -307,8 +309,10 @@ class RateLimitService {
 
 	/**
 	 * The account a valid bearer token on this request acts for, or '' for
-	 * none, an app token's nobody included. Looked up once per request,
-	 * through the lookup the controller then reuses.
+	 * none, an app token's nobody included: a Mastodon app's token by its
+	 * user, looked up once per request through the lookup the controller then
+	 * reuses, and a Bluesky app's access token by its DID (`XrpcCaller`),
+	 * which no user name can be, as a name holds no colon.
 	 */
 	private function tokenUser(): string {
 		if ($this->tokenUser !== null) {
@@ -317,7 +321,8 @@ class RateLimitService {
 
 		$this->tokenUser = '';
 		$header = trim($this->request->getHeader('Authorization'));
-		if ($this->clientService === null || stripos($header, 'bearer ') !== 0) {
+		$this->tokenUser = $this->xrpcCaller?->didOf($header) ?? '';
+		if ($this->tokenUser !== '' || $this->clientService === null || stripos($header, 'bearer ') !== 0) {
 			return $this->tokenUser;
 		}
 

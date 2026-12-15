@@ -77,6 +77,55 @@ class AtprotoModerationListsTest extends TestCase {
 		$this->assertNotNull($this->network->await(fn (): ?bool => !in_array($list['uri'], $listMutes(), true) ? true : null), 'and at the AppView');
 	}
 
+	/**
+	 * A Bluesky app subscribing to a moderation list as a block list writes
+	 * an `app.bsky.graph.listblock` record: the list is subscribed to here,
+	 * its members blocked, the record kept for the AppView, and deleting it
+	 * ends the subscription.
+	 */
+	public function testABlockListAnAppSubscribesToBlocksEverybodyOnItHere(): void {
+		$suffix = bin2hex(random_bytes(3));
+		$spammer = $this->network->createUser('bspam' . $suffix);
+		$this->network->createUser('bkeeper' . $suffix);
+		[$status, $list] = $this->network->asUser('POST', 'com.atproto.repo.createRecord', [
+			'repo' => $this->network->userDid(),
+			'collection' => 'app.bsky.graph.list',
+			'record' => ['$type' => 'app.bsky.graph.list', 'purpose' => 'app.bsky.graph.defs#modlist', 'name' => 'Block these', 'createdAt' => gmdate('Y-m-d\TH:i:s.v\Z')],
+		]);
+		$this->assertSame(200, $status, json_encode($list));
+		[$status] = $this->network->asUser('POST', 'com.atproto.repo.createRecord', [
+			'repo' => $this->network->userDid(),
+			'collection' => 'app.bsky.graph.listitem',
+			'record' => ['$type' => 'app.bsky.graph.listitem', 'subject' => $spammer, 'list' => $list['uri'], 'createdAt' => gmdate('Y-m-d\TH:i:s.v\Z')],
+		]);
+		$this->assertSame(200, $status);
+		$this->assertNotNull($this->network->await(fn (): ?bool => in_array($spammer, $this->network->listItems($list['uri']), true) ? true : null), 'the AppView has the list');
+		$this->assertNotNull($this->network->await(fn (): ?bool => $this->network->resolveHandle('bspam' . $suffix . '.test') === $spammer ? true : null), 'the AppView verified the handle');
+
+		$app = $this->app();
+		[$status, $made] = $app->procedure('com.atproto.repo.createRecord', [
+			'repo' => $app->did,
+			'collection' => 'app.bsky.graph.listblock',
+			'record' => ['$type' => 'app.bsky.graph.listblock', 'subject' => $list['uri'], 'createdAt' => gmdate('Y-m-d\TH:i:s.v\Z')],
+		]);
+		$this->assertSame(200, $status, json_encode($made));
+		$lists = Server::get(ModerationListService::class);
+		$this->assertSame([[$list['uri'], 'block']], array_map(static fn (array $l): array => [$l['uri'], $l['kind']], $lists->list($this->alice->userId)));
+		$spammerHere = $this->alice->resolve('bspam' . $suffix . '.test');
+		$this->assertTrue($this->alice->relationship($spammerHere)['blocking'] ?? false, 'blocked here');
+		[$status, $read] = $app->query('com.atproto.repo.getRecord', ['repo' => $app->did, 'collection' => 'app.bsky.graph.listblock', 'rkey' => substr((string)$made['uri'], strrpos((string)$made['uri'], '/') + 1)]);
+		$this->assertSame(200, $status, 'the record is kept: ' . json_encode($read));
+
+		[$status] = $app->procedure('com.atproto.repo.deleteRecord', [
+			'repo' => $app->did,
+			'collection' => 'app.bsky.graph.listblock',
+			'rkey' => substr((string)$made['uri'], strrpos((string)$made['uri'], '/') + 1),
+		]);
+		$this->assertSame(200, $status);
+		$this->assertSame([], $lists->list($this->alice->userId), 'the subscription ended');
+		$this->assertFalse($this->alice->relationship($spammerHere)['blocking'] ?? true, 'unblocked here');
+	}
+
 	private function app(): AppClient {
 		$identity = Server::get(IdentityService::class)->forActor($this->alice->actor);
 		$this->assertNotNull($identity);

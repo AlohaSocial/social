@@ -9,6 +9,10 @@ declare(strict_types=1);
 
 namespace OCA\Social\Tests\Middleware;
 
+use OCA\Social\Atproto\Client\ClientXrpc;
+use OCA\Social\Atproto\OAuth\DpopNonce;
+use OCA\Social\Atproto\Xrpc\XrpcService;
+use OCA\Social\Controller\AtprotoXrpcController;
 use OCA\Social\Middleware\AnonymousRateLimit;
 use OCA\Social\Middleware\RateLimitHeadersMiddleware;
 use OCA\Social\Model\Client\SocialClient;
@@ -27,6 +31,7 @@ use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\MockObject\Stub;
 use PHPUnit\Framework\TestCase;
+use Psr\Log\NullLogger;
 
 /**
  * A controller with one route of each kind, for the reflection to read.
@@ -263,6 +268,26 @@ class RateLimitHeadersMiddlewareTest extends TestCase {
 
 		$this->assertSame('10', $headers['X-RateLimit-Limit']);
 		$this->assertSame('6', $headers['X-RateLimit-Remaining']);
+	}
+
+	/**
+	 * An XRPC answer carries the reference PDS's `RateLimit-*` headers too,
+	 * which Bluesky apps read, beside the ones Mastodon apps read.
+	 */
+	public function testAnXrpcAnswerCarriesTheReferencePdsHeaders(): void {
+		$this->userSession->method('getUser')->willReturn(null);
+		$xrpc = new AtprotoXrpcController($this->request, $this->createStub(XrpcService::class), $this->createStub(ClientXrpc::class), $this->createStub(DpopNonce::class), new NullLogger());
+
+		/** @var DataResponse $response */
+		$response = $this->middleware->afterController($xrpc, 'query', new DataResponse([]));
+		$headers = $response->getHeaders();
+
+		$this->assertSame('600', $headers['RateLimit-Limit']);
+		$this->assertSame('599', $headers['RateLimit-Remaining']);
+		$this->assertSame((string)((intdiv(time(), 60) + 1) * 60), $headers['RateLimit-Reset']);
+		$this->assertSame('600;w=60', $headers['RateLimit-Policy']);
+		$this->assertSame('600', $headers['X-RateLimit-Limit']);
+		$this->assertArrayNotHasKey('RateLimit-Limit', $this->call('limited')->getHeaders(), 'only on XRPC answers');
 	}
 
 	/** The reset is when the window ends, in seconds since the epoch. */

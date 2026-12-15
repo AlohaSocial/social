@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace OCA\Social\Tests\Atproto\Client;
 
+use OCA\Social\Atproto\Client\AccountProcedures;
 use OCA\Social\Atproto\Client\AppViewProxy;
 use OCA\Social\Atproto\Client\ClientSession;
 use OCA\Social\Atproto\Client\ClientXrpc;
@@ -64,6 +65,10 @@ class ClientXrpcTest extends TestCase {
 	private PlcSignatureService $plcSignatures;
 	/** @var CustomHandleService&MockObject */
 	private CustomHandleService $customHandles;
+	/** @var AccountProcedures&MockObject */
+	private AccountProcedures $account;
+	/** @var list<bool> whether each sign-in may reach an account an app switched off */
+	private array $whileDeactivated = [];
 	/** @var string[] what the OAuth session of a test was granted */
 	private array $oauthScopes = [];
 	private ClientXrpc $client;
@@ -76,7 +81,11 @@ class ClientXrpcTest extends TestCase {
 		$config->method('serviceDid')->willReturn('did:web:social.test');
 		$this->sessions = $this->createMock(SessionService::class);
 		$this->session = new ClientSession('alice', new Identity(1, 'https://social.test/@alice', 'did:plc:ewvi7nxzyoun6zhxrhs64oiz', 'alice.social.test', '', '', '', Identity::STATE_ACTIVE, '', 0), 'jti', appPassword: true);
-		$this->sessions->method('authenticate')->willReturnCallback(fn (string $h): ?ClientSession => $h === '' ? null : $this->session);
+		$this->sessions->method('authenticate')->willReturnCallback(function (string $h, bool $whileDeactivated = false): ?ClientSession {
+			$this->whileDeactivated[] = $whileDeactivated;
+
+			return $h === '' ? null : $this->session;
+		});
 		$this->proxy = $this->createMock(AppViewProxy::class);
 		$this->writes = $this->createMock(WriteService::class);
 		$this->moderation = $this->createMock(ModerationService::class);
@@ -85,7 +94,7 @@ class ClientXrpcTest extends TestCase {
 		$this->oauth->method('issuer')->willReturn('https://social.test');
 		$this->inbound = $this->createMock(InboundMoveService::class);
 		$this->inbound->method('owns')->willReturnCallback(static fn (string $authorization): bool => $authorization === 'Bearer move');
-		$this->client = new ClientXrpc($config, $this->sessions, $this->proxy, $this->createMock(Preferences::class), $this->writes, $this->grants, $this->oauth, $this->moderation, $this->inbound, $this->mutes = $this->createMock(BlueskyMutes::class), $this->threadMutes = $this->createMock(BlueskyThreadMutes::class), $this->bookmarks = $this->createMock(BlueskyBookmarks::class), $this->notificationSettings = $this->createMock(NotificationSettings::class), $this->plcSignatures = $this->createMock(PlcSignatureService::class), $this->customHandles = $this->createMock(CustomHandleService::class));
+		$this->client = new ClientXrpc($config, $this->sessions, $this->proxy, $this->createMock(Preferences::class), $this->writes, $this->grants, $this->oauth, $this->moderation, $this->inbound, $this->mutes = $this->createMock(BlueskyMutes::class), $this->threadMutes = $this->createMock(BlueskyThreadMutes::class), $this->bookmarks = $this->createMock(BlueskyBookmarks::class), $this->notificationSettings = $this->createMock(NotificationSettings::class), $this->plcSignatures = $this->createMock(PlcSignatureService::class), $this->customHandles = $this->createMock(CustomHandleService::class), $this->account = $this->createMock(AccountProcedures::class));
 	}
 
 	protected function tearDown(): void {
@@ -118,6 +127,23 @@ class ClientXrpcTest extends TestCase {
 		$this->plcSignatures->expects($this->never())->method('procedure');
 		$this->expectException(XrpcException::class);
 		$this->client->procedure(PlcSignatureService::SIGN, '{}', [], '1.2.3.4');
+	}
+
+	/**
+	 * The account methods are answered, not `501`: what needs a session gets
+	 * it, an account an app switched off reaching only what it may then do,
+	 * and what is refused whoever asks is refused without one.
+	 */
+	public function testTheAccountMethodsGoToTheirServiceAndRefusalsNeedNoSession(): void {
+		$this->account->expects($this->exactly(3))->method('signedIn')->willReturnCallback(static fn (ClientSession $session, string $method, array $body): array => ['method' => $method, 'body' => $body]);
+		$this->account->expects($this->once())->method('refuse')->with('com.atproto.server.deleteAccount')->willThrowException(XrpcException::invalidRequest('deleted with its Aloha Social account'));
+
+		$this->assertSame(['method' => AccountProcedures::DEACTIVATE, 'body' => []], $this->client->procedure(AccountProcedures::DEACTIVATE, '', ['authorization' => 'Bearer x'], '1.2.3.4'));
+		$this->assertSame(['method' => AccountProcedures::ACTIVATE, 'body' => []], $this->client->procedure(AccountProcedures::ACTIVATE, '', ['authorization' => 'Bearer x'], '1.2.3.4'));
+		$this->assertSame(['method' => AccountProcedures::CONFIRM, 'body' => ['email' => 'a@example.org', 'token' => 't']], $this->client->procedure(AccountProcedures::CONFIRM, '{"email":"a@example.org","token":"t"}', ['authorization' => 'Bearer x'], '1.2.3.4'));
+		$this->assertSame([false, true, false], $this->whileDeactivated, 'only switching back on may be done while off');
+		$this->expectExceptionMessage('deleted with its Aloha Social account');
+		$this->client->procedure('com.atproto.server.deleteAccount', '{"did":"did:plc:x","password":"p","token":"t"}', [], '1.2.3.4');
 	}
 
 	public function testThePublicSurfaceIsNotOurs(): void {

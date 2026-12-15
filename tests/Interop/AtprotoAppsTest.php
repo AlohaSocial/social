@@ -9,7 +9,10 @@ declare(strict_types=1);
 
 namespace OCA\Social\Tests\Interop;
 
+use OCA\Social\AppInfo\Application;
+use OCA\Social\Atproto\Client\AccountProcedures;
 use OCA\Social\Atproto\Client\AppPasswordService;
+use OCA\Social\Atproto\Client\PlcSignatureService;
 use OCA\Social\Atproto\Identity\IdentityService;
 use OCA\Social\Atproto\Model\Identity;
 use OCA\Social\Atproto\Protocol\Cid;
@@ -23,6 +26,7 @@ use OCA\Social\Tests\Interop\Bluesky\AppClient;
 use OCA\Social\Tests\Interop\Bluesky\DevNetwork;
 use OCP\Accounts\IAccountManager;
 use OCP\IAvatarManager;
+use OCP\IConfig;
 use OCP\IUserManager;
 use OCP\Server;
 use PHPUnit\Framework\TestCase;
@@ -264,6 +268,40 @@ class AtprotoAppsTest extends TestCase {
 		$this->assertGreaterThanOrEqual(400, $result['logout']['refreshStatus'], 'logout revokes the official client refresh token');
 	}
 
+	/**
+	 * Right after an app saves the account's profile, the app reads it back
+	 * as saved, though the AppView may not have indexed it yet (the
+	 * reference PDS's read-after-write), and the AppView's `atproto-repo-rev`
+	 * header comes back with the answer.
+	 */
+	public function testAnAppReadsItsOwnProfileAsSavedAtOnce(): void {
+		$identity = Server::get(IdentityService::class)->forActor($this->alice->actor);
+		$this->assertNotNull($identity);
+		$app = AppClient::at((string)getenv('NEXTCLOUD_URL') ?: 'https://nextcloud.test');
+		[$status, $answer] = $app->signIn($identity->handle, Server::get(AppPasswordService::class)->create($this->alice->userId, 'raw')['password']);
+		$this->assertSame(200, $status, json_encode($answer));
+		$this->assertNotNull($this->network->await(function () use ($app, $identity): ?bool {
+			[$status] = $app->query('app.bsky.actor.getProfile', ['actor' => $identity->did]);
+
+			return $status === 200 ? true : null;
+		}), 'the AppView knows the account');
+
+		$name = 'Renamed ' . bin2hex(random_bytes(3));
+		[$status, $current] = $app->query('com.atproto.repo.getRecord', ['repo' => $identity->did, 'collection' => RecordMapper::PROFILE, 'rkey' => 'self']);
+		$this->assertSame(200, $status, json_encode($current));
+		[$status, $put] = $app->procedure('com.atproto.repo.putRecord', [
+			'repo' => $identity->did, 'collection' => RecordMapper::PROFILE, 'rkey' => 'self',
+			'record' => ['displayName' => $name] + $current['value'],
+		]);
+		$this->assertSame(200, $status, json_encode($put));
+
+		[$status, $profile] = $app->query('app.bsky.actor.getProfile', ['actor' => $identity->did]);
+		$this->assertSame(200, $status, json_encode($profile));
+		$this->assertSame($name, $profile['displayName'] ?? null, 'read as saved, without waiting for the AppView');
+		$this->assertMatchesRegularExpression('/^[2-7a-z]{13}$/', $app->lastHeaders['atproto-repo-rev'] ?? '', 'the AppView\'s header is passed back');
+		$this->assertStringContainsString('no-store', $app->lastHeaders['cache-control'] ?? '');
+	}
+
 	public function testPdsDoesNotRevealWhetherAnIdentifierHasAnAccount(): void {
 		$identity = Server::get(IdentityService::class)->forActor($this->alice->actor);
 		$this->assertNotNull($identity);
@@ -276,6 +314,68 @@ class AtprotoAppsTest extends TestCase {
 		$this->assertSame($knownStatus, $unknownStatus);
 		$this->assertSame($knownError['error'] ?? null, $unknownError['error'] ?? null);
 		$this->assertSame($knownError['message'] ?? null, $unknownError['message'] ?? null);
+	}
+
+	/**
+	 * `goat account login` with an app password, then `goat account plc
+	 * request-token` and `goat account plc sign --token`: the PDS takes the
+	 * session and signs with the e-mailed code. The job has no mail server, so
+	 * the code is put where the request would have stored it.
+	 */
+	public function testAMigrationToolSignsAPlcOperationWithAnAppPassword(): void {
+		$identity = Server::get(IdentityService::class)->forActor($this->alice->actor);
+		$this->assertNotNull($identity);
+		$password = Server::get(AppPasswordService::class)->create($this->alice->userId, 'goat')['password'];
+		$app = AppClient::at((string)getenv('NEXTCLOUD_URL') ?: 'https://nextcloud.test');
+		[$status] = $app->signIn($identity->handle, $password);
+		$this->assertSame(200, $status);
+
+		[$status, $answer] = $app->procedure(PlcSignatureService::REQUEST, []);
+		$this->assertNotSame(403, $status, 'an app password may ask for the code: ' . json_encode($answer));
+
+		$token = 'ABCDE-23456';
+		Server::get(IConfig::class)->setUserValue($this->alice->userId, Application::APP_ID, PlcSignatureService::TOKEN_KEY, (string)json_encode([
+			'hash' => hash('sha256', $token),
+			'did' => $identity->did,
+			'expires' => time() + 600,
+		]));
+		[$status, $signed] = $app->procedure(PlcSignatureService::SIGN, ['token' => $token, 'alsoKnownAs' => ['at://' . $identity->handle]]);
+		$this->assertSame(200, $status, 'signPlcOperation: ' . json_encode($signed));
+		$this->assertSame(['at://' . $identity->handle], $signed['operation']['alsoKnownAs'] ?? null);
+		$this->assertNotSame('', (string)($signed['operation']['sig'] ?? ''));
+		[$status] = $app->procedure(PlcSignatureService::SIGN, ['token' => $token]);
+		$this->assertSame(400, $status, 'the code is good once');
+	}
+
+	/**
+	 * The Bluesky app (bluesky-social/social-app) deactivates from its
+	 * account settings with `deactivateAccount` and an empty body; signed in
+	 * again, it reads `active: false, status: deactivated` from the session
+	 * and offers `activateAccount`. In between, nothing else is served.
+	 */
+	public function testABlueskyAppSwitchesTheAccountOffAndOnAgain(): void {
+		$identity = Server::get(IdentityService::class)->forActor($this->alice->actor);
+		$this->assertNotNull($identity);
+		$password = Server::get(AppPasswordService::class)->create($this->alice->userId, 'deactivate')['password'];
+		$app = AppClient::at((string)getenv('NEXTCLOUD_URL') ?: 'https://nextcloud.test');
+		[$status] = $app->signIn($identity->handle, $password);
+		$this->assertSame(200, $status);
+
+		[$status, $answer] = $app->procedure(AccountProcedures::DEACTIVATE, []);
+		$this->assertSame(200, $status, 'deactivateAccount: ' . json_encode($answer));
+		[$status, $session] = $app->signIn($identity->handle, $password);
+		$this->assertSame(200, $status, 'a deactivated account signs in: ' . json_encode($session));
+		$this->assertFalse($session['active']);
+		$this->assertSame('deactivated', $session['status'] ?? null);
+		[$status, $answer] = $app->query('app.bsky.actor.getPreferences');
+		$this->assertSame([400, 'AccountDeactivated'], [$status, $answer['error'] ?? null]);
+
+		[$status, $answer] = $app->procedure(AccountProcedures::ACTIVATE, []);
+		$this->assertSame(200, $status, 'activateAccount: ' . json_encode($answer));
+		[$status, $session] = $app->query('com.atproto.server.getSession');
+		$this->assertSame(200, $status);
+		$this->assertTrue($session['active']);
+		$this->assertArrayNotHasKey('status', $session);
 	}
 
 	/** A small PNG, made here so the test carries no binary file. */

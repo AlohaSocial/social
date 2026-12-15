@@ -24,8 +24,10 @@ class InMemoryRepoRequest extends AtprotoRepoRequest {
 	public array $heads = [];
 	/** @var array<string, array<string, StoredRecord>> did => path => record */
 	public array $records = [];
-	/** @var array<string, array<string, array{kind: string, bytes: string}>> did => cid => block */
+	/** @var array<string, array<string, array{kind: string, bytes: string, rev?: string}>> did => cid => block */
 	public array $blocks = [];
+	/** @var array<string, array<string, string>> did => path => the revision that wrote the record, '' for not known */
+	public array $recordRevs = [];
 	/** how often every record's path was read: what a commit must not need */
 	public int $leafReads = 0;
 
@@ -110,8 +112,12 @@ class InMemoryRepoRequest extends AtprotoRepoRequest {
 	}
 
 	#[\Override]
-	public function recordBytes(string $did): Generator {
-		foreach ($this->records[$did] ?? [] as $record) {
+	public function recordBytes(string $did, string $since = ''): Generator {
+		foreach ($this->records[$did] ?? [] as $path => $record) {
+			$rev = $this->recordRevs[$did][$path] ?? '';
+			if ($since !== '' && $rev !== '' && strcmp($rev, $since) <= 0) {
+				continue;
+			}
 			yield [$record->cid, $record->bytes, $record->collection . '/' . $record->rkey];
 		}
 	}
@@ -122,8 +128,9 @@ class InMemoryRepoRequest extends AtprotoRepoRequest {
 	}
 
 	#[\Override]
-	public function putRecord(string $did, string $collection, string $rkey, Cid $cid, string $bytes, string $localId): void {
+	public function putRecord(string $did, string $collection, string $rkey, Cid $cid, string $bytes, string $localId, string $rev = ''): void {
 		$this->records[$did][$collection . '/' . $rkey] = new StoredRecord($did, $collection, $rkey, $cid, $bytes, $localId, time());
+		$this->recordRevs[$did][$collection . '/' . $rkey] = $rev;
 	}
 
 	#[\Override]
@@ -132,9 +139,9 @@ class InMemoryRepoRequest extends AtprotoRepoRequest {
 	}
 
 	#[\Override]
-	public function putBlocks(string $did, string $kind, array $blocks): void {
+	public function putBlocks(string $did, string $kind, array $blocks, string $rev = ''): void {
 		foreach ($blocks as $cid => $bytes) {
-			$this->blocks[$did][(string)$cid] = ['kind' => $kind, 'bytes' => $bytes];
+			$this->blocks[$did][(string)$cid] = ['kind' => $kind, 'bytes' => $bytes, 'rev' => $rev];
 		}
 	}
 
@@ -168,8 +175,12 @@ class InMemoryRepoRequest extends AtprotoRepoRequest {
 	}
 
 	#[\Override]
-	public function blocks(string $did, string $kind = ''): Generator {
+	public function blocks(string $did, string $kind = '', string $since = ''): Generator {
 		foreach ($this->blocks[$did] ?? [] as $cid => $block) {
+			$rev = $block['rev'] ?? '';
+			if ($since !== '' && $rev !== '' && strcmp($rev, $since) <= 0) {
+				continue;
+			}
 			if ($kind === '' || $block['kind'] === $kind) {
 				yield [Cid::parse((string)$cid), $block['kind'], $block['bytes']];
 			}

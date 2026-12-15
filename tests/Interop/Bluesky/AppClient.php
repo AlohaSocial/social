@@ -18,6 +18,8 @@ final class AppClient {
 	public string $accessJwt = '';
 	public string $refreshJwt = '';
 	public string $did = '';
+	/** @var array<string, string> the headers of the last answer, by lower-case name */
+	public array $lastHeaders = [];
 
 	public static function at(string $pds): self {
 		$client = new self();
@@ -99,6 +101,15 @@ final class AppClient {
 			curl_setopt($handle, CURLOPT_POSTFIELDS, is_string($body) ? $body : json_encode($body, JSON_UNESCAPED_SLASHES));
 		}
 		curl_setopt($handle, CURLOPT_HTTPHEADER, $headers);
+		$this->lastHeaders = [];
+		curl_setopt($handle, CURLOPT_HEADERFUNCTION, function ($curl, string $line): int {
+			if (str_contains($line, ':')) {
+				[$name, $value] = explode(':', $line, 2);
+				$this->lastHeaders[strtolower(trim($name))] = trim($value);
+			}
+
+			return strlen($line);
+		});
 		$answer = curl_exec($handle);
 		$status = (int)curl_getinfo($handle, CURLINFO_RESPONSE_CODE);
 		$decoded = json_decode(is_string($answer) ? $answer : '', true);
