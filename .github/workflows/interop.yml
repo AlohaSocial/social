@@ -43,7 +43,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mastodon: ${{ fromJSON((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || inputs.full) && '["v4.3", "v4.5"]' || '["v4.3"]') }}
+        mastodon: ${{ fromJSON((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || inputs.full) && '["v4.3", "v4.5", "v5.0"]' || '["v4.3"]') }}
     # the 4.3 leg keeps the name it had before there was a matrix, so a check
     # required by that name still finds it
     name: ${{ matrix.mastodon == 'v4.3' && 'Nextcloud Social ↔ Mastodon, PeerTube' || format('Nextcloud Social ↔ Mastodon {0}, PeerTube', matrix.mastodon) }}
@@ -379,7 +379,7 @@ jobs:
           NODE_EXTRA_CA_CERTS=/tls/ca.crt
           ENV
 
-          peertube_image=chocobozzz/peertube:v8.3.1
+          peertube_image=chocobozzz/peertube:v9.0.0
           pulled=false
           for attempt in 1 2 3; do
             if docker pull "$peertube_image"; then
@@ -493,17 +493,23 @@ jobs:
           # leaver, and the last suite reads what this side did with it
           timeout 600 php -d memory_limit=1G vendor/bin/phpunit -c tests/Interop/phpunit.xml --filter MoveOutboundTest || status=1
           timeout 600 php -d memory_limit=1G vendor/bin/phpunit -c tests/Interop/phpunit.xml --filter MoveInboundPrepareTest || status=1
-          docker exec mastodon-web bin/rails runner '
+          # JSON.generate, not Oj: Mastodon 5.0 no longer ships Oj. The output
+          # is printed in full, and a failing script fails the job
+          if ! move_out=$(docker exec mastodon-web bin/rails runner '
             leaver = Account.find_local("leaver")
             target = ResolveAccountService.new.call("arrival@nextcloud.test")
             raise "arrival could not be resolved" if target.nil?
             raise "arrival does not list leaver: #{target.also_known_as.inspect}" unless target.also_known_as.include?(ActivityPub::TagManager.instance.uri_for(leaver))
             leaver.update!(moved_to_account: target)
             uri = ActivityPub::TagManager.instance.uri_for(leaver)
-            json = Oj.dump({ "@context" => "https://www.w3.org/ns/activitystreams", "id" => "#{uri}#moves/#{Time.now.to_i}", "type" => "Move", "actor" => uri, "object" => uri, "target" => target.uri })
+            json = JSON.generate({ "@context" => "https://www.w3.org/ns/activitystreams", "id" => "#{uri}#moves/#{Time.now.to_i}", "type" => "Move", "actor" => uri, "object" => uri, "target" => target.uri })
             ActivityPub::DeliveryWorker.new.perform(json, leaver.id, "https://nextcloud.test/index.php/apps/social/@admin/inbox")
             puts "Move delivered: #{uri} -> #{target.uri}"
-          ' 2>&1 | tail -3 || status=1
+          ' 2>&1); then
+            echo "the Move step failed"
+            status=1
+          fi
+          echo "$move_out" | grep -v -E "\[paperclip\]|Sidekiq .* connecting" || true
           timeout 600 php -d memory_limit=1G vendor/bin/phpunit -c tests/Interop/phpunit.xml --filter MoveInboundTest || status=1
           # the wizard's half: the old account read from the new side
           timeout 600 php -d memory_limit=1G vendor/bin/phpunit -c tests/Interop/phpunit.xml --filter MoveInFromMastodonTest || status=1

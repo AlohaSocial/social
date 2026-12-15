@@ -63,7 +63,7 @@ description; a hashtag post on that tag's timeline; a profile change (name,
 bio, avatar) refreshing the copy held here; an unfollow ending the follow
 here; and a block ending both follows. A quote is written only by Mastodon 4.4
 and later, so against the 4.3 that pull requests run that test skips and says
-why; the nightly run adds Mastodon 4.5, where it runs. The workflow names the
+why; the nightly run adds Mastodon 4.5 and 5.0, where it runs. The workflow names the
 version it started in `MASTODON_VERSION`, and
 `testTheMastodonIsTheOneTheWorkflowStarted` fails if the instance reports
 another one, so a leg cannot quietly turn into one that skips the quote test.
@@ -153,8 +153,8 @@ Its later runs, with the inbound and client-API tests, found these:
 
 ## What it cannot prove
 
-It runs against **one** version of PeerTube and two of Mastodon (4.3 on every
-run, 4.5 nightly), on **one host**, with a certificate authority made for the
+It runs against **one** version of PeerTube (9.0) and three of Mastodon (4.3
+on every run, 4.5 and 5.0 nightly), on **one host**, with a certificate authority made for the
 job. So it says nothing about instances running `AUTHORIZED_FETCH`, about
 Mastodon or PeerTube versions other than the ones the workflow pins, or about
 what a public certificate chain would change.
