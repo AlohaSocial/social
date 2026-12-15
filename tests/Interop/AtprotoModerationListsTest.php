@@ -14,6 +14,7 @@ use OCA\Social\Atproto\Identity\IdentityService;
 use OCA\Social\Service\ModerationList\ModerationListService;
 use OCA\Social\Tests\Interop\Bluesky\AppClient;
 use OCA\Social\Tests\Interop\Bluesky\DevNetwork;
+use OCP\Config\IUserConfig;
 use OCP\Server;
 use PHPUnit\Framework\TestCase;
 
@@ -109,9 +110,14 @@ class AtprotoModerationListsTest extends TestCase {
 			'record' => ['$type' => 'app.bsky.graph.listblock', 'subject' => $list['uri'], 'createdAt' => gmdate('Y-m-d\TH:i:s.v\Z')],
 		]);
 		$this->assertSame(200, $status, json_encode($made));
-		// read as the web app reads it: the web server wrote it, and this
-		// process keeps alice's preferences cached from setting her up
-		$subscribed = fn (): array => array_map(static fn (array $l): array => [$l['uri'], $l['kind']], $this->alice->get('/api/v1/social/moderation_lists'));
+		// the web server wrote it, and this process keeps alice's preferences
+		// cached from setting her up: read them afresh
+		$lists = Server::get(ModerationListService::class);
+		$subscribed = function () use ($lists): array {
+			Server::get(IUserConfig::class)->clearCache($this->alice->userId);
+
+			return array_map(static fn (array $l): array => [$l['uri'], $l['kind']], $lists->list($this->alice->userId));
+		};
 		$this->assertSame([[$list['uri'], 'block']], $subscribed());
 		$spammerHere = $this->alice->resolve('bspam' . $suffix . '.test');
 		$this->assertTrue($this->alice->relationship($spammerHere)['blocking'] ?? false, 'blocked here');
