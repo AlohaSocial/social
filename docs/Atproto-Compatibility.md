@@ -48,20 +48,40 @@ policy; this does not accept every possible file format. Normal Social uploads
 continue to remove image metadata and prepare media for publishing. ATProto
 clients must remove unwanted metadata before uploading.
 
-Blobs no record names any more are removed, as the reference PDS removes a
-blob once it is unreferenced, after a grace period. An hourly job
-(`Cron\AtprotoBlobSweep`) reads a bounded number of repositories per run,
-notes since when each blob has been named by no record, and removes a blob
-that has been unreferenced for a day and was registered more than a day ago.
-An upload an app has not used in a record yet, a video the video service is
-still working on, and a write in progress keep theirs. A blob any record names
-is never removed, and nothing is removed while the repository is moving or when
-a commit came in while the records were read. The removal takes the blob's
-registration and its bytes off the repository; the stored file goes with the
-media sweep once nothing else uses it. Until then `getBlob` and `listBlobs`
-serve every registered blob, unreferenced or not, as the reference PDS does
-until it deletes one; there is no separate temporary-upload state with its own
-expiry. See the [ATProto blob specification](https://atproto.com/specs/blob).
+Blobs follow the reference PDS's lifecycle. An upload is temporary until a
+record names it: `getBlob` answers `404 BlobNotFound` for it, to its owner as
+well, and `listBlobs` does not list it. Writing a record (`createRecord`,
+`putRecord`, `applyWrites`, and the records Aloha publishes itself) that
+names the blob makes it permanent; a record naming a blob this account does
+not hold is refused with `400 BlobNotFound` ("Could not find blob: <cid>")
+and nothing is written. When the last record naming a blob is deleted, or
+replaced by one that no longer names it, the blob is deleted, leaves the
+repository's byte count, and its stored copy is removed unless a Social post
+or another registration still uses it. A temporary blob no record named
+within a day is removed by the Bluesky maintenance job, which runs every
+five minutes. Nothing is removed while a move of the account is open: a blob
+whose last record goes then becomes temporary, and a temporary blob's day
+starts again. The same holds for a blob a video upload still waits on (the
+video service stores it before the post naming it is written). An imported
+repository (`importRepo`, account moves) records what its records name, so
+blobs uploaded after the import are permanent at once; `listMissingBlobs` is
+unchanged. On upgrade, blobs that existing records name stay available; the
+others become temporary from the upgrade and are removed a day later at the
+earliest. See the [ATProto blob specification](https://atproto.com/specs/blob).
+
+Remaining differences from the reference implementation:
+
+- The grace period is a day, where the reference's is about an hour, so a
+  move or a slow video job does not lose a blob.
+- Uploading bytes that are already a temporary blob restarts its day; the
+  reference keeps the first upload time.
+- `listBlobs` lists blobs that records name and that are stored here. The
+  reference lists every CID its records name, including blobs not uploaded
+  yet. Its `since` parameter is not supported.
+- When a blob becomes permanent, its type and size are not checked again
+  against the record field's lexicon constraints (`accept`, `maxSize`). The
+  shared storage policy checks them at upload.
+- There is no per-blob takedown state.
 
 ## How posting works
 

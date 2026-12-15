@@ -16,7 +16,9 @@ use OCA\Social\Atproto\Crypto\PrivateKey;
 use OCA\Social\Atproto\Model\Identity;
 use OCA\Social\Atproto\Protocol\Cid;
 use OCA\Social\Atproto\Repository\RepositoryService;
+use OCA\Social\Atproto\Repository\RepoWrite;
 use OCA\Social\Atproto\Xrpc\XrpcBytes;
+use OCA\Social\Atproto\Xrpc\XrpcException;
 use OCA\Social\Atproto\Xrpc\XrpcService;
 use OCA\Social\Db\AtprotoBlobRequest;
 use OCA\Social\Db\AtprotoIdentityRequest;
@@ -59,7 +61,8 @@ class OriginalBlobUploadTest extends ApiTestCase {
 		$identities = Server::get(AtprotoIdentityRequest::class);
 		$identities->create($owner->getId(), self::DID, 'blobupload.nextcloud.test', 'sealed', 'did:key:zQ3sh', '', Identity::STATE_ACTIVE);
 		$identity = $identities->getByDid(self::DID);
-		Server::get(RepositoryService::class)->import(self::DID, PrivateKey::generate(Curve::K256), []);
+		$key = PrivateKey::generate(Curve::K256);
+		Server::get(RepositoryService::class)->import(self::DID, $key, []);
 		$session = new ClientSession(self::PREFIX . 'alice', $identity, 'fixture');
 		$bytes = $mime === 'image/png' ? $this->pngWithMetadata() : "%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF\n";
 		$path = tempnam(sys_get_temp_dir(), 'social-upload-');
@@ -79,12 +82,24 @@ class OriginalBlobUploadTest extends ApiTestCase {
 			$document = Server::get(DocumentService::class)->getDocumentById($blob->documentId);
 			$this->documents[] = $document;
 			$this->assertFalse($document->isPublic(), 'an upload does not publish the ordinary Social media route');
+			$this->assertTrue($blob->temporary, 'an upload no record names is temporary');
+			try {
+				Server::get(XrpcService::class)->query('com.atproto.sync.getBlob', ['did' => self::DID, 'cid' => $cid]);
+				$this->fail('an upload no record names was served');
+			} catch (XrpcException $e) {
+				$this->assertSame('BlobNotFound', $e->error);
+			}
+			$this->assertSame(['cids' => []], Server::get(XrpcService::class)->query('com.atproto.sync.listBlobs', ['did' => self::DID]));
+			Server::get(RepositoryService::class)->write(self::DID, $key, [
+				RepoWrite::create('com.example.blobtest', ['$type' => 'com.example.blobtest', 'file' => $blob->toRecordValue()], '', 'one'),
+			]);
 			$read = Server::get(XrpcService::class)->query('com.atproto.sync.getBlob', ['did' => self::DID, 'cid' => $cid]);
 			$this->assertInstanceOf(XrpcBytes::class, $read);
 			$this->assertSame($bytes, $read->bytes);
 			$this->assertSame($answer, $writes->upload($session, $path, $mime));
 			$this->assertSame(strlen($bytes), Server::get(AtprotoRepoRequest::class)->getHead(self::DID)?->blobBytes);
 			$this->assertSame($document->getId(), Server::get(AtprotoBlobRequest::class)->get(self::DID, $cid)?->documentId);
+			$this->assertSame(['cids' => [$cid]], Server::get(XrpcService::class)->query('com.atproto.sync.listBlobs', ['did' => self::DID]));
 			if ($mime === 'image/png') {
 				$ordinary = Server::get(DocumentService::class)->storeLocalAttachment($owner, $path);
 				$this->documents[] = $ordinary;

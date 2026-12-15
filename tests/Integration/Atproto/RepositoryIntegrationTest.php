@@ -309,12 +309,17 @@ class RepositoryIntegrationTest extends TestCase {
 
 	public function testBlobsAreListedByCid(): void {
 		$blob = new \OCA\Social\Atproto\Model\BlobRef(self::DID, \OCA\Social\Atproto\Protocol\Cid::forRaw('picture'), self::ACTOR . '/doc/1', 'image/jpeg', 7);
-		$this->blobRequest->put($blob);
-		$this->blobRequest->put($blob);
+		$this->assertTrue($this->blobRequest->put($blob));
+		$this->assertFalse($this->blobRequest->put($blob), 'put twice is one row');
+		$this->assertSame([], $this->blobRequest->list(self::DID, 10), 'a blob no record names is not listed');
+		$this->assertTrue($this->blobRequest->get(self::DID, $blob->cid->toString())?->temporary);
 
-		$this->assertCount(1, $this->blobRequest->list(self::DID, 10), 'put twice is one row');
+		$this->repositories->write(self::DID, $this->key, [RepoWrite::create('com.example.photo', ['$type' => 'com.example.photo', 'file' => $blob->toRecordValue()], '', 'one')]);
+
+		$this->assertSame([$blob->cid->toString()], array_map(static fn ($listed): string => $listed->cid->toString(), $this->blobRequest->list(self::DID, 10)));
 		$this->assertSame(7, $this->blobRequest->getByDocument(self::DID, self::ACTOR . '/doc/1')?->size);
 		$this->assertSame('image/jpeg', $this->blobRequest->get(self::DID, $blob->cid->toString())?->mime);
+		$this->assertFalse($this->blobRequest->get(self::DID, $blob->cid->toString())?->temporary);
 	}
 
 	private function cleanUp(): void {

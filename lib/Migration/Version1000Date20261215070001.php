@@ -18,8 +18,8 @@ use OCP\Migration\SimpleMigrationStep;
 
 /**
  * `social_atproto_blob.unreferenced`: since when no record of its repository
- * names the blob, null while one does. `BlobSweep` sets and clears it, and
- * removes a blob once it has been unreferenced long enough.
+ * names the blob, null while one does, for a scan-based sweep that the blob
+ * lifecycle replaced; `Version1000Date20261216010001` drops it again.
  */
 class Version1000Date20261215070001 extends SimpleMigrationStep {
 	private const TABLE = CoreRequestBuilder::TABLE_ATPROTO_BLOB;

@@ -12,31 +12,45 @@ namespace OCA\Social\Db;
 use DateTime;
 use OCA\Social\Atproto\Model\BlobRef;
 use OCA\Social\Atproto\Protocol\Cid;
-use OCA\Social\Tools\DbTime;
 use OCP\DB\QueryBuilder\IQueryBuilder;
 
 /**
  * The blobs each repository holds: a CID naming one of the app's stored
- * documents, and since when no record names it (`unreferenced`,
- * `BlobSweep`).
+ * documents, and the records that name it (`social_atproto_blob_ref`).
+ *
+ * A blob is temporary (`temp_since`, the time it became so) until a record
+ * names it, and permanent (`temp_since` 0) while one does.
  */
 class AtprotoBlobRequest extends CoreRequestBuilder {
-	/** @return bool whether this call first registered the account's CID */
+	private const COLUMNS = ['did', 'cid', 'document_id', 'mime', 'size', 'temp_since'];
+	/** CIDs per IN list */
+	private const CHUNK = 500;
+
+	/**
+	 * Registers a blob: permanent when a record names it already (a
+	 * repository imported before its blobs), otherwise temporary from now.
+	 *
+	 * @return bool whether this call first registered the account's CID
+	 */
 	public function put(BlobRef $blob): bool {
+		$cid = $blob->cid->toString();
+
 		return $this->dbConnection->insertIgnoreConflict(self::TABLE_ATPROTO_BLOB, [
 			'did' => $blob->did,
-			'cid' => $blob->cid->toString(),
+			'cid' => $cid,
 			'document_id' => $blob->documentId,
 			'document_id_prim' => md5($blob->documentId),
 			'mime' => $blob->mime,
 			'size' => $blob->size,
 			'creation' => (new DateTime('now'))->format('Y-m-d H:i:s'),
+			'temp_since' => $this->referenced($blob->did, [$cid]) === [] ? time() : 0,
 		]) > 0;
 	}
 
+	/** A registered blob, temporary or not. */
 	public function get(string $did, string $cid): ?BlobRef {
 		$qb = $this->getQueryBuilder();
-		$qb->select('did', 'cid', 'document_id', 'mime', 'size')
+		$qb->select(...self::COLUMNS)
 			->from(self::TABLE_ATPROTO_BLOB)
 			->where($qb->expr()->eq('did', $qb->createNamedParameter($did)))
 			->andWhere($qb->expr()->eq('cid', $qb->createNamedParameter($cid)));
@@ -53,7 +67,7 @@ class AtprotoBlobRequest extends CoreRequestBuilder {
 	 */
 	public function getByDocument(string $did, string $documentId): ?BlobRef {
 		$qb = $this->getQueryBuilder();
-		$qb->select('did', 'cid', 'document_id', 'mime', 'size')
+		$qb->select(...self::COLUMNS)
 			->from(self::TABLE_ATPROTO_BLOB)
 			->where($qb->expr()->eq('did', $qb->createNamedParameter($did)))
 			->andWhere($qb->expr()->eq('document_id_prim', $qb->createNamedParameter(md5($documentId))));
@@ -79,14 +93,17 @@ class AtprotoBlobRequest extends CoreRequestBuilder {
 	}
 
 	/**
+	 * The permanent blobs: the ones a record names.
+	 *
 	 * @param string $cursor the CID to continue after, '' for the start
 	 * @return BlobRef[] by CID, the page `listBlobs` answers
 	 */
 	public function list(string $did, int $limit, string $cursor = ''): array {
 		$qb = $this->getQueryBuilder();
-		$qb->select('did', 'cid', 'document_id', 'mime', 'size')
+		$qb->select(...self::COLUMNS)
 			->from(self::TABLE_ATPROTO_BLOB)
 			->where($qb->expr()->eq('did', $qb->createNamedParameter($did)))
+			->andWhere($qb->expr()->eq('temp_since', $qb->createNamedParameter(0, IQueryBuilder::PARAM_INT)))
 			->orderBy('cid', 'asc')
 			->setMaxResults($limit);
 		if ($cursor !== '') {
@@ -102,50 +119,170 @@ class AtprotoBlobRequest extends CoreRequestBuilder {
 		return $blobs;
 	}
 
-	/**
-	 * The accounts that hold blobs, by DID, after the one given.
-	 *
-	 * @return list<string>
-	 */
-	public function dids(string $after, int $limit): array {
+	public function deleteByDid(string $did): void {
 		$qb = $this->getQueryBuilder();
-		$qb->selectDistinct('did')
-			->from(self::TABLE_ATPROTO_BLOB)
-			->orderBy('did', 'asc')
-			->setMaxResults($limit);
-		if ($after !== '') {
-			$qb->where($qb->expr()->gt('did', $qb->createNamedParameter($after)));
-		}
-		$dids = [];
-		$result = $qb->executeQuery();
-		while ($row = $result->fetch()) {
-			$dids[] = (string)$row['did'];
-		}
-		$result->closeCursor();
-
-		return $dids;
+		$qb->delete(self::TABLE_ATPROTO_BLOB)
+			->where($qb->expr()->eq('did', $qb->createNamedParameter($did)));
+		$qb->executeStatement();
 	}
 
 	/**
-	 * Each blob of the account with what the sweep weighs: its size, when it
-	 * was registered and since when nothing names it, as unix times.
-	 *
-	 * @return list<array{cid: string, size: int, creation: int, unreferenced: ?int}>
+	 * Starts a temporary blob's grace period again, as an upload of the same
+	 * bytes does; a permanent blob is left as it is.
 	 */
-	public function sweepState(string $did): array {
+	public function touch(string $did, string $cid, int $now): void {
 		$qb = $this->getQueryBuilder();
-		$qb->select('cid', 'size', 'creation', 'unreferenced')
+		$qb->update(self::TABLE_ATPROTO_BLOB)
+			->set('temp_since', $qb->createNamedParameter($now, IQueryBuilder::PARAM_INT))
+			->where($qb->expr()->eq('did', $qb->createNamedParameter($did)))
+			->andWhere($qb->expr()->eq('cid', $qb->createNamedParameter($cid)))
+			->andWhere($qb->expr()->gt('temp_since', $qb->createNamedParameter(0, IQueryBuilder::PARAM_INT)));
+		$qb->executeStatement();
+	}
+
+	/**
+	 * Makes the account's blobs permanent, and says which of them are
+	 * registered. The update comes first: in a transaction it holds the rows,
+	 * so the expiry cannot delete a blob between this check and the commit.
+	 *
+	 * @param list<string> $cids
+	 * @return list<string> the registered ones
+	 */
+	public function makePermanent(string $did, array $cids): array {
+		$registered = [];
+		foreach (array_chunk($cids, self::CHUNK) as $chunk) {
+			$qb = $this->getQueryBuilder();
+			$qb->update(self::TABLE_ATPROTO_BLOB)
+				->set('temp_since', $qb->createNamedParameter(0, IQueryBuilder::PARAM_INT))
+				->where($qb->expr()->eq('did', $qb->createNamedParameter($did)))
+				->andWhere($qb->expr()->in('cid', $qb->createNamedParameter($chunk, IQueryBuilder::PARAM_STR_ARRAY)));
+			$qb->executeStatement();
+
+			$qb = $this->getQueryBuilder();
+			$qb->select('cid')
+				->from(self::TABLE_ATPROTO_BLOB)
+				->where($qb->expr()->eq('did', $qb->createNamedParameter($did)))
+				->andWhere($qb->expr()->in('cid', $qb->createNamedParameter($chunk, IQueryBuilder::PARAM_STR_ARRAY)));
+			array_push($registered, ...$this->cids($qb));
+		}
+
+		return $registered;
+	}
+
+	/**
+	 * Makes the account's permanent blobs among these temporary from $now.
+	 *
+	 * @param list<string> $cids
+	 */
+	public function makeTemporary(string $did, array $cids, int $now): void {
+		foreach (array_chunk($cids, self::CHUNK) as $chunk) {
+			$qb = $this->getQueryBuilder();
+			$qb->update(self::TABLE_ATPROTO_BLOB)
+				->set('temp_since', $qb->createNamedParameter($now, IQueryBuilder::PARAM_INT))
+				->where($qb->expr()->eq('did', $qb->createNamedParameter($did)))
+				->andWhere($qb->expr()->eq('temp_since', $qb->createNamedParameter(0, IQueryBuilder::PARAM_INT)))
+				->andWhere($qb->expr()->in('cid', $qb->createNamedParameter($chunk, IQueryBuilder::PARAM_STR_ARRAY)));
+			$qb->executeStatement();
+		}
+	}
+
+	/**
+	 * Records that a record names these blobs.
+	 *
+	 * @param string $pathPrim the record's `path_prim` (AtprotoRepoRequest::pathPrim())
+	 * @param list<string> $cids
+	 */
+	public function addReferences(string $did, string $pathPrim, array $cids): void {
+		foreach ($cids as $cid) {
+			$this->dbConnection->insertIgnoreConflict(self::TABLE_ATPROTO_BLOB_REF, [
+				'did' => $did,
+				'cid' => $cid,
+				'path_prim' => $pathPrim,
+			]);
+		}
+	}
+
+	/**
+	 * Forgets what these records name, for records deleted or replaced.
+	 *
+	 * @param list<string> $pathPrims
+	 * @return list<string> the blobs they named
+	 */
+	public function dropReferences(string $did, array $pathPrims): array {
+		if ($pathPrims === []) {
+			return [];
+		}
+		$qb = $this->getQueryBuilder();
+		$qb->select('cid')
+			->from(self::TABLE_ATPROTO_BLOB_REF)
+			->where($qb->expr()->eq('did', $qb->createNamedParameter($did)))
+			->andWhere($qb->expr()->in('path_prim', $qb->createNamedParameter($pathPrims, IQueryBuilder::PARAM_STR_ARRAY)));
+		$cids = $this->cids($qb);
+
+		$qb = $this->getQueryBuilder();
+		$qb->delete(self::TABLE_ATPROTO_BLOB_REF)
+			->where($qb->expr()->eq('did', $qb->createNamedParameter($did)))
+			->andWhere($qb->expr()->in('path_prim', $qb->createNamedParameter($pathPrims, IQueryBuilder::PARAM_STR_ARRAY)));
+		$qb->executeStatement();
+
+		return $cids;
+	}
+
+	/**
+	 * @param list<string> $cids
+	 * @return list<string> those a record of the account names
+	 */
+	public function referenced(string $did, array $cids): array {
+		if ($cids === []) {
+			return [];
+		}
+		$qb = $this->getQueryBuilder();
+		$qb->selectDistinct('cid')
+			->from(self::TABLE_ATPROTO_BLOB_REF)
+			->where($qb->expr()->eq('did', $qb->createNamedParameter($did)))
+			->andWhere($qb->expr()->in('cid', $qb->createNamedParameter($cids, IQueryBuilder::PARAM_STR_ARRAY)));
+
+		return $this->cids($qb);
+	}
+
+	/**
+	 * Deletes a blob's registration. With $temporaryBefore, only while it is
+	 * still temporary and became so before then, so a blob a record has just
+	 * named is kept.
+	 *
+	 * @return bool whether this call deleted it
+	 */
+	public function remove(string $did, string $cid, int $temporaryBefore = 0): bool {
+		$qb = $this->getQueryBuilder();
+		$qb->delete(self::TABLE_ATPROTO_BLOB)
+			->where($qb->expr()->eq('did', $qb->createNamedParameter($did)))
+			->andWhere($qb->expr()->eq('cid', $qb->createNamedParameter($cid)));
+		if ($temporaryBefore > 0) {
+			$qb->andWhere($qb->expr()->gt('temp_since', $qb->createNamedParameter(0, IQueryBuilder::PARAM_INT)))
+				->andWhere($qb->expr()->lt('temp_since', $qb->createNamedParameter($temporaryBefore, IQueryBuilder::PARAM_INT)));
+		}
+
+		return $qb->executeStatement() > 0;
+	}
+
+	/**
+	 * The temporary blobs of every account that became so before $before,
+	 * the longest temporary first.
+	 *
+	 * @return list<BlobRef>
+	 */
+	public function expired(int $before, int $limit): array {
+		$qb = $this->getQueryBuilder();
+		$qb->select(...self::COLUMNS)
 			->from(self::TABLE_ATPROTO_BLOB)
-			->where($qb->expr()->eq('did', $qb->createNamedParameter($did)));
+			->where($qb->expr()->gt('temp_since', $qb->createNamedParameter(0, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->lt('temp_since', $qb->createNamedParameter($before, IQueryBuilder::PARAM_INT)))
+			->orderBy('temp_since', 'asc')
+			->setMaxResults($limit);
 		$blobs = [];
 		$result = $qb->executeQuery();
 		while ($row = $result->fetch()) {
-			$blobs[] = [
-				'cid' => (string)$row['cid'],
-				'size' => (int)$row['size'],
-				'creation' => DbTime::toTimestamp($row['creation'] ?? null),
-				'unreferenced' => ($row['unreferenced'] ?? null) === null ? null : DbTime::toTimestamp($row['unreferenced']),
-			];
+			$blobs[] = $this->blob($row);
 		}
 		$result->closeCursor();
 
@@ -153,47 +290,39 @@ class AtprotoBlobRequest extends CoreRequestBuilder {
 	}
 
 	/**
-	 * Notes since when nothing names these blobs, or, with null, that
-	 * something does again.
+	 * Makes the account's permanent blobs that no record names temporary
+	 * from $now: a repository replaced by an import no longer names them.
 	 *
-	 * @param list<string> $cids
+	 * @return int how many
 	 */
-	public function markUnreferenced(string $did, array $cids, ?int $since): void {
-		foreach (array_chunk($cids, 500) as $chunk) {
-			$qb = $this->getQueryBuilder();
-			$qb->update(self::TABLE_ATPROTO_BLOB)
-				->set('unreferenced', $qb->createNamedParameter($since === null ? null : new DateTime('@' . $since), IQueryBuilder::PARAM_DATE))
-				->where($qb->expr()->eq('did', $qb->createNamedParameter($did)))
-				->andWhere($qb->expr()->in('cid', $qb->createNamedParameter($chunk, IQueryBuilder::PARAM_STR_ARRAY)));
-			$qb->executeStatement();
-		}
-	}
-
-	/**
-	 * Removes one blob's registration while it is still marked as named by
-	 * nothing.
-	 *
-	 * @return int the bytes it counted for, 0 when it was not removed
-	 */
-	public function deleteUnreferenced(string $did, string $cid): int {
-		$blob = $this->get($did, $cid);
-		if ($blob === null) {
-			return 0;
-		}
+	public function expireUnreferenced(string $did, int $now): int {
 		$qb = $this->getQueryBuilder();
-		$qb->delete(self::TABLE_ATPROTO_BLOB)
+		$qb->select('cid')
+			->from(self::TABLE_ATPROTO_BLOB)
 			->where($qb->expr()->eq('did', $qb->createNamedParameter($did)))
-			->andWhere($qb->expr()->eq('cid', $qb->createNamedParameter($cid)))
-			->andWhere($qb->expr()->isNotNull('unreferenced'));
+			->andWhere($qb->expr()->eq('temp_since', $qb->createNamedParameter(0, IQueryBuilder::PARAM_INT)));
+		$permanent = $this->cids($qb);
 
-		return $qb->executeStatement() > 0 ? $blob->size : 0;
+		$qb = $this->getQueryBuilder();
+		$qb->selectDistinct('cid')
+			->from(self::TABLE_ATPROTO_BLOB_REF)
+			->where($qb->expr()->eq('did', $qb->createNamedParameter($did)));
+		$unnamed = array_values(array_diff($permanent, $this->cids($qb)));
+		$this->makeTemporary($did, $unnamed, $now);
+
+		return count($unnamed);
 	}
 
-	public function deleteByDid(string $did): void {
-		$qb = $this->getQueryBuilder();
-		$qb->delete(self::TABLE_ATPROTO_BLOB)
-			->where($qb->expr()->eq('did', $qb->createNamedParameter($did)));
-		$qb->executeStatement();
+	/** @return list<string> */
+	private function cids(SocialQueryBuilder $qb): array {
+		$cids = [];
+		$result = $qb->executeQuery();
+		while ($row = $result->fetch()) {
+			$cids[] = (string)$row['cid'];
+		}
+		$result->closeCursor();
+
+		return $cids;
 	}
 
 	private function blob(array $row): BlobRef {
@@ -203,6 +332,7 @@ class AtprotoBlobRequest extends CoreRequestBuilder {
 			(string)$row['document_id'],
 			(string)$row['mime'],
 			(int)$row['size'],
+			(int)($row['temp_since'] ?? 0) > 0,
 		);
 	}
 }

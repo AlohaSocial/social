@@ -747,9 +747,12 @@ class AtprotoRepoRequest extends CoreRequestBuilder {
 		}
 	}
 
-	/** Everything of one repository: records, blocks and the head. */
+	/**
+	 * Everything of one repository: records, what they name of its blobs,
+	 * blocks and the head. The blobs themselves stay registered.
+	 */
 	public function deleteRepository(string $did): void {
-		foreach ([self::TABLE_ATPROTO_RECORD, self::TABLE_ATPROTO_BLOCK, self::TABLE_ATPROTO_REPO] as $table) {
+		foreach ([self::TABLE_ATPROTO_RECORD, self::TABLE_ATPROTO_BLOB_REF, self::TABLE_ATPROTO_BLOCK, self::TABLE_ATPROTO_REPO] as $table) {
 			$qb = $this->getQueryBuilder();
 			$qb->delete($table)->where($qb->expr()->eq('did', $qb->createNamedParameter($did)));
 			$qb->executeStatement();

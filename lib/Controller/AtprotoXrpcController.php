@@ -12,6 +12,7 @@ namespace OCA\Social\Controller;
 use OCA\Social\AppInfo\Application;
 use OCA\Social\Atproto\Client\ClientXrpc;
 use OCA\Social\Atproto\OAuth\DpopNonce;
+use OCA\Social\Atproto\Repository\BlobNotFoundException;
 use OCA\Social\Atproto\Service\AtprotoConfig;
 use OCA\Social\Atproto\Xrpc\XrpcBytes;
 use OCA\Social\Atproto\Xrpc\XrpcException;
@@ -109,6 +110,8 @@ class AtprotoXrpcController extends Controller {
 			return $this->answer($this->xrpc->procedure($method, is_array($body) ? $body : []));
 		} catch (XrpcException $e) {
 			return $this->refuse($e);
+		} catch (BlobNotFoundException $e) {
+			return $this->refuse(new XrpcException(400, 'BlobNotFound', $e->getMessage()));
 		} catch (AtprotoKeysSealedException $e) {
 			// an administrator's to put right; the app shows the message
 			return $this->refuse(new XrpcException(503, 'KeysSealed', $e->getMessage()));

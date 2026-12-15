@@ -42,6 +42,7 @@ use OCA\Social\Service\ConfigService;
 use OCA\Social\Service\CurlService;
 use OCA\Social\Service\ModerationService;
 use OCA\Social\Tests\Atproto\Repository\InMemoryRepoRequest;
+use OCA\Social\Tests\Atproto\Repository\MakesBlobLifecycle;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\IDBConnection;
 use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
@@ -61,6 +62,8 @@ use PHPUnit\Framework\TestCase;
  */
 #[AllowMockObjectsWithoutExpectations]
 class XrpcAnswersFitTheirLexiconsTest extends TestCase {
+	use MakesBlobLifecycle;
+
 	private const ALICE = 'did:plc:ewvi7nxzyoun6zhxrhs64oiz';
 	private const BOB = 'did:plc:z72i7hdynmk6r22z27h6tvur';
 	private const DAVE = 'did:plc:vwzwgnygau7ed7b7wt5ux7y2';
@@ -95,7 +98,7 @@ class XrpcAnswersFitTheirLexiconsTest extends TestCase {
 		$events->method('append')->willReturn(1);
 		$time = $this->createMock(ITimeFactory::class);
 		$time->method('getTime')->willReturn(1760000000);
-		$this->repositories = new RepositoryService($this->store, new EventService($events, $time), new Lexicon(), $this->createMock(IDBConnection::class));
+		$this->repositories = new RepositoryService($this->store, new EventService($events, $time), new Lexicon(), $this->createMock(IDBConnection::class), $this->blobLifecycle($this->store));
 
 		$config = $this->createMock(AtprotoConfig::class);
 		$config->method('isEnabled')->willReturn(true);

@@ -39,6 +39,8 @@ use PHPUnit\Framework\TestCase;
  */
 #[AllowMockObjectsWithoutExpectations]
 class RepositoryImportTest extends TestCase {
+	use MakesBlobLifecycle;
+
 	private const DID = 'did:plc:ewvi7nxzyoun6zhxrhs64oiz';
 	private const EMPTY_TREE = 'bafyreie5737gdxlw5i64vzichcalba3z2v5n6icifvx5xytvske7mr3hpm';
 
@@ -59,7 +61,7 @@ class RepositoryImportTest extends TestCase {
 		$connection->method('rollBack')->willReturnCallback(function (): void {
 			$this->rollbacks++;
 		});
-		$this->service = new RepositoryService($this->store, new EventService($events, $time), new Lexicon(), $connection);
+		$this->service = new RepositoryService($this->store, new EventService($events, $time), new Lexicon(), $connection, $this->blobLifecycle($this->store));
 	}
 
 	/**

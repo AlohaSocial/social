@@ -26,6 +26,7 @@
 ### Bug fixes
 
 - **compatibility:** Aloha Social loads again on Nextcloud 36 (server `master`). Nextcloud 36 adds `IQueryBuilder::addValues()`, and the app's query builder, which implements that interface, lacked it: PHP refused to load the class, and every page and background job of the app failed.
+- **atproto:** Blobs follow the reference PDS's lifecycle. An uploaded blob is temporary until a record names it and is neither served nor listed before then. A record naming a blob the account never uploaded is refused with `BlobNotFound`. A blob is removed with the last record that names it, and an upload no record names within a day is removed by the Bluesky maintenance job. Nothing is removed while a move of the account is open, nor a blob a video upload still waits on. This replaces the hourly sweep of unreferenced blobs. The upgrade keeps every blob that existing records name and gives the others a day.
 - **directory:** Sign requests to an Aloha Directory on a non-default port for `host:port`, as the directory expects, so a staging or test directory accepts them.
 - **directory:** Asking to be listed in the Aloha Directory needs a contact address under *About this server*, where the directory sends the curators' decisions and the warning when the server's key is replaced.
 - **federation:** A failed fetch of a post or account no longer pauses deliveries to that server. Any server could name another server's address in a reply to stop our deliveries there for up to three days.

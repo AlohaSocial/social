@@ -32,6 +32,7 @@ use OCA\Social\Atproto\Reader\BlueskyModerationLists;
 use OCA\Social\Atproto\Reader\LocalRecordResolver;
 use OCA\Social\Atproto\Reader\PostMapper;
 use OCA\Social\Atproto\Reader\PostStore;
+use OCA\Social\Atproto\Repository\BlobNotFoundException;
 use OCA\Social\Atproto\Repository\InvalidSwapException;
 use OCA\Social\Atproto\Repository\RepositoryService;
 use OCA\Social\Atproto\Repository\RepoWrite;
@@ -219,6 +220,9 @@ class WriteService {
 			if ($e instanceof InvalidSwapException) {
 				throw new XrpcException(400, 'InvalidSwap', $e->getMessage());
 			}
+			if ($e instanceof BlobNotFoundException) {
+				throw new XrpcException(400, 'BlobNotFound', $e->getMessage());
+			}
 			throw $e;
 		}
 	}
@@ -337,6 +341,9 @@ class WriteService {
 			}
 			if ($e instanceof InvalidSwapException) {
 				throw new XrpcException(400, 'InvalidSwap', $e->getMessage());
+			}
+			if ($e instanceof BlobNotFoundException) {
+				throw new XrpcException(400, 'BlobNotFound', $e->getMessage());
 			}
 			throw $e;
 		}
@@ -690,7 +697,7 @@ class WriteService {
 			}
 			$blob = $this->blobs->get($session->identity->did, $cid);
 			if ($blob === null) {
-				throw XrpcException::invalidRequest('Upload the ' . $field . ' first');
+				throw self::blobNotFound($cid);
 			}
 			$path = (string)tempnam(sys_get_temp_dir(), 'social-atproto-profile-');
 			try {
@@ -704,6 +711,11 @@ class WriteService {
 		} catch (Throwable $e) {
 			throw XrpcException::invalidRequest('The ' . $field . ' was not taken: ' . $e->getMessage());
 		}
+	}
+
+	/** What the reference PDS answers for a record naming a blob the account does not hold. */
+	private static function blobNotFound(string $cid): XrpcException {
+		return new XrpcException(400, 'BlobNotFound', 'Could not find blob: ' . $cid);
 	}
 
 	/**
@@ -781,6 +793,9 @@ class WriteService {
 			}
 			if ($e instanceof InvalidSwapException) {
 				throw new XrpcException(400, 'InvalidSwap', $e->getMessage());
+			}
+			if ($e instanceof BlobNotFoundException) {
+				throw new XrpcException(400, 'BlobNotFound', $e->getMessage());
 			}
 			throw $e;
 		}
@@ -881,6 +896,9 @@ class WriteService {
 			}
 			if ($e instanceof InvalidSwapException) {
 				throw new XrpcException(400, 'InvalidSwap', $e->getMessage());
+			}
+			if ($e instanceof BlobNotFoundException) {
+				throw new XrpcException(400, 'BlobNotFound', $e->getMessage());
 			}
 			if ($e instanceof AtprotoException) {
 				throw XrpcException::invalidRequest($e->getMessage());
@@ -1006,6 +1024,8 @@ class WriteService {
 				}
 			} catch (InvalidSwapException $e) {
 				throw new XrpcException(400, 'InvalidSwap', $e->getMessage());
+			} catch (BlobNotFoundException $e) {
+				throw new XrpcException(400, 'BlobNotFound', $e->getMessage());
 			} catch (AtprotoException $e) {
 				throw XrpcException::invalidRequest($e->getMessage());
 			}
@@ -1557,7 +1577,7 @@ class WriteService {
 	private function uploaded(ClientSession $session, string $cid, string $alt): Document {
 		$blob = $cid === '' ? null : $this->blobs->get($session->identity->did, $cid);
 		if ($blob === null) {
-			throw XrpcException::invalidRequest('A file was not uploaded here: ' . $cid);
+			throw self::blobNotFound($cid);
 		}
 		try {
 			$document = $this->documents->getDocumentById($blob->documentId);
@@ -1742,6 +1762,8 @@ class WriteService {
 			$this->repositories->write($session->identity->did, $this->identities->signingKey($session->identity), [$write], $swapCommit);
 		} catch (InvalidSwapException $e) {
 			throw new XrpcException(400, 'InvalidSwap', $e->getMessage());
+		} catch (BlobNotFoundException $e) {
+			throw new XrpcException(400, 'BlobNotFound', $e->getMessage());
 		} catch (AtprotoException $e) {
 			throw XrpcException::invalidRequest($e->getMessage());
 		}

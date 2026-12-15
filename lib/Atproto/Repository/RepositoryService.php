@@ -40,7 +40,9 @@ use Throwable;
  * appended. The transaction locks the head row first, so commits of one
  * repository run in turn; a record made once per Social object
  * (RepoWrite::createOnce()) is looked for under that lock. The lexicon and
- * the record sizes are checked before anything is signed.
+ * the record sizes are checked before anything is signed. The blobs the
+ * records name follow them (BlobLifecycle); the copies of blobs that went are
+ * removed once the commit is in.
  */
 class RepositoryService {
 	/** what one commit may change: the firehose caps `ops` at 200 */
@@ -63,12 +65,15 @@ class RepositoryService {
 	private array $batchWrites = [];
 	/** @var array<string, StoredRecord|null> */
 	private array $batchRecords = [];
+	/** @var list<string> the documents of blobs the open transaction removed */
+	private array $released = [];
 
 	public function __construct(
 		private AtprotoRepoRequest $repoRequest,
 		private EventService $events,
 		private Lexicon $lexicon,
 		private IDBConnection $connection,
+		private BlobLifecycle $blobs,
 	) {
 	}
 
@@ -92,8 +97,10 @@ class RepositoryService {
 			$this->connection->commit();
 		} catch (Throwable $e) {
 			$this->connection->rollBack();
+			$this->released = [];
 			throw $e instanceof AtprotoException ? $e : new AtprotoException('Repository write failed: ' . $e->getMessage(), 0, $e);
 		}
+		$this->releaseBlobs();
 
 		return $result;
 	}
@@ -160,9 +167,11 @@ class RepositoryService {
 		} catch (Throwable $e) {
 			$this->connection->rollBack();
 			$this->clearBatch();
+			$this->released = [];
 			throw $e instanceof AtprotoException ? $e : new AtprotoException('Repository write batch failed: ' . $e->getMessage(), 0, $e);
 		}
 		$this->clearBatch();
+		$this->releaseBlobs();
 
 		return $result;
 	}
@@ -176,7 +185,14 @@ class RepositoryService {
 			$this->connection->rollBack();
 		} finally {
 			$this->clearBatch();
+			$this->released = [];
 		}
+	}
+
+	private function releaseBlobs(): void {
+		$released = $this->released;
+		$this->released = [];
+		$this->blobs->release($released);
 	}
 
 	private function clearBatch(): void {
@@ -285,6 +301,7 @@ class RepositoryService {
 		$built = $tree->close();
 		$known ??= $tree->loaded();
 		$newMst = array_diff_key($built->blocks, $known);
+		array_push($this->released, ...$this->blobs->commit($did, $writes));
 
 		$rev = Tid::after($head?->rev ?? '');
 		foreach ($change['records'] as [$write, $cid, $bytes]) {
@@ -432,6 +449,7 @@ class RepositoryService {
 				$this->repoRequest->putRecord($did, $collection, $rkey, $cid, $bytes, '', $rev);
 				$leaves[(string)$path] = $cid;
 			}
+			$this->blobs->imported($did, $records);
 			$tree = (new Mst($leaves))->build();
 			$commit = Commit::sign($did, $tree->root, $rev, $signingKey);
 			$this->repoRequest->putBlocks($did, AtprotoRepoRequest::BLOCK_MST, $tree->blocks, $rev);

@@ -37,6 +37,8 @@ use PHPUnit\Framework\TestCase;
  */
 #[AllowMockObjectsWithoutExpectations]
 class RepositoryServiceTest extends TestCase {
+	use MakesBlobLifecycle;
+
 	private const DID = 'did:plc:ewvi7nxzyoun6zhxrhs64oiz';
 
 	private InMemoryRepoRequest $store;
@@ -57,7 +59,7 @@ class RepositoryServiceTest extends TestCase {
 		$time = $this->createMock(ITimeFactory::class);
 		$time->method('getTime')->willReturn(1760000000);
 		$connection = $this->createMock(IDBConnection::class);
-		$this->service = new RepositoryService($this->store, new EventService($events, $time), new Lexicon(), $connection);
+		$this->service = new RepositoryService($this->store, new EventService($events, $time), new Lexicon(), $connection, $this->blobLifecycle($this->store));
 	}
 
 	public function testTheFirstCommitMakesTheRepository(): void {

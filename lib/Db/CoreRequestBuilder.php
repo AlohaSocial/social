@@ -128,6 +128,7 @@ class CoreRequestBuilder {
 	public const TABLE_ATPROTO_RECORD = 'social_atproto_record';
 	public const TABLE_ATPROTO_BLOCK = 'social_atproto_block';
 	public const TABLE_ATPROTO_BLOB = 'social_atproto_blob';
+	public const TABLE_ATPROTO_BLOB_REF = 'social_atproto_blob_ref';
 	public const TABLE_ATPROTO_EVENT = 'social_atproto_event';
 	public const TABLE_ATPROTO_PLC_LOG = 'social_atproto_plc_log';
 	public const TABLE_ATPROTO_WATCH = 'social_atproto_watch';
@@ -155,7 +156,8 @@ class CoreRequestBuilder {
 		self::TABLE_ATPROTO_REPO => ['id', 'did', 'commit_cid', 'rev', 'record_count', 'blob_bytes', 'updated'],
 		self::TABLE_ATPROTO_RECORD => ['id', 'did', 'collection', 'rkey', 'path_prim', 'cid', 'bytes', 'local_id', 'local_id_prim', 'creation', 'rev'],
 		self::TABLE_ATPROTO_BLOCK => ['id', 'did', 'cid', 'kind', 'bytes', 'rev'],
-		self::TABLE_ATPROTO_BLOB => ['id', 'did', 'cid', 'document_id', 'document_id_prim', 'mime', 'size', 'creation', 'unreferenced'],
+		self::TABLE_ATPROTO_BLOB => ['id', 'did', 'cid', 'document_id', 'document_id_prim', 'mime', 'size', 'creation', 'temp_since'],
+		self::TABLE_ATPROTO_BLOB_REF => ['id', 'did', 'cid', 'path_prim'],
 		self::TABLE_ATPROTO_EVENT => ['seq', 'did', 'kind', 'bytes', 'time'],
 		self::TABLE_ATPROTO_PLC_LOG => ['id', 'did', 'cid', 'operation', 'creation', 'sent', 'confirmed', 'dead', 'reason'],
 		self::TABLE_ATPROTO_WATCH => ['id', 'did', 'handle', 'cursor', 'last_sync', 'next_sync', 'failures', 'last_error', 'creation'],
