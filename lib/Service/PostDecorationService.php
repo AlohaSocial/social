@@ -11,6 +11,7 @@ namespace OCA\Social\Service;
 
 use OCA\Social\Db\MediaTagsRequest;
 use OCA\Social\Model\ActivityPub\ACore;
+use OCA\Social\Model\ActivityPub\Actor\Person;
 use OCA\Social\Model\ActivityPub\Stream;
 
 /**
@@ -30,6 +31,7 @@ class PostDecorationService {
 		private CacheActorService $cacheActorService,
 		private RemoteFetchQueue $remoteFetchQueue,
 		private ?VideoViewService $videoViewService = null,
+		private ?RemoteEmojiService $remoteEmojiService = null,
 	) {
 	}
 
@@ -48,6 +50,37 @@ class PostDecorationService {
 		$this->reactionSummaryService->attachReactions($posts, $viewerId);
 		$this->attachTaggedPeople($posts);
 		$this->videoViewService?->attach($posts);
+		$this->prefetchEmojis($posts);
+	}
+
+	/**
+	 * Reads the custom emoji of the page's remote posts, the posts they
+	 * boost and their authors in one query, for the entities to take their
+	 * served copies from (`ACore::servedEmojis()`).
+	 *
+	 * @param Stream[] $posts
+	 */
+	private function prefetchEmojis(array $posts): void {
+		if ($this->remoteEmojiService === null) {
+			return;
+		}
+
+		$objects = [];
+		foreach ($posts as $post) {
+			$related = [$post, $post->getActor()];
+			$boosted = $post->getObject();
+			if ($boosted instanceof Stream) {
+				$related[] = $boosted;
+				$related[] = $boosted->getActor();
+			}
+			foreach ($related as $object) {
+				if (($object instanceof Stream || $object instanceof Person) && !$object->isLocal() && $object->getEmojis() !== []) {
+					$objects[] = [$object->getId(), $object->getEmojis()];
+				}
+			}
+		}
+
+		$this->remoteEmojiService->prefetch($objects);
 	}
 
 	/**

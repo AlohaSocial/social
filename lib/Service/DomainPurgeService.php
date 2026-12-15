@@ -17,8 +17,8 @@ use Psr\Log\LoggerInterface;
 
 /**
  * Removes what a blocked instance already sent: its cached accounts, posts,
- * follows in both directions and notifications, as Mastodon's domain block
- * does. The block alone only stops new requests.
+ * follows in both directions, notifications and custom emoji, as Mastodon's
+ * domain block does. The block alone only stops new requests.
  *
  * Bounded: one call purges at most `$limit` accounts using the batched
  * per-account deletes a suspension uses, never one table-wide statement.
@@ -49,6 +49,7 @@ class DomainPurgeService {
 		private ConfigService $configService,
 		private NotificationService $notificationService,
 		private LoggerInterface $logger,
+		private ?RemoteEmojiService $remoteEmojiService = null,
 	) {
 	}
 
@@ -95,6 +96,9 @@ class DomainPurgeService {
 				'domain' => $domain, 'accounts' => $purged,
 			]);
 		}
+
+		// and its custom emoji with their pictures, as Mastodon's purge does
+		$this->remoteEmojiService?->purgeDomain($domain);
 
 		return $purged;
 	}

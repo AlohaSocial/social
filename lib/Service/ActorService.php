@@ -144,6 +144,7 @@ class ActorService {
 	 */
 	private function cacheDocumentIfNeeded(Person $actor) {
 		$this->cacheBannerIfNeeded($actor);
+		$this->registerEmojis($actor);
 
 		if ($actor->hasIcon()) {
 			$icon = $actor->getIcon();
@@ -157,6 +158,18 @@ class ActorService {
 				} catch (ItemUnknownException $e) {
 				}
 			}
+		}
+	}
+
+	/**
+	 * The custom emoji a remote account's tags describe, for its name and
+	 * bio, stored for their pictures to be cached and served from here.
+	 * Resolved here: `RemoteEmojiService` needs the media services.
+	 */
+	private function registerEmojis(Person $actor): void {
+		$wire = json_decode($actor->getSource(), true);
+		if (!$actor->isLocal() && is_array($wire)) {
+			$this->container?->get(RemoteEmojiService::class)->register($actor->getId(), $wire);
 		}
 	}
 

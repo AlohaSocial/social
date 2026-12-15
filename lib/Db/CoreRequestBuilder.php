@@ -41,6 +41,7 @@ class CoreRequestBuilder {
 	public const TABLE_CLIENT_AUTH = 'social_client_auth';
 	public const TABLE_CLIENT_REFRESH_SPENT = 'social_client_refresh_spent';
 	public const TABLE_EMOJI = 'social_emoji';
+	public const TABLE_EMOJI_REMOTE = 'social_emoji_remote';
 	public const TABLE_GIFS = 'social_gif';
 	public const TABLE_FOLLOWED_TAGS = 'social_followed_tag';
 	public const TABLE_FOLLOWS = 'social_follow';
@@ -751,6 +752,17 @@ class CoreRequestBuilder {
 			'media_type',
 			'visible',
 			'creation'
+		],
+		self::TABLE_EMOJI_REMOTE => [
+			'id',
+			'domain',
+			'shortcode',
+			'uri',
+			'image_url',
+			'doc_id_prim',
+			'disabled',
+			'created_at',
+			'updated_at'
 		],
 		self::TABLE_STRIKES => [
 			'id',

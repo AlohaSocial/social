@@ -80,6 +80,7 @@ class MastodonStreamingDaemon {
 		private ITimeFactory $time,
 		private LoggerInterface $logger,
 		private MastodonStreamingStatus $status,
+		private ?RemoteEmojiService $remoteEmojiService = null,
 	) {
 	}
 
@@ -538,12 +539,14 @@ class MastodonStreamingDaemon {
 	}
 
 	/**
-	 * Starts a pass over the subscribers: the shared values and every viewer's
-	 * filters and AI switch are read again.
+	 * Starts a pass over the subscribers: the shared values, every viewer's
+	 * filters and AI switch, and the copies of other servers' emoji are read
+	 * again.
 	 */
 	private function beginPass(): void {
 		$this->tick = [];
 		$this->filterService->forget();
+		$this->remoteEmojiService?->forget();
 	}
 
 	/**

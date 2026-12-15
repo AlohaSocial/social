@@ -31,7 +31,7 @@ class EmojiService {
 	private const FOLDER = 'emoji';
 
 	/** What an emoji may be: what a browser will render inline, and no more. */
-	private const ALLOWED_TYPES = ['image/png', 'image/gif', 'image/webp', 'image/jpeg'];
+	public const ALLOWED_TYPES = ['image/png', 'image/gif', 'image/webp', 'image/jpeg'];
 
 	/** Mastodon's own ceiling for one, in bytes. */
 	public const MAX_SIZE = 256 * 1024;

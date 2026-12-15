@@ -22,6 +22,7 @@ use OCA\Social\Model\ActivityPub\Object\Image;
 use OCA\Social\Model\Details;
 use OCA\Social\Service\ActorService;
 use OCA\Social\Service\CacheActorService;
+use OCA\Social\Service\RemoteEmojiService;
 use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
@@ -267,6 +268,22 @@ class ActorServiceTest extends TestCase {
 			['url' => 'https://remote.example/banners/bob.jpg', 'copy' => 'aaaaaaaa-1111-4111-8111-111111111111'],
 			$bob->getDetails(Details::HEADER_COPY)
 		);
+	}
+
+	/** The emoji in a remote account's name and bio are stored whenever the account is. */
+	public function testTheCustomEmojiOfARemoteAccountAreStoredToBeServedFromHere(): void {
+		$wire = ['id' => 'https://remote.example/users/bob', 'type' => 'Person', 'tag' => [
+			['type' => 'Emoji', 'name' => ':verified:', 'icon' => ['url' => 'https://remote.example/emoji/verified.png']],
+		]];
+		$bob = new Person();
+		$bob->setId('https://remote.example/users/bob');
+		$bob->setSource((string)json_encode($wire));
+		$emojis = $this->createMock(RemoteEmojiService::class);
+		$emojis->expects($this->once())->method('register')->with('https://remote.example/users/bob', $wire);
+		$container = $this->createMock(ContainerInterface::class);
+		$container->method('get')->with(RemoteEmojiService::class)->willReturn($emojis);
+
+		(new ActorService($this->cacheActorsRequest, $this->cacheDocumentsRequest, $container))->update($bob);
 	}
 
 	public function testALocalBannerIsNotCachedAgain(): void {

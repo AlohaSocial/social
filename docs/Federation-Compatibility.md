@@ -53,6 +53,17 @@ the same author arrives, Social applies the newest pending edit through the
 normal author and edit-time checks. If the Create never arrives, the pending
 update expires without creating a standalone post.
 
+### Custom emoji
+
+The `Emoji` tags of remote posts and accounts are kept as Mastodon keeps them:
+one emoji per domain and shortcode, the domain being that of the object's id,
+and a newer picture (by the tag's `updated`, or a tag without one) replaces the
+old. The picture is fetched in the background into this instance's media cache,
+at most 256 KiB and only as PNG, GIF, WebP or JPEG, and readers are given that
+copy; a picture on the origin server is never handed to a client. Until the
+copy is fetched, or when it was refused, the shortcode stays text. The custom
+emoji in emoji reactions are not affected (see Emoji reactions).
+
 ### Outbound video representation
 
 A local post with exactly one video attachment goes to each server in the
