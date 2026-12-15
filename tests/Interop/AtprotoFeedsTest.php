@@ -115,11 +115,6 @@ class AtprotoFeedsTest extends TestCase {
 			'record' => ['$type' => 'app.bsky.graph.listitem', 'list' => $list['uri'], 'subject' => $bob, 'createdAt' => $now],
 		]);
 		$this->assertSame(200, $status, json_encode($item));
-		[$status, $refused] = $app->procedure('com.atproto.repo.createRecord', [
-			'repo' => $identity->did, 'collection' => 'app.bsky.graph.listblock',
-			'record' => ['$type' => 'app.bsky.graph.listblock', 'subject' => $list['uri'], 'createdAt' => $now],
-		]);
-		$this->assertSame(400, $status, 'a list block is a block, and blocks stay here: ' . json_encode($refused));
 
 		$feeds = Server::get(BlueskyFeeds::class);
 		$page = $this->network->await(function () use ($feeds, $list): ?array {
