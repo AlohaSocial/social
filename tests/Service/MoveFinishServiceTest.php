@@ -125,6 +125,28 @@ class MoveFinishServiceTest extends TestCase {
 		$this->assertFalse($service->canFinish($mastodon), 'Mastodon has no API for a move; the person finishes there');
 	}
 
+	public function testTheOldServerIsAskedOnItsOwnPort(): void {
+		$asked = [];
+		$this->directoryService = $this->createMock(FediverseDirectoryService::class);
+		$this->directoryService->method('softwareName')->willReturnCallback(static function (string $host, string $scheme = 'https') use (&$asked): string {
+			$asked[] = $scheme . '://' . $host;
+			return ($host === 'localhost:9000' && $scheme === 'http') ? 'aloha-social' : '';
+		});
+		$service = new MoveFinishService(
+			$this->migrationService, $this->directoryService, $this->curlService, $this->createStub(ConfigService::class),
+			$this->createStub(AccountService::class), $this->createStub(IConfig::class), $this->createStub(IURLGenerator::class),
+			$this->createStub(ISecureRandom::class), new NullLogger()
+		);
+		$onPort = new Person();
+		$onPort->setId('http://localhost:9000/index.php/apps/social/@alice');
+		$defaultPort = new Person();
+		$defaultPort->setId('https://old.example:443/@alice');
+
+		$this->assertTrue($service->canFinish($onPort), 'NodeInfo is asked where the server listens');
+		$this->assertFalse($service->canFinish($defaultPort));
+		$this->assertSame(['http://localhost:9000', 'https://old.example'], $asked, 'a default port is left out');
+	}
+
 	public function testBothCurrentAndLegacyAlohaSoftwareNamesAreRecognized(): void {
 		$softwareName = '';
 		$this->directoryService = $this->createMock(FediverseDirectoryService::class);
