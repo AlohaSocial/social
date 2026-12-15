@@ -166,7 +166,7 @@ class ApiRateLimitMiddlewareTest extends TestCase {
 	}
 
 	private function xrpc(): AtprotoXrpcController {
-		return new AtprotoXrpcController($this->request, $this->createStub(XrpcService::class), $this->createStub(ClientXrpc::class), $this->createStub(DpopNonce::class), new NullLogger());
+		return new AtprotoXrpcController($this->request, $this->createStub(XrpcService::class), $this->createStub(ClientXrpc::class), $this->createStub(DpopNonce::class), new NullLogger(), $this->createStub(\OCA\Social\Atproto\Service\AtprotoConfig::class));
 	}
 
 	private function signedInAs(string $uid): void {

@@ -622,7 +622,7 @@ class NoteInterfaceTest extends ActivityPubTestCase {
 			$this->streamRequest, $this->cacheActorsRequest, $this->pollService, $this->pushService,
 			$this->streamQueueService, $this->linkPreviewService, $this->forwardService,
 			$this->createStub(\OCA\Social\Service\NotificationService::class), $this->revisionService,
-			$this->fileCommentsService, $this->replyRules, null, $emojis,
+			$this->fileCommentsService, $this->replyRules, null, remoteEmojiService: $emojis,
 		);
 	}
 

@@ -276,7 +276,7 @@ class RateLimitHeadersMiddlewareTest extends TestCase {
 	 */
 	public function testAnXrpcAnswerCarriesTheReferencePdsHeaders(): void {
 		$this->userSession->method('getUser')->willReturn(null);
-		$xrpc = new AtprotoXrpcController($this->request, $this->createStub(XrpcService::class), $this->createStub(ClientXrpc::class), $this->createStub(DpopNonce::class), new NullLogger());
+		$xrpc = new AtprotoXrpcController($this->request, $this->createStub(XrpcService::class), $this->createStub(ClientXrpc::class), $this->createStub(DpopNonce::class), new NullLogger(), $this->createStub(\OCA\Social\Atproto\Service\AtprotoConfig::class));
 
 		/** @var DataResponse $response */
 		$response = $this->middleware->afterController($xrpc, 'query', new DataResponse([]));
