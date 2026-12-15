@@ -62,7 +62,9 @@ This is `publish_video_objects` = `auto`, the default. A server's software
 comes from a fresh NodeInfo result in the directory cache, or, when there is
 none, from a NodeInfo lookup the delivery job makes just before it sends the
 post (bounded per worker run, through the same outbound guard and access list
-as the delivery; answers are kept for a week, failures for a day). A server
+as the delivery; answers are kept for a week, failures for a day). Only the
+NodeInfo schema links in `/.well-known/nodeinfo` are read, not the instance
+actor PeerTube lists beside them (FEP-2677). A server
 on a port of its own is asked on that port. Posting
 never waits for a lookup: the inline delivery leaves such a row to the queue
 worker. A PeerTube host gets the post built again and signed as a `Video`,

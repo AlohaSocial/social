@@ -551,7 +551,12 @@ class FediverseDirectoryService {
 			$document = '';
 			foreach ($index['links'] ?? [] as $link) {
 				$href = (string)(is_array($link) ? ($link['href'] ?? '') : '');
-				// Any schema version: they all carry the software name.
+				// Any schema version: they all carry the software name. Only
+				// the NodeInfo links, though: PeerTube lists its instance
+				// actor there as well (FEP-2677), after the schema
+				if (!self::isNodeInfoSchema(is_array($link) ? ($link['rel'] ?? '') : '')) {
+					continue;
+				}
 				if ($href !== '' && str_starts_with($href, $scheme . '://' . $host . '/')) {
 					$document = $href;
 				}
@@ -572,6 +577,16 @@ class FediverseDirectoryService {
 		}
 
 		return $name;
+	}
+
+	/**
+	 * Whether a link in `/.well-known/nodeinfo` points at a NodeInfo document
+	 * (`http://nodeinfo.diaspora.software/ns/schema/<version>`) rather than at
+	 * something else a server lists there.
+	 */
+	private static function isNodeInfoSchema(mixed $rel): bool {
+		return is_string($rel)
+			&& preg_match('#^https?://nodeinfo\.diaspora\.software/ns/schema/\d#i', trim($rel)) === 1;
 	}
 
 	/** Whether this instance is willing to talk to that host at all. */

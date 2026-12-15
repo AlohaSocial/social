@@ -923,6 +923,42 @@ class FediverseDirectoryServiceTest extends TestCase {
 		$this->assertNull($this->withLearned($rows)->cachedSoftware('tube.local'));
 	}
 
+	/**
+	 * PeerTube lists its instance actor in `/.well-known/nodeinfo` after the
+	 * schema link (FEP-2677). The actor is no NodeInfo document: read as one
+	 * it names no software, PeerTube was taken for an unknown server and got
+	 * its videos as a `Note`, which it drops.
+	 */
+	public function testTheInstanceActorPeerTubeListsBesideItsNodeInfoIsNotReadAsIt(): void {
+		$rows = [];
+		// what PeerTube's `/.well-known/nodeinfo` answers, in its order
+		$this->answers['http://tube.local:9000/.well-known/nodeinfo'] = [
+			'links' => [
+				['rel' => 'http://nodeinfo.diaspora.software/ns/schema/2.0', 'href' => 'http://tube.local:9000/nodeinfo/2.0.json'],
+				['rel' => 'https://www.w3.org/ns/activitystreams#Application', 'href' => 'http://tube.local:9000/accounts/peertube'],
+			],
+		];
+		$this->answers['http://tube.local:9000/nodeinfo/2.0.json'] = ['software' => ['name' => 'peertube']];
+		$this->answers['http://tube.local:9000/accounts/peertube'] = ['type' => 'Application', 'preferredUsername' => 'peertube'];
+
+		$this->assertSame('peertube', $this->withLearned($rows)->lookupSoftware('tube.local:9000', 'http'));
+		$this->assertSame(
+			['http://tube.local:9000/.well-known/nodeinfo', 'http://tube.local:9000/nodeinfo/2.0.json'],
+			$this->asked
+		);
+	}
+
+	/** A link of an unknown kind is not followed, even one on the server itself. */
+	public function testOnlyNodeInfoLinksAreFollowed(): void {
+		$this->answers['quiet.example/.well-known/nodeinfo'] = [
+			'links' => [['rel' => 'https://example.org/ns/something-else', 'href' => 'https://quiet.example/other.json']],
+		];
+		$this->answers['quiet.example/other.json'] = ['software' => ['name' => 'mastodon']];
+
+		$this->assertSame('', $this->service->softwareName('quiet.example'));
+		$this->assertSame(['https://quiet.example/.well-known/nodeinfo'], $this->asked);
+	}
+
 	/** The access list and the own-host check go by the host, whatever the port. */
 	public function testAServerNotTalkedToIsNotAskedOnAnyPort(): void {
 		$rows = [];

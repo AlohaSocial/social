@@ -2168,7 +2168,9 @@ asked about is queued as the `Note`, and under `auto` the delivery job decides
 just before it sends it (`ActivityService::settleVideoRepresentation()`, in
 `manageRequest()` and the batched `deliverWave()`, after the breaker check):
 `FediverseDirectoryService::lookupSoftware()` asks the host's NodeInfo through
-`softwareName()`, at most `LOOKUPS_PER_DELIVERY` hosts a process, and keeps the
+`softwareName()`, which follows only the NodeInfo schema links of
+`/.well-known/nodeinfo` (PeerTube lists its instance actor there too, FEP-2677,
+which names no software), at most `LOOKUPS_PER_DELIVERY` hosts a process, and keeps the
 answer in the shared `DurableCache` table for a week (no answer for a day),
 since the delivery queue meets more hosts than the directory's own list holds.
 A server is known by its authority (`InstancePath::getAuthority()`, the host
