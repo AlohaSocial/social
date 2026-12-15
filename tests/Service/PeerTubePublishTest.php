@@ -15,6 +15,7 @@ use OCA\Social\Model\Client\AttachmentMetaDim;
 use OCA\Social\Model\Client\MediaAttachment;
 use OCA\Social\Service\PeerTubeService;
 use OCP\IURLGenerator;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LoggerInterface;
 
@@ -397,6 +398,88 @@ class PeerTubePublishTest extends TestCase {
 		);
 
 		$this->assertSame('Cats & dogs', $video['name']);
+	}
+
+	// category and licence
+
+	/**
+	 * PeerTube's `Video` carries a category and a licence as
+	 * `{identifier, name}`, the identifier being PeerTube's own numeric id
+	 * (`videoModelToActivityPubObject()`, server/core/models/video/formatter/
+	 * video-activity-pub-format.ts), and its validator checks the identifier
+	 * is an integer. A bare string there made PeerTube refuse the video.
+	 */
+	public function testCategoryAndLicenceGoOutAsPeerTubesIdentifiers(): void {
+		$video = PeerTubeService::asVideo(
+			$this->note(), $this->attachment(), self::WATCH, self::attribution(), 0,
+			['category' => 'science', 'licence' => 'CC BY-SA 4.0']
+		);
+
+		$this->assertSame(['identifier' => '15', 'name' => 'Science & Technology'], $video['category']);
+		$this->assertSame(['identifier' => '2', 'name' => 'Attribution - Share Alike'], $video['licence']);
+	}
+
+	/** A category or licence PeerTube has no id for is left out rather than sent malformed. */
+	public function testACategoryPeerTubeDoesNotKnowIsLeftOut(): void {
+		$video = PeerTubeService::asVideo(
+			$this->note(), $this->attachment(), self::WATCH, self::attribution(), 0,
+			['category' => 'Knitting', 'licence' => 'All rights reserved']
+		);
+
+		$this->assertIsArray($video);
+		$this->assertArrayNotHasKey('category', $video);
+		$this->assertArrayNotHasKey('licence', $video);
+	}
+
+	/** @return array<string, array{string, ?int}> */
+	public static function categoriesAsTyped(): array {
+		return [
+			'the English name' => ['News & Politics', 11],
+			'in another case and spacing' => ['  how to ', 12],
+			'with "and"' => ['Science and Technology', 15],
+			'a common other word' => ['Movies', 2],
+			'the number' => ['18', 18],
+			'a number out of range' => ['19', null],
+			'nothing PeerTube has' => ['Knitting', null],
+			'nothing' => ['', null],
+		];
+	}
+
+	#[DataProvider('categoriesAsTyped')]
+	public function testACategoryIsFoundAsSomebodyTypedIt(string $typed, ?int $id): void {
+		$this->assertSame($id, PeerTubeService::categoryId($typed));
+	}
+
+	/** @return array<string, array{string, ?int}> */
+	public static function licencesAsTyped(): array {
+		return [
+			'the English name' => ['Attribution - Non Commercial - Share Alike', 5],
+			'a Creative Commons short form' => ['CC BY-NC-ND', 6],
+			'with a version' => ['CC BY 4.0', 1],
+			'spelled out' => ['Creative Commons BY-ND', 3],
+			'CC0' => ['CC0 1.0', 7],
+			'public domain' => ['Public Domain', 7],
+			'the number' => ['4', 4],
+			'all rights reserved' => ['All rights reserved', null],
+		];
+	}
+
+	#[DataProvider('licencesAsTyped')]
+	public function testALicenceIsFoundAsSomebodyTypedIt(string $typed, ?int $id): void {
+		$this->assertSame($id, PeerTubeService::licenceId($typed));
+	}
+
+	/** What goes out comes back as the name PeerTube reads it as. */
+	public function testCategoryAndLicenceSurviveTheRoundTrip(): void {
+		$published = PeerTubeService::asVideo(
+			$this->note(), $this->attachment(), self::WATCH, self::attribution(), 0,
+			['category' => 'Music', 'licence' => 'CC0']
+		);
+
+		$meta = $this->service->videoMeta($published);
+
+		$this->assertSame('Music', $meta['category']);
+		$this->assertSame('Public Domain Dedication', $meta['licence']);
 	}
 
 	// the round trip

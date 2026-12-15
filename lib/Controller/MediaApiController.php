@@ -73,6 +73,14 @@ class MediaApiController extends MastodonApiController {
 	 */
 	private const MEDIA_CACHE_SECONDS = 31536000;
 
+	/**
+	 * How an HLS playlist may be cached: asked again every time. A live
+	 * stream's playlist gains a segment every few seconds, and a ladder's is
+	 * written anew when the ladder is rebuilt; the segments and files it names
+	 * keep `MEDIA_CACHE_SECONDS`.
+	 */
+	private const PLAYLIST_CACHE_CONTROL = 'private, no-cache';
+
 	public function __construct(
 		IRequest $request,
 		IURLGenerator $urlGenerator,
@@ -577,21 +585,9 @@ class MediaApiController extends MastodonApiController {
 	public function mediaPlaylist(int|string $nid): Response {
 		try {
 			$this->initViewer(false);
-			$opened = $this->documentService->openPlaylist(
-				$nid,
-				$this->viewer,
-				fn (string $url): string => $this->urlGenerator->linkToRouteAbsolute(
-					'social.MediaApi.mediaPlaylistFile', ['nid' => $nid, 'u' => $url]
-				)
-			);
+			$opened = $this->documentService->openPlaylist($nid, $this->viewer, $this->playlistFileUrl($nid));
 
-			$response = new DataDisplayResponse($opened['playlist'], Http::STATUS_OK, [
-				'Content-Type' => 'application/vnd.apple.mpegurl',
-				'Cache-Control' => 'private, max-age=' . self::MEDIA_CACHE_SECONDS,
-				'X-Content-Type-Options' => 'nosniff',
-			]);
-
-			return $response;
+			return $this->playlistResponse($opened['playlist']);
 		} catch (NotFoundException $e) {
 			return new DataResponse(['error' => $e->getMessage()], Http::STATUS_NOT_FOUND);
 		} catch (Exception $e) {
@@ -599,6 +595,27 @@ class MediaApiController extends MastodonApiController {
 
 			return new DataResponse(['error' => 'could not reach the origin'], Http::STATUS_BAD_GATEWAY);
 		}
+	}
+
+	/**
+	 * What a URI inside a proxied playlist becomes: `mediaPlaylistFile()` for
+	 * the same nid.
+	 *
+	 * @return callable(string): string
+	 */
+	private function playlistFileUrl(int|string $nid): callable {
+		return fn (string $url): string => $this->urlGenerator->linkToRouteAbsolute(
+			'social.MediaApi.mediaPlaylistFile', ['nid' => $nid, 'u' => $url]
+		);
+	}
+
+	/** A rewritten or generated HLS playlist, as every playlist route serves it. */
+	private function playlistResponse(string $playlist): DataDisplayResponse {
+		return new DataDisplayResponse($playlist, Http::STATUS_OK, [
+			'Content-Type' => VideoLadderService::PLAYLIST_TYPE,
+			'Cache-Control' => self::PLAYLIST_CACHE_CONTROL,
+			'X-Content-Type-Options' => 'nosniff',
+		]);
 	}
 
 	/**
@@ -663,11 +680,7 @@ class MediaApiController extends MastodonApiController {
 				return new DataResponse(['error' => 'no ladder'], Http::STATUS_NOT_FOUND);
 			}
 
-			return new DataDisplayResponse($master, Http::STATUS_OK, [
-				'Content-Type' => VideoLadderService::PLAYLIST_TYPE,
-				'Cache-Control' => 'private, max-age=' . self::MEDIA_CACHE_SECONDS,
-				'X-Content-Type-Options' => 'nosniff',
-			]);
+			return $this->playlistResponse($master);
 		} catch (NotFoundException $e) {
 			return new DataResponse(['error' => $e->getMessage()], Http::STATUS_NOT_FOUND);
 		} catch (Exception $e) {
@@ -701,11 +714,7 @@ class MediaApiController extends MastodonApiController {
 				return new DataResponse(['error' => 'no such rung'], Http::STATUS_NOT_FOUND);
 			}
 
-			return new DataDisplayResponse($playlist, Http::STATUS_OK, [
-				'Content-Type' => VideoLadderService::PLAYLIST_TYPE,
-				'Cache-Control' => 'private, max-age=' . self::MEDIA_CACHE_SECONDS,
-				'X-Content-Type-Options' => 'nosniff',
-			]);
+			return $this->playlistResponse($playlist);
 		} catch (NotFoundException $e) {
 			return new DataResponse(['error' => $e->getMessage()], Http::STATUS_NOT_FOUND);
 		} catch (Exception $e) {
@@ -754,9 +763,10 @@ class MediaApiController extends MastodonApiController {
 	}
 
 	/**
-	 * One file out of such a playlist: a segment, a key, or a nested playlist.
-	 * The URL must be on the host of the playlist the nid names, so this is no
-	 * open proxy, and the playlist's post one the caller may read.
+	 * One file out of such a playlist: a segment, a key, or a nested playlist,
+	 * which is rewritten as the playlist itself is (`mediaPlaylist()`). The URL
+	 * must be on the host of the playlist the nid names, so this is no open
+	 * proxy, and the playlist's post one the caller may read.
 	 */
 	#[PublicPage]
 	#[NoCSRFRequired]
@@ -767,6 +777,12 @@ class MediaApiController extends MastodonApiController {
 	public function mediaPlaylistFile(int|string $nid, string $u = ''): Response {
 		try {
 			$this->initViewer(false);
+			if (DocumentService::isPlaylistPart($u)) {
+				$nested = $this->documentService->openPlaylist($nid, $this->viewer, $this->playlistFileUrl($nid), $u);
+
+				return $this->playlistResponse($nested['playlist']);
+			}
+
 			$opened = $this->documentService->openPlaylistFile(
 				$nid, $this->viewer, $u, $this->request->getHeader('Range')
 			);

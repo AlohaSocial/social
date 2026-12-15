@@ -11,6 +11,7 @@ namespace OCA\Social\Tests\Interop;
 
 use OCA\Social\Db\FollowsRequest;
 use OCA\Social\Db\StreamRequest;
+use OCA\Social\Db\VideoViewsRequest;
 use OCA\Social\Model\ActivityPub\Actor\Person;
 use OCA\Social\Model\ActivityPub\Stream;
 use OCA\Social\Model\Client\MediaAttachment;
@@ -48,6 +49,8 @@ class PeerTubeDeliveryTest extends TestCase {
 	private PeerTube $peertube;
 	private Person $actor;
 	private string $channelHandle = '';
+	/** what `publish_video_objects` was before the test, put back after it */
+	private string $previousVideoObjectMode = ConfigService::VIDEO_OBJECTS_AUTO;
 
 	/** @var string[] the posts this test wrote */
 	private array $written = [];
@@ -62,9 +65,13 @@ class PeerTubeDeliveryTest extends TestCase {
 
 		$this->peertube = $peertube;
 
-		// the shape has to be turned on: it is off by default because
-		// Pixelfed's inbox drops anything that is not a `Note`
-		Server::get(ConfigService::class)->setAppValue(ConfigService::SOCIAL_PUBLISH_VIDEO, '1');
+		// the default, `auto`, is what is tested: the delivery job asks the
+		// PeerTube's NodeInfo and sends it the `Video`, as nobody here has
+		// told this instance what it runs
+		$config = Server::get(ConfigService::class);
+		$this->previousVideoObjectMode = (string)$config->getAppValue(ConfigService::SOCIAL_PUBLISH_VIDEO);
+		$config->deleteAppValue(ConfigService::SOCIAL_PUBLISH_VIDEO);
+		$this->assertSame(ConfigService::VIDEO_OBJECTS_AUTO, $config->videoObjectMode());
 
 		$this->actor = $this->localActor();
 		$channel = Server::get(ChannelService::class)->defaultFor($this->actor);
@@ -86,6 +93,10 @@ class PeerTubeDeliveryTest extends TestCase {
 	}
 
 	protected function tearDown(): void {
+		if ($this->previousVideoObjectMode !== ConfigService::VIDEO_OBJECTS_AUTO) {
+			Server::get(ConfigService::class)->setAppValue(ConfigService::SOCIAL_PUBLISH_VIDEO, $this->previousVideoObjectMode);
+		}
+
 		$streamRequest = Server::get(StreamRequest::class);
 		foreach ($this->written as $id) {
 			try {
@@ -143,6 +154,44 @@ class PeerTubeDeliveryTest extends TestCase {
 		$this->assertNotSame([], $video['files'] ?? [], 'the file link was dropped');
 	}
 
+	/**
+	 * A category and a licence as the composer takes them, free text, reach
+	 * PeerTube as its own ids: PeerTube's validator wants
+	 * `{identifier, name}` with a numeric identifier, and refuses the whole
+	 * video over a bare string.
+	 */
+	public function testCategoryAndLicenceArriveAsPeerTubesOwn(): void {
+		$post = $this->publishVideo('interop ' . bin2hex(random_bytes(4)), ['category' => 'Science', 'licence' => 'CC BY-SA 4.0']);
+
+		$found = $this->peertube->awaitVideo($this->channelHandle, $post->getId());
+		$this->assertNotNull($found, 'PeerTube never took the video in');
+
+		$video = $this->peertube->video((string)$found['uuid']);
+		$this->assertSame(15, (int)($video['category']['id'] ?? 0), 'the category was lost: ' . json_encode($video['category'] ?? null));
+		$this->assertSame(2, (int)($video['licence']['id'] ?? 0), 'the licence was lost: ' . json_encode($video['licence'] ?? null));
+	}
+
+	/**
+	 * Somebody watching our video on PeerTube is a view here: PeerTube sends
+	 * its origin a `View` signed by its instance actor, with the video as
+	 * `object`, which moves the video's public count.
+	 */
+	public function testAWatchOnPeerTubeIsCountedHere(): void {
+		$post = $this->publishVideo('interop ' . bin2hex(random_bytes(4)));
+		$found = $this->peertube->awaitVideo($this->channelHandle, $post->getId());
+		$this->assertNotNull($found, 'PeerTube never took the video in');
+
+		$views = Server::get(VideoViewsRequest::class);
+		$before = $views->countsFor([$post->getId()])[md5($post->getId())] ?? 0;
+
+		$this->peertube->watch((string)$found['uuid'], 11);
+
+		$this->assertNotNull(
+			$this->peertube->await(fn (): ?bool => (($views->countsFor([$post->getId()])[md5($post->getId())] ?? 0) > $before) ? true : null),
+			'a watch on PeerTube was not counted here'
+		);
+	}
+
 	/** An edit reaches PeerTube as an `Update` of the video, and its title follows the text. */
 	public function testAnEditReachesPeerTube(): void {
 		$words = 'interop ' . bin2hex(random_bytes(4));
@@ -188,12 +237,15 @@ class PeerTubeDeliveryTest extends TestCase {
 	 * every field PeerTube's validator reads is a real one: the duration, the
 	 * poster and the byte size all have to be there or `asVideo()` refuses to
 	 * make a `Video` at all.
+	 *
+	 * @param array<string, string> $videoMeta what the composer would say about the video
 	 */
-	private function publishVideo(string $words): Stream {
+	private function publishVideo(string $words, array $videoMeta = []): Stream {
 		$post = new Post($this->actor);
 		$post->setContent($words);
 		$post->setType(Stream::TYPE_PUBLIC);
 		$post->setMedias([$this->videoAttachment()]);
+		$post->setVideoMeta($videoMeta);
 
 		$token = '';
 		// the Create activity comes back; the note is read back the way the

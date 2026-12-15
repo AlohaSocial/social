@@ -89,8 +89,34 @@ class ConfigServiceTest extends TestCase {
 		$this->assertTrue($this->service->getAppValueBool(ConfigService::SOCIAL_INTERESTS));
 	}
 
-	public function testVideosGoOutAsNotesUnlessAnAdministratorDecidesOtherwise(): void {
-		$this->assertSame('0', $this->service->defaults[ConfigService::SOCIAL_PUBLISH_VIDEO]);
+	/**
+	 * PeerTube drops a `Note` and Pixelfed a `Video`, so a video goes out in
+	 * each server's own shape unless an administrator decides otherwise.
+	 */
+	public function testVideosGoOutInEachServersShapeUnlessAnAdministratorDecidesOtherwise(): void {
+		$this->assertSame('auto', $this->service->defaults[ConfigService::SOCIAL_PUBLISH_VIDEO]);
+
+		$this->withAppValues([]);
+		$this->assertSame(ConfigService::VIDEO_OBJECTS_AUTO, $this->service->videoObjectMode());
+	}
+
+	/** @return array<string, array{string, string}> */
+	public static function videoObjectSettings(): array {
+		return [
+			'1, the old "on"' => ['1', ConfigService::VIDEO_OBJECTS_ON],
+			'on' => [' On ', ConfigService::VIDEO_OBJECTS_ON],
+			'0, the old default, set by hand' => ['0', ConfigService::VIDEO_OBJECTS_OFF],
+			'off' => ['off', ConfigService::VIDEO_OBJECTS_OFF],
+			'auto' => ['auto', ConfigService::VIDEO_OBJECTS_AUTO],
+			'anything else' => ['sometimes', ConfigService::VIDEO_OBJECTS_AUTO],
+		];
+	}
+
+	#[DataProvider('videoObjectSettings')]
+	public function testTheVideoObjectSettingIsReadAsOneOfThreeModes(string $stored, string $mode): void {
+		$this->withAppValues([ConfigService::SOCIAL_PUBLISH_VIDEO => $stored]);
+
+		$this->assertSame($mode, $this->service->videoObjectMode());
 	}
 
 	/**

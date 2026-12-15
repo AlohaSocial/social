@@ -1,0 +1,106 @@
+{
+  "@context": [
+    "https://www.w3.org/ns/activitystreams",
+    "https://w3id.org/security/v1",
+    {
+      "RsaSignature2017": "https://w3id.org/security#RsaSignature2017"
+    },
+    {
+      "pt": "https://joinpeertube.org/ns#",
+      "sc": "http://schema.org/",
+      "Hashtag": "as:Hashtag",
+      "category": "sc:category",
+      "licence": "sc:license",
+      "subtitleLanguage": "sc:subtitleLanguage",
+      "sensitive": "as:sensitive",
+      "language": "sc:inLanguage",
+      "identifier": "sc:identifier",
+      "isLiveBroadcast": "sc:isLiveBroadcast",
+      "liveSaveReplay": { "@type": "sc:Boolean", "@id": "pt:liveSaveReplay" },
+      "permanentLive": { "@type": "sc:Boolean", "@id": "pt:permanentLive" },
+      "latencyMode": { "@type": "sc:Number", "@id": "pt:latencyMode" },
+      "Infohash": "pt:Infohash",
+      "tileWidth": { "@type": "sc:Number", "@id": "pt:tileWidth" },
+      "tileHeight": { "@type": "sc:Number", "@id": "pt:tileHeight" },
+      "tileDuration": { "@type": "sc:Number", "@id": "pt:tileDuration" },
+      "aspectRatio": { "@type": "sc:Float", "@id": "pt:aspectRatio" },
+      "uuid": { "@type": "sc:identifier", "@id": "sc:identifier" },
+      "originallyPublishedAt": "sc:datePublished",
+      "uploadDate": "sc:uploadDate",
+      "views": { "@type": "sc:Number", "@id": "pt:views" },
+      "state": { "@type": "sc:Number", "@id": "pt:state" },
+      "size": { "@type": "sc:Number", "@id": "pt:size" },
+      "fps": { "@type": "sc:Number", "@id": "pt:fps" },
+      "commentsEnabled": { "@type": "sc:Boolean", "@id": "pt:commentsEnabled" },
+      "commentsPolicy": { "@type": "sc:Number", "@id": "pt:commentsPolicy" },
+      "downloadEnabled": { "@type": "sc:Boolean", "@id": "pt:downloadEnabled" },
+      "waitTranscoding": { "@type": "sc:Boolean", "@id": "pt:waitTranscoding" },
+      "support": { "@type": "sc:Text", "@id": "pt:support" },
+      "likes": { "@id": "as:likes", "@type": "@id" },
+      "dislikes": { "@id": "as:dislikes", "@type": "@id" },
+      "shares": { "@id": "as:shares", "@type": "@id" },
+      "comments": { "@id": "as:comments", "@type": "@id" }
+    }
+  ],
+  "type": "Create",
+  "id": "https://peertube.example/videos/watch/3d6f2a90-5b7c-4e1d-8a2f-9c4b1e0d7f35/activity",
+  "actor": "https://peertube.example/video-channels/lab",
+  "to": ["https://www.w3.org/ns/activitystreams#Public"],
+  "cc": ["https://peertube.example/video-channels/lab/followers"],
+  "object": {
+    "type": "Video",
+    "id": "https://peertube.example/videos/watch/3d6f2a90-5b7c-4e1d-8a2f-9c4b1e0d7f35",
+    "name": "Building a cloud chamber",
+    "duration": "PT754S",
+    "uuid": "3d6f2a90-5b7c-4e1d-8a2f-9c4b1e0d7f35",
+    "category": { "identifier": "15", "name": "Science & Technology" },
+    "licence": { "identifier": "2", "name": "Attribution - Share Alike" },
+    "language": { "identifier": "en", "name": "English" },
+    "views": 1873,
+    "sensitive": false,
+    "waitTranscoding": true,
+    "state": 1,
+    "commentsEnabled": true,
+    "commentsPolicy": 1,
+    "downloadEnabled": true,
+    "published": "2026-10-20T08:00:00.000Z",
+    "originallyPublishedAt": null,
+    "updated": "2026-10-20T08:15:00.000Z",
+    "uploadDate": "2026-10-20T07:40:00.000Z",
+    "tag": [
+      { "type": "Hashtag", "name": "physics" }
+    ],
+    "mediaType": "text/markdown",
+    "content": "Particles you can see with your own eyes.",
+    "support": "Support the lab on its website.",
+    "subtitleLanguage": [],
+    "icon": [
+      {
+        "type": "Image",
+        "url": "https://peertube.example/lazy-static/thumbnails/3d6f2a90.jpg",
+        "mediaType": "image/jpeg",
+        "width": 280,
+        "height": 157
+      }
+    ],
+    "aspectRatio": 1.7778,
+    "url": [
+      { "type": "Link", "mediaType": "text/html", "href": "https://peertube.example/w/8Xq2ZcDhVnWm4tLrE1Yb6p" },
+      { "type": "Link", "mediaType": "video/mp4", "href": "https://peertube.example/static/web-videos/3d6f2a90-720.mp4", "height": 720, "width": 1280, "size": 81231234, "fps": 30 }
+    ],
+    "likes": "https://peertube.example/videos/watch/3d6f2a90-5b7c-4e1d-8a2f-9c4b1e0d7f35/likes",
+    "dislikes": "https://peertube.example/videos/watch/3d6f2a90-5b7c-4e1d-8a2f-9c4b1e0d7f35/dislikes",
+    "shares": "https://peertube.example/videos/watch/3d6f2a90-5b7c-4e1d-8a2f-9c4b1e0d7f35/announces",
+    "comments": "https://peertube.example/videos/watch/3d6f2a90-5b7c-4e1d-8a2f-9c4b1e0d7f35/comments",
+    "attributedTo": [
+      { "type": "Person", "id": "https://peertube.example/accounts/bob" },
+      { "type": "Group", "id": "https://peertube.example/video-channels/lab" }
+    ],
+    "isLiveBroadcast": false,
+    "liveSaveReplay": null,
+    "permanentLive": null,
+    "latencyMode": null,
+    "to": ["https://www.w3.org/ns/activitystreams#Public"],
+    "cc": ["https://peertube.example/video-channels/lab/followers"]
+  }
+}

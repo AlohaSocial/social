@@ -79,6 +79,24 @@ class VideoViewsRequestTest extends TestCase {
 		$this->assertSame([], $this->views->countsFor([]));
 	}
 
+	/**
+	 * One other server's share of a video's rows is counted by the prefix
+	 * its hashes share, and a `%` or `_` in a prefix is a character, not a
+	 * pattern.
+	 */
+	public function testTheRowsUnderOnePrefixAreCounted(): void {
+		$this->views->seen(self::VIDEO, 'rpeerone' . str_repeat('a', 56), self::DAY);
+		$this->views->seen(self::VIDEO, 'rpeerone' . str_repeat('b', 56), self::DAY);
+		$this->views->seen(self::VIDEO, 'rpeertwo' . str_repeat('a', 56), self::DAY);
+		$this->views->seen(self::OTHER, 'rpeerone' . str_repeat('c', 56), self::DAY);
+		$this->views->seen(self::VIDEO, str_repeat('d', 64), self::DAY);
+
+		$this->assertSame(2, $this->views->countSeen(self::VIDEO, 'rpeerone'));
+		$this->assertSame(1, $this->views->countSeen(self::VIDEO, 'rpeertwo'));
+		$this->assertSame(0, $this->views->countSeen(self::VIDEO, 'rpeer_ne'));
+		$this->assertSame(0, $this->views->countSeen(self::VIDEO, 'r%'));
+	}
+
 	/** The days before go; today's rows stay, and so does the number. */
 	public function testOnlyTheDaysBeforeAreForgotten(): void {
 		$this->views->seen(self::VIDEO, str_repeat('a', 64), self::DAY - 1);

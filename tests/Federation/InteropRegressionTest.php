@@ -41,6 +41,7 @@ use OCA\Social\Model\ActivityPub\Actor\Organization;
 use OCA\Social\Model\ActivityPub\Actor\Person;
 use OCA\Social\Model\ActivityPub\Object\Follow;
 use OCA\Social\Model\ActivityPub\Object\Note;
+use OCA\Social\Model\ActivityPub\Stream;
 use OCA\Social\Service\PinService;
 use OCA\Social\Service\SignatureService;
 use OCA\Social\Tests\Model\TActivityPubMocks;
@@ -319,6 +320,31 @@ class InteropRegressionTest extends TestCase {
 		$video = AP::instance()->getItemFromData($this->fixture('peertube-create-video'))->getObject();
 
 		$this->assertSame('https://peertube.example/video-channels/news', $video->getAttributedTo());
+	}
+
+	/**
+	 * A PeerTube video with comments turned off: PeerTube ≥ 6.2 sends
+	 * `commentsPolicy: 2` and keeps `commentsEnabled: false` for older peers
+	 * (`videoModelToActivityPubObject()` in PeerTube's
+	 * server/core/models/video/formatter/video-activity-pub-format.ts). It
+	 * drops a comment on such a video without answering, so the video takes
+	 * no replies here: a reply is refused when it is written and the client
+	 * is told to offer none.
+	 */
+	public function testAVideoWithCommentsOffTakesNoReplies(): void {
+		/** @var Note $video */
+		$video = AP::instance()->getItemFromData($this->fixture('peertube-create-video-comments-off'))->getObject();
+
+		$this->assertSame(Stream::QUOTE_POLICY_NOBODY, $video->getInteractionPolicy(Stream::INTERACTION_REPLY));
+		$this->assertFalse($video->allowsInteraction(Stream::INTERACTION_REPLY, 'https://cloud.example/users/alice'));
+		$this->assertTrue($video->allowsInteraction(Stream::INTERACTION_LIKE, 'https://cloud.example/users/alice'), 'likes stay open');
+		$this->assertFalse($video->repliesNeedApproval());
+		$this->assertSame(['reply' => false], $video->exportAsLocal()['interaction_policy']);
+
+		/** @var Note $open */
+		$open = AP::instance()->getItemFromData($this->fixture('peertube-create-video'))->getObject();
+		$this->assertSame('', $open->getInteractionPolicy(Stream::INTERACTION_REPLY));
+		$this->assertTrue($open->allowsInteraction(Stream::INTERACTION_REPLY, 'https://cloud.example/users/alice'));
 	}
 
 	public function testAVideosTitleIsLinkedWhenItCarriesNoDescription(): void {

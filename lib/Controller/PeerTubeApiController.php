@@ -37,11 +37,16 @@ use Throwable;
  * `PeerTubeApiService`.
  *
  * Read-only: PeerTube's resumable upload is not implemented, and posting
- * comments here would bypass the composer's review queue. The routes are
- * only reachable by real clients when this instance answers at its domain
- * root, since they build `https://<host>/api/v1/...` themselves.
+ * comments here would bypass the composer's review queue. Nobody signs in
+ * through PeerTube's login (`token()`), as it takes the account's password.
+ * The routes are only reachable by real clients when this instance answers
+ * at its domain root, since they build `https://<host>/api/v1/...`
+ * themselves.
  */
 class PeerTubeApiController extends ClientApiController {
+	/** Why `token()` signs nobody in. */
+	public const NO_APP_LOGIN = 'PeerTube apps cannot sign in to this server, because it does not give your password to other apps. You can still browse and watch its videos without signing in.';
+
 	/** What one page holds, and the most one request may ask for. */
 	private const LIMIT = 20;
 	private const MAX_LIMIT = 100;
@@ -95,6 +100,29 @@ class PeerTubeApiController extends ClientApiController {
 
 			return new DataResponse(['error' => 'no client credentials'], Http::STATUS_INTERNAL_SERVER_ERROR);
 		}
+	}
+
+	/**
+	 * PeerTube's login, which takes the account's password (`grant_type=password`)
+	 * and has no browser flow for apps. A Nextcloud password is not handed to
+	 * another app, so every request is refused with a message the app can show,
+	 * in PeerTube's own error shape.
+	 */
+	#[PublicPage]
+	#[NoCSRFRequired]
+	#[AnonymousRateLimit(limit: 10, period: 60)]
+	#[UserRateLimit(limit: 10, period: 60)]
+	#[FrontpageRoute(verb: 'POST', url: '/api/v1/users/token')]
+	public function token(): DataResponse {
+		return new DataResponse([
+			'type' => 'https://docs.joinpeertube.org/api-rest-reference.html#section/Errors/invalid_grant',
+			'title' => 'Bad Request',
+			'detail' => self::NO_APP_LOGIN,
+			// what PeerTube's own clients and older apps read
+			'error' => self::NO_APP_LOGIN,
+			'status' => Http::STATUS_BAD_REQUEST,
+			'code' => 'invalid_grant',
+		], Http::STATUS_BAD_REQUEST);
 	}
 
 	/**

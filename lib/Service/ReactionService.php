@@ -207,8 +207,9 @@ class ReactionService {
 			return true;
 		}
 
-		$host = (string)parse_url($post->getAttributedTo(), PHP_URL_HOST);
-		$software = ($host === '') ? '' : $this->activityService->peerSoftware($host);
+		// the directory keys a peer by its authority, port included
+		$authority = ConfigService::authorityOf($post->getAttributedTo());
+		$software = ($authority === '') ? '' : $this->activityService->peerSoftware($authority);
 		if (in_array($software, self::EMOJI_REACT_TAKEN, true)) {
 			return true;
 		}

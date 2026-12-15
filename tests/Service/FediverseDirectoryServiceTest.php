@@ -18,6 +18,7 @@ use OCA\Social\Service\CacheActorService;
 use OCA\Social\Service\ConfigService;
 use OCA\Social\Service\CurlService;
 use OCA\Social\Service\DirectoryService;
+use OCA\Social\Service\DurableCache;
 use OCA\Social\Service\FediverseDirectoryService;
 use OCA\Social\Service\FediverseService;
 use OCP\ICache;
@@ -829,5 +830,151 @@ class FediverseDirectoryServiceTest extends TestCase {
 
 		$this->assertSame($this->handles($first), $this->handles($second));
 		$this->assertCount(1, $this->asked);
+	}
+
+	// what a server runs, for the delivery queue
+
+	/** A shared table that keeps what it is given, as `DurableCache` does without a memcache. */
+	private function withLearned(array &$rows): FediverseDirectoryService {
+		$durable = $this->createStub(DurableCache::class);
+		$durable->method('getShared')->willReturnCallback(
+			static function (string $namespace, string $key) use (&$rows): mixed {
+				return $rows[$namespace . '/' . $key][0] ?? null;
+			}
+		);
+		$durable->method('setShared')->willReturnCallback(
+			static function (string $namespace, string $key, mixed $value, int $ttl) use (&$rows): void {
+				$rows[$namespace . '/' . $key] = [$value, $ttl];
+			}
+		);
+		$factory = $this->createStub(ICacheFactory::class);
+		$factory->method('createDistributed')->willReturn($this->createStub(ICache::class));
+
+		return new FediverseDirectoryService(
+			$this->curlService, $this->configService, $this->directoryService, $this->cacheActorService,
+			$this->fediverseService, $this->instanceStatsRequest, new NullLogger(), $this->urlGenerator, $factory,
+			null, null, $durable
+		);
+	}
+
+	/**
+	 * The delivery queue has to know whether a host is PeerTube before it
+	 * sends a video there, and the directory's own list knew only the peers
+	 * its search had looked at. A host nobody asked is asked once, and what
+	 * it said is kept a week for every later delivery and the object
+	 * endpoint.
+	 */
+	public function testAServerNobodyAskedIsAskedOnceAndRemembered(): void {
+		$rows = [];
+		$service = $this->withLearned($rows);
+		$this->nodeinfoFor('tube.example', 'PeerTube');
+
+		$this->assertNull($service->cachedSoftware('tube.example'), 'nobody asked yet');
+		$this->assertSame('peertube', $service->lookupSoftware('tube.example'));
+		$this->assertCount(2, $this->asked, 'the index and the document');
+
+		$this->assertSame('peertube', $service->lookupSoftware('tube.example'));
+		$this->assertSame('peertube', $service->knownSoftware('tube.example'));
+		$this->assertCount(2, $this->asked, 'and not again');
+		$this->assertSame(['peertube', 604800], $rows['social.peer-software/tube.example']);
+
+		// another process reads it from the table
+		$this->assertSame('peertube', $this->withLearned($rows)->cachedSoftware('tube.example'));
+	}
+
+	/** A server that does not say, or does not answer, is not asked again for a day. */
+	public function testAServerThatSaysNothingIsRememberedForADay(): void {
+		$rows = [];
+		$service = $this->withLearned($rows);
+
+		$this->assertSame('', $service->lookupSoftware('quiet.example'));
+		$this->assertSame(['', 86400], $rows['social.peer-software/quiet.example']);
+		$this->assertSame('', $this->withLearned($rows)->cachedSoftware('quiet.example'));
+	}
+
+	/** A development server reached over plain http is asked over plain http. */
+	public function testTheSchemeTheServerIsDeliveredOverIsUsed(): void {
+		$rows = [];
+		$this->answers['http://tube.local/.well-known/nodeinfo'] = [
+			'links' => [['rel' => 'http://nodeinfo.diaspora.software/ns/schema/2.1', 'href' => 'http://tube.local/nodeinfo/2.1.json']],
+		];
+		$this->answers['http://tube.local/nodeinfo/2.1.json'] = ['software' => ['name' => 'peertube']];
+
+		$this->assertSame('peertube', $this->withLearned($rows)->lookupSoftware('tube.local', 'http'));
+	}
+
+	/**
+	 * A server on a port of its own (PeerTube at `http://localhost:9000` in a
+	 * test setup) is asked on that port and remembered under host and port:
+	 * the same host on the default port is another server.
+	 */
+	public function testAServerOnItsOwnPortIsAskedOnThatPort(): void {
+		$rows = [];
+		$this->answers['http://tube.local:9000/.well-known/nodeinfo'] = [
+			'links' => [['rel' => 'http://nodeinfo.diaspora.software/ns/schema/2.1', 'href' => 'http://tube.local:9000/nodeinfo/2.1.json']],
+		];
+		$this->answers['http://tube.local:9000/nodeinfo/2.1.json'] = ['software' => ['name' => 'peertube']];
+		$service = $this->withLearned($rows);
+
+		$this->assertSame('peertube', $service->lookupSoftware('tube.local:9000', 'http'));
+		$this->assertSame('http://tube.local:9000/.well-known/nodeinfo', $this->asked[0]);
+		$this->assertSame(['peertube', 604800], $rows['social.peer-software/tube.local:9000']);
+		$this->assertSame('peertube', $this->withLearned($rows)->knownSoftware('tube.local:9000'));
+		$this->assertNull($this->withLearned($rows)->cachedSoftware('tube.local'));
+	}
+
+	/** The access list and the own-host check go by the host, whatever the port. */
+	public function testAServerNotTalkedToIsNotAskedOnAnyPort(): void {
+		$rows = [];
+		$this->blocked = ['blocked.example'];
+		$service = $this->withLearned($rows);
+
+		$this->assertSame('', $service->lookupSoftware('blocked.example:9000', 'http'));
+		$this->assertSame('', $service->lookupSoftware(self::LOCAL_HOST . ':8443'));
+		$this->assertSame([], $this->asked);
+	}
+
+	/**
+	 * At most `LOOKUPS_PER_DELIVERY` servers a process, each costing two
+	 * requests on a delivery worker's clock; past that, null says "not
+	 * known yet" rather than a guess.
+	 */
+	public function testOneProcessAsksOnlySoManyServers(): void {
+		$rows = [];
+		$service = $this->withLearned($rows);
+		for ($i = 0; $i < FediverseDirectoryService::LOOKUPS_PER_DELIVERY; $i++) {
+			$this->assertNotNull($service->lookupSoftware('peer' . $i . '.example'));
+		}
+
+		$asked = count($this->asked);
+		$this->assertNull($service->lookupSoftware('one-more.example'));
+		$this->assertCount($asked, $this->asked);
+	}
+
+	/** A server this instance does not federate with, or itself, is never asked. */
+	public function testAServerThisInstanceDoesNotTalkToIsNeverAsked(): void {
+		$rows = [];
+		$this->blocked = ['blocked.example'];
+		$service = $this->withLearned($rows);
+
+		$this->assertSame('', $service->lookupSoftware('blocked.example'));
+		$this->assertSame('', $service->lookupSoftware(self::LOCAL_HOST));
+		$this->assertSame([], $this->asked);
+	}
+
+	/** What the directory's refresh found out counts too. */
+	public function testWhatTheRefreshFoundOutIsKnownWithoutAsking(): void {
+		$rows = [];
+		$this->stored = (string)json_encode(['software' => ['tube.example' => ['name' => 'peertube', 'checked' => time()]]]);
+
+		$this->assertSame('peertube', $this->withLearned($rows)->lookupSoftware('tube.example'));
+		$this->assertSame([], $this->asked);
+	}
+
+	public function testThePeerTubeAndPixelfedShapesAreTheOnlyOnesDecidedBySoftware(): void {
+		$this->assertTrue(FediverseDirectoryService::videoRepresentationOf('peertube'));
+		$this->assertFalse(FediverseDirectoryService::videoRepresentationOf('pixelfed'));
+		$this->assertNull(FediverseDirectoryService::videoRepresentationOf('mastodon'));
+		$this->assertNull(FediverseDirectoryService::videoRepresentationOf(''));
 	}
 }

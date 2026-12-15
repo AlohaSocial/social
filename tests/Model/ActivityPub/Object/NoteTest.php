@@ -439,7 +439,9 @@ class NoteTest extends TestCase {
 	 */
 	private function publishVideoObjects(bool $enabled, bool $hasChannel = true): void {
 		$config = $this->createStub(\OCA\Social\Service\ConfigService::class);
-		$config->method('getAppValueBool')->willReturn($enabled);
+		$config->method('videoObjectMode')->willReturn(
+			$enabled ? \OCA\Social\Service\ConfigService::VIDEO_OBJECTS_ON : \OCA\Social\Service\ConfigService::VIDEO_OBJECTS_AUTO
+		);
 		\OC::$server->register(\OCA\Social\Service\ConfigService::class, $config);
 
 		$channels = $this->createStub(\OCA\Social\Service\ChannelService::class);

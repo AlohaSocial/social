@@ -26,6 +26,7 @@ use Throwable;
  *
  * Only a keyed hash of (day, video, viewer) is kept, for that day, so a row
  * cannot be tied to a person or to another row; `Cron\Cache` drops older ones.
+ * Views on other servers arrive as `View` activities (`countRemote()`).
  * Videos from elsewhere are counted there and arrive with `video.views`.
  */
 class VideoViewService {
@@ -33,6 +34,14 @@ class VideoViewService {
 	public const MIN_SECONDS = 5;
 
 	private const DAY = 86400;
+
+	/**
+	 * How many views one other server may add to one video in a day. PeerTube
+	 * signs every viewer's `View` with its instance actor, so the views are
+	 * told apart by the activity's id, which that server chooses; this keeps
+	 * one server from inflating a count without bound.
+	 */
+	public const REMOTE_DAILY_CAP = 500;
 
 	public function __construct(
 		private VideoViewsRequest $videoViewsRequest,
@@ -75,6 +84,49 @@ class VideoViewService {
 			return true;
 		} catch (Throwable $e) {
 			$this->logger->debug('could not count a video view', [
+				'post' => $post->getId(), 'exception' => $e->getMessage(),
+			]);
+
+			return false;
+		}
+	}
+
+	/**
+	 * Counts a view another server reported with a `View` of one of our videos,
+	 * once per day for each activity id (PeerTube gives each viewer its own,
+	 * `…/views/videos/<video>/<viewer>`), and at most `REMOTE_DAILY_CAP` a day
+	 * from the sender's host. Never fails the inbox.
+	 *
+	 * @param string $viewId the `View` activity's id
+	 * @param string $actorId who signed it
+	 *
+	 * @return bool whether the count moved
+	 */
+	public function countRemote(Stream $post, string $viewId, string $actorId): bool {
+		$host = strtolower((string)parse_url($actorId, PHP_URL_HOST));
+		if (!$post->isLocal() || !$post->isVideo() || $post->getId() === '' || $viewId === '' || $host === '') {
+			return false;
+		}
+
+		try {
+			$day = $this->today();
+			// the sender's share of the day's rows starts with its own prefix, so
+			// they can be counted; an `r` is never the start of a local hash
+			$origin = 'r' . substr($this->hash($day, $post->getId(), 'origin:' . $host), 0, 15);
+			if ($this->videoViewsRequest->countSeen($post->getId(), $origin) >= self::REMOTE_DAILY_CAP) {
+				return false;
+			}
+
+			$viewer = $origin . substr($this->hash($day, $post->getId(), 'remote:' . $viewId), 0, 48);
+			if (!$this->videoViewsRequest->seen($post->getId(), $viewer, $day)) {
+				return false;
+			}
+
+			$this->videoViewsRequest->increment($post->getId());
+
+			return true;
+		} catch (Throwable $e) {
+			$this->logger->debug('could not count a view from another server', [
 				'post' => $post->getId(), 'exception' => $e->getMessage(),
 			]);
 

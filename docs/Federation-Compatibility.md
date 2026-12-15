@@ -55,20 +55,69 @@ update expires without creating a standalone post.
 
 ### Outbound video representation
 
-A local post with exactly one video attachment is serialized as an ActivityPub
-`Video` for peers identified as PeerTube and as a `Note` with its video
-attachment for peers identified as Pixelfed. This selection uses only a fresh
-NodeInfo result already in the bounded directory cache; publishing does not
-make a discovery request. Unknown or stale peers use the administrator's
-`publish_video_objects` default. Each per-inbox representation is separately
-signed, while the stored post and its ActivityPub IDs remain the same. If a
-video is waiting for conversion, the queued representation is retained when
-the row is released after the cache entry expires.
+A local post with exactly one video attachment goes to each server in the
+shape it accepts: an ActivityPub `Video` for PeerTube, which drops a `Note`,
+and a `Note` with its video attachment for everybody else, Pixelfed included.
+This is `publish_video_objects` = `auto`, the default. A server's software
+comes from a fresh NodeInfo result in the directory cache, or, when there is
+none, from a NodeInfo lookup the delivery job makes just before it sends the
+post (bounded per worker run, through the same outbound guard and access list
+as the delivery; answers are kept for a week, failures for a day). A server
+on a port of its own is asked on that port. Posting
+never waits for a lookup: the inline delivery leaves such a row to the queue
+worker. A PeerTube host gets the post built again and signed as a `Video`,
+and the row keeps that body for retries. The stored post and its ActivityPub
+IDs stay the same. When PeerTube fetches the post's address, the response is
+the `Video` too, decided by the server (host and port) of the actor that
+signed the fetch. `on`
+sends `Video` to every server not known to be Pixelfed; `off` sends `Note`
+everywhere. If a video is waiting for conversion, the queued representation
+is retained when the row is released after the cache entry expires.
 
 WebFinger advertises the existing remote-follow confirmation page using the
 FEP-3b86 `Follow` relation for both local users and the instance actor. Opening
 the intent does not follow an account automatically; the person confirms the
 action in Social.
+
+### PeerTube video metadata
+
+Category, licence and language on a PeerTube `Video` are read from PeerTube's
+ActivityPub shape, `{"identifier": "15", "name": "Science & Technology"}`, as
+their name; the REST shape `{id, label}` found in PeerTube archives is read as
+its label. A local video's category and licence are typed as free text in the
+composer and published as PeerTube's fixed numeric identifiers (categories
+1–18, licences 1–7), matched from the English name, common synonyms, Creative
+Commons short forms or the number. Text that matches none of them is left out
+of the `Video`, because PeerTube refuses a video with a malformed category or
+licence.
+
+### PeerTube comment policies
+
+A PeerTube video whose comments need approval (`commentsPolicy` 3) takes a
+reply that is marked pending until PeerTube's `ApproveReply` arrives. A video
+with comments turned off (`commentsPolicy` 2, or `commentsEnabled: false` from
+PeerTube before 6.2) takes no replies: the status carries
+`interaction_policy.reply: false`, and a reply written here is refused with a
+422 instead of being sent, since PeerTube drops it without answering.
+
+### PeerTube HLS playback
+
+A PeerTube video published as HLS plays through this server's playlist proxy.
+The master playlist and each variant playlist it names are rewritten so every
+segment is fetched through `/media/playlist/{nid}/file`, and every playlist is
+served `Cache-Control: private, no-cache`, because a live stream's playlist
+gains a segment every few seconds. Segments keep a long cache lifetime.
+
+### PeerTube views
+
+PeerTube reports a watch of one of our videos with a `View` naming the video
+as its `object`, signed by its instance actor and with an activity id per
+viewer. Each such `View` counts once a day by its id in the video's public
+view count (the `views` our `Video` objects carry), and one server adds at
+most 500 views to a video a day. A `View` with `expires` is PeerTube's
+presence ping for its current-viewer count and is not counted. When someone
+here first opens a PeerTube video, a `View` naming the video as its `object`
+goes to its origin, which PeerTube counts.
 
 ## Pixelfed
 

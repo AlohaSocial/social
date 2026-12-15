@@ -126,6 +126,8 @@ class PostServiceTest extends TestCase {
 		$configService = $this->createStub(ConfigService::class);
 		$configService->method('generateId')->willReturn(self::GENERATED_ID);
 		$configService->method('getSocialUrl')->willReturn(self::SOCIAL_URL);
+		// the channel a video post is filed under is `StreamServiceTest`'s
+		$configService->method('videoObjectMode')->willReturn(ConfigService::VIDEO_OBJECTS_OFF);
 
 		// hashtag hrefs are built through the router, the way the app's own
 		// timeline URLs are

@@ -41,10 +41,15 @@ class StoryAnswerInterface extends AbstractActivityPubInterface implements IActi
 		$item->checkOrigin($item->getActorId());
 
 		if ($item instanceof View) {
-			// PeerTube sends a `View` per watch of a video, so a view naming no short
-			// of ours is offered to the post counter.
+			// PeerTube sends a `View` per watch of a video, naming the video as
+			// its object; one naming no short of ours is offered to the post counter
 			if (!$this->storyInteractionService->receiveView($item)) {
-				$this->viewCountService->receiveView($item->getStoryId(), $item->getActorId());
+				$this->viewCountService->receiveView(
+					$item->getStoryId() !== '' ? $item->getStoryId() : $item->getObjectId(),
+					$item->getActorId(),
+					$item->getId(),
+					$item->getExpires() !== ''
+				);
 			}
 
 			return;

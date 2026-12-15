@@ -23,7 +23,8 @@ use Throwable;
  *
  * Only a post's own page counts, not a timeline impression; only signed-in
  * accounts are counted; and only the author sees the number. Remote views
- * count only for PeerTube-style `View`s of our own videos (`receiveView()`).
+ * count only for `View`s of our own videos (`receiveView()`), which also move
+ * the video's public count (`VideoViewService::countRemote()`).
  */
 class ViewCountService {
 	public function __construct(
@@ -32,6 +33,7 @@ class ViewCountService {
 		private CacheActorService $cacheActorService,
 		private SignatureService $signatureService,
 		private ActivityService $activityService,
+		private VideoViewService $videoViewService,
 		private LoggerInterface $logger,
 	) {
 	}
@@ -64,8 +66,9 @@ class ViewCountService {
 
 	/**
 	 * Tells the server that holds a video that somebody here watched it, one
-	 * `View` per (post, person), as PeerTube counts views. A failure to send
-	 * does not undo the local view.
+	 * `View` per (post, person), as PeerTube counts views. The video is the
+	 * `object` itself, as PeerTube's validator requires an address there. A
+	 * failure to send does not undo the local view.
 	 */
 	private function sendView(Stream $post, Person $viewer): void {
 		if ($post->isLocal() || $post->getAttributedTo() === $viewer->getId()) {
@@ -85,7 +88,7 @@ class ViewCountService {
 			// whose id is on another host than its actor.
 			$activity->setId($viewer->getId() . '#views/' . md5($post->getId()));
 			$activity->setActor($viewer);
-			$activity->setStoryId($post->getId());
+			$activity->setObjectId($post->getId());
 			$activity->setTo($owner->getId());
 			$activity->addInstancePath(new InstancePath(
 				$owner->getInbox(), InstancePath::TYPE_INBOX, InstancePath::PRIORITY_LOW
@@ -101,12 +104,16 @@ class ViewCountService {
 	}
 
 	/**
-	 * Somebody on another server watched one of our videos (a PeerTube `View`).
-	 * Counted like a local view, one row per (post, signed actor), and only for
-	 * our own posts.
+	 * Somebody on another server watched one of our videos (a `View`). Counted
+	 * like a local opening, one row per (post, signed actor), and in the
+	 * video's public count by the `View`'s own id (`VideoViewService::countRemote()`),
+	 * as PeerTube signs the views of all its viewers with one instance actor.
+	 * Only for our own posts. A presence ping (PeerTube's `View` with
+	 * `expires`) says somebody is watching, not that they watched, and counts
+	 * nowhere.
 	 */
-	public function receiveView(string $postId, string $viewerId): void {
-		if ($postId === '' || $viewerId === '') {
+	public function receiveView(string $postId, string $viewerId, string $viewId = '', bool $presence = false): void {
+		if ($postId === '' || $viewerId === '' || $presence) {
 			return;
 		}
 
@@ -117,6 +124,7 @@ class ViewCountService {
 			}
 
 			$this->streamViewsRequest->seen($post->getId(), $viewerId);
+			$this->videoViewService->countRemote($post, $viewId, $viewerId);
 		} catch (Throwable $e) {
 			$this->logger->debug('could not count a view from another server', [
 				'post' => $postId, 'exception' => $e->getMessage(),

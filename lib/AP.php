@@ -381,6 +381,12 @@ class AP {
 			$item->setReplyPolicy(Stream::REPLY_POLICY_APPROVAL);
 		}
 
+		// a reply to a video with comments off is dropped there, so it is
+		// refused here instead
+		if ($this->peerTubeService->commentsClosed($data)) {
+			$item->closeReplies();
+		}
+
 		// everything else a `Note` has nowhere to put: category, licence,
 		// chapters, captions, counters
 		$meta = $this->peerTubeService->videoMeta($data);

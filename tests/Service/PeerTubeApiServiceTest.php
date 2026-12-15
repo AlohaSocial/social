@@ -177,14 +177,21 @@ class PeerTubeApiServiceTest extends TestCase {
 	}
 
 	/**
-	 * PeerTube's ids are indexes into its own lists, which this app does not
-	 * have: a wrong id is a client showing the wrong category with confidence.
+	 * PeerTube's category and licence ids are the same on every PeerTube, so
+	 * a label that names one carries its id. One that names none carries 0
+	 * rather than a guess: a wrong id is a client showing the wrong category
+	 * with confidence.
 	 */
-	public function testACategoryCarriesItsLabelAndNoInventedId(): void {
+	public function testACategoryCarriesPeerTubesIdWhereItHasOneAndNoInventedId(): void {
 		$video = $this->service->video($this->video());
 
-		$this->assertSame(['id' => 0, 'label' => 'Science & Technology'], $video['category']);
-		$this->assertSame(['id' => 0, 'label' => 'Attribution'], $video['licence']);
+		$this->assertSame(['id' => 15, 'label' => 'Science & Technology'], $video['category']);
+		$this->assertSame(['id' => 1, 'label' => 'Attribution'], $video['licence']);
+
+		$video = $this->service->video($this->video(['category' => 'Knitting', 'licence' => 'All rights reserved']));
+
+		$this->assertSame(['id' => 0, 'label' => 'Knitting'], $video['category']);
+		$this->assertSame(['id' => 0, 'label' => 'All rights reserved'], $video['licence']);
 	}
 
 	public function testSomethingTheVideoDoesNotSayIsNullRatherThanAnEmptyLabel(): void {

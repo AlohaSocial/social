@@ -86,7 +86,7 @@ class StreamServiceTest extends TestCase {
 	private string $emojiScanned = '';
 	private IURLGenerator|MockObject $urlGenerator;
 	private ChannelService|MockObject $channelService;
-	private bool $publishVideo = true;
+	private string $videoObjectMode = ConfigService::VIDEO_OBJECTS_AUTO;
 	private StreamService $service;
 
 	protected function setUp(): void {
@@ -105,9 +105,7 @@ class StreamServiceTest extends TestCase {
 
 		$this->configService->method('generateId')->willReturn(self::GENERATED_ID);
 		$this->configService->method('getSocialUrl')->willReturn(self::SOCIAL_URL);
-		$this->configService->method('getAppValueBool')->willReturnCallback(
-			fn (string $key): bool => ($key === ConfigService::SOCIAL_PUBLISH_VIDEO) && $this->publishVideo
-		);
+		$this->configService->method('videoObjectMode')->willReturnCallback(fn (): string => $this->videoObjectMode);
 		$this->channelService = $this->createMock(ChannelService::class);
 		$this->channelService->method('attributionOf')->willReturnCallback(
 			static fn (string $authorId): array => ($authorId === self::ACTOR_ID) ? [
@@ -220,7 +218,7 @@ class StreamServiceTest extends TestCase {
 
 	/** With video publishing off a video goes out as a Note, which a channel's follower has no use for. */
 	public function testNoChannelIsAddressedWhileVideosArePublishedAsNotes(): void {
-		$this->publishVideo = false;
+		$this->videoObjectMode = ConfigService::VIDEO_OBJECTS_OFF;
 		$note = $this->videoPost(Stream::TYPE_PUBLIC);
 
 		$this->service->addChannelFollowers($note);

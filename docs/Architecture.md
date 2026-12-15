@@ -1204,6 +1204,13 @@ whole point is a file to play. PeerTube writes four things where an ordinary
   channel). One from any other account is refused. Both are
   local, derived facts, which is what the details column is for: neither is a
   property of the wire object, and the second is about somebody else's document.
+- **Whether replies are taken at all.** `commentsPolicy` 2 (disabled), or a
+  plain `commentsEnabled: false` from a PeerTube older than 6.2, means
+  PeerTube drops a comment without answering. `PeerTubeService::commentsClosed()`
+  reads it and `Stream::closeReplies()` stores it as the reply policy an
+  `interactionPolicy.canReply` naming nobody leaves, so the client gets
+  `interaction_policy.reply: false` and `StreamService` refuses a reply when
+  it is written (422) instead of sending it to be lost.
 - **`Dislike`**, which Mastodon has never had and which therefore had no model
   here at all: every one that arrived was logged as an unknown type and
   dropped, so a video whose author cared about the number showed none of them.
@@ -1212,17 +1219,28 @@ whole point is a file to play. PeerTube writes four things where an ordinary
   notifies**: a like tells an author somebody liked them, and a dislike
   arriving as a notification would be a way to needle somebody from anywhere,
   one activity at a time.
-- **`View`**, which PeerTube sends to the owner of a video for every watch.
-  This is the one place `social_stream_view` takes a number from another
-  server, and it does so on exactly the terms it counts a local one: **one row
-  per (post, person)**, so it counts people rather than plays, and the person
-  is the actor the sending server signed for — inflating it costs an actor id
-  per view, which is the same bar a local account faces. Only ever on our own
-  posts: a view of somebody else's video is their server's business. Outbound,
-  a `View` goes to the origin the **first** time somebody here opens a
-  federated video and not afterwards, because `seen()` is idempotent on (post,
-  viewer) and one press of play is not a second view. An instance whose readers
-  watch without ever saying so is a freeloader on everybody else's counters.
+- **`View`**, which PeerTube sends to the owner of a video for every watch,
+  naming the video itself as `object` (a Pixelfed story receipt wraps it as
+  `{"type": "Story", "object": …}`; `View` reads both). PeerTube signs every
+  viewer's `View` with its **instance actor** and gives each viewer its own
+  activity id (`<actor>/views/videos/<video>/<viewer>`), so the actor cannot
+  tell viewers apart. `ViewCountService::receiveView()` records the actor in
+  `social_stream_view`, one row per (post, actor), as a local opening is, and
+  `VideoViewService::countRemote()` moves the video's **public** count
+  (`social_video_views`, the `views` our `Video` publishes) once per activity
+  id and day. The ids are the sender's to choose, so one server adds at most
+  `REMOTE_DAILY_CAP` (500) views to a video a day: its rows in
+  `social_video_seen` share a 16-character prefix keyed on (day, video, host),
+  counted with a range on the unique index. A `View` with `expires` is
+  PeerTube's presence ping for its live viewer count, repeated while somebody
+  watches, and counts nowhere. Only ever on our own posts: a view of somebody
+  else's video is their server's business, and arrives as its `views`.
+  Outbound, a `View` naming the video as its `object`, the only shape
+  PeerTube's validator takes, goes to the origin the **first** time somebody
+  here opens a federated video and not afterwards, because `seen()` is
+  idempotent on (post, viewer) and one press of play is not a second view. An
+  instance whose readers watch without ever saying so is a freeloader on
+  everybody else's counters.
 
 - **Everything else the object says.** A video is not a post with a rectangle
   in it: it has a category, a licence, a language, chapters (FEP-6f7d's
@@ -1232,10 +1250,14 @@ whole point is a file to play. PeerTube writes four things where an ordinary
   one block on the post's details (`Stream::DETAIL_VIDEO`) rather than spread
   over a dozen columns — it is local, derived data about somebody else's
   document, and a watch page wants all of it or none — and reaches a client as
-  `video` on the status, null for every post that is not one. The `{id, label}`
-  pairs PeerTube sends are read as their **label**: the id means nothing off
-  its own instance. An absent `downloadEnabled` is PeerTube's own default of
-  "yes", so only a stated refusal is recorded.
+  `video` on the status, null for every post that is not one. Category,
+  licence and language arrive as `{identifier, name}` (PeerTube's ActivityPub
+  shape) and are read as their **name**; `{id, label}`, PeerTube's REST shape
+  that its archives carry, as its label. A category or licence identifier
+  without a name is looked up in `PeerTubeService::CATEGORIES` and `LICENCES`,
+  as PeerTube's ids for those are the same on every instance. An absent
+  `downloadEnabled` is PeerTube's own default of "yes", so only a stated
+  refusal is recorded.
 - **HLS.** An instance transcoding to HLS — the default — publishes an `.m3u8`
   that only Safari opens, so those videos showed a poster and a player that did
   nothing. The client now loads **hls.js**, lazily and only when such a video is
@@ -1248,7 +1270,11 @@ whole point is a file to play. PeerTube writes four things where an ordinary
   attributes are rewritten, because a player follows both, and the segment
   route refuses any address that is not on the playlist's own origin — and a
   redirect from there to another origin (`CurlService::openStream()` with
-  `sameOrigin`).
+  `sameOrigin`). A variant playlist the master names (`/media/playlist/{nid}/file?u=` ending in `.m3u8`) is
+  read and rewritten against its own address in the same way, as its segments
+  are relative to it. Every playlist, proxied or a local ladder's, is served
+  `Cache-Control: private, no-cache`: a live stream's playlist gains a segment
+  every few seconds. Segments and files keep the year-long cache.
 
 A pasted **watch page** resolves too. `SearchService::resolveStatus()` accepted
 `Note` and `Question` only, so a PeerTube address found nothing at all —
@@ -1956,10 +1982,11 @@ video's **uuid is the one this app already publishes on the wire**, so a video
 seen through this API and the same video seen over ActivityPub carry one uuid
 rather than two nothing can tell apart — and because that uuid is a one-way hash
 of the post's address, a video is addressable here by its numeric id only, which
-a client that lists before it fetches already has. A category, licence or
-language is `{id: 0, label}`: PeerTube's ids are indexes into its own lists,
-which this app does not have and must not guess at, and a wrong id is a client
-showing the wrong category with confidence. And `total` on every list is the
+a client that lists before it fetches already has. A category or licence is
+`{id, label}` with PeerTube's own id where the label names one of PeerTube's
+fixed categories or licences (`PeerTubeService::CATEGORIES`, `LICENCES`), and
+`{id: 0, label}` otherwise, as is a language: a guessed id is a client showing
+the wrong category with confidence. And `total` on every list is the
 size of **that page**, because these timelines are keyed on a cursor and have no
 count to give — a number invented for the shape's sake is one a client would
 draw a pager from.
@@ -2099,20 +2126,49 @@ Three things about it worth knowing:
   `Video`. (`name` on a Note means the option a poll vote chose — see
   `PollService::handleIncomingVote` — so nothing reads *that*.) An explicit
   title field is the obvious next step and is not here yet.
+- **Category and licence go out as PeerTube's own ids.** The composer takes
+  them as free text; `PeerTubeService::categoryId()` and `licenceId()` find
+  PeerTube's fixed id for what was typed (the English name, a common other
+  word, a Creative Commons short form such as `CC BY-SA 4.0`, or the number)
+  and the `Video` carries `{"identifier": "15", "name": "Science &
+  Technology"}`, the shape PeerTube's validator requires. Text that names
+  none of them is left off the `Video`, as PeerTube refuses a whole video over
+  a malformed category.
 - **There is one file rendition**: the stored file — the upload itself, or
   where the server has ffmpeg the H.264 MP4 the transcoder replaced it with —
   rather than one file per resolution. A shorter list than PeerTube publishes,
   the same shape, and a reader takes the best playable link it finds.
 
-The default is `Note` and an admin can choose `Video` for unknown peers with
-`occ config:app:set social publish_video_objects --value 1`. Where a fresh
-NodeInfo result is already cached, outbound delivery selects `Video` for
-PeerTube and `Note` for Pixelfed per inbox; it does not make a network lookup in
-the post request. Unknown or stale peers use the configured default. Both
-variants retain the same post and activity IDs, and each changed activity is
-signed again before it enters the delivery queue. The round trip — a published
-`Video` returning through the reader in the same class — is covered by
-`PeerTubePublishTest`.
+Which shape goes where is `publish_video_objects` (`ConfigService::videoObjectMode()`):
+**`auto`**, the default, sends `Video` to PeerTube and `Note` to everybody
+else; `on` sends `Video` to every server not known to be Pixelfed; `off` sends
+`Note` everywhere and makes no channel. At queue time, `ActivityService::request()`
+gives a host whose software the NodeInfo cache knows its own signed variant
+(`FediverseDirectoryService::knownSoftware()`, `videoRepresentationOf()`); it
+makes no network lookup in the post request. A row for a host nobody has
+asked about is queued as the `Note`, and under `auto` the delivery job decides
+just before it sends it (`ActivityService::settleVideoRepresentation()`, in
+`manageRequest()` and the batched `deliverWave()`, after the breaker check):
+`FediverseDirectoryService::lookupSoftware()` asks the host's NodeInfo through
+`softwareName()`, at most `LOOKUPS_PER_DELIVERY` hosts a process, and keeps the
+answer in the shared `DurableCache` table for a week (no answer for a day),
+since the delivery queue meets more hosts than the directory's own list holds.
+A server is known by its authority (`InstancePath::getAuthority()`, the host
+with its port when that is not the scheme's default), so a PeerTube on
+`http://host:9000` is asked at `http://host:9000/.well-known/nodeinfo` and
+remembered apart from the host's default port; the access list and the
+own-host check go by the bare host.
+A PeerTube host gets the post built again from the stored post and signed as a
+`Video`, as `releaseHeld()` builds one, and the body is written back onto the
+row (`RequestQueueService::releaseRequest()`) so a retry sends the same. The
+inline delivery in the web request never asks: it leaves the row on standby
+for the worker the token is handed to. A process with no lookup left
+postpones the row by `SOFTWARE_LOOKUP_WAIT` rather than guess. Every variant
+keeps the same post and activity IDs. The object endpoint
+(`ActivityPubController::displayPost()`) answers PeerTube's fetch of the post
+with the `Video` as well, chosen by the authority (host and port) of the
+actor that signed the fetch, from the cache alone. The round trip — a published `Video` returning
+through the reader in the same class — is covered by `PeerTubePublishTest`.
 
 What is **not** done: `Audio` (Funkwhale), `Article`, `Page` and `Event` are
 still read by `fillNoteLikeContent()` alone — title and link, no media. The

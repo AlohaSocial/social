@@ -246,7 +246,8 @@ class StreamService {
 	/**
 	 * Addresses an activity about a video post to the followers of its
 	 * channel as well as the author's, as PeerTube follows the channel. Only
-	 * for a public or unlisted post published as a `Video`.
+	 * for a public or unlisted post, and not where videos are never published
+	 * as a `Video`.
 	 */
 	public function addChannelFollowers(Stream $stream): void {
 		$visibility = $stream->getVisibility();
@@ -255,7 +256,7 @@ class StreamService {
 		}
 
 		if (!in_array($visibility, [Stream::TYPE_PUBLIC, Stream::TYPE_UNLISTED], true)
-			|| !$this->configService->getAppValueBool(ConfigService::SOCIAL_PUBLISH_VIDEO)) {
+			|| $this->configService->videoObjectMode() === ConfigService::VIDEO_OBJECTS_OFF) {
 			return;
 		}
 

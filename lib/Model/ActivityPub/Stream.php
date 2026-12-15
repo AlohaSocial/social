@@ -1379,6 +1379,25 @@ class Stream extends ACore implements IQueryRow, JsonSerializable {
 		return $this;
 	}
 
+	/**
+	 * Takes no replies from anybody but the author and whom the post
+	 * addresses, as an `interactionPolicy.canReply` naming nobody would: for
+	 * a server that says so in its own words (PeerTube's comments turned
+	 * off). `allowsInteraction()` then refuses a reply, and the client reads
+	 * `interaction_policy.reply` as false.
+	 */
+	public function closeReplies(): self {
+		$details = $this->getDetailsAll();
+		$policies = is_array($details[Details::POLICIES] ?? null) ? $details[Details::POLICIES] : [];
+		$grantees = is_array($details[Details::POLICY_GRANTEES] ?? null) ? $details[Details::POLICY_GRANTEES] : [];
+		$policies[self::INTERACTION_REPLY] = self::QUOTE_POLICY_NOBODY;
+		$grantees[self::INTERACTION_REPLY] = [];
+		$this->setDetailArray(Details::POLICIES, $policies);
+		$this->setDetailArray(Details::POLICY_GRANTEES, $grantees);
+
+		return $this;
+	}
+
 	/** Whether replies here need approving before anybody sees them. */
 	public function repliesNeedApproval(): bool {
 		return $this->getReplyPolicy() === self::REPLY_POLICY_APPROVAL;

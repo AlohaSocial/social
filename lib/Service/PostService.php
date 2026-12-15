@@ -738,7 +738,7 @@ class PostService {
 		}
 
 		try {
-			if (!$this->configService->getAppValueBool(ConfigService::SOCIAL_PUBLISH_VIDEO)) {
+			if ($this->configService->videoObjectMode() === ConfigService::VIDEO_OBJECTS_OFF) {
 				return;
 			}
 
