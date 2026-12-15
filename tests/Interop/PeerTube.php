@@ -35,6 +35,9 @@ class PeerTube extends RestClient {
 
 	private string $token = '';
 
+	/** @var array<string, string> tokens already issued, by base URL and user */
+	private static array $tokens = [];
+
 	public function __construct(
 		string $baseUrl,
 		private string $username,
@@ -310,6 +313,12 @@ class PeerTube extends RestClient {
 		if ($this->token !== '') {
 			return $this->token;
 		}
+		// shared by every test of the run: PeerTube allows 15 logins per 5
+		// minutes by default, and each test builds its own client
+		$key = $this->baseUrl . "\0" . $this->username;
+		if (isset(self::$tokens[$key])) {
+			return $this->token = self::$tokens[$key];
+		}
 
 		// unauthenticated: headers() asks for this very token
 		$client = $this->exchange('GET', $this->baseUrl . '/api/v1/oauth-clients/local', null, [
@@ -329,7 +338,7 @@ class PeerTube extends RestClient {
 			throw new RuntimeException('PeerTube would not issue a token: ' . json_encode($answer));
 		}
 
-		return $this->token = $token;
+		return $this->token = self::$tokens[$key] = $token;
 	}
 
 	/**
