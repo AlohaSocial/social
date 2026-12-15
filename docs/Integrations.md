@@ -48,6 +48,12 @@ intentional differences and unsupported areas. Root `/api` and `/oauth`
 rewrites are a web-server concern; see
 [Admin.md](Admin.md#mastodon-apps-cannot-connect).
 
+The For You feed reaches these clients as `/api/v1/timelines/interests`, a
+plain list of statuses. It is the same ranking the web app reads from
+`/api/v1/recommendations/timeline`, not a second feed: see
+[For-You.md](For-You.md#api-and-operations) for the two APIs and the one
+description of the ranking.
+
 ### PeerTube apps
 
 PeerTube apps (the official PeerTube app, TubeLab, Fedilab's PeerTube mode)

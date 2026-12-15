@@ -759,6 +759,8 @@ The `history` of a `Tag` from any of these routes is the one the trends endpoint
 
 ### For you
 
+For You is one ranking with two client APIs: the `/api/v1/recommendations/` routes below, whose timeline envelope the web app reads, and the [hashtag-interest routes](#for-you-for-mastodon-clients), whose `/api/v1/timelines/interests` serves the same page to Mastodon clients. How the feed is ranked is described once, in [For-You.md](For-You.md#how-the-feed-is-assembled); the entries here describe each route's request and answer.
+
 #### For You recommendation preferences
 
 These routes answer while For you is on (`interests`, Administration → Aloha Social → For you, on by default) and are a 404 while it is off. The feed learns interests automatically; readers do not choose topics. The API exposes no topic catalog, topic preference write, or topic-specific feed route. Behavioural learning has a separate per-account consent setting and defaults to off. All state is scoped to the authenticated Nextcloud account. Updates use optimistic revisions and a stale write returns **409** with the current owner state.
@@ -773,15 +775,15 @@ These routes answer while For you is on (`interests`, Administration → Aloha S
 | DELETE | `/api/v1/recommendations/feedback/{feedbackId}` | `write:statuses` | Reverses only the named owner's feedback action before its Undo deadline; repeating Undo is safe |
 | GET | `/api/v1/recommendations/context/{postId}` | `read:statuses` | Returns whether automatic similarity feedback is available and the detected format for a post the reader can currently see; no topic labels are exposed |
 | GET | `/api/v1/recommendations/export` | `read:accounts` | Versioned export of the reader's activity-learning status and active feedback |
-| GET | `/api/v1/recommendations/timeline` | `read:statuses`; optional `limit` (1–50), opaque `cursor`, and `media` (`photos`, `videos`, `shorts`, `media`) | The For You timeline envelope: existing status objects in `items`, with the reader's filters applied, snapshot/session metadata, profile and algorithm versions, coverage state (`coverage.remote_refresh_queued`: posts are being fetched for a short page; `coverage.counts_filling`: remote counts of these posts are being refreshed), and an opaque continuation cursor. A cursor that no longer names a kept snapshot answers an empty page with `cursor_expired`. One automatic ranker combines learned interests, content classification, freshness, follows and local discovery; separately consented behavioural signals refine new sessions. Legacy topic preferences do not control the feed. |
+| GET | `/api/v1/recommendations/timeline` | `read:statuses`; optional `limit` (1–50), opaque `cursor`, and `media` (`photos`, `videos`, `shorts`, `media`) | The For You timeline envelope: existing status objects in `items`, with the reader's filters applied, snapshot/session metadata, profile and algorithm versions, coverage state (`coverage.remote_refresh_queued`: posts are being fetched for a short page; `coverage.counts_filling`: remote counts of these posts are being refreshed), and an opaque continuation cursor. A cursor that no longer names a kept snapshot answers an empty page with `cursor_expired`. The ranking is described in [For-You.md](For-You.md#how-the-feed-is-assembled). |
 | GET/PUT | `/admin/recommendations` | administrator, CSRF; PUT accepts either or both of `remoteDiscoveryPaused`, `learningPaused` | Reads or partially updates the two emergency pauses. Pausing remote discovery keeps cached candidates rankable; pausing learning blocks behavioral signal writes. An unnamed pause is unchanged. |
 | GET | `/admin/recommendations/discovery` | administrator, CSRF; optional `hours` (1–168, defaults to 24) | Reads instance-wide per-provider discovery calls, failed/rate-limited requests, posts seen/stored, average batch duration and last attempt/success. Seven-day hourly aggregates contain no query terms, topics, reader identities or post IDs. |
 
-An ancestor `HIDE` is inherited by descendants and cannot be overridden in this foundation release. A child choice overrides an inherited soft value. The catalog and persistence layer perform no remote requests.
-
 For ranked timeline statuses, `interest.explanation` is bound to the immutable feed snapshot and is present only on this personalized timeline. It contains a primary reason, selected non-sensitive topic IDs, additional signals that actually affected ranking, the local cached-candidate source and ActivityPub/ATProto representation, selection stage and re-ranking note, plus profile, policy, explanation, and algorithm versions and the snapshot creation time. It contains no raw scores or event history. The client localizes the topic names and explanation, and labels it as recorded when the feed was loaded; it must not treat the explanation as an authorization decision.
 
-The hashtag-interest routes hold the reader's learned hashtags, one of For You's signals, and serve the feed to Mastodon clients. They expose the reader's own learned profile and controls, but do not let clients add, pin, move, or delete individual topics. Activity learning and post feedback use the `/api/v1/recommendations/` routes above.
+#### For You for Mastodon clients
+
+The hashtag-interest routes hold the reader's learned hashtags, one of For You's signals, and serve the feed to Mastodon clients. They expose the reader's own learned profile and controls; the list is read-only, and no route adds, pins, moves or removes a hashtag. The web app uses them for its hashtag-learning settings and reading signals as well. Activity learning and post feedback use the `/api/v1/recommendations/` routes above.
 
 | Method | Route | Auth | Parameters | Description |
 |--------|-------|------|------------|-------------|
@@ -795,7 +797,7 @@ The hashtag-interest routes hold the reader's learned hashtags, one of For You's
 
 **Paging a ranked feed.** The next page of a ranking is not “older than the last post”, so the ranking is made once, kept for an hour and cut into pages. The `Link` header's `next` carries the snapshot's `cursor`; there is no `prev`. A request with no cursor ranks afresh. A `max_id` without a cursor names a place in no kept ranking and answers an empty page, which ends the feed for a client that pages by the last post; a cursor whose snapshot expired does the same.
 
-**Learning from actions.** A favourite, a boost, a bookmark and a reply teach the reader's interests wherever they come from, a Mastodon app included (`ActionService`, `PostService`). Reading-time signals come from the web interface.
+**Learning from actions.** A favourite, a boost, a bookmark and a reply teach the reader's interests wherever they come from, a Mastodon app included (`ActionService`, `PostService`). Reading-time signals come from clients that send them to `/api/v1/interests/signals`, the web interface among them.
 
 ### Polls
 

@@ -79,42 +79,6 @@ rather than a user value). The flag is also reported only on accounts fetched
 on their own, not on accounts embedded in statuses and notifications, for the
 same reason: reading a user value per embedded account is a query per author.
 
-### Pixelfed remote edit rendering (feature-branch review, 2026-10-28)
-
-The interop run against Pixelfed v0.14.4 accepts the video Update and stores its
-new caption and `edited_at`, but its API continues to render the original HTML.
-The upstream [update pipeline](https://github.com/pixelfed/pixelfed/blob/v0.14.4/app/Jobs/StatusPipeline/StatusRemoteUpdatePipeline.php)
-changes `caption` without updating `rendered`, which the
-[remote-status transformer](https://github.com/pixelfed/pixelfed/blob/v0.14.4/app/Transformer/Api/StatusStatelessTransformer.php)
-prefers over the caption. The real-peer edit assertion remains enforced;
-successful delivery or an updated database caption is not counted as successful
-user-visible editing. Failure diagnostics include the peer's worker jobs and
-stored caption/edit state. CI now pins official Pixelfed v0.15.2, whose
-[update pipeline](https://github.com/pixelfed/pixelfed/blob/v0.15.2/app/Jobs/StatusPipeline/StatusRemoteUpdatePipeline.php)
-updates `rendered` as well. The unchanged visible-edit assertion must pass on
-that image before this compatibility path is considered verified. Older
-Pixelfed installations can still exhibit the rendering defect.
-
-### Compatibility surfaces must be maintained deliberately
-
-Aloha Social exposes its own Nextcloud API, a broad but partial Mastodon client
-API, ActivityPub federation and an optional native AT Protocol PDS/XRPC surface.
-For You has two client APIs over one ranking: the envelope of
-`/api/v1/recommendations/` for the web app and `/api/v1/timelines/interests`
-for Mastodon clients, beside the hashtag-interest routes that hold one of its
-signals. This duplicates documentation, and the mobile apps still call
-hashtag-interest routes the server no longer has (add, pin, move, delete). Keep the surfaces clearly
-labelled; any retirement needs usage evidence, a migration path and an API
-compatibility decision. See [API.md](API.md),
-[Integrations.md](Integrations.md) and [For-You.md](For-You.md).
-
-Remote behavior is also configuration-dependent: ActivityPub delivery and
-profile imports rely on Nextcloud background work; Mastodon clients need root
-rewrite rules; AT Protocol hosting needs reachable PLC, relay, AppView and
-optional Chat services. Unit tests cannot establish those remote services are
-available. Keep the operator checks and live-test procedures current rather
-than describing a successful local route as proof of federation.
-
 ### Schema history is an upgrade contract
 
 The 82 migration classes include paths for existing installations, not only
@@ -143,6 +107,34 @@ this checkout's 0.26.302. The benchmark does not measure remote delivery,
 AppView indexing, background queue delay, real user profiles, populated direct
 messages or browser rendering. Treat the figures as a repeatable query baseline,
 not a production service-level objective.
+
+## Standing rules
+
+These are not open items; they say how compatibility work is done.
+
+### Compatibility surfaces
+
+Aloha Social exposes its own Nextcloud API, a broad but partial Mastodon client
+API, ActivityPub federation and an optional native AT Protocol PDS/XRPC surface.
+Some features are served through more than one of them on purpose: For You has
+the `/api/v1/recommendations/` envelope for the web app and
+`/api/v1/timelines/interests` for Mastodon clients, over one ranking that
+[For-You.md](For-You.md#how-the-feed-is-assembled) describes once. Keep each
+surface labelled in [API.md](API.md) and [Integrations.md](Integrations.md).
+Retiring a route needs usage evidence, a migration path for the clients that
+call it and an API compatibility decision; a client that still calls a removed
+route is a defect to record here.
+
+Remote behavior is configuration-dependent: ActivityPub delivery and profile
+imports rely on Nextcloud background work; Mastodon clients need root rewrite
+rules; AT Protocol hosting needs reachable PLC, relay, AppView and optional
+Chat services. Unit tests cannot establish those remote services are
+available. Keep the operator checks and live-test procedures current rather
+than describing a successful local route as proof of federation. Defects of a
+remote server that nothing sent from here can work around are recorded with
+the peer, as in
+[Federation-Compatibility.md](Federation-Compatibility.md#edits-shown-by-older-pixelfed-servers),
+not here.
 
 ## Current priorities
 

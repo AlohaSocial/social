@@ -6,7 +6,7 @@
 
 This page describes the For You feed. It is one ranking, built from content
 already available to the instance and bounded remote discovery, and the web
-app and the mobile apps read the same one. The earlier hashtag-only feed is
+app and Mastodon clients read the same one. The earlier hashtag-only feed is
 now one of its sources and signals. It does not promise that every remote
 post has been indexed or that the ranking is better than a chronological
 feed.
@@ -34,6 +34,10 @@ off or sparse.
 
 ## How the feed is assembled
 
+This section is the one description of the ranking. Both client APIs (see
+[API and operations](#api-and-operations)) serve what it produces, and their
+reference entries in [API.md](API.md) point here rather than repeating it.
+
 Candidate sources include learned/followed hashtag activity, classified post
 content, followed accounts, local trends, second-degree follow relationships,
 cached posts from saved Bluesky feeds and a bounded public discovery sample.
@@ -42,7 +46,8 @@ wait for an AppView request. The system applies visibility, moderation, language
 and hide filters before returning posts.
 
 One ranking combines relevance, freshness, follow relationships, explicit
-feedback and (only with separate consent) behavioral signals. Re-ranking limits
+feedback and (only with separate consent) behavioral signals. Topic preferences
+stored by earlier versions do not steer it. Re-ranking limits
 repeated authors, topics, formats and similar stories while alternatives are
 available. Those limits relax when the available pool is too small, to avoid
 turning diversity into an empty feed. Photos, Videos, Shorts and other media
@@ -82,28 +87,31 @@ separate from the shared status index.
 
 ## API and operations
 
-The web app reads the ranked endpoint's envelope. Mastodon clients read the
-same ranking from `/api/v1/timelines/interests` as a plain list of statuses,
-paged by the `cursor` its `Link` header carries.
+For You has two client APIs over the one ranking described above. Both stay
+supported; neither is an older copy of the other.
 
-| Method | Route | Purpose |
-|---|---|---|
-| GET | `/api/v1/recommendations/timeline` | Ranked page, media scope, coverage state and cursor |
-| GET | `/api/v1/recommendations/preferences` | Read learning consent and revision state |
-| PUT | `/api/v1/recommendations/learning` | Change separate behavioral-learning consent |
-| POST | `/api/v1/recommendations/signals` | Record supported, consented interaction signals |
-| POST | `/api/v1/recommendations/feedback` | Store reversible post/author/similarity feedback |
-| DELETE | `/api/v1/recommendations/feedback/{feedbackId}` | Undo the named feedback action within its window |
-| POST | `/api/v1/recommendations/reset` | Clear owner-scoped learned state with revision checking |
-| GET | `/api/v1/recommendations/export` | Export supported owner-scoped recommendation data |
-| POST | `/admin/interests` | Administrator switch for For you and the default for readers |
-| GET/PUT | `/admin/recommendations` | Administrator pauses for discovery and activity learning |
+- **The feed in two shapes.** `GET /api/v1/recommendations/timeline` answers
+  a page as an envelope: the statuses in `items`, with snapshot, coverage and
+  version metadata and an opaque continuation cursor. The web app reads this
+  one. `GET /api/v1/timelines/interests` answers the same page as a plain list
+  of statuses, paged by the `cursor` its `Link` header carries, for Mastodon
+  clients.
+- **The reader's controls.** `/api/v1/interests` shows the learned hashtags,
+  one of the ranking's signals, and holds the hashtag-learning switches,
+  reading signals, "less like this" and reset. The list is read-only: clients
+  cannot add, pin, move or remove a hashtag. The other
+  `/api/v1/recommendations/` routes hold the separate activity-learning
+  consent, its signals, post feedback with Undo, reset and export.
 
-The exact request and response schemas are in [API.md](API.md). Page
-snapshots are kept in a shared memory cache (Redis, Memcached) where there is
-one, and in the app's `social_durable_cache` table where there is not. Run
-`occ upgrade` after updating a release that adds a recommendation migration.
-See [Admin.md](Admin.md#for-you).
+The administrator's switch and default (`/admin/interests`) and the two
+emergency pauses (`/admin/recommendations`) apply to both. Routes, parameters
+and response fields are in [API.md](API.md#for-you), which documents each
+route once and refers back here for the ranking.
+
+Page snapshots are kept in a shared memory cache (Redis, Memcached) where
+there is one, and in the app's `social_durable_cache` table where there is
+not. Run `occ upgrade` after updating a release that adds a recommendation
+migration. See [Admin.md](Admin.md#for-you).
 
 ## Evaluation and known limits
 
