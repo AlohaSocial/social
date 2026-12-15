@@ -114,14 +114,12 @@ class AtprotoAppsTest extends TestCase {
 		$this->assertSame(200, $status, 'the proxied timeline: ' . json_encode($timeline));
 		$this->assertArrayHasKey('feed', $timeline);
 
-		// a picture is stored as any upload, and served under the CID the
-		// answer names, which is the stored copy's
+		// a picture is stored as any upload; until a record names it, it is
+		// temporary and getBlob does not serve it, as on the reference PDS
 		[$status, $uploaded] = $app->upload(self::picture(), 'image/png');
 		$this->assertSame(200, $status, json_encode($uploaded));
 		$cid = (string)$uploaded['blob']['ref']['$link'];
-		$served = $app->blob($identity->did, $cid);
-		$this->assertNotSame('', $served, 'getBlob serves it');
-		$this->assertSame($cid, Cid::forRaw($served)->toString(), 'under the CID of its bytes');
+		$this->assertSame('', $app->blob($identity->did, $cid), 'getBlob does not serve an upload no record names');
 
 		// a post written by the app is a Social post, and reaches the AppView
 		$words = 'Posted from a Bluesky app ' . bin2hex(random_bytes(4));
@@ -136,6 +134,11 @@ class AtprotoAppsTest extends TestCase {
 		]);
 		$this->assertSame(200, $status, json_encode($created));
 		$this->assertStringStartsWith('at://' . $identity->did . '/app.bsky.feed.post/', $created['uri']);
+		// the post names the picture: now it is served, under the CID the
+		// upload's answer named, which is the stored copy's
+		$served = $app->blob($identity->did, $cid);
+		$this->assertNotSame('', $served, 'getBlob serves it once a record names it');
+		$this->assertSame($cid, Cid::forRaw($served)->toString(), 'under the CID of its bytes');
 		$mine = array_values(array_filter($this->alice->statusesOf($this->alice->accountId()), static fn (array $s): bool => str_contains((string)($s['content'] ?? ''), $words)));
 		$this->assertCount(1, $mine, 'the post is here, a Social post');
 		$onAppView = $this->network->await(function () use ($identity, $created): ?array {
