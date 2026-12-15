@@ -51,7 +51,7 @@ class StreamActionsRequestBuilder extends CoreRequestBuilder {
 		$qb->select(
 			'sa.id', 'sa.actor_id', 'sa.stream_id',
 			'sa.boosted', 'sa.liked', 'sa.replied', 'sa.bookmarked',
-			'sa.liked_nid', 'sa.bookmarked_nid'
+			'sa.disliked', 'sa.liked_nid', 'sa.bookmarked_nid', 'sa.values'
 		)
 			->from(self::TABLE_STREAM_ACTIONS, 'sa');
 

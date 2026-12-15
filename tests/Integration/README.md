@@ -442,6 +442,11 @@ to stop.
   interfaces, asserting the stored row and the Mastodon entity it is served
   as; it caught Mastodon's inlined `QuoteRequest.instrument` being dropped.
   `Federation/InboxTestCase` is the shared delivery harness.
+- `Federation/GoToSocialLikeApprovalTest` — a favourite of a GoToSocial post
+  whose author approves likes by hand is stored, asked for and marked
+  pending; GoToSocial's `Accept` of the `LikeRequest` ends the wait and the
+  favourite stays given. It caught the action select leaving out `values`,
+  so the waiting like was never found.
 - `Federation/RedeliveryOrderTest` — the same activity delivered twice leaves
   the rows of the first delivery and a usable connection; an Update before
   its Create, two edits in reverse order (caught an older edit overwriting a
