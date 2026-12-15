@@ -41,6 +41,7 @@ class CoreRequestBuilder {
 	public const TABLE_CLIENT_AUTH = 'social_client_auth';
 	public const TABLE_CLIENT_REFRESH_SPENT = 'social_client_refresh_spent';
 	public const TABLE_EMOJI = 'social_emoji';
+	public const TABLE_EMOJI_REMOTE = 'social_emoji_remote';
 	public const TABLE_GIFS = 'social_gif';
 	public const TABLE_FOLLOWED_TAGS = 'social_followed_tag';
 	public const TABLE_FOLLOWS = 'social_follow';
@@ -152,8 +153,8 @@ class CoreRequestBuilder {
 		],
 		self::TABLE_ATPROTO_INSTANCE_KEY => ['id', 'kind', 'private_key', 'public_key', 'creation', 'retired'],
 		self::TABLE_ATPROTO_REPO => ['id', 'did', 'commit_cid', 'rev', 'record_count', 'blob_bytes', 'updated'],
-		self::TABLE_ATPROTO_RECORD => ['id', 'did', 'collection', 'rkey', 'path_prim', 'cid', 'bytes', 'local_id', 'local_id_prim', 'creation'],
-		self::TABLE_ATPROTO_BLOCK => ['id', 'did', 'cid', 'kind', 'bytes'],
+		self::TABLE_ATPROTO_RECORD => ['id', 'did', 'collection', 'rkey', 'path_prim', 'cid', 'bytes', 'local_id', 'local_id_prim', 'creation', 'rev'],
+		self::TABLE_ATPROTO_BLOCK => ['id', 'did', 'cid', 'kind', 'bytes', 'rev'],
 		self::TABLE_ATPROTO_BLOB => ['id', 'did', 'cid', 'document_id', 'document_id_prim', 'mime', 'size', 'creation', 'unreferenced'],
 		self::TABLE_ATPROTO_EVENT => ['seq', 'did', 'kind', 'bytes', 'time'],
 		self::TABLE_ATPROTO_PLC_LOG => ['id', 'did', 'cid', 'operation', 'creation', 'sent', 'confirmed', 'dead', 'reason'],
@@ -751,6 +752,17 @@ class CoreRequestBuilder {
 			'media_type',
 			'visible',
 			'creation'
+		],
+		self::TABLE_EMOJI_REMOTE => [
+			'id',
+			'domain',
+			'shortcode',
+			'uri',
+			'image_url',
+			'doc_id_prim',
+			'disabled',
+			'created_at',
+			'updated_at'
 		],
 		self::TABLE_STRIKES => [
 			'id',

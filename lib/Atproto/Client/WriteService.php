@@ -28,6 +28,7 @@ use OCA\Social\Atproto\Publisher\Publisher;
 use OCA\Social\Atproto\Publisher\RecordMapper;
 use OCA\Social\Atproto\Reader\BlueskyIds;
 use OCA\Social\Atproto\Reader\BlueskyListImport;
+use OCA\Social\Atproto\Reader\BlueskyModerationLists;
 use OCA\Social\Atproto\Reader\LocalRecordResolver;
 use OCA\Social\Atproto\Reader\PostMapper;
 use OCA\Social\Atproto\Reader\PostStore;
@@ -37,11 +38,13 @@ use OCA\Social\Atproto\Repository\RepoWrite;
 use OCA\Social\Atproto\Xrpc\XrpcException;
 use OCA\Social\Db\AtprotoBlobRequest;
 use OCA\Social\Exceptions\AtprotoException;
+use OCA\Social\Exceptions\InvalidActionException;
 use OCA\Social\Exceptions\PostHeldException;
 use OCA\Social\Model\ActivityPub\ACore;
 use OCA\Social\Model\ActivityPub\Actor\Person;
 use OCA\Social\Model\ActivityPub\Object\Document;
 use OCA\Social\Model\ActivityPub\Stream;
+use OCA\Social\Model\ActorRelation;
 use OCA\Social\Model\Post;
 use OCA\Social\Model\Report;
 use OCA\Social\Model\StreamAction;
@@ -55,6 +58,7 @@ use OCA\Social\Service\DocumentService;
 use OCA\Social\Service\FollowService;
 use OCA\Social\Service\IRecommendationSignalRecorder;
 use OCA\Social\Service\LikeService;
+use OCA\Social\Service\ModerationList\ModerationListService;
 use OCA\Social\Service\PostService;
 use OCA\Social\Service\RelationshipService;
 use OCA\Social\Service\ReportService;
@@ -72,13 +76,14 @@ use Throwable;
  * `RecordMapper`, so the answer is the record the publisher wrote, which may
  * differ from what the app sent. Lists, starter packs, feed generators,
  * gates and unknown collections are kept as written. Blocks are account
- * relationships, list blocks are refused, and posts can only be public (D8).
+ * relationships and list blocks subscriptions to a shared block list, both
+ * kept as public records as Bluesky keeps them, and posts can only be public
+ * (D8).
  */
 class WriteService {
 	/**
 	 * Records an app writes that are kept as the app wrote them. Known Lexicons
-	 * are schema-checked; unknown ones are bounded DAG-CBOR data. A list block
-	 * is a block, and refused (D16).
+	 * are schema-checked; unknown ones are bounded DAG-CBOR data.
 	 */
 	public const KEPT_AS_WRITTEN = [
 		ProfileLinks::COLLECTION,
@@ -86,11 +91,11 @@ class WriteService {
 		'app.bsky.feed.generator', 'app.bsky.feed.threadgate', RecordMapper::POSTGATE,
 	];
 
-	/** Records an app writes that are the Social action they stand for; a list block is refused. */
+	/** Records an app writes that are the Social action they stand for. */
 	private const PROJECTED = [
 		RecordMapper::POST, RecordMapper::LIKE, RecordMapper::REPOST, RecordMapper::FOLLOW,
 		RecordMapper::PROFILE, ChatDeclaration::COLLECTION, BlueskyBlocks::COLLECTION,
-		'app.bsky.graph.listblock',
+		BlueskyModerationLists::LISTBLOCK,
 	];
 
 	/** Whether a collection is retained in the repository without a Social projection. */
@@ -156,6 +161,8 @@ class WriteService {
 		private Lexicon $lexicon,
 		private BlobUploadService $uploads,
 		private OpaqueRecordQuota $quota,
+		private ModerationListService $moderationLists,
+		private BlueskyModerationLists $listBlocks,
 	) {
 	}
 
@@ -241,7 +248,8 @@ class WriteService {
 			RecordMapper::LIKE => $this->like($actor, $record),
 			RecordMapper::REPOST => $this->repost($actor, $record),
 			RecordMapper::FOLLOW => $this->follow($session, $actor, $record),
-			BlueskyBlocks::COLLECTION => $this->block($session, $actor, $record),
+			BlueskyBlocks::COLLECTION => $this->block($actor, $record),
+			BlueskyModerationLists::LISTBLOCK => $this->blockList($actor, $record),
 			default => self::keepsAsWritten($collection)
 				? $this->keep($session, $collection, (string)($body['rkey'] ?? ''), $record, false, $swapCommit, $body['validate'] ?? null)
 				: throw $this->unsupported($collection),
@@ -798,6 +806,7 @@ class WriteService {
 			RecordMapper::REPOST => $this->undo($actor, $record, false),
 			RecordMapper::FOLLOW => $this->unfollow($actor, $record),
 			BlueskyBlocks::COLLECTION => $this->unblock($session, $actor, $record),
+			BlueskyModerationLists::LISTBLOCK => $this->unblockList($session, $actor, $record),
 			default => throw $this->unsupported($collection),
 		};
 
@@ -1285,15 +1294,12 @@ class WriteService {
 	}
 
 	/**
-	 * A block an app makes: a block here, published as the person publishes
-	 * theirs — and refused while they do not, since it would stay here.
+	 * A block an app makes: a block here, and a public record as on
+	 * Bluesky, whether or not the person publishes the blocks they make here.
 	 *
 	 * @throws XrpcException
 	 */
-	private function block(ClientSession $session, Person $actor, array $record): StoredRecord {
-		if (!$this->blocks->isPublished($session->userId)) {
-			throw $this->unsupported(BlueskyBlocks::COLLECTION);
-		}
+	private function block(Person $actor, array $record): StoredRecord {
 		$did = (string)($record['subject'] ?? '');
 		if (!Syntax::isDid($did)) {
 			throw XrpcException::invalidRequest('A block names a DID');
@@ -1305,13 +1311,63 @@ class WriteService {
 		} catch (Throwable $e) {
 			throw XrpcException::invalidRequest('Could not block: ' . $e->getMessage());
 		}
-		foreach ($this->repositories->getRecordsByLocalId(BlueskyBlocks::localId($actor->getId(), $target->getId())) as $stored) {
-			if ($stored->collection === BlueskyBlocks::COLLECTION) {
-				return $stored;
+		$this->blocks->published($actor, $target, $did);
+
+		return $this->recordOf(BlueskyBlocks::localId($actor->getId(), $target->getId()), BlueskyBlocks::COLLECTION, 'Blocking that account writes no Bluesky record');
+	}
+
+	/**
+	 * A list block an app makes: a subscription to the shared block list
+	 * here, which blocks every account on it as the AppView lists them
+	 * (`ModerationListService`), and its record kept as on Bluesky.
+	 *
+	 * @throws XrpcException
+	 */
+	private function blockList(Person $actor, array $record): StoredRecord {
+		$uri = (string)($record['subject'] ?? '');
+		$list = Syntax::parseAtUri($uri);
+		if ($list === null || $list['collection'] !== BlueskyLists::LIST || $list['rkey'] === '') {
+			throw XrpcException::invalidRequest('A list block names a list');
+		}
+		if ($this->subscribedKind($actor, $uri) !== ActorRelation::TYPE_BLOCK) {
+			try {
+				$this->moderationLists->subscribe($actor, $uri, ActorRelation::TYPE_BLOCK);
+			} catch (InvalidActionException $e) {
+				throw XrpcException::invalidRequest('Could not block that list: ' . $e->getMessage());
+			}
+		}
+		try {
+			$this->listBlocks->published($actor, $uri);
+		} catch (AtprotoException $e) {
+			throw XrpcException::invalidRequest('Could not block that list: ' . $e->getMessage());
+		}
+
+		return $this->recordOf(BlueskyModerationLists::localId($actor, $uri), BlueskyModerationLists::LISTBLOCK, 'Blocking that list writes no Bluesky record');
+	}
+
+	/**
+	 * A list block an app takes back: the subscription here ends, which
+	 * withdraws the record; a record this server did not write is only deleted.
+	 */
+	private function unblockList(ClientSession $session, Person $actor, StoredRecord $record): void {
+		$uri = (string)($record->value()['subject'] ?? '');
+		if ($uri !== '' && $this->subscribedKind($actor, $uri) === ActorRelation::TYPE_BLOCK) {
+			$this->moderationLists->unsubscribe($actor, $uri);
+		}
+		if ($this->repositories->getRecord($session->identity->did, $record->collection, $record->rkey) !== null) {
+			$this->writeRaw($session, RepoWrite::delete($record->collection, $record->rkey));
+		}
+	}
+
+	/** How the person subscribes to a shared list: mute, block, or '' for not. */
+	private function subscribedKind(Person $actor, string $uri): string {
+		foreach ($this->moderationLists->list($actor->getUserId()) as $list) {
+			if ($list['uri'] === $uri) {
+				return $list['kind'];
 			}
 		}
 
-		throw new XrpcException(400, 'InvalidRequest', 'Blocking that account writes no Bluesky record');
+		return '';
 	}
 
 	/**
@@ -1565,16 +1621,16 @@ class WriteService {
 	}
 
 	/**
-	 * @throws XrpcException
+	 * @throws XrpcException $missing when there is no such record
 	 */
-	private function recordOf(string $localId, string $collection): StoredRecord {
+	private function recordOf(string $localId, string $collection, string $missing = 'That is not something that goes to Bluesky'): StoredRecord {
 		foreach ($this->repositories->getRecordsByLocalId($localId) as $record) {
 			if ($record->collection === $collection) {
 				return $record;
 			}
 		}
 
-		throw new XrpcException(400, 'InvalidRequest', 'That is not something that goes to Bluesky');
+		throw new XrpcException(400, 'InvalidRequest', $missing);
 	}
 
 	/**
@@ -1734,10 +1790,6 @@ class WriteService {
 	}
 
 	private function unsupported(string $collection): XrpcException {
-		if ($collection === BlueskyBlocks::COLLECTION) {
-			return XrpcException::invalidRequest('Blocks stay on this server unless you publish them: turn on publishing your blocks in Aloha Social\'s Bluesky settings');
-		}
-
 		return XrpcException::invalidRequest('This server does not write ' . $collection . ' records');
 	}
 }

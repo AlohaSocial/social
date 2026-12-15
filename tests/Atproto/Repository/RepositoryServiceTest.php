@@ -281,6 +281,44 @@ class RepositoryServiceTest extends TestCase {
 		$this->assertCount(count($blocks), Car::decode($car)['blocks']);
 	}
 
+	/**
+	 * `getRepo` with `since`, as the reference PDS answers it
+	 * (`packages/pds` reads the blocks whose `repoRev` is after `since`): the
+	 * head commit, the tree nodes and the records the later commits wrote,
+	 * none of what the consumer has from that revision.
+	 */
+	public function testTheCarSinceARevisionHoldsOnlyWhatCameAfterIt(): void {
+		$first = $this->service->write(self::DID, $this->key, [RepoWrite::create('app.bsky.feed.post', self::post('one'), '', '3kznmn7xqxl22')]);
+		$second = $this->service->write(self::DID, $this->key, [RepoWrite::create('app.bsky.feed.post', self::post('two'), '', '3kznmn7xqxl23')]);
+
+		$car = Car::decode(implode('', iterator_to_array($this->service->streamCar(self::DID, $first->rev), false)));
+
+		$this->assertTrue($car['roots'][0]->equals($second->commitCid));
+		$this->assertArrayHasKey($second->commitCid->toString(), $car['blocks']);
+		$this->assertArrayHasKey($second->cidOf('app.bsky.feed.post/3kznmn7xqxl23')->toString(), $car['blocks']);
+		$this->assertArrayNotHasKey($first->cidOf('app.bsky.feed.post/3kznmn7xqxl22')->toString(), $car['blocks'], 'the consumer has it from the first revision');
+		$root = Commit::fromBytes($car['blocks'][$second->commitCid->toString()])->data;
+		$this->assertArrayHasKey($root->toString(), $car['blocks'], 'the new tree root');
+		$whole = Car::decode(implode('', iterator_to_array($this->service->streamCar(self::DID), false)));
+		$this->assertLessThan(count($whole['blocks']), count($car['blocks']));
+
+		$none = Car::decode(implode('', iterator_to_array($this->service->streamCar(self::DID, $second->rev), false)));
+		$this->assertTrue($none['roots'][0]->equals($second->commitCid));
+		$this->assertSame([], $none['blocks'], 'nothing after the head revision');
+	}
+
+	/** Rows written before revisions were kept are always in it. */
+	public function testWhatHasNoRevisionIsAlwaysInTheCarSince(): void {
+		$first = $this->service->write(self::DID, $this->key, [RepoWrite::create('app.bsky.feed.post', self::post('one'), '', '3kznmn7xqxl22')]);
+		$this->store->recordRevs[self::DID]['app.bsky.feed.post/3kznmn7xqxl22'] = '';
+		$second = $this->service->write(self::DID, $this->key, [RepoWrite::create('app.bsky.feed.post', self::post('two'), '', '3kznmn7xqxl23')]);
+
+		$car = Car::decode(implode('', iterator_to_array($this->service->streamCar(self::DID, $first->rev), false)));
+
+		$this->assertArrayHasKey($first->cidOf('app.bsky.feed.post/3kznmn7xqxl22')->toString(), $car['blocks']);
+		$this->assertArrayHasKey($second->cidOf('app.bsky.feed.post/3kznmn7xqxl23')->toString(), $car['blocks']);
+	}
+
 	public function testARecordThatDoesNotFitItsLexiconIsNeverSigned(): void {
 		$this->expectException(AtprotoException::class);
 		$this->expectExceptionMessage('does not fit its lexicon');

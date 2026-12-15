@@ -500,6 +500,16 @@ class AuthorizationServer {
 	}
 
 	/**
+	 * The DID an access token of this server's names, its signature and
+	 * expiry checked; the DPoP proof and the session are not.
+	 *
+	 * @throws OAuthException
+	 */
+	public function subjectOf(#[\SensitiveParameter] string $token): string {
+		return (string)($this->accessClaims($token)['sub'] ?? '');
+	}
+
+	/**
 	 * The claims of an access token of this server's OAuth sessions: signed
 	 * with the service key, unexpired, and bound to a DPoP key. An app
 	 * password session's token has no `cnf` and is not one.

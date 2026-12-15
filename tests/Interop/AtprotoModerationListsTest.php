@@ -14,6 +14,7 @@ use OCA\Social\Atproto\Identity\IdentityService;
 use OCA\Social\Service\ModerationList\ModerationListService;
 use OCA\Social\Tests\Interop\Bluesky\AppClient;
 use OCA\Social\Tests\Interop\Bluesky\DevNetwork;
+use OCP\Config\IUserConfig;
 use OCP\Server;
 use PHPUnit\Framework\TestCase;
 
@@ -75,6 +76,62 @@ class AtprotoModerationListsTest extends TestCase {
 		$lists->unsubscribe($this->alice->actor, $list['uri']);
 		$this->assertFalse($this->alice->relationship($spammerHere)['muting'] ?? true, 'unmuted here');
 		$this->assertNotNull($this->network->await(fn (): ?bool => !in_array($list['uri'], $listMutes(), true) ? true : null), 'and at the AppView');
+	}
+
+	/**
+	 * A Bluesky app subscribing to a moderation list as a block list writes
+	 * an `app.bsky.graph.listblock` record: the list is subscribed to here,
+	 * its members blocked, the record kept for the AppView, and deleting it
+	 * ends the subscription.
+	 */
+	public function testABlockListAnAppSubscribesToBlocksEverybodyOnItHere(): void {
+		$suffix = bin2hex(random_bytes(3));
+		$spammer = $this->network->createUser('bspam' . $suffix);
+		$this->network->createUser('bkeeper' . $suffix);
+		[$status, $list] = $this->network->asUser('POST', 'com.atproto.repo.createRecord', [
+			'repo' => $this->network->userDid(),
+			'collection' => 'app.bsky.graph.list',
+			'record' => ['$type' => 'app.bsky.graph.list', 'purpose' => 'app.bsky.graph.defs#modlist', 'name' => 'Block these', 'createdAt' => gmdate('Y-m-d\TH:i:s.v\Z')],
+		]);
+		$this->assertSame(200, $status, json_encode($list));
+		[$status] = $this->network->asUser('POST', 'com.atproto.repo.createRecord', [
+			'repo' => $this->network->userDid(),
+			'collection' => 'app.bsky.graph.listitem',
+			'record' => ['$type' => 'app.bsky.graph.listitem', 'subject' => $spammer, 'list' => $list['uri'], 'createdAt' => gmdate('Y-m-d\TH:i:s.v\Z')],
+		]);
+		$this->assertSame(200, $status);
+		$this->assertNotNull($this->network->await(fn (): ?bool => in_array($spammer, $this->network->listItems($list['uri']), true) ? true : null), 'the AppView has the list');
+		$this->assertNotNull($this->network->await(fn (): ?bool => $this->network->resolveHandle('bspam' . $suffix . '.test') === $spammer ? true : null), 'the AppView verified the handle');
+
+		$app = $this->app();
+		[$status, $made] = $app->procedure('com.atproto.repo.createRecord', [
+			'repo' => $app->did,
+			'collection' => 'app.bsky.graph.listblock',
+			'record' => ['$type' => 'app.bsky.graph.listblock', 'subject' => $list['uri'], 'createdAt' => gmdate('Y-m-d\TH:i:s.v\Z')],
+		]);
+		$this->assertSame(200, $status, json_encode($made));
+		// the web server wrote it, and this process keeps alice's preferences
+		// cached from setting her up: read them afresh
+		$lists = Server::get(ModerationListService::class);
+		$subscribed = function () use ($lists): array {
+			Server::get(IUserConfig::class)->clearCache($this->alice->userId);
+
+			return array_map(static fn (array $l): array => [$l['uri'], $l['kind']], $lists->list($this->alice->userId));
+		};
+		$this->assertSame([[$list['uri'], 'block']], $subscribed());
+		$spammerHere = $this->alice->resolve('bspam' . $suffix . '.test');
+		$this->assertTrue($this->alice->relationship($spammerHere)['blocking'] ?? false, 'blocked here');
+		[$status, $read] = $app->query('com.atproto.repo.getRecord', ['repo' => $app->did, 'collection' => 'app.bsky.graph.listblock', 'rkey' => substr((string)$made['uri'], strrpos((string)$made['uri'], '/') + 1)]);
+		$this->assertSame(200, $status, 'the record is kept: ' . json_encode($read));
+
+		[$status] = $app->procedure('com.atproto.repo.deleteRecord', [
+			'repo' => $app->did,
+			'collection' => 'app.bsky.graph.listblock',
+			'rkey' => substr((string)$made['uri'], strrpos((string)$made['uri'], '/') + 1),
+		]);
+		$this->assertSame(200, $status);
+		$this->assertSame([], $subscribed(), 'the subscription ended');
+		$this->assertFalse($this->alice->relationship($spammerHere)['blocking'] ?? true, 'unblocked here');
 	}
 
 	private function app(): AppClient {

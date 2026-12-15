@@ -17,12 +17,15 @@ use OCA\Social\Model\ActivityPub\Object\Document;
 use OCA\Social\Model\LinkedDataSignature;
 use OCA\Social\Security\HtmlSanitizer;
 use OCA\Social\Service\ConfigService;
+use OCA\Social\Service\RemoteEmojiService;
 use OCA\Social\Tools\IQueryRow;
 use OCA\Social\Tools\Nid;
 use OCA\Social\Tools\Traits\TArrayTools;
 use OCA\Social\Tools\Traits\TPathTools;
 use OCA\Social\Tools\Traits\TStringTools;
+use OCP\Server;
 use RuntimeException;
+use Throwable;
 
 class ACore extends Item implements JsonSerializable, IQueryRow {
 	use TArrayTools;
@@ -761,7 +764,8 @@ class ACore extends Item implements JsonSerializable, IQueryRow {
 	/**
 	 * Mastodon-style custom emoji from a raw wire `tag` array: entries of
 	 * type Emoji with an icon URL become {shortcode, url, static_url,
-	 * visible_in_picker} entries the client API serves.
+	 * visible_in_picker} entries. A remote object's still name the pictures
+	 * on its own server; a client is given `servedEmojis()`.
 	 */
 	protected function extractEmojisFromTag(array $data): array {
 		$emojis = [];
@@ -786,6 +790,29 @@ class ACore extends Item implements JsonSerializable, IQueryRow {
 		}
 
 		return array_values($emojis);
+	}
+
+	/**
+	 * The custom emoji a client is given. A local object's are served here
+	 * already; a remote object's point at the copies this instance serves
+	 * (`RemoteEmojiService::served()`), never at their own server, and one
+	 * without a copy is left out. With no service to ask, as in a unit test,
+	 * a remote object has none.
+	 *
+	 * @param array[] $emojis
+	 *
+	 * @return array[]
+	 */
+	protected function servedEmojis(array $emojis): array {
+		if ($emojis === [] || $this->isLocal()) {
+			return $emojis;
+		}
+
+		try {
+			return Server::get(RemoteEmojiService::class)->served($this->getId(), $emojis);
+		} catch (Throwable) {
+			return [];
+		}
 	}
 
 	public function import(array $data) {

@@ -23,6 +23,7 @@ use OCA\Social\Atproto\Protocol\DagCbor;
 use OCA\Social\Atproto\Protocol\Mst;
 use OCA\Social\Atproto\Protocol\MstReader;
 use OCA\Social\Atproto\Protocol\Syntax;
+use OCA\Social\Atproto\Protocol\Tid;
 use OCA\Social\Atproto\Publisher\PictureService;
 use OCA\Social\Atproto\Publisher\VideoBlobService;
 use OCA\Social\Atproto\Repository\RepositoryService;
@@ -93,7 +94,7 @@ class XrpcService {
 			'com.atproto.identity.resolveHandle' => $this->resolveHandle(self::string($params, 'handle')),
 			'com.atproto.identity.resolveDid' => $this->resolveDid(self::string($params, 'did')),
 			'com.atproto.identity.resolveIdentity' => $this->resolveIdentity(self::string($params, 'identifier')),
-			'com.atproto.sync.getRepo' => $this->getRepo(self::string($params, 'did')),
+			'com.atproto.sync.getRepo' => $this->getRepo(self::string($params, 'did'), self::string($params, 'since', false)),
 			'com.atproto.sync.getLatestCommit' => $this->getLatestCommit(self::string($params, 'did')),
 			'com.atproto.sync.getRepoStatus' => $this->getRepoStatus(self::string($params, 'did')),
 			'com.atproto.sync.getRecord' => $this->getSyncRecord(self::string($params, 'did'), self::string($params, 'collection'), self::string($params, 'rkey')),
@@ -333,12 +334,16 @@ class XrpcService {
 	}
 
 	/**
-	 * The whole repository, written out as it is read.
+	 * The whole repository, written out as it is read; with `since`, only
+	 * what the commits after that revision wrote.
 	 */
-	private function getRepo(string $did): XrpcBytes {
+	private function getRepo(string $did, string $since): XrpcBytes {
+		if ($since !== '' && !Tid::isValid($since)) {
+			throw XrpcException::invalidRequest('since must be a revision (TID)');
+		}
 		$identity = $this->repoIdentity($did);
 		try {
-			return new XrpcBytes('', 'application/vnd.ipld.car', 200, null, -1, [], $this->repositories->streamCar($identity->did));
+			return new XrpcBytes('', 'application/vnd.ipld.car', 200, null, -1, [], $this->repositories->streamCar($identity->did, $since));
 		} catch (AtprotoException) {
 			throw new XrpcException(404, 'RepoNotFound', 'Repository has no commits yet');
 		}

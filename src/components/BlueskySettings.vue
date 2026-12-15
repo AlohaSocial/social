@@ -230,6 +230,9 @@
 					? t('social', 'Bluesky keeps the accounts you block from replying to you, quoting or mentioning you there. Bluesky blocks are public: anybody can see whom you blocked.')
 					: t('social', 'Your blocks stay on this server: you do not see those accounts here, but on Bluesky they can still reply to you, quote or mention you. Publishing them stops that, and makes them public, as all Bluesky blocks are.') }}
 			</p>
+			<p v-if="bluesky.active !== false && !publishBlocks" class="bluesky-settings__hint">
+				{{ t('social', 'A block you make in a Bluesky app is published even so, as Bluesky apps expect.') }}
+			</p>
 			<div v-if="bluesky.active !== false" class="bluesky-settings__recovery">
 				<NcButton :disabled="recovering" @click="createRecoveryPhrase">
 					<template #icon>

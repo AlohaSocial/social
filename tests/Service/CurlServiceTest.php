@@ -823,6 +823,17 @@ class CurlServiceTest extends TestCase {
 		return $response;
 	}
 
+	/** The headers a caller names come back with the answer, the missing ones left out. */
+	public function testTheHeadersACallerNamesAreHandedBack(): void {
+		$url = 'https://' . self::PUBLIC_IP . '/xrpc/app.bsky.feed.getTimeline';
+		$this->answerPerUrl([$url => $this->answer('{"feed":[]}', 200, 'application/json', ['atproto-content-labelers' => 'did:plc:labeler', 'x-other' => 'no'])]);
+
+		$body = $this->service()->doRequest('get', $url, ['response_headers' => ['atproto-content-labelers', 'atproto-repo-rev']], $type, $status, $headers);
+
+		$this->assertSame('{"feed":[]}', $body);
+		$this->assertSame(['atproto-content-labelers' => 'did:plc:labeler'], $headers);
+	}
+
 	public function testARedirectIsFollowedAndItsAnswerReturned(): void {
 		$from = 'https://' . self::PUBLIC_IP . '/@bob';
 		$to = 'https://' . self::PUBLIC_IP . '/users/bob';

@@ -17,6 +17,7 @@ use OCA\Social\Service\ConfigService;
 use OCA\Social\Service\DomainPurgeService;
 use OCA\Social\Service\ModerationService;
 use OCA\Social\Service\NotificationService;
+use OCA\Social\Service\RemoteEmojiService;
 use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\MockObject\Stub;
@@ -172,6 +173,18 @@ class DomainPurgeServiceTest extends TestCase {
 		$this->moderationService->expects($this->never())->method('purgeActor');
 
 		$this->assertSame(0, $this->service->purge(self::DOMAIN));
+	}
+
+	public function testThePurgeTakesTheDomainsCustomEmoji(): void {
+		$this->withRemaining($this->ids('a', 2));
+		$emojis = $this->createMock(RemoteEmojiService::class);
+		$emojis->expects($this->once())->method('purgeDomain')->with(self::DOMAIN);
+		$service = new DomainPurgeService(
+			$this->cacheActorsRequest, $this->streamRequest, $this->followsRequest, $this->moderationService,
+			$this->configService, $this->notificationService, new NullLogger(), $emojis,
+		);
+
+		$service->purge(self::DOMAIN);
 	}
 
 	public function testAnInterruptedPurgeIsResumedByRunningItAgain(): void {

@@ -98,7 +98,7 @@ final class Permissions {
 			case 'account':
 				$attr = $positional ?? ($params['attr'][0] ?? '');
 				$action = $params['action'][0] ?? 'read';
-				if (!in_array($attr, ['email', 'repo'], true) || !in_array($action, ['read', 'manage'], true)) {
+				if (!in_array($attr, ['email', 'repo', 'status'], true) || !in_array($action, ['read', 'manage'], true)) {
 					return null;
 				}
 
@@ -213,6 +213,21 @@ final class Permissions {
 	public function mayUpdateHandle(): bool {
 		foreach ($this->rules as $rule) {
 			if ($rule['resource'] === 'identity' && in_array($rule['attr'] ?? '', ['handle', '*'], true)) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/**
+	 * Whether this session was granted to manage an attribute of the account
+	 * (`account:status?action=manage`, `account:email?action=manage`), which
+	 * no transitional scope grants.
+	 */
+	public function mayManageAccount(string $attr): bool {
+		foreach ($this->rules as $rule) {
+			if ($rule['resource'] === 'account' && ($rule['attr'] ?? '') === $attr && in_array('manage', $rule['action'] ?? [], true)) {
 				return true;
 			}
 		}

@@ -70,6 +70,7 @@ class ClientXrpc {
 		private NotificationSettings $notificationSettings,
 		private PlcSignatureService $plcSignatures,
 		private CustomHandleService $customHandles,
+		private AccountProcedures $account,
 	) {
 	}
 
@@ -93,7 +94,7 @@ class ClientXrpc {
 		if (!$this->isClientMethod($method)) {
 			return null;
 		}
-		$session = $this->signedIn($headers, $method, 'GET');
+		$session = $this->signedIn($headers, $method, 'GET', $method === 'com.atproto.server.getSession');
 		$permissions = $session->permissions();
 		$audience = str_starts_with($method, 'com.atproto.server.') ? $this->config->serviceDid() : $this->audience($headers);
 		$allowed = match ($method) {
@@ -151,15 +152,21 @@ class ClientXrpc {
 
 				return [];
 		}
+		if (in_array($method, AccountProcedures::REFUSED, true)) {
+			$this->account->refuse($method);
+		}
 		if (in_array($method, PlcSignatureService::METHODS, true)) {
 			return $this->plcSignatures->procedure($this->signedIn($headers, $method, 'POST'), $method, $rawBody === '' ? [] : self::json($rawBody));
 		}
 		if (!$this->isClientMethod($method)) {
 			return null;
 		}
-		$session = $this->signedIn($headers, $method, 'POST');
+		$session = $this->signedIn($headers, $method, 'POST', in_array($method, AccountProcedures::WHILE_DEACTIVATED, true));
 		if (in_array($method, self::APP_PASSWORD_MANAGEMENT, true)) {
 			throw new XrpcException(403, 'InsufficientScope', 'App passwords are made and revoked in the account\'s settings on this server, not by an app');
+		}
+		if (in_array($method, AccountProcedures::SIGNED_IN, true)) {
+			return $this->account->signedIn($session, $method, $rawBody === '' ? [] : self::json($rawBody));
 		}
 		$body = $method === 'com.atproto.identity.updateHandle' ? self::json($rawBody) : [];
 		$writes = in_array($method, self::WRITES, true) ? self::writesOf($method, self::json($rawBody)) : null;
@@ -253,6 +260,7 @@ class ClientXrpc {
 				'com.atproto.repo.createRecord', 'com.atproto.repo.putRecord', 'com.atproto.repo.deleteRecord',
 				'com.atproto.repo.applyWrites', 'com.atproto.moderation.createReport',
 				'com.atproto.identity.updateHandle',
+				...AccountProcedures::SIGNED_IN,
 			], true);
 	}
 
@@ -382,9 +390,11 @@ class ClientXrpc {
 	 * an OAuth session's DPoP-bound one. Anything but `getSession` needs the
 	 * account-wide scope an app password has and an OAuth app may be given.
 	 *
+	 * @param bool $whileDeactivated whether an app password session of an
+	 *                               account a Bluesky app switched off may make the call
 	 * @throws XrpcException
 	 */
-	private function signedIn(#[\SensitiveParameter] array $headers, string $method, string $verb): ClientSession {
+	private function signedIn(#[\SensitiveParameter] array $headers, string $method, string $verb, bool $whileDeactivated = false): ClientSession {
 		$authorization = (string)($headers['authorization'] ?? '');
 		if (str_starts_with($authorization, 'DPoP ')) {
 			try {
@@ -393,7 +403,7 @@ class ClientXrpc {
 				throw new XrpcException($e->status, $e->error === 'use_dpop_nonce' ? 'UseDpopNonce' : 'InvalidToken', $e->getMessage(), $e->headers);
 			}
 		} else {
-			$session = $this->sessions->authenticate($authorization);
+			$session = $this->sessions->authenticate($authorization, $whileDeactivated);
 		}
 		if ($session === null) {
 			throw XrpcException::authenticationRequired();

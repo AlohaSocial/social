@@ -21,6 +21,7 @@ use OCA\Social\Atproto\Publisher\PictureService;
 use OCA\Social\Atproto\Publisher\VideoBlobService;
 use OCA\Social\Atproto\Repository\RepositoryService;
 use OCA\Social\Atproto\Service\AtprotoConfig;
+use OCA\Social\Atproto\Xrpc\XrpcBytes;
 use OCA\Social\Atproto\Xrpc\XrpcException;
 use OCA\Social\Atproto\Xrpc\XrpcService;
 use OCA\Social\Controller\AtprotoXrpcController;
@@ -195,6 +196,25 @@ class AtprotoXrpcControllerTest extends TestCase {
 		$response = $this->controller(null, $client, $headers)->query('app.bsky.feed.getTimeline');
 
 		$this->assertSame(200, $response->getStatus());
+	}
+
+	/**
+	 * What the AppView answered goes back with the headers it passed on,
+	 * readable by a browser app, and is not kept for the next read.
+	 */
+	public function testAProxiedAnswerKeepsItsHeadersAndIsNotCached(): void {
+		$client = $this->createMock(ClientXrpc::class);
+		$client->method('query')->willReturn(new XrpcBytes('{"feed":[]}', 'application/json', 200, null, -1, [
+			'atproto-content-labelers' => 'did:plc:ar7c4by46qjdydhdevvrndac',
+			'Cache-Control' => 'no-cache, no-store, must-revalidate',
+		]));
+
+		$headers = $this->controller(null, $client)->query('app.bsky.feed.getTimeline')->getHeaders();
+
+		$this->assertSame('did:plc:ar7c4by46qjdydhdevvrndac', $headers['atproto-content-labelers']);
+		$this->assertSame('no-cache, no-store, must-revalidate', $headers['Cache-Control']);
+		$this->assertStringContainsString('atproto-content-labelers', $headers['Access-Control-Expose-Headers']);
+		$this->assertStringContainsString('atproto-repo-rev', $headers['Access-Control-Expose-Headers']);
 	}
 
 	private function controller(?array $params = null, ?ClientXrpc $client = null, array $headers = []): AtprotoXrpcController {

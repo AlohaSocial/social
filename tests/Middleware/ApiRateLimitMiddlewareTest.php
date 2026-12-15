@@ -9,7 +9,12 @@ declare(strict_types=1);
 
 namespace OCA\Social\Tests\Middleware;
 
+use OCA\Social\Atproto\Client\ClientXrpc;
+use OCA\Social\Atproto\Client\XrpcCaller;
+use OCA\Social\Atproto\OAuth\DpopNonce;
+use OCA\Social\Atproto\Xrpc\XrpcService;
 use OCA\Social\Controller\ActivityPubController;
+use OCA\Social\Controller\AtprotoXrpcController;
 use OCA\Social\Controller\NavigationController;
 use OCA\Social\Exceptions\ClientNotFoundException;
 use OCA\Social\Middleware\AnonymousRateLimit;
@@ -34,9 +39,11 @@ use OCP\IRequest;
 use OCP\IUser;
 use OCP\IUserSession;
 use OCP\Security\RateLimiting\ILimiter;
+use OCP\Security\RateLimiting\IRateLimitExceededException;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\MockObject\Stub;
 use PHPUnit\Framework\TestCase;
+use Psr\Log\NullLogger;
 use RuntimeException;
 
 /** A controller with one route of each kind, for the reflection to read. */
@@ -148,7 +155,18 @@ class ApiRateLimitMiddlewareTest extends TestCase {
 			return (new SocialClient())->setAuthUserId(substr($token, 2));
 		});
 
-		return new RateLimitService($this->request, $this->userSession, $cacheFactory, $configService, $time, $clients, $durableCache);
+		$xrpcCaller = $this->createStub(XrpcCaller::class);
+		$xrpcCaller->method('didOf')->willReturnCallback(static fn (string $authorization): string => match ($authorization) {
+			'DPoP alice.access.token' => 'did:plc:alice',
+			'Bearer bob.access.token' => 'did:plc:bob',
+			default => '',
+		});
+
+		return new RateLimitService($this->request, $this->userSession, $cacheFactory, $configService, $time, $clients, $durableCache, $xrpcCaller);
+	}
+
+	private function xrpc(): AtprotoXrpcController {
+		return new AtprotoXrpcController($this->request, $this->createStub(XrpcService::class), $this->createStub(ClientXrpc::class), $this->createStub(DpopNonce::class), new NullLogger(), $this->createStub(\OCA\Social\Atproto\Service\AtprotoConfig::class));
 	}
 
 	private function signedInAs(string $uid): void {
@@ -484,6 +502,65 @@ class ApiRateLimitMiddlewareTest extends TestCase {
 		$this->assertSame((string)$reset, $headers['X-RateLimit-Reset']);
 		$this->assertLessThanOrEqual(42, (int)$headers['Retry-After']);
 		$this->assertGreaterThan(0, (int)$headers['Retry-After']);
+	}
+
+	/**
+	 * A Bluesky app past its budget is answered as the reference PDS answers
+	 * (`@atproto/xrpc-server`): an XRPC error body and the `RateLimit-*`
+	 * headers, which a browser app may read.
+	 */
+	public function testAnXrpcCallPastItsBudgetIsAnXrpcErrorWithTheReferenceHeaders(): void {
+		$reset = time() + 42;
+
+		/** @var DataResponse $response */
+		$response = $this->middleware->afterException($this->xrpc(), 'query', new RateLimitedException(600, 60, $reset));
+		$headers = $response->getHeaders();
+
+		$this->assertSame(Http::STATUS_TOO_MANY_REQUESTS, $response->getStatus());
+		$this->assertSame(['error' => 'RateLimitExceeded', 'message' => 'Rate Limit Exceeded'], $response->getData());
+		$this->assertSame('600', $headers['RateLimit-Limit']);
+		$this->assertSame('0', $headers['RateLimit-Remaining']);
+		$this->assertSame((string)$reset, $headers['RateLimit-Reset']);
+		$this->assertSame('600;w=60', $headers['RateLimit-Policy']);
+		$this->assertGreaterThan(0, (int)$headers['Retry-After']);
+		$this->assertSame('*', $headers['Access-Control-Allow-Origin']);
+		$this->assertStringContainsString('RateLimit-Remaining', $headers['Access-Control-Expose-Headers']);
+	}
+
+	/** Nextcloud's limiter refusing an address on an XRPC route says the same. */
+	public function testNextcloudsRefusalOfAnXrpcCallIsAnsweredTheSameWay(): void {
+		$this->userSession->method('getUser')->willReturn(null);
+		$refusal = new class('Rate limit exceeded', 429) extends \Exception implements IRateLimitExceededException {
+		};
+
+		/** @var DataResponse $response */
+		$response = $this->middleware->afterException($this->xrpc(), 'procedure', $refusal);
+
+		$this->assertSame(Http::STATUS_TOO_MANY_REQUESTS, $response->getStatus());
+		$this->assertSame('RateLimitExceeded', $response->getData()['error']);
+		$this->assertSame('300;w=60', $response->getHeaders()['RateLimit-Policy']);
+	}
+
+	/**
+	 * A Bluesky app's calls count against its account, by the DID of its
+	 * token, not against the address it shares with others; a token that
+	 * names nobody is held to the address's limit.
+	 */
+	public function testABlueskyAppIsHeldToItsAccountsBudgetAndNotToTheAddress(): void {
+		$this->userSession->method('getUser')->willReturn(null);
+		$this->authorization = 'DPoP alice.access.token';
+		$this->middleware->beforeController($this->xrpc(), 'query');
+		$this->authorization = 'Bearer bob.access.token';
+		$this->middleware = $this->middleware($this->service($this->cacheFactory));
+		$this->middleware->beforeController($this->xrpc(), 'procedure');
+
+		$this->assertSame([], $this->anonRequests, 'not counted against the address');
+		$this->assertSame(['u:did:plc:alice', 'u:did:plc:bob'], array_map(static fn (string $key): string => explode('/', $key)[0], array_keys($this->store)));
+
+		$this->authorization = 'Bearer made.up.token';
+		$this->middleware = $this->middleware($this->service($this->cacheFactory));
+		$this->middleware->beforeController($this->xrpc(), 'query');
+		$this->assertSame([[AtprotoXrpcController::class . '::query', 600, 60, '203.0.113.7']], $this->anonRequests);
 	}
 
 	/** Every other failure is somebody else's to answer. */

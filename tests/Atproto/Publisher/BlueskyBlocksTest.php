@@ -85,4 +85,19 @@ class BlueskyBlocksTest extends TestCase {
 		$this->blocks()->unblocked(self::alice(), (new Person())->setId(self::BOB));
 		$this->assertCount(2, $this->removed, 'an unblock withdraws, published or not');
 	}
+
+	public function testABlockMadeInAnAppIsPublishedWhateverTheSetting(): void {
+		$this->blocks()->published(self::alice(), (new Person())->setId(self::BOB), 'did:plc:bob');
+		$this->assertFalse($this->blocks()->isPublished('alice'), 'the setting for the blocks made here stays as it was');
+		$this->assertSame([[BlueskyBlocks::COLLECTION, 'did:plc:bob', BlueskyBlocks::localId('https://social.test/@alice', self::BOB)]], $this->written);
+	}
+
+	public function testABlockOfALocalAccountMadeInAnAppNamesItsDidAndItsUnblockWithdrawsIt(): void {
+		$local = 'https://social.test/@carol';
+		$this->blocks()->published(self::alice(), (new Person())->setId($local), 'did:plc:carol');
+		$this->assertSame([[BlueskyBlocks::COLLECTION, 'did:plc:carol', BlueskyBlocks::localId('https://social.test/@alice', $local)]], $this->written);
+
+		$this->blocks()->unblocked(self::alice(), (new Person())->setId($local));
+		$this->assertSame([[BlueskyBlocks::COLLECTION, BlueskyBlocks::localId('https://social.test/@alice', $local)]], $this->removed);
+	}
 }

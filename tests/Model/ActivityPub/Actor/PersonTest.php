@@ -17,6 +17,7 @@ use OCA\Social\Model\ActivityPub\Actor\Person;
 use OCA\Social\Model\ActivityPub\Object\Document;
 use OCA\Social\Model\ActivityPub\Object\Image;
 use OCA\Social\Model\Details;
+use OCA\Social\Service\RemoteEmojiService;
 use OCA\Social\Tests\Model\TActivityPubMocks;
 use OCP\IURLGenerator;
 use OCP\IUser;
@@ -1264,7 +1265,28 @@ class PersonTest extends TestCase {
 		]);
 
 		$this->assertSame('verified', $person->getEmojis()[0]['shortcode']);
-		$this->assertSame($person->getEmojis(), $person->exportAsLocal()['emojis']);
+		$served = [['shortcode' => 'verified', 'url' => 'https://cloud.example.org/apps/social/media/c0b1', 'static_url' => 'https://cloud.example.org/apps/social/media/c0b1', 'visible_in_picker' => false]];
+		$emojis = $this->createMock(RemoteEmojiService::class);
+		$emojis->expects($this->once())->method('served')
+			->with('https://mastodon.social/users/alice', $person->getEmojis())
+			->willReturn($served);
+		\OC::$server->register(RemoteEmojiService::class, $emojis);
+
+		$this->assertSame($served, $person->exportAsLocal()['emojis'], 'the copies served here, never mastodon.social\'s pictures');
+	}
+
+	public function testARemoteAccountHasNoEmojiWhereNoCopyCanBeAskedFor(): void {
+		$person = new Person();
+		$person->import([
+			'id' => 'https://mastodon.social/users/alice',
+			'type' => 'Person',
+			'preferredUsername' => 'alice',
+			'tag' => [
+				['type' => 'Emoji', 'name' => ':verified:', 'icon' => ['url' => 'https://mastodon.social/emoji/verified.png']],
+			],
+		]);
+
+		$this->assertSame([], $person->exportAsLocal()['emojis']);
 	}
 
 	public function testCustomEmojiSurviveTheActorCacheViaTheSource(): void {

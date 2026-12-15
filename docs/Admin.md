@@ -499,9 +499,11 @@ cached media goes with them, and the orphaned-media sweep takes what is left.
 
 ### The media cache fills the disk
 
-Every picture and video in a post from another server, and every remote
-account's avatar and header, is copied into appdata
-(`appdata_<instanceid>/social/<2-hex>/…`) so it loads quickly. Retention and the
+Every picture and video in a post from another server, every remote
+account's avatar and header, and every custom emoji of another server, is
+copied into appdata (`appdata_<instanceid>/social/<2-hex>/…`) so it loads
+quickly, and so that readers' browsers and apps only ever fetch pictures from
+this server. Retention and the
 orphaned-media sweep only reach the copies whose post or account goes; the
 copies on posts that are kept — everything by an account somebody here follows
 — are bounded by the two media cache limits alone. `Cron\MediaSweep` applies
@@ -515,6 +517,14 @@ takes both, and both come back when the avatar is next looked at.
 A deleted copy is fetched again from its origin the next time somebody looks at
 it, under the same name, so links already handed out keep working; one whose
 origin has since deleted it stays missing. Uploads from here are never touched.
+
+Another server's custom emoji is fetched in the background, at most 256 KiB
+and only as a PNG, GIF, WebP or JPEG, and shown as text until it is there. Its
+row in `social_emoji_remote` (one per server and shortcode, a few hundred bytes)
+is kept, as Mastodon keeps them; only its picture is subject to the limits above.
+`occ social:domain:purge` removes an instance's emoji with the rest of what it
+sent, and `occ social:emoji disable blobcat@spam.example` stops one being shown
+here without blocking anything.
 
 ```bash
 occ social:media:usage                        # what is on disk, uploads and cache apart
@@ -1559,7 +1569,7 @@ both validate the ranges given here, and every one can be set with `occ`.
 | `interests_cap` | `30` | The most hashtag interests one reader has (5–100). `occ` only. |
 | `interests_window` | `7` | How many days back the hashtag ranking that feeds For you looks for posts (1–30). `occ` only. |
 | `cache_actor_days` | `180` | Days to keep a cached remote account nobody here refers to any more — not followed, not following, no post stored, no relation pending — before `Cron\Cache` evicts it with its avatar. `0` disables the sweep. |
-| `media_cache_days` | `30` | Days to keep a cached copy of another server's media — an attachment, or a remote account's avatar or header — before `Cron\MediaSweep` deletes it; it is fetched again when somebody next looks at it. `0` disables the age limit. Set from the Storage card. See [The media cache fills the disk](#the-media-cache-fills-the-disk). |
+| `media_cache_days` | `30` | Days to keep a cached copy of another server's media — an attachment, a remote account's avatar or header, or a custom emoji — before `Cron\MediaSweep` deletes it; it is fetched again when somebody next looks at it. `0` disables the age limit. Set from the Storage card. See [The media cache fills the disk](#the-media-cache-fills-the-disk). |
 | `media_cache_mb` | `5120` | Megabytes the cached copies of other servers' media may take up in all; `Cron\MediaSweep` deletes the oldest until they fit. `0` disables the size limit. Set from the Storage card. |
 | `atproto_oauth_trusted` | `[]` | The Bluesky apps an administrator vouches for, by OAuth client id, as a JSON array: the Bluesky sign-in consent page shows those apps' own name and logo, which it never takes from an app on its own word. Set from the Bluesky card. |
 

@@ -11,11 +11,13 @@ namespace OCA\Social\Tests\Atproto\Client;
 
 use OCA\Social\Atproto\Client\AppPasswordService;
 use OCA\Social\Atproto\Client\ClientSession;
+use OCA\Social\Atproto\Client\EmailConfirmation;
 use OCA\Social\Atproto\Client\SessionService;
 use OCA\Social\Atproto\Crypto\Curve;
 use OCA\Social\Atproto\Crypto\PrivateKey;
 use OCA\Social\Atproto\Identity\IdentityService;
 use OCA\Social\Atproto\Identity\InstanceKeyService;
+use OCA\Social\Atproto\Identity\PresenceService;
 use OCA\Social\Atproto\Model\Identity;
 use OCA\Social\Atproto\Protocol\Encoding;
 use OCA\Social\Atproto\Service\AtprotoConfig;
@@ -52,6 +54,10 @@ class SessionServiceTest extends TestCase {
 	private Identity $identity;
 	private PrivateKey $serviceKey;
 	private string $emailVerification = IAccountManager::VERIFIED;
+	/** whether a Bluesky app switched alice's presence off */
+	private bool $offInApp = false;
+	/** the address alice confirmed for Bluesky in an app, '' for none */
+	private string $confirmedInApp = '';
 	/** @var list<IUser> */
 	private array $emailUsers = [];
 	private IUser $aliceUser;
@@ -106,7 +112,11 @@ class SessionServiceTest extends TestCase {
 		$this->throttler = $this->createMock(IThrottler::class);
 		$time = $this->createMock(ITimeFactory::class);
 		$time->method('getTime')->willReturnCallback(fn (): int => $this->now);
-		$this->sessions = new SessionService($config, $this->identities, $keys, $this->appPasswords, $this->request, $this->actors, $accounts, $this->users, $this->throttler, $time, new EnabledUserService($this->users));
+		$presence = $this->createMock(PresenceService::class);
+		$presence->method('switchedOffInApp')->willReturnCallback(fn (string $userId): bool => $userId === 'alice' && $this->offInApp);
+		$confirmations = $this->createMock(EmailConfirmation::class);
+		$confirmations->method('isConfirmed')->willReturnCallback(fn (string $userId, string $email): bool => $userId === 'alice' && $this->confirmedInApp !== '' && strcasecmp($this->confirmedInApp, $email) === 0);
+		$this->sessions = new SessionService($config, $this->identities, $keys, $this->appPasswords, $this->request, $this->actors, $accounts, $this->users, $this->throttler, $time, new EnabledUserService($this->users), $presence, $confirmations);
 	}
 
 	public function testOnlyAPrivilegedAppPasswordReachesTheDirectMessages(): void {
@@ -228,6 +238,24 @@ class SessionServiceTest extends TestCase {
 		$this->assertFalse($session['emailConfirmed']);
 	}
 
+	/**
+	 * An address confirmed for Bluesky with a code from an app is reported
+	 * confirmed, which the Bluesky app asks for before it offers video, while
+	 * Nextcloud's own verification stays as it is.
+	 */
+	public function testAnAddressConfirmedInAnAppIsReportedAsConfirmed(): void {
+		$this->emailVerification = IAccountManager::NOT_VERIFIED;
+		$this->confirmedInApp = 'ALICE@example.org';
+		$password = $this->appPasswords->create('alice', 'phone')['password'];
+
+		$session = $this->sessions->create('alice.social.test', $password, '203.0.113.5');
+		$this->assertTrue($session['emailConfirmed']);
+		$this->assertTrue($this->sessions->describe($this->sessions->authenticate('Bearer ' . $session['accessJwt']))['emailConfirmed']);
+
+		$this->confirmedInApp = 'old@example.org';
+		$this->assertFalse($this->sessions->create('alice.social.test', $password, '203.0.113.5')['emailConfirmed'], 'an address confirmed before is not this one');
+	}
+
 	public function testAWrongPasswordCountsAgainstTheCallersAddress(): void {
 		$this->appPasswords->create('alice', 'phone');
 		$this->throttler->expects($this->exactly(4))->method('registerAttempt')->with('social_atproto_session', '203.0.113.5', []);
@@ -320,6 +348,29 @@ class SessionServiceTest extends TestCase {
 		$this->assertSame([], $this->request->sessions, 'signed out');
 		$this->identity = new Identity(1, 'https://social.test/@alice', self::DID, 'alice.social.test', 'sealed', '', '', Identity::STATE_ACTIVE, '', 0);
 		$this->assertTrue($this->sessions->create('alice.social.test', $password, '203.0.113.5')['active']);
+	}
+
+	/**
+	 * Switched off from a Bluesky app, the account signs in as the reference
+	 * PDS lets a deactivated one, `active: false, status: deactivated`, and
+	 * its session reaches only what may be done then: switching it back on.
+	 */
+	public function testAnAccountAnAppSwitchedOffSignsInOnlyToSwitchItOnAgain(): void {
+		$password = $this->appPasswords->create('alice', 'phone')['password'];
+		$this->identity = new Identity(1, 'https://social.test/@alice', self::DID, 'alice.social.test', 'sealed', '', '', Identity::STATE_DEACTIVATED, '', 0);
+		$this->offInApp = true;
+
+		$session = $this->sessions->create('alice.social.test', $password, '203.0.113.5');
+		$this->assertFalse($session['active']);
+		$this->assertSame('deactivated', $session['status']);
+		$this->assertRefused(fn () => $this->sessions->authenticate('Bearer ' . $session['accessJwt']), 'AccountDeactivated', 'anything else is refused');
+		$signedIn = $this->sessions->authenticate('Bearer ' . $session['accessJwt'], true);
+		$this->assertNotNull($signedIn);
+		$this->assertSame(['active' => false, 'status' => 'deactivated'], array_intersect_key($this->sessions->describe($signedIn), ['active' => 1, 'status' => 1]));
+		$this->assertNotNull($this->sessions->refresh('Bearer ' . $session['refreshJwt']));
+
+		$this->offInApp = false;
+		$this->assertRefused(fn () => $this->sessions->create('alice.social.test', $password, '203.0.113.5'), 'AccountDeactivated', 'switched off here: no app');
 	}
 
 	/**

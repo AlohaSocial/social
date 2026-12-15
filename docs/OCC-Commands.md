@@ -1241,7 +1241,8 @@ by the same exact comparison.
 
 ### `social:emoji`
 
-The custom emoji this instance publishes.
+The custom emoji this instance publishes, and whether another server's are
+shown here.
 
 ```
 php occ social:emoji [-c|--category CATEGORY] [--hidden] [<action>] [<shortcode>] [<file>]
@@ -1249,8 +1250,8 @@ php occ social:emoji [-c|--category CATEGORY] [--hidden] [<action>] [<shortcode>
 
 | Argument | Required | Default | Description |
 |----------|----------|---------|-------------|
-| `action` | No | `list` | One of `list`, `add`, `remove` |
-| `shortcode` | No | `''` | Required by `add` and `remove`. The name between the colons: 2–64 characters of `a-z`, `0-9` and `_`. Read lowercase and trimmed, so `BlobCat` and `blobcat` are the same emoji |
+| `action` | No | `list` | One of `list`, `add`, `remove`, `disable`, `enable` |
+| `shortcode` | No | `''` | Required by `add` and `remove`. The name between the colons: 2–64 characters of `a-z`, `0-9` and `_`. Read lowercase and trimmed, so `BlobCat` and `blobcat` are the same emoji. For `disable` and `enable`, another server's emoji as `shortcode@domain` |
 | `file` | No | `''` | Required by `add`. A readable path to the picture |
 
 | Option | Value | Description |
@@ -1263,9 +1264,13 @@ php occ social:emoji [-c|--category CATEGORY] [--hidden] [<action>] [<shortcode>
 | `list` _(the default)_ | Print every emoji with its category, whether a picker offers it, and the URL it is served from |
 | `add <shortcode> <file>` | Publish the picture under that shortcode |
 | `remove <shortcode>` | Stop publishing it |
+| `disable <shortcode@domain>` | Stop showing another server's emoji here: posts and names that use it read `:shortcode:` as text. A later post with it does not bring it back |
+| `enable <shortcode@domain>` | Show it again |
 
-An unknown action throws `specify action: list, add, remove`; removing one that
-is not there throws `no emoji is published as :<shortcode>:`.
+An unknown action throws `specify action: list, add, remove, disable, enable`;
+removing one that is not there throws `no emoji is published as :<shortcode>:`,
+and disabling or enabling one no post or account here has used throws
+`no emoji :<shortcode>: of <domain> is known here`.
 
 **What is accepted.** A PNG, GIF, WebP or JPEG of at most **256 KiB** — the
 bytes decide, not the extension, because this is served to every reader of
@@ -1366,7 +1371,8 @@ php occ social:domain:purge [-b|--batches BATCHES] [--check] [-f|--force] <domai
 actor, its posts (with their recipient, tag, action, card, revision and cached
 attachment rows), the notifications they caused, the follows in **both**
 directions, the per-user blocks, mutes and notes about it, and the deliveries
-still queued towards it. Leaving the follows behind kept the instance in the
+still queued towards it. Then the instance's custom emoji and their cached
+pictures. Leaving the follows behind kept the instance in the
 delivery fan-out of every local post.
 
 **This cannot be undone.** Unblocking the domain lets it reach the instance

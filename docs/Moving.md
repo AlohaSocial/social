@@ -151,6 +151,20 @@ Settings' Bluesky section lists, under *Who controls your Bluesky identifier*,
 every key the account has in rank order, a key this server does not know
 included.
 
+**Moving it with a standard tool** such as
+[goat](https://github.com/bluesky-social/goat) works as it does from
+Bluesky's own servers. Make an app password under Settings → Bluesky and sign
+in with it (`goat account login --username <your handle> --app-password <it>`).
+`goat account plc request-token` makes this server e-mail you a code at your
+Nextcloud account's address; the code is good once, for fifteen minutes, and
+only for this account. `goat account plc sign --token <the code> op.json`
+then has this server sign the operation that points your account at the new
+server, which goat submits. An app password alone cannot do it: the code from
+your inbox is what allows the signature. Apps signed in with OAuth need the
+`identity:*` permission instead. The last step, switching the account off
+here with `goat account deactivate`, needs this server's
+`com.atproto.server.deactivateAccount`.
+
 **Bringing a Bluesky account here** works the same way the other round,
 from *Migration → Bring your Bluesky account here*, or driven by a migration tool on the
 other side. The account's repository (its posts, likes and follows, without
