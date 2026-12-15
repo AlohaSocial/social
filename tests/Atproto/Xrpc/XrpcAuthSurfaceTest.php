@@ -149,7 +149,7 @@ class XrpcAuthSurfaceTest extends TestCase {
 		$nonce = $this->createMock(DpopNonce::class);
 		$nonce->method('current')->willReturn('nonce');
 
-		$this->controller = new AtprotoXrpcController($request, $xrpc, $client, $nonce, $this->createMock(LoggerInterface::class));
+		$this->controller = new AtprotoXrpcController($request, $xrpc, $client, $nonce, $this->createMock(LoggerInterface::class), $this->createMock(AtprotoConfig::class));
 		$_SERVER['QUERY_STRING'] = '';
 		\OC::$server->register(IRequest::class, $this->createStub(IRequest::class));
 	}

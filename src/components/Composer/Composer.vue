@@ -156,6 +156,8 @@
 					v-if="showWarning"
 					v-model:value="spoilerText"
 					:presets="warningPresets"
+					:blueskyLabel="offerBlueskyLabel ? blueskyLabel : null"
+					@update:blueskyLabel="blueskyLabel = $event"
 					@remove="toggleWarning"
 					@choose="chooseWarning" />
 				<div
@@ -971,6 +973,8 @@ export default {
 			/** whether the shared picture library is open */
 			showGifs: false,
 			spoilerText: '',
+			/** what Bluesky is to call sensitive media: `porn`, the label it hides most, unless the poster says otherwise */
+			blueskyLabel: 'porn',
 			pollOptions: ['', ''],
 			pollMultiple: false,
 			pollExpiresIn: 86400,
@@ -1345,6 +1349,18 @@ export default {
 		},
 
 		/**
+		 * Whether to ask what Bluesky is to call the media: a new public post
+		 * with media behind a content warning, which marks the media sensitive,
+		 * from an account that is on Bluesky.
+		 *
+		 * @return {boolean}
+		 */
+		offerBlueskyLabel() {
+			return !this.editItem && this.reachesBluesky && this.visibility === 'public'
+				&& this.hasAttachments && this.spoilerText.trim() !== ''
+		},
+
+		/**
 		 * Everything in the box, as the draft on disk keeps it.
 		 *
 		 * @return {Omit<import('../../services/draft.js').ComposerDraft, 'savedAt'>}
@@ -1692,6 +1708,7 @@ export default {
 			this.pollMultiple = false
 			this.showWarning = false
 			this.spoilerText = ''
+			this.blueskyLabel = 'porn'
 			this.videoTitle = ''
 			this.videoCategory = ''
 			this.videoLicence = ''
@@ -2260,6 +2277,7 @@ export default {
 				postAs: this.postAs,
 				replyPolicy: this.visibility === 'direct' ? 'everyone' : this.replyPolicy,
 				language: this.language,
+				blueskyLabel: this.offerBlueskyLabel ? this.blueskyLabel : '',
 				video: this.isVideoPost
 					? { title: this.videoTitle, category: this.videoCategory, licence: this.videoLicence }
 					: null,

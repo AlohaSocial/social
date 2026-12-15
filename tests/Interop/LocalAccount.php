@@ -188,9 +188,10 @@ class LocalAccount {
 	 * Publishes a public post with one file, uploaded as the web client
 	 * uploads it, with no expectation of the transcoder.
 	 *
+	 * @param array<string, mixed> $extra anything else the post takes
 	 * @return array<string, mixed> the status
 	 */
-	public function postFile(string $path, string $mime, string $words): array {
+	public function postFile(string $path, string $mime, string $words, array $extra = []): array {
 		$media = $this->request('POST', '/api/v1/media', [
 			'file' => new CURLFile($path, $mime, 'interop-' . bin2hex(random_bytes(4)) . '.' . pathinfo($path, PATHINFO_EXTENSION)),
 			'description' => 'an interop test file',
@@ -203,7 +204,7 @@ class LocalAccount {
 			'status' => $words,
 			'media_ids' => [(string)$media['id']],
 			'visibility' => 'public',
-		]);
+		] + $extra);
 	}
 
 	/**

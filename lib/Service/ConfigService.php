@@ -501,6 +501,8 @@ class ConfigService {
 	/** where the deletion sweep's fast pass over the last week's Bluesky posts got to */
 	public const ATPROTO_DELETE_RECENT_CURSOR = 'atproto_delete_recent_cursor';
 	public const ATPROTO_DETACH_CURSOR = 'atproto_detach_cursor';
+	/** the DID the sweep of unreferenced blobs got to (`BlobSweep`) */
+	public const ATPROTO_BLOB_SWEEP_CURSOR = 'atproto_blob_sweep_cursor';
 	public const ATPROTO_MODERATION_DID = 'atproto_moderation_did';
 	/** where reports to that service are sent; empty for the endpoint its DID document names */
 	public const ATPROTO_MODERATION_ENDPOINT = 'atproto_moderation_endpoint';
@@ -512,6 +514,8 @@ class ConfigService {
 	public const ATPROTO_OPAQUE_RECORDS = 'atproto_opaque_records';
 	/** the most megabytes those records take; 0 is no limit */
 	public const ATPROTO_OPAQUE_MB = 'atproto_opaque_mb';
+	/** the largest repository, in megabytes, a Bluesky account moving here may bring; 0 is no limit but memory's */
+	public const ATPROTO_MOVE_REPO_MB = 'atproto_move_repo_mb';
 
 	/**
 	 * The local account this instance verifies people in the name of
@@ -537,6 +541,7 @@ class ConfigService {
 		self::ATPROTO_DELETE_MAX_NID => '0',
 		self::ATPROTO_DELETE_RECENT_CURSOR => '0',
 		self::ATPROTO_DETACH_CURSOR => '0',
+		self::ATPROTO_BLOB_SWEEP_CURSOR => '',
 		self::ATPROTO_MODERATION_DID => 'did:plc:ar7c4by46qjdydhdevvrndac',
 		self::ATPROTO_MODERATION_ENDPOINT => '',
 		self::ATPROTO_VIDEO_SERVICE => 'https://video.bsky.app',
@@ -544,6 +549,7 @@ class ConfigService {
 		self::ATPROTO_OAUTH_TRUSTED => '[]',
 		self::ATPROTO_OPAQUE_RECORDS => '10000',
 		self::ATPROTO_OPAQUE_MB => '50',
+		self::ATPROTO_MOVE_REPO_MB => '256',
 		self::VERIFICATION_ACCOUNT => '',
 		self::CLOUD_URL => '',
 		self::SOCIAL_URL => '',

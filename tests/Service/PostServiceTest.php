@@ -1903,6 +1903,34 @@ class PostServiceTest extends TestCase {
 		$this->assertSame('de', $reloaded->getLanguage());
 	}
 
+	public function testTheLanguagesABlueskyAppNamedAreKeptWithThePost(): void {
+		$this->expectCreateActivity($note);
+
+		$post = $this->post('Bom dia, good morning');
+		$post->setLanguage('pt');
+		$post->setAtprotoLangs(['pt', 'en']);
+		$this->service->createPost($post);
+
+		$this->assertSame(['pt', 'en'], $note->getDetails(Details::ATPROTO)[Details::ATPROTO_LANGS]);
+	}
+
+	public function testAnAtProtoEditReplacesTheLanguagesAndAnyOtherEditKeepsThem(): void {
+		$stored = $this->storedNote();
+		$stored->setLanguage('pt');
+		$stored->setDetailArray(Details::ATPROTO, [Details::ATPROTO_LANGS => ['pt', 'en']]);
+		$this->streamRequest->method('getStreamByNid')->willReturn($stored);
+		$this->activityService->method('updateActivity')->willReturn('token');
+
+		$this->service->editPost(7, $this->actor(), 'still both');
+		$this->assertSame(['pt', 'en'], $stored->getDetails(Details::ATPROTO)[Details::ATPROTO_LANGS]);
+
+		$this->service->editPost(7, $this->actor(), 'nur deutsch', null, null, 'de', atprotoLangs: ['de', 'en', 'de']);
+		$this->assertSame(['de', 'en'], $stored->getDetails(Details::ATPROTO)[Details::ATPROTO_LANGS]);
+
+		$this->service->editPost(7, $this->actor(), 'none named', atprotoLangs: []);
+		$this->assertArrayNotHasKey(Details::ATPROTO_LANGS, $stored->getDetails(Details::ATPROTO));
+	}
+
 	public function testEditPostAppliesTheLanguageTheClientSent(): void {
 		$stored = $this->storedNote();
 		$stored->setLanguage('fr');

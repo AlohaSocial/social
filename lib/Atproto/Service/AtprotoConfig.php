@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace OCA\Social\Atproto\Service;
 
+use OCA\Social\Atproto\Move\RepoArchive;
 use OCA\Social\Exceptions\SocialAppConfigException;
 use OCA\Social\Service\ConfigService;
 
@@ -158,6 +159,18 @@ class AtprotoConfig {
 
 	public function isTrustedClient(string $clientId): bool {
 		return in_array($clientId, $this->trustedClients(), true);
+	}
+
+	/**
+	 * The largest repository a move brings here, in bytes: the administrator's
+	 * `atproto_move_repo_mb`, within a share of this process's memory limit
+	 * (`RepoArchive::maxBytes()`).
+	 */
+	public function moveRepoMaxBytes(): int {
+		return RepoArchive::maxBytes(
+			max(0, $this->configService->getAppValueInt(ConfigService::ATPROTO_MOVE_REPO_MB)),
+			(string)ini_get('memory_limit'),
+		);
 	}
 
 	public function syncCeiling(): int {

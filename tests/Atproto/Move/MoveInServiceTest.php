@@ -27,7 +27,6 @@ use OCA\Social\Atproto\Move\MoveInService;
 use OCA\Social\Atproto\Move\PdsClient;
 use OCA\Social\Atproto\Move\PostHistory;
 use OCA\Social\Atproto\Move\PostRepublisher;
-use OCA\Social\Atproto\Move\RepoArchive;
 use OCA\Social\Atproto\Protocol\Car;
 use OCA\Social\Atproto\Protocol\Cid;
 use OCA\Social\Atproto\Protocol\Commit;
@@ -175,6 +174,7 @@ class MoveInServiceTest extends TestCase {
 		});
 		$config = $this->createMock(AtprotoConfig::class);
 		$config->method('pdsEndpoint')->willReturn(self::HERE);
+		$config->method('moveRepoMaxBytes')->willReturn(300 * 1024 * 1024);
 		$appView = $this->createMock(AppViewClient::class);
 		$appView->method('query')->willReturnCallback(static fn (string $m, array $p): array => $p['handle'] === 'alice.bsky.social' ? ['did' => self::DID] : []);
 		$plc = $this->createMock(PlcClient::class);
@@ -738,8 +738,7 @@ class MoveInServiceTest extends TestCase {
 		$this->moves->start('alice', 'alice.bsky.social', 'pw');
 		$this->moves->run($this->rows[1]);
 
-		$this->assertSame(['com.atproto.sync.getRepo' => RepoArchive::MAX_BYTES, 'com.atproto.sync.getBlob' => ClientXrpc::MAX_UPLOAD], $this->downloaded);
-		$this->assertSame(64 * 1024 * 1024, RepoArchive::MAX_BYTES);
+		$this->assertSame(['com.atproto.sync.getRepo' => 300 * 1024 * 1024, 'com.atproto.sync.getBlob' => ClientXrpc::MAX_UPLOAD], $this->downloaded, 'the repository as large as the administrator allows');
 		$this->assertSame($before, glob(sys_get_temp_dir() . '/social-test-*') ?: [], 'no download is left behind');
 	}
 

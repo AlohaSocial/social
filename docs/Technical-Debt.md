@@ -45,10 +45,11 @@ CI compatibility matrix.
 
 Concurrent blob registration and repository-byte accounting are deduplicated.
 ATProto uploads now preserve their original bytes through the shared storage
-policy instead of using Social's image conversion pipeline. A protocol-native
-temporary blob state, reference-aware availability and last-reference cleanup remain
-unimplemented. Completing these requires coordinated write, read, migration
-and cleanup behavior; see [ATProto compatibility](Atproto-Compatibility.md#blob-lifecycle-boundary).
+policy instead of using Social's image conversion pipeline. Blobs no record
+names any more are removed a day after the last reference went
+(`BlobSweep`). A protocol-native temporary blob state with its own expiry, and
+reference-aware availability (`getBlob` serving only referenced blobs), remain
+unimplemented; see [ATProto compatibility](Atproto-Compatibility.md#blob-lifecycle-boundary).
 
 ### Text of Bluesky records kept as written (launch review, 2026-11-08)
 
@@ -77,19 +78,6 @@ needs the setting where the query can join it (a column on `social_actor`
 rather than a user value). The flag is also reported only on accounts fetched
 on their own, not on accounts embedded in statuses and notifications, for the
 same reason: reading a user value per embedded account is a query per author.
-
-### Jetstream events acted on unverified (review, 2026-11-16)
-
-Jetstream sends plain JSON, without the commit signatures the firehose
-carries. Posts, reposts and profiles from it are only a hint to read the
-account again through the AppView, but `JetstreamEvents` applies a deleted
-post, a block of a local account and an account status change (hidden,
-restored, purged when deleted) at once. A Jetstream endpoint that lies, or
-one compromised, could delete cached Bluesky posts or hide and purge cached
-accounts. The endpoint is chosen by the administrator, so this is trust in
-that choice rather than in the network. Confirming each of these against the
-AppView or the account's PDS before acting would close it, at a request per
-event and with a delay the AppView's own lag sets.
 
 ### Pixelfed remote edit rendering (feature-branch review, 2026-10-28)
 

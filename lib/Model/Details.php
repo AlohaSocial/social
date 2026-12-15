@@ -44,6 +44,8 @@ final class Details {
 	public const ATPROTO_RECORD_EMBED = 'record_embed';
 	/** the self-label values received with an AT Protocol post record */
 	public const ATPROTO_SELF_LABELS = 'self_labels';
+	/** the languages a Bluesky app named for a local post (`langs`), the post's own language among them */
+	public const ATPROTO_LANGS = 'langs';
 
 	/**
 	 * The page a post is at on the server it came from.

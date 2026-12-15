@@ -1266,6 +1266,32 @@ class ApiControllerTest extends TestCase {
 		$this->assertSame('season finale', $created->getSpoilerText());
 	}
 
+	/** `bluesky_label` names what Bluesky is to call the media, and marks it sensitive. */
+	public function testStatusNewCarriesTheBlueskyLabelToThePost(): void {
+		$this->route = 'social.StatusApi.statusNew';
+		$this->bearerFor(['read', 'write']);
+		$this->request->method('getParams')->willReturn([
+			'status' => 'life drawing class',
+			'bluesky_label' => 'nudity',
+		]);
+
+		$created = null;
+		$activity = $this->createMock(ACore::class);
+		$activity->method('getObjectId')->willReturn('https://cloud.example/apps/social/@alice/n1');
+		$this->postService->method('createPost')
+			->willReturnCallback(function (Post $post) use (&$created, $activity): ACore {
+				$created = $post;
+
+				return $activity;
+			});
+		$this->streamService->method('getStreamById')->willReturn($this->createStub(Stream::class));
+
+		$this->controller('Bearer s3cret')->statusNew();
+
+		$this->assertSame(['nudity'], $created->getAtprotoSelfLabels());
+		$this->assertTrue($created->isSensitive());
+	}
+
 	/** What was posted, a direct message perhaps, is not written to the log. */
 	public function testStatusNewLogsTheShapeOfThePostAndNotItsText(): void {
 		$this->route = 'social.StatusApi.statusNew';

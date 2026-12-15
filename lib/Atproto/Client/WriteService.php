@@ -531,7 +531,7 @@ class WriteService {
 			$updated = $this->posts->editPost(
 				$post->getNid(), $actor, $text, $spoilerText, $sensitive, $language,
 				[], null, false, $mediaIds, $linkCard, $linkCardProvided,
-				$atprotoEmbedProvided, $quotedId, $atprotoRecordEmbed, $selfLabels, $replyTo
+				$atprotoEmbedProvided, $quotedId, $atprotoRecordEmbed, $selfLabels, $replyTo, self::langs($record)
 			);
 			$this->publisher->editPost($updated);
 		} catch (\OCA\Social\Exceptions\InvalidActionException|\OCA\Social\Exceptions\StreamNotFoundException $e) {
@@ -1101,6 +1101,7 @@ class WriteService {
 		if (is_array($langs) && is_string($langs[0] ?? null) && Syntax::isLanguage($langs[0])) {
 			$post->setLanguage($langs[0]);
 		}
+		$post->setAtprotoLangs(self::langs($record));
 		$parent = (string)($record['reply']['parent']['uri'] ?? '');
 		if ($parent !== '') {
 			$post->setReplyTo($this->knownPost($parent));
@@ -1399,6 +1400,24 @@ class WriteService {
 	}
 
 	/** @return list<string> */
+	/**
+	 * The languages a post record names, as the post's own language is kept
+	 * (`Stream::normalizeLanguage()`), so that one is found among them.
+	 *
+	 * @return list<string>
+	 */
+	private static function langs(array $record): array {
+		$langs = [];
+		foreach (is_array($record['langs'] ?? null) ? $record['langs'] : [] as $lang) {
+			$normalized = is_string($lang) ? Stream::normalizeLanguage($lang) : '';
+			if ($normalized !== '' && !in_array($normalized, $langs, true)) {
+				$langs[] = $normalized;
+			}
+		}
+
+		return array_slice($langs, 0, RecordMapper::MAX_LANGS);
+	}
+
 	private static function selfLabels(array $record): array {
 		$container = $record['labels'] ?? null;
 		if ($container === null) {
