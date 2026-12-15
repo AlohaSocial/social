@@ -3245,8 +3245,6 @@ OC.L10N.register(
     "Show me more from this author" : "Mehr Beiträge dieses Kontos anzeigen",
     "Show me more like this post" : "Mehr Beiträge wie diesen anzeigen",
     "Show me less like this post" : "Weniger Beiträge wie diesen anzeigen",
-    "Recommendation settings saved" : "Empfehlungseinstellungen gespeichert",
-    "Could not save recommendation settings" : "Empfehlungseinstellungen konnten nicht gespeichert werden",
     "Show me more {format}" : "Mehr {format} anzeigen",
     "audio posts" : "Audiobeiträge",
     "photo posts" : "Fotobeiträge",
@@ -3412,7 +3410,6 @@ OC.L10N.register(
     "New video" : "Neues Video",
     "Post hidden from For you" : "Beitrag aus ‚Für dich‘ ausgeblendet",
     "For you recommendations" : "Empfehlungen „Für dich“",
-    "Enable For you recommendations" : "Empfehlungen „Für dich“ aktivieren",
     "Hide this post from For you" : "Diesen Beitrag aus ‚Für dich‘ ausblenden"
 },
 "nplurals=2; plural=(n != 1);");
