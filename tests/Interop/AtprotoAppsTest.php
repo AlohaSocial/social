@@ -168,10 +168,8 @@ class AtprotoAppsTest extends TestCase {
 		$this->assertNotNull($liked, 'the like was made once the AppView knew the post');
 		$this->assertNotNull($this->network->await(fn () => in_array($identity->did, $this->network->likers($bobs['uri']), true) ? true : null), 'and counted there');
 
-		// a block is refused while the person does not publish theirs
-		[$status, $refused] = $app->procedure('com.atproto.repo.createRecord', ['repo' => $identity->did, 'collection' => 'app.bsky.graph.block', 'record' => ['$type' => 'app.bsky.graph.block', 'subject' => $this->network->userDid(), 'createdAt' => gmdate('Y-m-d\TH:i:s.000\Z')]]);
-		$this->assertSame(400, $status);
-		$this->assertStringContainsString('unless you publish them', (string)($refused['message'] ?? ''));
+		// a block made in an app is accepted and published whatever the
+		// person's setting says: AtprotoBlocksTest covers it
 
 		// the app's profile editor: a new picture becomes the account's avatar,
 		// asked of the server (this process keeps the account's settings cached
@@ -287,11 +285,15 @@ class AtprotoAppsTest extends TestCase {
 		}), 'the AppView knows the account');
 
 		$name = 'Renamed ' . bin2hex(random_bytes(3));
+		// the profile record is written with the account's first post, so an
+		// account that never posted has none yet: Bluesky's profile editor
+		// then starts from an empty one, as this does
 		[$status, $current] = $app->query('com.atproto.repo.getRecord', ['repo' => $identity->did, 'collection' => RecordMapper::PROFILE, 'rkey' => 'self']);
-		$this->assertSame(200, $status, json_encode($current));
+		$this->assertContains($status, [200, 404], json_encode($current));
+		$value = $status === 200 ? (array)($current['value'] ?? []) : ['$type' => RecordMapper::PROFILE];
 		[$status, $put] = $app->procedure('com.atproto.repo.putRecord', [
 			'repo' => $identity->did, 'collection' => RecordMapper::PROFILE, 'rkey' => 'self',
-			'record' => ['displayName' => $name] + $current['value'],
+			'record' => ['displayName' => $name] + $value,
 		]);
 		$this->assertSame(200, $status, json_encode($put));
 

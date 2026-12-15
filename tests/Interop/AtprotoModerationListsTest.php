@@ -109,8 +109,10 @@ class AtprotoModerationListsTest extends TestCase {
 			'record' => ['$type' => 'app.bsky.graph.listblock', 'subject' => $list['uri'], 'createdAt' => gmdate('Y-m-d\TH:i:s.v\Z')],
 		]);
 		$this->assertSame(200, $status, json_encode($made));
-		$lists = Server::get(ModerationListService::class);
-		$this->assertSame([[$list['uri'], 'block']], array_map(static fn (array $l): array => [$l['uri'], $l['kind']], $lists->list($this->alice->userId)));
+		// read as the web app reads it: the web server wrote it, and this
+		// process keeps alice's preferences cached from setting her up
+		$subscribed = fn (): array => array_map(static fn (array $l): array => [$l['uri'], $l['kind']], $this->alice->get('/api/v1/social/moderation_lists'));
+		$this->assertSame([[$list['uri'], 'block']], $subscribed());
 		$spammerHere = $this->alice->resolve('bspam' . $suffix . '.test');
 		$this->assertTrue($this->alice->relationship($spammerHere)['blocking'] ?? false, 'blocked here');
 		[$status, $read] = $app->query('com.atproto.repo.getRecord', ['repo' => $app->did, 'collection' => 'app.bsky.graph.listblock', 'rkey' => substr((string)$made['uri'], strrpos((string)$made['uri'], '/') + 1)]);
@@ -122,7 +124,7 @@ class AtprotoModerationListsTest extends TestCase {
 			'rkey' => substr((string)$made['uri'], strrpos((string)$made['uri'], '/') + 1),
 		]);
 		$this->assertSame(200, $status);
-		$this->assertSame([], $lists->list($this->alice->userId), 'the subscription ended');
+		$this->assertSame([], $subscribed(), 'the subscription ended');
 		$this->assertFalse($this->alice->relationship($spammerHere)['blocking'] ?? true, 'unblocked here');
 	}
 
