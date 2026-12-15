@@ -117,7 +117,9 @@ with its title, description, duration and poster — as the video, or as the
 channel's boost of it, which is how a channel tells its followers. An edit and
 a delete on PeerTube apply here. A reply written here becomes a comment on the
 video there; PeerTube's answer to that comment
-notifies its author here; a like from here is counted there; and following a
+notifies its author here; a like and a view from here are counted there (the
+workflow has PeerTube write its buffered view counts every five seconds rather
+than every thirty minutes); and following a
 channel puts our account among its followers there, unfollowing takes it out
 again.
 
@@ -149,7 +151,11 @@ Its later runs, with the inbound and client-API tests, found these:
 - a profile edit sent one `Update` per field, and Mastodon kept whichever won
   its lock, so the fields of a combined edit never showed there;
 - a remote account's new avatar was never shown here, the profile pointing
-  at a picture nobody had stored.
+  at a picture nobody had stored;
+- with `publish_video_objects` at `auto`, every video went to PeerTube as a
+  `Note`, which it drops: the NodeInfo lookup read the instance actor PeerTube
+  lists after its schema link in `/.well-known/nodeinfo` as the NodeInfo
+  document, found no software in it, and took PeerTube for an unknown server.
 
 ## What it cannot prove
 
@@ -209,9 +215,10 @@ PeerTube; the proxy also does what Nextcloud's `.htaccess` does for
 `/.well-known`, since PHP's built-in server serves files only. When a run
 fails, the last step prints what each side saw: our notices, our delivery
 queue and circuit breaker, every delivery through the proxy, what Mastodon
-holds from us, the last `Update` run through Mastodon's own processing, the
-last `Create` sent to PeerTube, and PeerTube's validator refusals, which it
-logs only at debug level.
+holds from us, the last `Update` run through Mastodon's own processing, what
+this side found PeerTube runs (the NodeInfo answer that decides whether a video
+goes there as a `Video`), the last `Create` for PeerTube still queued, and
+PeerTube's validator refusals, which it logs only at debug level.
 
 It runs every night, which also catches the other end moving, by hand from
 the Actions tab, and on a pull request that touches the federation code
