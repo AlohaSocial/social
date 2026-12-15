@@ -488,7 +488,11 @@ composer run test:interop -- --filter AtprotoVisibleTest`.
 Pixelfed v0.14.4 stored incoming caption edits but left its separate `rendered`
 HTML unchanged. The API could therefore acknowledge an edit and show its new
 `edited_at` while continuing to display the old post. The current official
-v0.15.2 image updates both fields. The delivery test still requires the new
+v0.15.2 image updates both fields, and the scheduled runs of 2026-12-10 to
+2026-12-13 passed the visible-edit assertion against it; what remains on older
+Pixelfed servers is recorded in
+[Federation-Compatibility.md](../../docs/Federation-Compatibility.md#edits-shown-by-older-pixelfed-servers).
+The delivery test still requires the new
 text in the client-visible `content`, followed by deletion; it is not replaced
 by a delivery-status or database-only assertion. Failed runs print both stored
 caption/rendered values and the remote update-worker jobs for diagnosis.

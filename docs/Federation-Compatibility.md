@@ -70,6 +70,22 @@ FEP-3b86 `Follow` relation for both local users and the instance actor. Opening
 the intent does not follow an account automatically; the person confirms the
 action in Social.
 
+### Edits shown by older Pixelfed servers
+
+An edited post reaches Pixelfed as an `Update`. Pixelfed v0.15.2, the version
+the interop suite pins, shows the new text: `PixelfedDeliveryTest` edits a
+video post and requires the new caption in the post as Pixelfed's API serves
+it; the scheduled runs of 2026-12-10 to 2026-12-13 passed it. Pixelfed
+v0.14.4, which the suite ran against before, stores the new caption and
+`edited_at` but keeps showing the original text, because its
+[update pipeline](https://github.com/pixelfed/pixelfed/blob/v0.14.4/app/Jobs/StatusPipeline/StatusRemoteUpdatePipeline.php)
+leaves the separately stored `rendered` HTML unchanged and the
+[remote-status transformer](https://github.com/pixelfed/pixelfed/blob/v0.14.4/app/Transformer/Api/StatusStatelessTransformer.php)
+prefers it. That is a defect of that Pixelfed release which nothing sent from
+here can work around. Other releases were not checked; on a server that still
+runs v0.14.4 or an older release with the same pipeline, readers keep seeing
+the text as first delivered.
+
 ## Emoji reactions
 
 Misskey's `Like` activities carrying `_misskey_reaction` are mapped to the
