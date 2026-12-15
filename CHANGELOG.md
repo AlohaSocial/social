@@ -25,6 +25,7 @@
 
 ### Bug fixes
 
+- **compatibility:** Aloha Social loads again on Nextcloud 36 (server `master`). Nextcloud 36 adds `IQueryBuilder::addValues()`, and the app's query builder, which implements that interface, lacked it: PHP refused to load the class, and every page and background job of the app failed.
 - **directory:** Sign requests to an Aloha Directory on a non-default port for `host:port`, as the directory expects, so a staging or test directory accepts them.
 - **directory:** Asking to be listed in the Aloha Directory needs a contact address under *About this server*, where the directory sends the curators' decisions and the warning when the server's key is replaced.
 - **federation:** A failed fetch of a post or account no longer pauses deliveries to that server. Any server could name another server's address in a reply to stop our deliveries there for up to three days.

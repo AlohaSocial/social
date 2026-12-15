@@ -292,6 +292,23 @@ class ExtendedQueryBuilder implements IExtendedQueryBuilder {
 		return $this;
 	}
 
+	/**
+	 * Adds one more row to a multi-row insert. Nextcloud 36 added it to
+	 * `IQueryBuilder`; without it this class cannot even be loaded there.
+	 * There is no `#[\Override]`: on Nextcloud 34 and 35 the interface lacks
+	 * the method and the attribute would be fatal. The app itself does not
+	 * call it, so older servers never reach the delegation.
+	 *
+	 * @param array<string, IParameter|IQueryFunction|string> $values
+	 * @return $this
+	 */
+	public function addValues(array $values): self {
+		/** @psalm-suppress UndefinedInterfaceMethod only on Nextcloud 36 and later, see above */
+		$this->queryBuilder->addValues($values);
+
+		return $this;
+	}
+
 	#[\Override]
 	public function having(...$having) {
 		$this->queryBuilder->having(...$having);
