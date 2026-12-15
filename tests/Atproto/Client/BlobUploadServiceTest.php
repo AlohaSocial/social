@@ -19,6 +19,7 @@ use OCA\Social\Model\ActivityPub\Actor\Person;
 use OCA\Social\Model\ActivityPub\Object\Document;
 use OCA\Social\Service\DocumentService;
 use OCA\Social\Service\MediaPurgeService;
+use OCA\Social\Tests\Atproto\Repository\InMemoryBlobRequest;
 use OCP\IDBConnection;
 use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -126,5 +127,25 @@ class BlobUploadServiceTest extends TestCase {
 		$this->connection->expects($this->never())->method('commit');
 		$this->expectException(RuntimeException::class);
 		$this->uploads->store($this->identity, $this->owner, $this->path);
+	}
+
+	/**
+	 * An upload is registered as a temporary blob; the same bytes uploaded
+	 * again start its grace period again and answer with that blob.
+	 */
+	public function testAnUploadIsTemporaryAndUploadingItAgainRestartsItsGracePeriod(): void {
+		$blobs = new InMemoryBlobRequest();
+		$blobs->now = 1000;
+		$uploads = new BlobUploadService($this->documents, $blobs, $this->repos, $this->connection, $this->purge, new NullLogger());
+		$document = (new Document())->setId('https://social.test/documents/original')->setMimeType('image/png');
+		$this->documents->expects($this->once())->method('storeAsIs')->willReturn($document);
+
+		$first = $uploads->store($this->identity, $this->owner, $this->path);
+		$this->assertTrue($blobs->get(self::DID, $first->cid->toString())?->temporary);
+		$this->assertSame(1000, $blobs->rows[self::DID][$first->cid->toString()]['temp_since']);
+
+		$again = $uploads->store($this->identity, $this->owner, $this->path);
+		$this->assertTrue($again->cid->equals($first->cid));
+		$this->assertGreaterThan(1000, $blobs->rows[self::DID][$first->cid->toString()]['temp_since']);
 	}
 }

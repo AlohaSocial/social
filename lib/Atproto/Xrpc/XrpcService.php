@@ -423,8 +423,9 @@ class XrpcService {
 	}
 
 	/**
-	 * A blob, served from this instance's origin sandboxed and unsniffed, as a
-	 * download unless it is an image, video or sound.
+	 * A blob a record names, served from this instance's origin sandboxed and
+	 * unsniffed, as a download unless it is an image, video or sound. A
+	 * temporary upload is not served, to its owner either.
 	 */
 	private function getBlob(string $did, string $cid): XrpcBytes {
 		$identity = $this->repoIdentity($did);
@@ -432,7 +433,7 @@ class XrpcService {
 			throw XrpcException::invalidRequest('Not a CID');
 		}
 		$blob = $this->blobRequest->get($identity->did, $cid);
-		if ($blob === null) {
+		if ($blob === null || $blob->temporary) {
 			throw new XrpcException(404, 'BlobNotFound', 'Blob not found');
 		}
 		$type = BlobRef::servableType($blob->mime);

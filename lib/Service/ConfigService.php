@@ -501,8 +501,6 @@ class ConfigService {
 	/** where the deletion sweep's fast pass over the last week's Bluesky posts got to */
 	public const ATPROTO_DELETE_RECENT_CURSOR = 'atproto_delete_recent_cursor';
 	public const ATPROTO_DETACH_CURSOR = 'atproto_detach_cursor';
-	/** the DID the sweep of unreferenced blobs got to (`BlobSweep`) */
-	public const ATPROTO_BLOB_SWEEP_CURSOR = 'atproto_blob_sweep_cursor';
 	public const ATPROTO_MODERATION_DID = 'atproto_moderation_did';
 	/** where reports to that service are sent; empty for the endpoint its DID document names */
 	public const ATPROTO_MODERATION_ENDPOINT = 'atproto_moderation_endpoint';
@@ -541,7 +539,6 @@ class ConfigService {
 		self::ATPROTO_DELETE_MAX_NID => '0',
 		self::ATPROTO_DELETE_RECENT_CURSOR => '0',
 		self::ATPROTO_DETACH_CURSOR => '0',
-		self::ATPROTO_BLOB_SWEEP_CURSOR => '',
 		self::ATPROTO_MODERATION_DID => 'did:plc:ar7c4by46qjdydhdevvrndac',
 		self::ATPROTO_MODERATION_ENDPOINT => '',
 		self::ATPROTO_VIDEO_SERVICE => 'https://video.bsky.app',

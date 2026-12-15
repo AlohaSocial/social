@@ -41,16 +41,6 @@ CI compatibility matrix.
 
 ## Maintenance items with ongoing cost
 
-### PDS blob lifecycle (feature-branch review, 2026-10-28)
-
-Concurrent blob registration and repository-byte accounting are deduplicated.
-ATProto uploads now preserve their original bytes through the shared storage
-policy instead of using Social's image conversion pipeline. Blobs no record
-names any more are removed a day after the last reference went
-(`BlobSweep`). A protocol-native temporary blob state with its own expiry, and
-reference-aware availability (`getBlob` serving only referenced blobs), remain
-unimplemented; see [ATProto compatibility](Atproto-Compatibility.md#blob-lifecycle-boundary).
-
 ### Text of Bluesky records kept as written (launch review, 2026-11-08)
 
 List names and descriptions (`app.bsky.graph.list`), starter packs and feed

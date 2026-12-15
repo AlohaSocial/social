@@ -83,8 +83,9 @@ class AtprotoVideoRequest extends CoreRequestBuilder {
 	}
 
 	/**
-	 * The blobs of an account's videos not yet on Bluesky: the video
-	 * service may have stored one before the post that names it is written.
+	 * The blobs the video service stored for an account's videos, while the
+	 * upload rows are kept: the blob is stored, and the upload `done`, before
+	 * the post that names it is written.
 	 *
 	 * @return list<string> CIDs
 	 */
@@ -92,7 +93,7 @@ class AtprotoVideoRequest extends CoreRequestBuilder {
 		$qb = $this->getQueryBuilder();
 		$qb->select('blob_cid')->from(self::TABLE_ATPROTO_VIDEO)
 			->where($qb->expr()->eq('did', $qb->createNamedParameter($did)))
-			->andWhere($qb->expr()->notIn('state', $qb->createNamedParameter([VideoUpload::DONE, VideoUpload::FAILED], IQueryBuilder::PARAM_STR_ARRAY)))
+			->andWhere($qb->expr()->neq('state', $qb->createNamedParameter(VideoUpload::FAILED)))
 			->andWhere($qb->expr()->neq('blob_cid', $qb->createNamedParameter('')));
 		$cids = [];
 		$result = $qb->executeQuery();

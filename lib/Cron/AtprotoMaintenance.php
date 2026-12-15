@@ -18,6 +18,7 @@ use OCA\Social\Atproto\Publisher\BlueskyLists;
 use OCA\Social\Atproto\Publisher\Publisher;
 use OCA\Social\Atproto\Reader\DeletionSweep;
 use OCA\Social\Atproto\Reader\DetachedQuoteSweep;
+use OCA\Social\Atproto\Repository\BlobLifecycle;
 use OCA\Social\Atproto\Service\AtprotoConfig;
 use OCA\Social\Atproto\Service\RelayCrawlScheduler;
 use OCA\Social\Db\AtprotoClientRequest;
@@ -31,8 +32,9 @@ use Throwable;
  * The Bluesky housekeeping: publishes what the listener missed, resends
  * PLC operations the directory never confirmed, prunes the firehose past
  * its replay window, drops retired keys past theirs, removes a page of
- * the Bluesky posts read here that were deleted there, and picks up the
- * account moves whose job stopped (StaleMoves).
+ * the Bluesky posts read here that were deleted there, picks up the
+ * account moves whose job stopped (StaleMoves), and removes the uploaded
+ * blobs no record named within their grace period (BlobLifecycle).
  */
 class AtprotoMaintenance extends TimedJob {
 	private const INTERVAL = 5 * 60;
@@ -50,6 +52,7 @@ class AtprotoMaintenance extends TimedJob {
 		private AtprotoOAuthRequest $oauth,
 		private CustomHandleService $customHandles,
 		private StaleMoves $staleMoves,
+		private BlobLifecycle $blobs,
 		private LoggerInterface $logger,
 		private ?BlueskyLists $lists = null,
 		private ?RelayCrawlScheduler $relayCrawl = null,
@@ -76,6 +79,7 @@ class AtprotoMaintenance extends TimedJob {
 			'custom handles that no longer resolve' => fn (): int => $this->customHandles->recheck(),
 			'public lists not on Bluesky yet' => fn (): int => $this->lists?->publishMissing() ?? 0,
 			'account moves whose job stopped' => fn (): int => $this->staleMoves->recover(),
+			'uploaded blobs no record named' => fn (): int => $this->blobs->expire(),
 		] as $step => $run) {
 			try {
 				$run();

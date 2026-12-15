@@ -249,6 +249,31 @@ class MediaPurgeServiceTest extends TestCase {
 		$this->assertSame(['full', 'small'], $this->removed);
 	}
 
+	/**
+	 * The copies of blobs no repository names any more go at once, whatever
+	 * their age, by the unattached sweep's rules: one a post or another
+	 * registration still holds, or a waiting post names, stays.
+	 */
+	public function testABlobsCopyGoesOnlyWhenNothingElseHoldsIt(): void {
+		$this->scheduledStatusesRequest->method('mediaNids')->willReturn([7 => true]);
+		$nids = ['gone' => 5, 'attached' => 6, 'waiting' => 7];
+		$this->cacheDocumentsRequest->method('getById')->willReturnCallback(
+			fn (string $id): Document => isset($nids[$id]) ? $this->documentAt($id, $nids[$id]) : throw new CacheDocumentDoesNotExistException()
+		);
+		$this->cacheDocumentsRequest->method('isUnattachedUpload')->willReturnCallback(
+			static fn (int|string $nid): bool => (int)$nid !== 6
+		);
+		$deleted = [];
+		$this->cacheDocumentsRequest->method('deleteById')->willReturnCallback(
+			static function (string $id) use (&$deleted): void {
+				$deleted[] = $id;
+			}
+		);
+
+		$this->assertSame(1, $this->service->purgeUnattached(['gone', 'attached', 'waiting', '', 'gone', 'deleted meanwhile']));
+		$this->assertSame(['gone'], $deleted);
+	}
+
 	public function testTheUnattachedSweepReadsOnPageAfterPage(): void {
 		$pages = [0 => [$this->documentAt('a', 3), $this->documentAt('b', 4)], 4 => [$this->documentAt('c', 9)]];
 		$asked = [];

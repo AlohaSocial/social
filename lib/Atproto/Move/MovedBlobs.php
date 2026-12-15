@@ -14,7 +14,6 @@ use OCA\Social\Atproto\Model\BlobRef;
 use OCA\Social\Atproto\Model\Move;
 use OCA\Social\Atproto\Model\StoredRecord;
 use OCA\Social\Atproto\Protocol\Cid;
-use OCA\Social\Atproto\Protocol\DagCbor;
 use OCA\Social\Atproto\Reader\BlueskyIds;
 use OCA\Social\Db\ActorsRequest;
 use OCA\Social\Db\AtprotoBlobRequest;
@@ -58,12 +57,7 @@ class MovedBlobs {
 	public function referenced(string $did): array {
 		$referenced = [];
 		$this->repoRequest->eachRecordBytes($did, static function (Cid $cid, string $bytes, string $path) use (&$referenced): void {
-			try {
-				$value = DagCbor::decode($bytes);
-			} catch (Throwable) {
-				return;
-			}
-			foreach (self::blobsIn($value) as $blob) {
+			foreach (BlobRef::cidsInBytes($bytes) as $blob) {
 				$referenced[$blob] ??= $path;
 			}
 		});
@@ -216,23 +210,5 @@ class MovedBlobs {
 		}
 
 		return $blob['size'];
-	}
-
-	/**
-	 * @return list<string> the CIDs of the blobs a record value names
-	 */
-	private static function blobsIn(mixed $value): array {
-		if (!is_array($value)) {
-			return [];
-		}
-		if (($value['$type'] ?? null) === 'blob' && ($value['ref'] ?? null) instanceof Cid) {
-			return [$value['ref']->toString()];
-		}
-		$found = [];
-		foreach ($value as $item) {
-			array_push($found, ...self::blobsIn($item));
-		}
-
-		return $found;
 	}
 }

@@ -18,15 +18,19 @@ use OCA\Social\Atproto\Crypto\PrivateKey;
 use OCA\Social\Atproto\Firehose\EventService;
 use OCA\Social\Atproto\Identity\IdentityService;
 use OCA\Social\Atproto\Lexicon\Lexicon;
+use OCA\Social\Atproto\Model\BlobRef;
 use OCA\Social\Atproto\Model\Identity;
 use OCA\Social\Atproto\Protocol\Cid;
 use OCA\Social\Atproto\Protocol\DagCbor;
 use OCA\Social\Atproto\Repository\RepositoryService;
 use OCA\Social\Atproto\Service\AtprotoConfig;
+use OCA\Social\Atproto\Xrpc\XrpcException;
 use OCA\Social\Db\AtprotoEventRequest;
 use OCA\Social\Model\ActivityPub\Actor\Person;
 use OCA\Social\Service\AccountService;
+use OCA\Social\Tests\Atproto\Repository\InMemoryBlobRequest;
 use OCA\Social\Tests\Atproto\Repository\InMemoryRepoRequest;
+use OCA\Social\Tests\Atproto\Repository\MakesBlobLifecycle;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\IDBConnection;
 use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
@@ -45,19 +49,23 @@ use ReflectionClass;
  */
 #[AllowMockObjectsWithoutExpectations]
 class AppRecordJsonTest extends TestCase {
+	use MakesBlobLifecycle;
+
 	private const DID = 'did:plc:ewvi7nxzyoun6zhxrhs64oiz';
 	private const LIST_JSON = '{"$type":"app.bsky.graph.list","name":"Friends","purpose":"app.bsky.graph.defs#curatelist","createdAt":"2026-10-09T10:00:00.000Z","extra":{},"tags":[]}';
 
 	private InMemoryRepoRequest $store;
+	private InMemoryBlobRequest $blobs;
 	private ClientXrpc $client;
 
 	protected function setUp(): void {
 		$this->store = new InMemoryRepoRequest();
+		$this->blobs = new InMemoryBlobRequest();
 		$events = $this->createMock(AtprotoEventRequest::class);
 		$events->method('append')->willReturn(1);
 		$time = $this->createMock(ITimeFactory::class);
 		$time->method('getTime')->willReturn(1760000000);
-		$repositories = new RepositoryService($this->store, new EventService($events, $time), new Lexicon(), $this->createMock(IDBConnection::class));
+		$repositories = new RepositoryService($this->store, new EventService($events, $time), new Lexicon(), $this->createMock(IDBConnection::class), $this->blobLifecycle($this->store, $this->blobs));
 
 		$identity = new Identity(1, 'https://social.example.com/users/alice', self::DID, 'alice.social.example.com', 'sealed', '', '', Identity::STATE_ACTIVE, '', 0);
 		$identities = $this->createMock(IdentityService::class);
@@ -201,10 +209,12 @@ class AppRecordJsonTest extends TestCase {
 	/**
 	 * A list's avatar names its blob as `{"$link": cid}` in JSON; in the
 	 * repository that is a CID link, which is what the lexicon checks a
-	 * blob's `ref` for.
+	 * blob's `ref` for. The uploaded blob it names becomes permanent.
 	 */
 	public function testABlobLinkInAKeptRecordIsACidLink(): void {
 		$cid = Cid::forRaw('a picture');
+		$this->blobs->put(new BlobRef(self::DID, $cid, 'https://social.example.com/documents/1', 'image/png', 9));
+		$this->assertTrue($this->blobs->get(self::DID, $cid->toString())?->temporary);
 		$json = '{"$type":"app.bsky.graph.list","name":"Friends","purpose":"app.bsky.graph.defs#curatelist","createdAt":"2026-10-09T10:00:00.000Z","avatar":{"$type":"blob","ref":{"$link":"' . $cid->toString() . '"},"mimeType":"image/png","size":9}}';
 
 		$this->call('com.atproto.repo.createRecord', '{"repo":"' . self::DID . '","collection":"app.bsky.graph.list","rkey":"3kznmn7xqxl22","record":' . $json . '}');
@@ -212,6 +222,32 @@ class AppRecordJsonTest extends TestCase {
 		$value = $this->store->getRecord(self::DID, 'app.bsky.graph.list', '3kznmn7xqxl22')?->value();
 		$this->assertInstanceOf(Cid::class, $value['avatar']['ref'] ?? null);
 		$this->assertTrue($cid->equals($value['avatar']['ref']));
+		$this->assertFalse($this->blobs->get(self::DID, $cid->toString())?->temporary);
+	}
+
+	/**
+	 * A record naming a blob this account never uploaded is refused the way
+	 * the reference PDS refuses it, and nothing is written.
+	 */
+	public function testARecordNamingABlobNeverUploadedIsRefusedAsBlobNotFound(): void {
+		$cid = Cid::forRaw('never uploaded');
+		$json = '{"$type":"app.bsky.graph.list","name":"Friends","purpose":"app.bsky.graph.defs#curatelist","createdAt":"2026-10-09T10:00:00.000Z","avatar":{"$type":"blob","ref":{"$link":"' . $cid->toString() . '"},"mimeType":"image/png","size":9}}';
+
+		foreach ([
+			'com.atproto.repo.createRecord' => '{"repo":"' . self::DID . '","collection":"app.bsky.graph.list","rkey":"3kznmn7xqxl22","record":' . $json . '}',
+			'com.atproto.repo.putRecord' => '{"repo":"' . self::DID . '","collection":"app.bsky.graph.list","rkey":"3kznmn7xqxl22","record":' . $json . '}',
+			'com.atproto.repo.applyWrites' => '{"repo":"' . self::DID . '","writes":[{"$type":"com.atproto.repo.applyWrites#create","collection":"app.bsky.graph.list","rkey":"3kznmn7xqxl22","value":' . $json . '}]}',
+		] as $method => $body) {
+			try {
+				$this->client->procedure($method, $body, ['authorization' => 'Bearer an-app-password-session'], '192.0.2.1');
+				$this->fail($method . ' wrote a record naming a blob that is not here');
+			} catch (XrpcException $e) {
+				$this->assertSame(400, $e->status, $method);
+				$this->assertSame('BlobNotFound', $e->error, $method);
+				$this->assertSame('Could not find blob: ' . $cid->toString(), $e->getMessage(), $method);
+			}
+			$this->assertNull($this->store->getRecord(self::DID, 'app.bsky.graph.list', '3kznmn7xqxl22'), $method);
+		}
 	}
 
 	private function call(string $method, string $json): array {

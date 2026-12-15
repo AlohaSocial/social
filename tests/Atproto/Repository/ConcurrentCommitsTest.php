@@ -35,6 +35,8 @@ use PHPUnit\Framework\TestCase;
  */
 #[AllowMockObjectsWithoutExpectations]
 class ConcurrentCommitsTest extends TestCase {
+	use MakesBlobLifecycle;
+
 	private const DID = 'did:plc:ewvi7nxzyoun6zhxrhs64oiz';
 
 	private InterleavingRepoRequest $store;
@@ -54,7 +56,7 @@ class ConcurrentCommitsTest extends TestCase {
 		});
 		$time = $this->createMock(ITimeFactory::class);
 		$time->method('getTime')->willReturn(1760000000);
-		$this->service = new RepositoryService($this->store, new EventService($events, $time), new Lexicon(), $this->createMock(IDBConnection::class));
+		$this->service = new RepositoryService($this->store, new EventService($events, $time), new Lexicon(), $this->createMock(IDBConnection::class), $this->blobLifecycle($this->store));
 	}
 
 	public function testTwoCommitsFromOneHeadSerialise(): void {

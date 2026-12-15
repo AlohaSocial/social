@@ -521,6 +521,25 @@ class XrpcServiceTest extends TestCase {
 		$this->assertSame('pixels', $answer->bytes);
 	}
 
+	/**
+	 * An upload no record names is not served, to its owner either: the
+	 * reference PDS keeps it in temporary storage `getBlob` does not read.
+	 */
+	public function testATemporaryBlobIsNotServed(): void {
+		$blob = new BlobRef(self::DID, Cid::forRaw('pixels'), 'https://social.test/doc/1', 'image/jpeg', 6, true);
+		$this->blobRequest->method('get')->willReturn($blob);
+		$this->pictures->expects($this->never())->method('read');
+		$this->videos->expects($this->never())->method('open');
+
+		try {
+			$this->xrpc->query('com.atproto.sync.getBlob', ['did' => self::DID, 'cid' => $blob->cid->toString()]);
+			$this->fail('a temporary blob was served');
+		} catch (XrpcException $e) {
+			$this->assertSame(404, $e->status);
+			$this->assertSame('BlobNotFound', $e->error);
+		}
+	}
+
 	public function testAVideoBlobIsAStream(): void {
 		$blob = new BlobRef(self::DID, Cid::forRaw('film'), 'https://social.test/doc/2', 'video/mp4', 4);
 		$this->blobRequest->method('get')->willReturn($blob);

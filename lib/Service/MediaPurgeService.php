@@ -485,6 +485,42 @@ class MediaPurgeService {
 	}
 
 	/**
+	 * The documents that are uploads nothing has taken up any more, by the
+	 * rules of `sweepUnattached()` whatever their age: a blob's own copy once
+	 * no repository names it. A document a post, a scheduled post, another
+	 * registration or a parent still holds stays.
+	 *
+	 * @param list<string> $ids
+	 * @return int how many went
+	 */
+	public function purgeUnattached(array $ids): int {
+		$ids = array_values(array_filter(array_unique($ids), static fn (string $id): bool => $id !== ''));
+		if ($ids === []) {
+			return 0;
+		}
+		$scheduled = $this->scheduledStatusesRequest->mediaNids();
+		$purged = 0;
+		foreach ($ids as $id) {
+			try {
+				$document = $this->cacheDocumentsRequest->getById($id);
+				if (isset($scheduled[(int)$document->getNid()]) || !$this->cacheDocumentsRequest->isUnattachedUpload($document->getNid())) {
+					continue;
+				}
+				$this->purge($document);
+				$purged++;
+			} catch (CacheDocumentDoesNotExistException) {
+				continue;
+			} catch (Throwable $e) {
+				$this->logger->warning('could not remove an upload no blob names any more', [
+					'document' => $id, 'exception' => $e,
+				]);
+			}
+		}
+
+		return $purged;
+	}
+
+	/**
 	 * The files, which only the row knows the names of. A file that cannot be
 	 * removed does not keep the row; `occ social:media:usage` reports leftovers.
 	 */

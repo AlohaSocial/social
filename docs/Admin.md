@@ -823,6 +823,15 @@ A video Bluesky does not take — over 100 MB or three minutes, or past the
 account's daily limit — goes out as a link to the post here. Set
 `atproto_video_service` to an empty value to publish every video as a link.
 
+**Blobs.** The pictures and videos of an account's Bluesky records are its
+blobs, counted in the Bluesky figures' blob bytes. A blob a Bluesky app uploads is
+temporary until a record names it; one no record names within a day is
+removed by the Bluesky maintenance job, and a blob goes with the last record
+that names it. Nothing is removed while the account is moving, nor a video
+the video service stored for a post not yet written. The file of a removed
+blob goes at once when nothing else on the instance uses it, otherwise it
+stays with what uses it. Details: [ATProto compatibility](Atproto-Compatibility.md#blob-lifecycle-boundary).
+
 **Keys and backups.** Each account's signing key and the instance's rotation and
 service keys are stored sealed with the instance secret, like actor keys. They
 are the identities: a DID whose keys are lost can no longer be updated, and the
@@ -1506,7 +1515,6 @@ the moderation routes accept.
 | `atproto_delete_recent_cursor` | `0` | Where the deletion sweep's fast pass got to over the Bluesky posts published in the last seven days, up to eight pages of 25 a run. It restarts at the end of the window. Bookkeeping, not a setting. |
 | `atproto_delete_max_nid` | `0` | Highest post id captured at the start of the current deletion-sweep pass. New posts wait for the next pass, so a growing timeline cannot keep the sweep's end moving forward. Bookkeeping, not a setting. |
 | `atproto_detach_cursor` | `0` | The same for the sweep over the last month's local quotes of Bluesky posts, which marks a quote the quoted author detached as revoked here too. |
-| `atproto_blob_sweep_cursor` | *(empty)* | The DID the hourly sweep of blobs no record names any more got to (`Cron\AtprotoBlobSweep`, twenty repositories a run); empty starts from the first. A blob goes once it has been unreferenced for a day. Bookkeeping, not a setting. |
 | `stream_archived_filled` | `0` | Set to `1` by `Version1000Date20261013100500` once every post carries a value in `social_stream.archived`. Until then every list of posts also admits a post whose column is still empty, an `OR` the database plans badly. |
 | `stream_media_kind_filled` | `0` | Set to `1` by `Version1000Date20261013100500` once no post is left without a `media_kind`. Until then the Photos, Videos and media filters also judge a post by its attachments, and the narrowed timelines use the slower joined query. |
 | `retention_checked` | *(written by the prune)* | How far today's retention walk has judged the old remote posts, as `day\|creation\|id_prim`. Each run carries on from it, so a post retention keeps is looked at once a day; the first run of a new day starts again from the oldest post. Deleting it restarts the walk. |

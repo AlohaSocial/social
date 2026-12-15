@@ -30,6 +30,8 @@ class InMemoryRepoRequest extends AtprotoRepoRequest {
 	public array $recordRevs = [];
 	/** how often every record's path was read: what a commit must not need */
 	public int $leafReads = 0;
+	/** the blob tables, whose references go with the repository */
+	public ?InMemoryBlobRequest $blobs = null;
 
 	public function __construct() {
 	}
@@ -56,6 +58,10 @@ class InMemoryRepoRequest extends AtprotoRepoRequest {
 
 	#[\Override]
 	public function addBlobBytes(string $did, int $bytes): void {
+		$head = $this->heads[$did] ?? null;
+		if ($head !== null) {
+			$this->heads[$did] = new RepoHead($did, $head->commitCid, $head->rev, $head->recordCount, $head->blobBytes + $bytes, $head->updated);
+		}
 	}
 
 	#[\Override]
@@ -202,5 +208,8 @@ class InMemoryRepoRequest extends AtprotoRepoRequest {
 	#[\Override]
 	public function deleteRepository(string $did): void {
 		unset($this->heads[$did], $this->records[$did], $this->blocks[$did]);
+		if ($this->blobs !== null) {
+			unset($this->blobs->refs[$did]);
+		}
 	}
 }

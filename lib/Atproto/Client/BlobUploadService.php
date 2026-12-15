@@ -24,7 +24,10 @@ use Psr\Log\LoggerInterface;
 use Throwable;
 
 /**
- * Original upload bytes, independent of Social's publishing conversions.
+ * Original upload bytes, independent of Social's publishing conversions,
+ * registered as a temporary blob until a record names it (BlobLifecycle). An
+ * upload of bytes already registered starts a temporary blob's grace period
+ * again.
  *
  * The first registration of an account's CID wins; a concurrent upload of
  * the same bytes answers with that registration, and the copy it stored is
@@ -48,6 +51,7 @@ class BlobUploadService {
 			throw new AtprotoException('The uploaded blob could not be read');
 		}
 		$cid = Cid::forRawDigest($hash);
+		$this->blobs->touch($identity->did, $cid->toString(), time());
 		$known = $this->blobs->get($identity->did, $cid->toString());
 		if ($known !== null) {
 			return $known;
