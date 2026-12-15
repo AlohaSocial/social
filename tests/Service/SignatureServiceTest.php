@@ -19,6 +19,8 @@ use OCA\Social\Exceptions\SignatureException;
 use OCA\Social\Exceptions\SignatureIsGoneException;
 use OCA\Social\Exceptions\UnauthorizedFediverseException;
 use OCA\Social\Model\ActivityPub\ACore;
+use OCA\Social\Model\ActivityPub\Activity\Create;
+use OCA\Social\Model\ActivityPub\Activity\Undo;
 use OCA\Social\Model\ActivityPub\Actor\Person;
 use OCA\Social\Model\ActivityPub\Object\Note;
 use OCA\Social\Model\InstancePath;
@@ -1602,6 +1604,48 @@ class SignatureServiceTest extends TestCase {
 		$json = json_decode(json_encode($note), true);
 		$this->assertContains(ACore::CONTEXT_SECURITY, $json['@context']);
 		$this->assertSame($signature->getSignatureValue(), $json['signature']['signatureValue']);
+	}
+
+	/**
+	 * Mastodon LD-signs only public and unlisted statuses: a relay or any
+	 * recipient can pass a signed document on as the author's own, which a
+	 * direct message must never be.
+	 */
+	public function testSignObjectLeavesANarrowlyAddressedActivityUnsigned(): void {
+		$this->registerContextCache();
+		$actor = $this->person(self::LOCAL_ACTOR, self::$publicKey, self::$privateKey);
+
+		$direct = $this->note();
+		$direct->setTo(self::REMOTE_ACTOR);
+		$this->service->signObject($actor, $direct);
+		$this->assertFalse($direct->hasSignature());
+
+		$followers = $this->note();
+		$followers->setTo(self::LOCAL_ACTOR . '/followers');
+		$create = new Create();
+		$create->setTo(self::LOCAL_ACTOR . '/followers');
+		$create->setObject($followers);
+		$this->service->signObject($actor, $create);
+		$this->assertFalse($create->hasSignature());
+		$this->assertArrayNotHasKey('signature', json_decode(json_encode($create), true));
+	}
+
+	public function testSignObjectSignsAnUnlistedActivityAndAnUndoOfAPublicOne(): void {
+		$this->registerContextCache();
+		$actor = $this->person(self::LOCAL_ACTOR, self::$publicKey, self::$privateKey);
+
+		$unlisted = $this->note();
+		$unlisted->setTo(self::LOCAL_ACTOR . '/followers');
+		$unlisted->setCcArray([ACore::CONTEXT_PUBLIC]);
+		$this->service->signObject($actor, $unlisted);
+		$this->assertTrue($unlisted->hasSignature());
+
+		// an Undo names no audience of its own and is judged by what it undoes
+		$undo = new Undo();
+		$undo->setId(self::LOCAL_ACTOR . '/1#undo');
+		$undo->setObject($this->note());
+		$this->service->signObject($actor, $undo);
+		$this->assertTrue($undo->hasSignature());
 	}
 
 	public function testCheckObjectVerifiesASignedObjectAndStampsItsOrigin(): void {

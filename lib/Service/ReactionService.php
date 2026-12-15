@@ -47,6 +47,23 @@ class ReactionService {
 	 */
 	public const MAX_LENGTH = 63;
 
+	/**
+	 * NodeInfo software names whose servers take an `EmojiReact` and show it
+	 * as a reaction.
+	 */
+	private const EMOJI_REACT_TAKEN = [
+		'akkoma', 'calckey', 'catodon', 'cherrypick', 'fedibird', 'firefish', 'foundkey',
+		'iceshrimp', 'iceshrimp.net', 'misskey', 'pleroma', 'sharkey',
+	];
+
+	/**
+	 * NodeInfo software names whose servers drop an `EmojiReact` as an unknown
+	 * activity: the author there never learns of the reaction.
+	 */
+	private const EMOJI_REACT_DROPPED = [
+		'glitchcafe', 'gotosocial', 'hometown', 'lemmy', 'mastodon', 'peertube', 'pixelfed',
+	];
+
 	public function __construct(
 		private ReactionsRequest $reactionsRequest,
 		// the DB layer rather than StreamService, which attaches reaction bars
@@ -162,14 +179,44 @@ class ReactionService {
 		$this->assignInstance($reaction, $post);
 
 		$reaction->setPublished(date('c'));
-		$this->signatureService->signObject($actor, $reaction);
 
 		// stored before it is sent, so the reader sees their own reaction at
 		// once whatever the peer does with it
 		$this->reactionsRequest->save($reaction);
+		if ($this->reachesAuthor($post) === false) {
+			// kept here and not sent: the author's server would drop it, and
+			// the client API tells the reader so
+			return $reaction;
+		}
+
+		$this->signatureService->signObject($actor, $reaction);
 		$token = $this->activityService->request($reaction);
 
 		return $reaction;
+	}
+
+	/**
+	 * Whether an emoji reaction to the post reaches its author: true on this
+	 * server and on software known to show `EmojiReact`, false on software
+	 * known to drop it (Mastodon, GoToSocial and others without reactions),
+	 * null when the post's server is not in the NodeInfo cache, in which case
+	 * the reaction is sent anyway.
+	 */
+	public function reachesAuthor(Stream $post): ?bool {
+		if ($post->isLocal()) {
+			return true;
+		}
+
+		$host = (string)parse_url($post->getAttributedTo(), PHP_URL_HOST);
+		$software = ($host === '') ? '' : $this->activityService->peerSoftware($host);
+		if (in_array($software, self::EMOJI_REACT_TAKEN, true)) {
+			return true;
+		}
+		if (in_array($software, self::EMOJI_REACT_DROPPED, true)) {
+			return false;
+		}
+
+		return null;
 	}
 
 	/**
@@ -209,9 +256,13 @@ class ReactionService {
 			$undo->setId($reaction->getId() . '/undo');
 			$undo->setObject($reaction);
 			$undo->setPublished(date('c'));
-			$this->signatureService->signObject($actor, $undo);
 
 			$this->reactionsRequest->delete($reaction);
+			if ($this->reachesAuthor($post) === false) {
+				return $undo;
+			}
+
+			$this->signatureService->signObject($actor, $undo);
 			$token = $this->activityService->request($undo);
 		} catch (ActionDoesNotExistException $e) {
 		} catch (Exception $e) {

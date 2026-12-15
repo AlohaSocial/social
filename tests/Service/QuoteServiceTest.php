@@ -22,6 +22,7 @@ use OCA\Social\Model\ActivityPub\Stream;
 use OCA\Social\Model\QuoteGrant;
 use OCA\Social\Service\ActivityService;
 use OCA\Social\Service\CacheActorService;
+use OCA\Social\Service\QuoteApprovalUpdate;
 use OCA\Social\Service\QuoteService;
 use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
 use PHPUnit\Framework\MockObject\MockObject;
@@ -179,16 +180,25 @@ class QuoteServiceTest extends TestCase {
 		$this->assertSame(self::REMOTE_QUOTING, $request->getInstrument());
 	}
 
-	/** There is nobody to tell about a quote that lives here. */
-	public function testRevokingALocalQuoteTellsNobodyAndMarksItRevoked(): void {
+	/**
+	 * No `Reject` is sent for a quote that lives here, but the quoting post
+	 * went out carrying this instance's stamp, so it is sent again without.
+	 */
+	public function testRevokingALocalQuoteSendsNoRejectAndUpdatesTheQuotingPost(): void {
 		$post = $this->post();
 		$quoting = $this->quoting(true, self::BOB);
 		$quoting->setQuoteAuthorization(self::POST . '/quote_authorizations/x');
 		$this->streamRequest->method('getStreamByNid')
 			->willReturnCallback(static fn (int $nid): Stream => ($nid === 7) ? $post : $quoting);
 		$this->activityService->expects($this->never())->method('request');
+		$approvalUpdate = $this->createMock(QuoteApprovalUpdate::class);
+		$approvalUpdate->expects($this->once())->method('federate')->with($quoting);
+		$service = new QuoteService(
+			$this->streamRequest, $this->quoteGrantRequest, $this->cacheActorService,
+			$this->activityService, new NullLogger(), null, $approvalUpdate
+		);
 
-		$this->assertTrue($this->service->revoke(7, $this->alice(), 9));
+		$this->assertTrue($service->revoke(7, $this->alice(), 9));
 
 		$this->assertSame('', $quoting->getQuoteAuthorization());
 		$this->assertSame(Stream::QUOTE_REVOKED, $quoting->getQuoteState());

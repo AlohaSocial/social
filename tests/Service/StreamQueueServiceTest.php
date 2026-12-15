@@ -31,6 +31,7 @@ use OCA\Social\Service\CurlService;
 use OCA\Social\Service\ImportService;
 use OCA\Social\Service\LinkPreviewService;
 use OCA\Social\Service\MiscService;
+use OCA\Social\Service\QuoteAuthorizationService;
 use OCA\Social\Service\RemoteMediaPrefetcher;
 use OCA\Social\Service\SignatureService;
 use OCA\Social\Service\StreamQueueService;
@@ -573,6 +574,54 @@ class StreamQueueServiceTest extends TestCase {
 			$this->hostBreakerRequest,
 			$prefetcher,
 		);
+	}
+
+	private function serviceWithQuoteAuthorizations(QuoteAuthorizationService $quoteAuthorizations): StreamQueueService {
+		return new StreamQueueService(
+			$this->streamRequest,
+			$this->streamQueueRequest,
+			$this->cacheActorService,
+			$this->importService,
+			$this->curlService,
+			$this->miscService,
+			$this->linkPreviewService,
+			new NullLogger(),
+			$this->hostBreakerRequest,
+			null,
+			$quoteAuthorizations,
+		);
+	}
+
+	public function testAQuoteAuthorizationThatWasDecidedIsDropped(): void {
+		$queue = $this->queue(StreamQueue::TYPE_QUOTE_AUTHORIZATION);
+		$quoteAuthorizations = $this->createMock(QuoteAuthorizationService::class);
+		$quoteAuthorizations->method('heldUntil')->willReturn(0);
+		$quoteAuthorizations->expects($this->once())->method('verify')->with(self::STREAM_ID)->willReturn(true);
+		$this->streamQueueRequest->expects($this->once())->method('delete')->with($this->identicalTo($queue));
+
+		$this->serviceWithQuoteAuthorizations($quoteAuthorizations)->manageStreamQueue($queue);
+	}
+
+	public function testAQuoteAuthorizationNotDecidedYetIsAskedAgain(): void {
+		$queue = $this->queue(StreamQueue::TYPE_QUOTE_AUTHORIZATION);
+		$quoteAuthorizations = $this->createMock(QuoteAuthorizationService::class);
+		$quoteAuthorizations->method('verify')->willReturn(false);
+		$this->streamQueueRequest->expects($this->once())->method('setAsFailure')->with($this->identicalTo($queue));
+		$this->streamQueueRequest->expects($this->never())->method('delete');
+
+		$this->serviceWithQuoteAuthorizations($quoteAuthorizations)->manageStreamQueue($queue);
+	}
+
+	/** Its server behind the breaker: postponed without spending a try, as a fetch is. */
+	public function testAQuoteAuthorizationOnAHeldServerWaitsWithoutATry(): void {
+		$queue = $this->queue(StreamQueue::TYPE_QUOTE_AUTHORIZATION);
+		$quoteAuthorizations = $this->createMock(QuoteAuthorizationService::class);
+		$quoteAuthorizations->method('heldUntil')->willReturn(time() + 600);
+		$quoteAuthorizations->expects($this->never())->method('verify');
+		$this->streamQueueRequest->expects($this->once())->method('postpone');
+		$this->streamQueueRequest->expects($this->never())->method('setAsRunning');
+
+		$this->serviceWithQuoteAuthorizations($quoteAuthorizations)->manageStreamQueue($queue);
 	}
 
 	public function testAMediaEntryWhoseFilesAreAllSettledIsDropped(): void {

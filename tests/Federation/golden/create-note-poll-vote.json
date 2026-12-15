@@ -1,7 +1,6 @@
 {
     "@context": [
         "https://www.w3.org/ns/activitystreams",
-        "https://w3id.org/security/v1",
         {
             "manuallyApprovesFollowers": "as:manuallyApprovesFollowers",
             "sensitive": "as:sensitive",
@@ -107,11 +106,5 @@
         },
         "url": "https://cloud.example/apps/social/@alice/vote/<hex:2>",
         "name": "Peas"
-    },
-    "signature": {
-        "type": "RsaSignature2017",
-        "creator": "https://cloud.example/apps/social/@alice#main-key",
-        "created": "<now>",
-        "signatureValue": "<signatureValue>"
     }
 }

@@ -72,27 +72,50 @@ action in Social.
 
 ## Emoji reactions
 
-Misskey's `Like` activities carrying `_misskey_reaction` are mapped to the
-same reaction model as Akkoma/Pleroma `EmojiReact` activities, preserving the
-chosen Unicode emoji instead of counting it as a plain like. Unicode emoji
-and bounded local or domain-qualified custom labels (for example,
-`:blobcat@misskey.example:`) are stored and shown as text. Remote custom emoji
-image tags are ignored: opening a post never fetches an arbitrary reaction
-image or exposes each reader to that host. Outgoing reactions are limited to
-Unicode emoji until the composer can attach verified metadata for an
-instance-owned custom emoji; this avoids sending a shortcode without the
-`Emoji` tag other servers need to render it. Local reaction controls can undo
-either incoming form by the same label.
-
-## Emoji reactions
-
 Misskey `Like` activities carrying `_misskey_reaction` and Akkoma/Pleroma
-`EmojiReact` activities are stored as emoji reactions rather than plain likes.
-Unicode emoji and bounded custom labels are preserved. Remote custom-emoji
-images remain text-only: Aloha does not fetch a peer's image URL when a user
-opens a reaction bar. When reacting with a shortcode that this instance
-publishes, Aloha attaches its own locally served `Emoji` tag, so the receiving
-server can render it without a bare shortcode or a remote image request.
+`EmojiReact` activities are stored as emoji reactions rather than plain likes,
+preserving the chosen emoji. Unicode emoji and bounded local or
+domain-qualified custom labels (for example, `:blobcat@misskey.example:`) are
+stored and shown as text. Remote custom-emoji images are never fetched: opening
+a post never fetches an arbitrary reaction image or exposes each reader to that
+host. Local reaction controls can undo either incoming form by the same label.
+
+Outgoing reactions are Unicode emoji, or a shortcode this instance publishes,
+sent with its own locally served `Emoji` tag so the receiving server can render
+it without a bare shortcode or a remote image request. They go out as
+`EmojiReact`, which Pleroma, Akkoma, the Misskey family and Fedibird show.
+Mastodon and GoToSocial drop it as an unknown activity type; to a server whose
+NodeInfo software the directory cache knows to be one of those, the reaction is
+not sent but kept on this server, and the person reacting is told that it is
+visible here only. It is deliberately not turned into a plain `Like`, as
+Misskey does toward Mastodon: there it would become a favourite shared with the
+person's own favourite and their other reactions, and taking one back would
+remove them all. A server whose software is not in the cache gets the
+`EmojiReact`.
+
+## Conversations
+
+Opening a conversation reads the posts this server is missing from where they
+live. Where a post names a `context` collection for its whole conversation
+(FEP-7888, served by Mastodon 4.5), that collection is read, which also finds
+replies nested deeper than the reply climb reaches. Otherwise, and where the
+`context` is not a collection anyone serves (Pleroma and Akkoma name their
+conversations with ids that are not), the post's `replies` collection is read
+and followed three levels deep. Both reads are bounded by the same budget.
+
+## Quote posts
+
+Quotes follow FEP-044f, as Mastodon 4.5 does. A quote that arrives carrying a
+`quoteAuthorization` is pending until the approval has been fetched from the
+quoted post's server and found to name this quote and the quoted post's
+author. A quote of a post on this server is decided by the author's quote
+policy, or a permission already given, whether or not the quoting server asked:
+so quotes from Pleroma, Akkoma and Misskey (`quoteUri`, `quoteUrl`,
+`_misskey_quote`) of a post that allows quoting are shown, and of a post whose
+author allows nobody are not. A quote of the quoting author's own post needs no
+approval. Other quotes from software that never asks stay pending and are not
+shown, as FEP-044f asks and Mastodon does; the link the quoting server puts in
+the text is still there.
 
 ## Bluesky client writes
 

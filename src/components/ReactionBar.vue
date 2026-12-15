@@ -51,7 +51,7 @@ import EmoticonPlusOutline from 'vue-material-design-icons/EmoticonPlusOutline.v
 import eventBus, { REACTION_PICK } from '../services/eventBus.js'
 import logger from '../services/logger.js'
 import { feel } from '../services/senses.js'
-import { showError } from '../services/toast.js'
+import { showError, showInfo } from '../services/toast.js'
 
 /**
  * The emoji reactions under a post, federated as `EmojiReact`.
@@ -156,6 +156,25 @@ export default {
 		},
 
 		/**
+		 * Tells the reader that the author's server does not show emoji
+		 * reactions, so theirs is seen on this server only.
+		 *
+		 * @param {{uri?: string}} status the status the server answered with
+		 */
+		sayKeptHere(status) {
+			let server = ''
+			try {
+				server = new URL(status.uri ?? '').host
+			} catch {
+				// no address to name: the sentence without it still holds
+			}
+
+			showInfo(server
+				? t('social', '{server} does not show emoji reactions, so your reaction is only visible on this server.', { server })
+				: t('social', 'The author\'s server does not show emoji reactions, so your reaction is only visible on this server.'))
+		},
+
+		/**
 		 * @param {string} emoji what to react with
 		 * @param {boolean} add whether to add it or take it back
 		 */
@@ -174,6 +193,9 @@ export default {
 				this.$emit('update:modelValue', Array.isArray(data?.reactions) ? data.reactions : [])
 				if (add) {
 					feel('react')
+					if (data?.reaction_reaches_author === false) {
+						this.sayKeptHere(data)
+					}
 				}
 			} catch (error) {
 				logger.error('Could not change the reaction', { error })

@@ -19,16 +19,21 @@ use Psr\Log\LoggerInterface;
 use Throwable;
 
 /**
- * A conversation on the fediverse: the post's `replies` collection, page by
- * page, each reply not held here fetched from its own server
- * (`StreamQueueService::fetchNow()`), and their replies a few levels deep.
- * What a server does not list is not found.
+ * A conversation on the fediverse, each post not held here fetched from its
+ * own server (`StreamQueueService::fetchNow()`). Where the post names a
+ * `context` collection — the whole conversation, which Mastodon 4.5 serves
+ * (FEP-7888) — its first pages are read, which also finds replies deeper
+ * than the climb below reaches. Otherwise, or when that collection cannot
+ * be read, the post's `replies` collection, page by page, and the replies of
+ * those a few levels deep. What a server does not list is not found.
  */
 class ActivityPubThreadSource implements ThreadSource {
 	private const DEPTH = 3;
 	private const VISIBLE_TIMEOUT = 3;
 	/** the most collection pages read for one post */
 	private const PAGES = 4;
+	/** the most posts of a `context` collection looked at for one fill */
+	private const CONTEXT_ITEMS = 150;
 	private bool $readIncomplete = false;
 
 	public function __construct(
@@ -41,7 +46,8 @@ class ActivityPubThreadSource implements ThreadSource {
 
 	#[\Override]
 	public function supports(Stream $post): bool {
-		return !$post->isLocal() && !BlueskyIds::isPostId($post->getId()) && self::repliesOf($post) !== null;
+		return !$post->isLocal() && !BlueskyIds::isPostId($post->getId())
+			&& (self::repliesOf($post) !== null || self::contextOf($post) !== null);
 	}
 
 	#[\Override]
@@ -62,6 +68,15 @@ class ActivityPubThreadSource implements ThreadSource {
 	}
 
 	private function fillWithin(Stream $post, int $budget, int $depthLimit, ?int $deadline): int {
+		$context = self::contextOf($post);
+		if ($context !== null) {
+			// the conversation lists what is held here too, which costs no fetch
+			$ids = $this->collectionIds($context, $post, $deadline, self::CONTEXT_ITEMS, false);
+			if ($ids !== null) {
+				return $this->storeAll($ids, $budget, $deadline);
+			}
+		}
+
 		$stored = 0;
 		$level = [$post];
 		for ($depth = 0; $depth < $depthLimit && $level !== [] && $stored < $budget; $depth++) {
@@ -92,12 +107,51 @@ class ActivityPubThreadSource implements ThreadSource {
 	}
 
 	/**
+	 * Stores the posts of a conversation's collection that are not held here.
+	 *
+	 * @param list<string> $ids
+	 */
+	private function storeAll(array $ids, int $budget, ?int $deadline): int {
+		$stored = 0;
+		foreach ($ids as $id) {
+			if ($stored >= $budget) {
+				break;
+			}
+			if ($deadline !== null && self::remaining($deadline) < 1) {
+				$this->readIncomplete = true;
+				break;
+			}
+			if ($this->known($id) !== null) {
+				continue;
+			}
+			if ($this->fetch($id, $deadline) !== null) {
+				$stored++;
+			}
+		}
+
+		return $stored;
+	}
+
+	/**
 	 * The ids the post's `replies` collection lists, its first pages.
 	 *
 	 * @return list<string>
 	 */
 	private function replyIds(Stream $post, ?int $deadline = null, int $limit = 150): array {
-		$collection = self::repliesOf($post);
+		return $this->collectionIds(self::repliesOf($post), $post, $deadline, $limit, true) ?? [];
+	}
+
+	/**
+	 * The ids a collection lists, its first pages.
+	 *
+	 * @param bool $required whether a collection that cannot be read makes the
+	 *                       read incomplete; a `context` is not always one
+	 *                       (Pleroma's and older servers' name a conversation
+	 *                       nothing serves), and `replies` are then read instead
+	 *
+	 * @return ?list<string> null when the collection could not be read
+	 */
+	private function collectionIds(string|array|null $collection, Stream $post, ?int $deadline, int $limit, bool $required): ?array {
 		$ids = [];
 		$seen = [];
 		for ($page = 0; $collection !== null && $page < self::PAGES;) {
@@ -119,9 +173,15 @@ class ActivityPubThreadSource implements ThreadSource {
 						? $this->curl->retrieveObject($collection)
 						: $this->curl->retrieveObject($collection, true, self::remaining($deadline));
 				} catch (Throwable $e) {
+					$this->logger->info('A collection of a conversation was not read', ['post' => $post->getId(), 'exception' => $e]);
+					if ($page === 0 && !$required) {
+						return null;
+					}
 					$this->readIncomplete = true;
-					$this->logger->info('A replies collection was not read', ['post' => $post->getId(), 'exception' => $e]);
 					break;
+				}
+				if ($page === 0 && !$required && !self::isCollection($collection)) {
+					return null;
 				}
 			}
 			$items = $collection['orderedItems'] ?? $collection['items'] ?? [];
@@ -200,6 +260,39 @@ class ActivityPubThreadSource implements ThreadSource {
 
 	private static function remaining(int $deadline): int {
 		return (int)floor(max(0, $deadline - hrtime(true)) / 1_000_000_000);
+	}
+
+	/**
+	 * Whether a fetched document is a collection or one of its pages: a
+	 * `context` may name a conversation object that is not one.
+	 *
+	 * @param array<mixed> $document
+	 */
+	private static function isCollection(array $document): bool {
+		$type = $document['type'] ?? '';
+		$types = is_array($type) ? $type : [$type];
+
+		return array_intersect(['Collection', 'OrderedCollection', 'CollectionPage', 'OrderedCollectionPage'], $types) !== [];
+	}
+
+	/**
+	 * The post's `context` as its server described it, when it is an address
+	 * that may be a collection of the conversation, or that collection
+	 * inline. A tag URI or another non-http id names a conversation nothing
+	 * serves.
+	 */
+	private static function contextOf(Stream $post): string|array|null {
+		$source = json_decode($post->getSource(), true);
+		$context = is_array($source) ? ($source['context'] ?? null) : null;
+		if (is_array($context)) {
+			if (self::isCollection($context) && (array_key_exists('first', $context)
+				|| array_key_exists('items', $context) || array_key_exists('orderedItems', $context))) {
+				return $context;
+			}
+			$context = $context['id'] ?? null;
+		}
+
+		return is_string($context) && preg_match('#^https?://#i', $context) === 1 ? $context : null;
 	}
 
 	/**

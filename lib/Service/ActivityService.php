@@ -137,29 +137,31 @@ class ActivityService {
 	 * @param ACore $item
 	 * @param int $holdUntil when the delivery may start, 0 for now; see
 	 *                       `request()`
+	 * @param string $serial what tells this `Update` from the object's others
+	 *                       when it is not an edit, '' for the edit time
 	 *
 	 * @return string
 	 * @throws SocialAppConfigException
 	 */
-	public function updateActivity(Person $actor, ACore $item, int $holdUntil = 0): string {
+	public function updateActivity(Person $actor, ACore $item, int $holdUntil = 0, string $serial = ''): string {
 		// An edit is read back in the client format, whose `id` is the nid and
 		// which has no `type` or `updated`, so it is exported as ActivityPub for
 		// the Update; the caller gets its post back as it handed it in.
 		$format = $item->getExportFormat();
 		$item->setExportFormat(ACore::FORMAT_ACTIVITYPUB);
 		try {
-			return $this->request($this->buildUpdate($actor, $item), $holdUntil);
+			return $this->request($this->buildUpdate($actor, $item, $serial), $holdUntil);
 		} finally {
 			$item->setExportFormat($format);
 		}
 	}
 
-	private function buildUpdate(Person $actor, ACore $item): Update {
+	private function buildUpdate(Person $actor, ACore $item, string $serial = ''): Update {
 		$update = new Update();
 		$item->setParent($update);
 
 		$update->setObject($item);
-		$update->setId($item->getId() . '#updates/' . $this->updateSerial($item));
+		$update->setId($item->getId() . '#updates/' . (($serial !== '') ? $serial : $this->updateSerial($item)));
 		$update->setInstancePaths($item->getInstancePaths());
 		$this->copyAudience($item, $update);
 		$this->prepareActivityPubReply($item, $update);
@@ -473,19 +475,26 @@ class ActivityService {
 		return $token;
 	}
 
-	/** A cached peer classification; unknown peers keep the configured default. */
-	private function videoRepresentationForHost(string $host): ?bool {
+	/**
+	 * The NodeInfo software name of a peer, from the bounded directory cache
+	 * and without network I/O; '' when it is not known or no longer fresh.
+	 */
+	public function peerSoftware(string $host): string {
 		if ($this->fediverseDirectoryService === null && $this->container !== null) {
 			try {
 				$service = $this->container->get(FediverseDirectoryService::class);
 				$this->fediverseDirectoryService = $service instanceof FediverseDirectoryService ? $service : null;
 			} catch (\Throwable) {
-				// A missing optional directory cache must not prevent video delivery.
+				// A missing optional directory cache must not prevent delivery.
 			}
 		}
-		$software = $this->fediverseDirectoryService?->knownSoftware($host) ?? '';
 
-		return match ($software) {
+		return $this->fediverseDirectoryService?->knownSoftware($host) ?? '';
+	}
+
+	/** A cached peer classification; unknown peers keep the configured default. */
+	private function videoRepresentationForHost(string $host): ?bool {
+		return match ($this->peerSoftware($host)) {
 			'peertube' => true,
 			'pixelfed' => false,
 			default => null,

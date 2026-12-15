@@ -10,6 +10,8 @@ declare(strict_types=1);
 namespace OCA\Social\Tests\Federation;
 
 use OCA\Social\AP;
+use OCA\Social\Db\StreamRequest;
+use OCA\Social\Exceptions\StreamNotFoundException;
 use OCA\Social\Model\ActivityPub\ACore;
 use OCA\Social\Model\ActivityPub\Stream;
 use OCA\Social\Tests\Model\TActivityPubMocks;
@@ -51,9 +53,14 @@ class StoredRowGoldenTest extends TestCase {
 	protected function setUp(): void {
 		$this->installActivityPub(self::$cloud);
 		\OC::$server->register(IURLGenerator::class, $this->urls());
+		// the post bob quotes is not held, so his quote of it stays pending
+		$streams = $this->createStub(StreamRequest::class);
+		$streams->method('getStreamById')->willThrowException(new StreamNotFoundException());
+		\OC::$server->register(StreamRequest::class, $streams);
 	}
 
 	protected function tearDown(): void {
+		Stream::resetQuoteCache();
 		AP::set(null);
 		\OC::$server->reset();
 	}

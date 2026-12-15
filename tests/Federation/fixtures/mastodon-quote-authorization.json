@@ -1,0 +1,22 @@
+{
+  "@context": [
+    "https://www.w3.org/ns/activitystreams",
+    {
+      "QuoteAuthorization": "https://w3id.org/fep/044f#QuoteAuthorization",
+      "gts": "https://gotosocial.org/ns#",
+      "interactingObject": {
+        "@id": "gts:interactingObject",
+        "@type": "@id"
+      },
+      "interactionTarget": {
+        "@id": "gts:interactionTarget",
+        "@type": "@id"
+      }
+    }
+  ],
+  "type": "QuoteAuthorization",
+  "id": "https://mastodon.example/users/bob/quote_authorizations/01JQUOTEAUTH0000000000000",
+  "attributedTo": "https://mastodon.example/users/bob",
+  "interactingObject": "https://gts.example/users/carol/statuses/01JQUOTING00000000000000",
+  "interactionTarget": "https://mastodon.example/users/bob/statuses/115000000000000002"
+}

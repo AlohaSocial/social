@@ -1,0 +1,17 @@
+{
+  "@context": "https://www.w3.org/ns/activitystreams",
+  "id": "https://mastodon.example/contexts/109-115000000000000001",
+  "type": "OrderedCollection",
+  "attributedTo": "https://mastodon.example/users/bob",
+  "first": {
+    "id": "https://mastodon.example/contexts/109-115000000000000001/items?page=true",
+    "type": "OrderedCollectionPage",
+    "partOf": "https://mastodon.example/contexts/109-115000000000000001",
+    "next": "https://mastodon.example/contexts/109-115000000000000001/items?min_id=115000000000000003&page=true",
+    "orderedItems": [
+      "https://mastodon.example/users/bob/statuses/115000000000000001",
+      "https://mastodon.example/users/carol/statuses/115000000000000002",
+      "https://gts.example/users/dave/statuses/01JREPLYDEEP000000000000"
+    ]
+  }
+}

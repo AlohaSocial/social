@@ -509,6 +509,9 @@ class Stream extends ACore implements IQueryRow, JsonSerializable {
 	 */
 	private static array $quotedStatuses = [];
 
+	/** @var array<string, string> the author of each quoted status above, '' where it was not resolved */
+	private static array $quotedAuthors = [];
+
 	/** @var array<string, bool> whether the reader follows an author, for this request */
 	private static array $followChecks = [];
 
@@ -2692,6 +2695,7 @@ class Stream extends ACore implements IQueryRow, JsonSerializable {
 	/** Forgets the memoised quoted statuses; for tests, which share one process. */
 	public static function resetQuoteCache(): void {
 		self::$quotedStatuses = [];
+		self::$quotedAuthors = [];
 		self::$quoteDepth = 0;
 		self::$followChecks = [];
 		self::$authorCollections = [];
@@ -3132,15 +3136,40 @@ class Stream extends ACore implements IQueryRow, JsonSerializable {
 		}
 
 		// The approval, not holding the quoted post, makes a quote accepted:
-		// FEP-044f renders a quote without one as a link. Bluesky asks nobody's
-		// permission, so a quote there or of a post there stands until detached.
-		if ($this->getQuoteAuthorization() === '' && !self::isBlueskyPost($this->getId()) && !self::isBlueskyPost($this->getQuote())) {
-			return ['state' => self::QUOTE_PENDING, 'quoted_status' => null];
+		// FEP-044f renders a quote without one as a link. An approval counts
+		// once it is checked (`QuoteAuthorizationService`, which stores
+		// `accepted`); a stamp still being checked is stored as `pending`, and
+		// one on a row from before stamps were checked has no state at all.
+		// Bluesky asks nobody's permission, so a quote there or of a post
+		// there stands until detached.
+		if ($state === self::QUOTE_ACCEPTED
+			|| ($state === '' && $this->getQuoteAuthorization() !== '')
+			|| self::isBlueskyPost($this->getId()) || self::isBlueskyPost($this->getQuote())) {
+			// Approved, but the post may be missing here or closed to this
+			// reader; still not `pending`, since the author has answered.
+			return ['state' => self::QUOTE_ACCEPTED, 'quoted_status' => $this->resolveQuoted()];
 		}
 
-		// Approved, but the post may be missing here or closed to this reader;
-		// still not `pending`, since the author has answered.
-		return ['state' => self::QUOTE_ACCEPTED, 'quoted_status' => $this->resolveQuoted()];
+		// FEP-044f, and Mastodon with it, needs no approval for a quote of the
+		// quoting author's own post, however the quoting server asked; such a
+		// post is on the author's host, so no other is looked up
+		$author = $this->getAttributedTo();
+		$authorHost = strtolower((string)parse_url($author, PHP_URL_HOST));
+		if ($authorHost !== '' && $authorHost === strtolower((string)parse_url($this->getQuote(), PHP_URL_HOST))) {
+			$quoted = $this->resolveQuoted();
+			if ($quoted !== null && $this->quotedAuthor() === $author) {
+				return ['state' => self::QUOTE_ACCEPTED, 'quoted_status' => $quoted];
+			}
+		}
+
+		return ['state' => self::QUOTE_PENDING, 'quoted_status' => null];
+	}
+
+	/** The author of the quoted post `resolveQuoted()` found, '' when it found none. */
+	private function quotedAuthor(): string {
+		$key = Server::get(StreamRequest::class)->getViewerId() . "\0" . $this->getQuote();
+
+		return self::$quotedAuthors[$key] ?? '';
 	}
 
 	/**
@@ -3162,8 +3191,10 @@ class Stream extends ACore implements IQueryRow, JsonSerializable {
 		try {
 			$quoted = $streamRequest->getStreamById($this->getQuote(), true, ACore::FORMAT_LOCAL);
 			self::$quotedStatuses[$key] = $quoted->exportAsLocal();
+			self::$quotedAuthors[$key] = $quoted->getAttributedTo();
 		} catch (\Throwable $e) {
 			self::$quotedStatuses[$key] = null;
+			self::$quotedAuthors[$key] = '';
 		} finally {
 			self::$quoteDepth--;
 		}

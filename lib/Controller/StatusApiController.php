@@ -873,8 +873,16 @@ class StatusApiController extends MastodonApiController {
 
 			// Read back, so the client gets the count the next reader will be served.
 			$item = $this->streamService->getStreamByNid(\OCA\Social\Tools\Nid::fromStorage($nid));
+			if (!$add) {
+				return new DataResponse($this->served($item), Http::STATUS_OK);
+			}
 
-			return new DataResponse($this->served($item), Http::STATUS_OK);
+			// whether the author's server shows the reaction, so a client can
+			// say when it is visible on this server only
+			$answer = $this->served($item)->jsonSerialize();
+			$answer['reaction_reaches_author'] = $this->reactionService->reachesAuthor($post);
+
+			return new DataResponse($answer, Http::STATUS_OK);
 		} catch (Throwable $e) {
 			return $this->error($e);
 		}

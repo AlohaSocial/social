@@ -1,7 +1,6 @@
 {
     "@context": [
         "https://www.w3.org/ns/activitystreams",
-        "https://w3id.org/security/v1",
         {
             "manuallyApprovesFollowers": "as:manuallyApprovesFollowers",
             "sensitive": "as:sensitive",
@@ -90,18 +89,6 @@
         "to": "https://remote.example/users/bob",
         "actor": "https://cloud.example/apps/social/@alice",
         "published": "<now>",
-        "object": "https://remote.example/users/bob/statuses/110000000000000001",
-        "signature": {
-            "type": "RsaSignature2017",
-            "creator": "https://cloud.example/apps/social/@alice#main-key",
-            "created": "<now>",
-            "signatureValue": "<signatureValue>"
-        }
-    },
-    "signature": {
-        "type": "RsaSignature2017",
-        "creator": "https://cloud.example/apps/social/@alice#main-key",
-        "created": "<now>",
-        "signatureValue": "<signatureValue>"
+        "object": "https://remote.example/users/bob/statuses/110000000000000001"
     }
 }

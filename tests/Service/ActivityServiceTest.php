@@ -728,6 +728,32 @@ class ActivityServiceTest extends TestCase {
 		$this->assertSame($ids[0], $ids[1]);
 	}
 
+	/**
+	 * An Update that is not an edit (a quote approval) keeps the post's edit
+	 * time, so it is given an id of its own; the edit's id would be dropped
+	 * as a repeat by a peer that saw the edit.
+	 */
+	public function testAnUpdateWithASerialOfItsOwnIsNotTheEditsActivity(): void {
+		$ids = [];
+		$this->requestQueueService->method('generateRequestQueue')->willReturnCallback(
+			function (array $paths, ACore $item) use (&$ids): string {
+				$ids[] = $item->getId();
+
+				return self::TOKEN;
+			}
+		);
+		$this->requestQueueService->method('getPriorityRequest')->willThrowException(new NoHighPriorityRequestException());
+		$this->requestQueueService->method('hasStandby')->willReturn(false);
+		$note = $this->note();
+		$note->setUpdated('2026-09-01T10:00:00+00:00');
+
+		$this->service->updateActivity($this->alice(), $note);
+		$this->service->updateActivity($this->alice(), $note, 0, 'quote-1');
+
+		$this->assertSame(self::NOTE_ID . '#updates/quote-1', $ids[1]);
+		$this->assertNotSame($ids[0], $ids[1]);
+	}
+
 	public function testAnUpdateOfAPublicPostAlsoGoesToEveryAcceptedRelay(): void {
 		$this->configService->method('getSocialUrl')->willReturn('https://social.example/');
 		$this->relayRequest->method('acceptedInboxes')->willReturn(['https://relay.example/inbox']);
