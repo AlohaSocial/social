@@ -283,6 +283,7 @@ class OAuthController extends Controller {
 
 	/** Shows the registered client and scopes before a device code is approved. */
 	#[NoAdminRequired]
+	#[NoCSRFRequired]
 	#[AnonymousRateLimit(limit: 30, period: 300)]
 	#[UserRateLimit(limit: 30, period: 300)]
 	#[BruteForceProtection(action: 'socialOauthDeviceCode')]
