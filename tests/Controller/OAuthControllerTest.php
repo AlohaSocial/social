@@ -38,6 +38,7 @@ use OCA\Social\Service\InstanceService;
 use OCA\Social\Service\VapidService;
 use OCP\AppFramework\Http;
 use OCP\AppFramework\Http\Attribute\FrontpageRoute;
+use OCP\AppFramework\Http\Attribute\NoCSRFRequired;
 use OCP\AppFramework\Http\Attribute\PublicPage;
 use OCP\AppFramework\Http\DataResponse;
 use OCP\AppFramework\Http\RedirectResponse;
@@ -1551,6 +1552,20 @@ class OAuthControllerTest extends TestCase {
 		$this->assertTrue($controller->deviceDecision('WRONG-CODE', 'deny')->isThrottled());
 		$this->assertFalse($controller->deviceDecision('GOOD-CODE', 'allow')->isThrottled());
 		$this->assertFalse($controller->deviceDecision('WRONG-CODE', 'maybe')->isThrottled(), 'no code was tried');
+	}
+
+	/**
+	 * The verification page is opened from a link or a typed address, which
+	 * carries no request token; only the decision it posts is held to the
+	 * CSRF check.
+	 */
+	public function testTheDevicePageOpensFromALinkAndOnlyTheDecisionNeedsTheCsrfToken(): void {
+		$page = new \ReflectionMethod(OAuthController::class, 'device');
+		$decision = new \ReflectionMethod(OAuthController::class, 'deviceDecision');
+
+		$this->assertNotEmpty($page->getAttributes(NoCSRFRequired::class));
+		$this->assertSame([], $decision->getAttributes(NoCSRFRequired::class));
+		$this->assertSame([], $page->getAttributes(PublicPage::class), 'the page still needs a signed-in user');
 	}
 
 	public function testLookingUpAnUnknownDeviceCodeIsThrottled(): void {
