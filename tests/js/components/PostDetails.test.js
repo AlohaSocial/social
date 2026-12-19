@@ -3,10 +3,12 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 
-import { describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
 
 import PostDetails from '../../../src/components/PostDetails.vue'
+import { useSettingsStore } from '../../../src/store/settings.js'
 
 /**
  * @param {object} overrides anything to change about the status
@@ -27,7 +29,9 @@ function post(overrides = {}) {
 	}
 }
 
-const details = (overrides) => mount(PostDetails, { props: { status: post(overrides) } })
+let pinia
+
+const details = (overrides) => mount(PostDetails, { props: { status: post(overrides) }, global: { plugins: [pinia] } })
 const items = (wrapper) => wrapper.findAll('.post-details__item').map((item) => item.text())
 
 const HistoryDialogStub = {
@@ -36,13 +40,24 @@ const HistoryDialogStub = {
 }
 
 describe('PostDetails', () => {
+	beforeEach(() => {
+		pinia = createPinia()
+		setActivePinia(pinia)
+		useSettingsStore().setServerData({ public: false })
+	})
+
 	it('keeps author-only view counts in the detail metadata without an eye icon', () => {
 		expect(details({ view_count: 12 }).get('.post-details__views').text()).toContain('12 accounts')
-		expect(details({ view_count: 0 }).get('.post-details__views').text()).toContain('0 accounts')
-		for (const viewCount of [null, undefined, -1, '12']) {
+		for (const viewCount of [0, null, undefined, -1, '12']) {
 			expect(details({ view_count: viewCount }).find('.post-details__views').exists()).toBe(false)
 		}
 		expect(details({ view_count: 12 }).find('.eye-outline-icon').exists()).toBe(false)
+	})
+
+	it('leaves the view count out while the reader hides the numbers', () => {
+		useSettingsStore().setServerDataEntry({ key: 'hideCounts', value: true })
+
+		expect(details({ view_count: 12 }).find('.post-details__views').exists()).toBe(false)
 	})
 
 	it('says when, in full, where the card said "14 hours ago"', () => {

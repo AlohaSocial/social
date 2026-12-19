@@ -42,6 +42,7 @@
 import { getLanguage, translate as t, translatePlural as n } from '@nextcloud/l10n'
 import OpenInNew from 'vue-material-design-icons/OpenInNew.vue'
 import visibilities from './Visibility/VisibilitiesInfos.js'
+import { useServerData } from '../composables/useServerData.js'
 import { fullDateTime } from '../utils/relativeTime.js'
 import EditHistoryDialog from './EditHistoryDialog.vue'
 
@@ -59,6 +60,12 @@ export default {
 		},
 	},
 
+	setup() {
+		const { serverData } = useServerData()
+
+		return { serverData }
+	},
+
 	data() {
 		return {
 			showHistory: false,
@@ -66,10 +73,10 @@ export default {
 	},
 
 	computed: {
-		/** @return {number|null} author-only local reach, separate from the action row */
+		/** @return {number|null} author-only local reach, separate from the action row; null while the reader hides the numbers or before anyone opened it */
 		viewCount() {
 			const count = this.status.view_count
-			return typeof count === 'number' && Number.isSafeInteger(count) && count >= 0 ? count : null
+			return this.serverData.hideCounts !== true && Number.isSafeInteger(count) && count > 0 ? count : null
 		},
 
 		/** @return {string} when it was posted, in full rather than "14 hours ago" */
