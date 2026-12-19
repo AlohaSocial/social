@@ -112,6 +112,13 @@ test.describe('response headers', () => {
 			const scripts = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)]
 			expect(scripts.length, `${page.name} loads scripts`).toBeGreaterThan(0)
 			for (const [, attributes, body] of scripts) {
+				// A data block never runs, so the policy and its nonce do not apply to it.
+				// Newer Nextcloud servers write their initial state as one; it is the only one allowed.
+				if (/\btype="application\/json"/.test(attributes)) {
+					expect(attributes, `${page.name}: a data block that is not Nextcloud's initial state`).toMatch(/\bid="initial-state"/)
+					expect(() => JSON.parse(body), `${page.name}: the initial state is JSON`).not.toThrow()
+					continue
+				}
 				expect(attributes, `${page.name}: a script without the page's nonce`).toContain(`nonce="${nonce}"`)
 				if (!/\bsrc=/.test(attributes)) {
 					// Nextcloud's import map and its configuration block, and nothing else
