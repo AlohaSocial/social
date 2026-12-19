@@ -13,9 +13,9 @@
 			<p class="day-short__marks">
 				<span class="day-short__mark">{{ t('social', '24h') }}</span>
 				<span v-if="timeLeft" class="day-short__left">{{ timeLeft }}</span>
-				<span v-if="own" class="day-short__views" :title="t('social', 'Who has seen it')">
+				<span v-if="views" class="day-short__views" :title="t('social', 'Who has seen it')">
 					<IconEye :size="16" />
-					{{ n('social', '%n view', '%n views', short.view_count ?? 0) }}
+					{{ n('social', '%n view', '%n views', views) }}
 				</span>
 				<NcButton
 					v-if="own"
@@ -100,6 +100,7 @@ import NcButton from '@nextcloud/vue/components/NcButton'
 import IconDelete from 'vue-material-design-icons/Delete.vue'
 import IconEye from 'vue-material-design-icons/Eye.vue'
 import IconSend from 'vue-material-design-icons/Send.vue'
+import { useServerData } from '../composables/useServerData.js'
 import logger from '../services/logger.js'
 import { showError, showSuccess } from '../services/toast.js'
 import { errorOf } from '../utils/serverError.js'
@@ -164,6 +165,12 @@ export default {
 
 	emits: ['done', 'seen', 'deleted', 'hold'],
 
+	setup() {
+		const { serverData } = useServerData()
+
+		return { serverData }
+	},
+
 	data() {
 		return {
 			/** 0..1 of a picture's time */
@@ -186,6 +193,12 @@ export default {
 	},
 
 	computed: {
+		/** @return {number} how many saw the reader's own short; 0 for anyone else's, while the reader hides the numbers, or before anyone has */
+		views() {
+			const count = this.short.view_count
+			return this.own && this.serverData.hideCounts !== true && Number.isSafeInteger(count) && count > 0 ? count : 0
+		},
+
 		/** @return {boolean} whether it runs on a clock rather than as a video */
 		timed() {
 			return this.short.media?.type !== 'video'
