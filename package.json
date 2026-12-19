@@ -38,7 +38,7 @@
 		"@nextcloud/router": "^3.2.0",
 		"@nextcloud/vue": "^9.14.1",
 		"@noble/hashes": "2.4.0",
-		"@noble/secp256k1": "3.2.0",
+		"@noble/secp256k1": "3.3.0",
 		"blurhash": "^2.0.5",
 		"debounce": "^4.0.0",
 		"dompurify": "^3.4.17",
