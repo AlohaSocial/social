@@ -16,7 +16,9 @@ const COMPONENTS = resolve(process.cwd(), 'src/components')
 
 describe('composer layout', () => {
 	it.each([
-		...readdirSync(resolve(COMPONENTS, 'Composer')).filter((name) => name.endsWith('.vue')).map((name) => `Composer/${name}`),
+		...['Composer', 'DirectMessages'].flatMap((directory) => readdirSync(resolve(COMPONENTS, directory))
+			.filter((name) => name.endsWith('.vue'))
+			.map((name) => `${directory}/${name}`)),
 		'DirectMessages.vue',
 	])('gives no inset a fixed side, which would be the wrong one from right to left: %s', (file) => {
 		const styles = readFileSync(resolve(COMPONENTS, file), 'utf8').split('<style').slice(1).join('')

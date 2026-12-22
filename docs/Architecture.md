@@ -3277,7 +3277,11 @@ falls back to English.
 ### Direct messages
 
 `DirectMessages.vue` presents the direct timeline as a conversation list beside
-the selected thread. The list calls the Mastodon-compatible
+the selected thread. It loads, polls and sends; the panes in
+`components/DirectMessages/` draw what it hands them: `ConversationList`,
+`MessageThread`, `RecipientPicker` (its search is `useRecipientSearch()`) and
+`MessageForm`, the one field an open chat and a new one share. Their common
+styles are the mixins of `styles/_direct-messages.scss`. The list calls the Mastodon-compatible
 `GET /api/v1/conversations` route (40 newest conversations per request), shows
 the latest status as a plain-text preview, and marks unread conversations.
 The server answers one conversation per thread, as Mastodon's own

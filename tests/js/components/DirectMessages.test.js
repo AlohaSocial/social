@@ -11,6 +11,7 @@ import axios from '@nextcloud/axios'
 import { setLocale } from '@nextcloud/l10n'
 import { createPinia, setActivePinia } from 'pinia'
 import DirectMessages from '../../../src/components/DirectMessages.vue'
+import MessageThread from '../../../src/components/DirectMessages/MessageThread.vue'
 import { useNotificationsStore } from '../../../src/store/notifications.js'
 import { useSettingsStore } from '../../../src/store/settings.js'
 import { offTimelinePush, onTimelinePush } from '../../../src/services/timelinePush.js'
@@ -525,8 +526,9 @@ describe('DirectMessages', () => {
 			await flushPromises()
 
 			expect(wrapper.find('.direct-messages__day').text()).toBe('22.09.2026')
-			expect(wrapper.vm.formatMessageTime('2026-09-22T21:05:00Z')).toMatch(/^\d\d:05$/)
-			expect(wrapper.vm.formatMessageTime('no date')).toBe('')
+			const thread = wrapper.findComponent(MessageThread)
+			expect(thread.vm.formatMessageTime('2026-09-22T21:05:00Z')).toMatch(/^\d\d:05$/)
+			expect(thread.vm.formatMessageTime('no date')).toBe('')
 		} finally {
 			setLocale('en')
 		}
@@ -556,7 +558,7 @@ describe('DirectMessages', () => {
 	})
 
 	it('draws an outgoing bubble in the reader\'s own colour', () => {
-		const source = readFileSync(resolve(process.cwd(), 'src/components/DirectMessages.vue'), 'utf8')
+		const source = readFileSync(resolve(process.cwd(), 'src/components/DirectMessages/MessageThread.vue'), 'utf8')
 
 		expect(source).toMatch(/\.direct-messages__message--outgoing :deep\(\.post-content\) \{[^}]*background: color-mix\(in srgb, hsl\(var\(--account-hue/)
 	})
