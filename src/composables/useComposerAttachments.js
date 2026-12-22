@@ -91,6 +91,9 @@ export function useComposerAttachments({ expand, root }) {
 
 	const failedUploads = computed(() => Object.values(attachments.value).filter((attachment) => attachment.failed === true).length)
 
+	/** whether trying a failed upload again could help, which it cannot for a file that is too large */
+	const canRetryUploads = computed(() => Object.values(attachments.value).some((attachment) => attachment.failed === true && attachment.tooLarge !== true))
+
 	const hasPendingUploads = computed(() => Object.values(attachments.value).some((attachment) => attachment.failed !== true && attachment.data === null))
 
 	/** whether an attachment is still being rechecked (from a draft) or fetched (for a filter); the post waits */
@@ -144,6 +147,13 @@ export function useComposerAttachments({ expand, root }) {
 		'%n attachment has no description',
 		'%n attachments have no description',
 		undescribed.value,
+	))
+
+	const failedUploadsNote = computed(() => n(
+		'social',
+		'%n file failed to upload',
+		'%n files failed to upload',
+		failedUploads.value,
 	))
 
 	/** @param {Event} event the file dialog's change, with what was picked */
@@ -369,16 +379,24 @@ export function useComposerAttachments({ expand, root }) {
 		const key = `gif:${++pickCount.value}:${gif.slug}`
 		attachments.value = {
 			...attachments.value,
-			[key]: { file: null, path: gif.title || gif.slug, data: null, failed: false },
+			[key]: { file: null, path: gif.title || gif.slug, slug: gif.slug, data: null, failed: false },
 		}
 
 		uploading.value = true
 		progressLabel.value = t('social', 'Attaching…')
-		const mediaData = await timelineStore.createMediaFromGif({ slug: gif.slug })
+		settle(key, await timelineStore.createMediaFromGif({ slug: gif.slug }))
 		uploading.value = false
+	}
 
+	/**
+	 * Keeps the server's answer for an attachment, unless it was deleted
+	 * while the server was asked.
+	 *
+	 * @param {string} key the attachment
+	 * @param {object|undefined} mediaData the stored media, or nothing when it was refused
+	 */
+	function settle(key, mediaData) {
 		if (attachments.value[key] === undefined) {
-			// deleted while the server was copying it
 			return
 		}
 
@@ -386,6 +404,7 @@ export function useComposerAttachments({ expand, root }) {
 			...attachments.value,
 			[key]: {
 				...attachments.value[key],
+				// never `data: undefined`, which the submit path would trip over
 				data: mediaData?.id === undefined ? null : mediaData,
 				failed: mediaData?.id === undefined,
 			},
@@ -413,22 +432,8 @@ export function useComposerAttachments({ expand, root }) {
 
 			uploading.value = true
 			uploadProgress.value = index / accepted.length
-			const mediaData = await timelineStore.createMediaFromFile({ path })
+			settle(key, await timelineStore.createMediaFromFile({ path }))
 			uploadProgress.value = (index + 1) / accepted.length
-
-			if (attachments.value[key] === undefined) {
-				// deleted while the server was fetching it
-				continue
-			}
-
-			attachments.value = {
-				...attachments.value,
-				[key]: {
-					...attachments.value[key],
-					data: mediaData?.id === undefined ? null : mediaData,
-					failed: mediaData?.id === undefined,
-				},
-			}
 		}
 		uploading.value = false
 		uploadProgress.value = 0
@@ -636,46 +641,77 @@ export function useComposerAttachments({ expand, root }) {
 				},
 			}
 
-			uploading.value = true
-			uploadProgress.value = index / files.length
-			const upload = await fitForUpload(file)
-			if (upload === null) {
-				uploading.value = false
-				uploadProgress.value = 0
-				if (attachments.value[url] !== undefined) {
-					attachments.value = {
-						...attachments.value,
-						[url]: { ...attachments.value[url], failed: true },
-					}
-				}
-				continue
-			}
-
-			const mediaData = await timelineStore.createMedia({
-				file: upload,
-				onProgress: (fraction) => {
-					uploadProgress.value = (index + fraction) / files.length
-				},
+			await uploadFile(url, (fraction) => {
+				uploadProgress.value = (index + fraction) / files.length
 			})
-			uploading.value = false
-			uploadProgress.value = 0
-
-			if (attachments.value[url] === undefined) {
-				// deleted while it was uploading
-				continue
-			}
-
-			attachments.value = {
-				...attachments.value,
-				[url]: {
-					...attachments.value[url],
-					// never `data: undefined`, which the submit path would trip over
-					data: mediaData?.id === undefined ? null : mediaData,
-					failed: mediaData?.id === undefined,
-				},
-			}
 		}
 		progressLabel.value = ''
+	}
+
+	/**
+	 * Uploads the file of an attachment and keeps what the server answers.
+	 *
+	 * @param {string} key the attachment
+	 * @param {(fraction: number) => void} onProgress told how much has gone, 0..1
+	 */
+	async function uploadFile(key, onProgress) {
+		uploading.value = true
+		onProgress(0)
+		const upload = await fitForUpload(attachments.value[key].file)
+		const mediaData = upload === null
+			? undefined
+			: await timelineStore.createMedia({ file: upload, onProgress })
+		uploading.value = false
+		uploadProgress.value = 0
+		settle(key, mediaData)
+		if (upload === null && attachments.value[key] !== undefined) {
+			attachments.value = {
+				...attachments.value,
+				[key]: { ...attachments.value[key], tooLarge: true },
+			}
+		}
+	}
+
+	/**
+	 * Tries every failed upload once more, in place, except a file that is
+	 * too large.
+	 */
+	async function retryFailedUploads() {
+		const keys = Object.keys(attachments.value).filter((key) => attachments.value[key].failed && !attachments.value[key].tooLarge)
+		// all at once, so that Post waits for the last of them
+		attachments.value = {
+			...attachments.value,
+			...Object.fromEntries(keys.map((key) => [key, { ...attachments.value[key], failed: false }])),
+		}
+
+		progressLabel.value = t('social', 'Uploading…')
+		for (const [index, key] of keys.entries()) {
+			const attachment = attachments.value[key]
+			if (attachment === undefined) {
+				// deleted in the meantime
+				continue
+			}
+			if (attachment.file instanceof File) {
+				await uploadFile(key, (fraction) => {
+					uploadProgress.value = (index + fraction) / keys.length
+				})
+				continue
+			}
+
+			uploading.value = true
+			settle(key, attachment.slug !== undefined
+				? await timelineStore.createMediaFromGif({ slug: attachment.slug })
+				: await timelineStore.createMediaFromFile({ path: attachment.path }))
+			uploading.value = false
+		}
+		progressLabel.value = ''
+	}
+
+	/** Takes the failed uploads off the post. */
+	function removeFailedUploads() {
+		Object.keys(attachments.value)
+			.filter((key) => attachments.value[key].failed)
+			.forEach((key) => deletePreview(key))
 	}
 
 	/**
@@ -989,6 +1025,8 @@ export function useComposerAttachments({ expand, root }) {
 		attachmentsFull,
 		undescribed,
 		failedUploads,
+		failedUploadsNote,
+		canRetryUploads,
 		hasPendingUploads,
 		checkingMedia,
 		draftMedia,
@@ -1006,6 +1044,8 @@ export function useComposerAttachments({ expand, root }) {
 		attachLibraryGif,
 		attachPaths,
 		attachFiles,
+		retryFailedUploads,
+		removeFailedUploads,
 		applyFilter,
 		bakeFilters,
 		deletePreview,

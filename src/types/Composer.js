@@ -7,8 +7,10 @@
  * @typedef LocalAttachment - one attachment in the composer, before the post goes out
  * @property {?File} file - the file being uploaded; null for one picked from Files, the picture library or a re-draft
  * @property {string} [path] - what it is called in the preview when it has no file: a path or a title
+ * @property {string} [slug] - which picture of the library it is, for one attached from there
  * @property {?import('./Mastodon.js').MediaAttachment} data - the server's answer once it is stored; null while it uploads or when it failed
  * @property {boolean} failed - the upload was refused
+ * @property {boolean} [tooLarge] - it was refused for its size, so trying again cannot help
  * @property {string} [description] - the alt text as typed
  * @property {string} [saved] - the alt text the server already holds, so an unchanged one is not written again
  * @property {?import('../utils/focalPoint.js').FocalPoint} [focus] - the focal point; absent until one is set

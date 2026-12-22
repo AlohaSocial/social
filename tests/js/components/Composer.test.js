@@ -899,6 +899,41 @@ describe('Composer', () => {
 			expect(postedStatus(store).media_ids).toEqual([media.id])
 		})
 
+		it('says so beside Post, quietly, and tries again when asked', async () => {
+			const { wrapper, store } = mountComposer()
+			failUpload(store)
+			await setContent(wrapper, 'Look at this')
+			await attachFile(wrapper, new File(['x'], 'cat.png', { type: 'image/png' }))
+			await flushPromises()
+
+			const note = wrapper.find('.options .composer-failed-uploads')
+			expect(note.find('[role="status"]').text()).toBe('1 file failed to upload')
+			expect(note.find('button').text()).toBe('Try again')
+
+			store.createMedia.mockResolvedValue(media)
+			await note.find('button').trigger('click')
+			expect(canPost(wrapper)).toBe(false)
+			await flushPromises()
+			expect(wrapper.find('.composer-failed-uploads').exists()).toBe(false)
+
+			await submitButton(wrapper).trigger('click')
+			await flushPromises()
+			expect(postedStatus(store).media_ids).toEqual([media.id])
+		})
+
+		it('offers to take a file off that would fail again', async () => {
+			const { wrapper } = mountComposer()
+			wrapper.vm.instanceStore.imageSizeLimit = 1
+			await attachFile(wrapper, new File(['large'], 'wave.gif', { type: 'image/gif' }))
+			await flushPromises()
+
+			const button = wrapper.find('.composer-failed-uploads button')
+			expect(button.text()).toBe('Remove')
+			await button.trigger('click')
+			expect(wrapper.find('.composer-failed-uploads').exists()).toBe(false)
+			expect(wrapper.findComponent(PreviewGridItem).exists()).toBe(false)
+		})
+
 		it('never asks for a description of an attachment that failed', async () => {
 			const { wrapper, store } = mountComposer()
 			failUpload(store)

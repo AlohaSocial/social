@@ -534,6 +534,24 @@
 							{{ charsLeft <= 50 ? charactersLeftLabel : '' }}
 						</span>
 					</span>
+					<!-- the post goes out without these; the preview shows one attachment at a time -->
+					<span v-if="failedUploads > 0" class="composer-failed-uploads">
+						<span role="status">{{ failedUploadsNote }}</span>
+						<NcButton
+							v-if="canRetryUploads"
+							variant="tertiary"
+							size="small"
+							@click="retryFailedUploads">
+							{{ t('social', 'Try again') }}
+						</NcButton>
+						<NcButton
+							v-else
+							variant="tertiary"
+							size="small"
+							@click="removeFailedUploads">
+							{{ t('social', 'Remove') }}
+						</NcButton>
+					</span>
 					<NcButton
 						v-if="editItem"
 						variant="primary"
@@ -3142,6 +3160,14 @@ $composer-duration: var(--social-motion-base);
 	color: var(--color-warning-text, var(--color-main-text));
 	font-size: 12px;
 	font-weight: 600;
+}
+
+.composer-failed-uploads {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	color: var(--color-text-maxcontrast);
+	font-size: 13px;
 }
 
 /* the allowance as a ring that fills, rather than a limit you discover */

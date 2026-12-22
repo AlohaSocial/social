@@ -225,6 +225,53 @@ describe('useComposerAttachments', () => {
 		})
 	})
 
+	describe('failed uploads', () => {
+		it('tries each again in its place, wherever it came from', async () => {
+			useInstanceStore().maxAttachments = 3
+			const store = useTimelineStore()
+			store.createMedia = vi.fn(async () => undefined)
+			store.createMediaFromFile = vi.fn(async () => undefined)
+			store.createMediaFromGif = vi.fn(async () => undefined)
+			vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:https://cloud.example/beach')
+			const { attachments } = mountAttachments()
+			await attachments.attachFiles([new File(['x'], 'beach.jpg', { type: 'image/jpeg' })])
+			await attachments.attachPaths(['/Photos/pier.jpg'])
+			await attachments.attachLibraryGif({ slug: 'wave', title: 'A wave' })
+			const keys = Object.keys(attachments.attachments.value)
+			expect(attachments.failedUploads.value).toBe(3)
+			expect(attachments.failedUploadsNote.value).toBe('3 files failed to upload')
+			expect(attachments.canRetryUploads.value).toBe(true)
+
+			store.createMedia = vi.fn(async () => ({ id: '1' }))
+			store.createMediaFromFile = vi.fn(async () => ({ id: '2' }))
+			store.createMediaFromGif = vi.fn(async () => ({ id: '3' }))
+			const retried = attachments.retryFailedUploads()
+			// Post waits for all of them, not only for the one on its way
+			expect(attachments.failedUploads.value).toBe(0)
+			expect(attachments.hasPendingUploads.value).toBe(true)
+			await retried
+
+			expect(Object.keys(attachments.attachments.value)).toEqual(keys)
+			expect(attachments.mediaIds.value).toEqual(['1', '2', '3'])
+			expect(store.createMediaFromFile).toHaveBeenCalledWith({ path: '/Photos/pier.jpg' })
+			expect(store.createMediaFromGif).toHaveBeenCalledWith({ slug: 'wave' })
+			expect(attachments.uploading.value).toBe(false)
+		})
+
+		it('does not try a file that is too large again, and can take it off', async () => {
+			useInstanceStore().imageSizeLimit = 10
+			vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:https://cloud.example/wave')
+			const { attachments } = mountAttachments()
+			await attachments.attachFiles([new File([new Uint8Array(50)], 'wave.gif', { type: 'image/gif' })])
+
+			expect(attachments.failedUploads.value).toBe(1)
+			expect(attachments.canRetryUploads.value).toBe(false)
+
+			attachments.removeFailedUploads()
+			expect(attachments.hasAttachments.value).toBe(false)
+		})
+	})
+
 	describe('the size limit', () => {
 		/**
 		 * The server says no to anything but a video over `image_size_limit`
