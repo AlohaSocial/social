@@ -4,13 +4,30 @@
 
 # Starts the TLS proxy (Caddy, as the container `proxy`) from /tmp/tls/Caddyfile.
 #
-# On some runners something else holds port 443 for a while and Caddy exits with
-# "address already in use". This says who holds it and tries again, instead of
-# leaving the job to wait for a proxy that is gone.
+# It listens on the addresses the names of the test servers point to, not on
+# all of them: on some runners GitHub's own `outbound-proxy` holds port 443 of
+# 127.0.0.2, and Caddy exits with "address already in use" when it asks for
+# every address. Should a port be taken all the same, this says who holds it and
+# tries again.
 
 set -euo pipefail
 
 max_attempts=10
+
+# this machine, Docker's bridge, and the address a workflow gives its servers
+addresses='127.0.0.1 172.17.0.1'
+if grep -q '^0\{31\}1 ' /proc/net/if_inet6 2> /dev/null; then
+	addresses+=' [::1]'
+fi
+for address in "${FEDERATION_IP:-}" "${INTEROP_ADDRESS:-}"; do
+	[ -z "$address" ] || addresses+=" $address"
+done
+if [ "$(head -n 1 /tmp/tls/Caddyfile)" != '{' ]; then
+	echo 'The Caddyfile does not start with its global options.' >&2
+	exit 1
+fi
+sed -i "1a default_bind $addresses" /tmp/tls/Caddyfile
+echo "The proxy listens on: $addresses"
 
 for ((attempt = 1; attempt <= max_attempts; attempt++)); do
 	docker run -d --name proxy --network host -v /tmp/tls:/tls:ro caddy:2 \
