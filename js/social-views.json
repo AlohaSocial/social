@@ -1,11 +1,11 @@
 {
 	"About": [
-		"social-about.js?v=6d36b4da187908cf7e46"
+		"social-about.js?v=7d5a7b9d1ff4e9cbbada"
 	],
 	"CollectionPage": [
 		"social-node_modules_babel-loader_lib_index_js_node_modules_vue-loader_dist_templateLoader_js_ruleSet-abf611.js?v=0130698e025d511d8400",
 		"social-profile.js?v=d9be39686433cfc24ed6",
-		"social-src_components_ActorAvatar_vue.js?v=ba09ff582c13f694acbb",
+		"social-src_components_ActorAvatar_vue.js?v=542f60668935d5d54718",
 		"social-src_components_EmptyContent_vue.js?v=fdb6d2278fa591ead048",
 		"social-src_components_MediaAttachment_vue.js?v=70507911c9d27b5dc939",
 		"social-src_components_ProfileMediaGrid_vue.js?v=07477f95a85b8ce344ea",
@@ -21,7 +21,7 @@
 		"social-vendors-node_modules_nextcloud_vue_dist_components_NcTextField_index_mjs-node_modules_vue-mat-91271e.js?v=4cbcae09adb78f30116a"
 	],
 	"Discover": [
-		"social-src_components_ActorAvatar_vue.js?v=ba09ff582c13f694acbb",
+		"social-src_components_ActorAvatar_vue.js?v=542f60668935d5d54718",
 		"social-src_components_ProfileMediaGrid_vue.js?v=07477f95a85b8ce344ea",
 		"social-src_components_StarterPackDetail_vue.js?v=ff8a5e6c127a01b2f797",
 		"social-src_components_TimelineSwitcher_vue.js?v=905f7827915334f52d99",
@@ -35,7 +35,7 @@
 	"PlacePage": [
 		"social-node_modules_babel-loader_lib_index_js_node_modules_vue-loader_dist_templateLoader_js_ruleSet-abf611.js?v=0130698e025d511d8400",
 		"social-profile.js?v=d9be39686433cfc24ed6",
-		"social-src_components_ActorAvatar_vue.js?v=ba09ff582c13f694acbb",
+		"social-src_components_ActorAvatar_vue.js?v=542f60668935d5d54718",
 		"social-src_components_EmptyContent_vue.js?v=fdb6d2278fa591ead048",
 		"social-src_components_MediaAttachment_vue.js?v=70507911c9d27b5dc939",
 		"social-src_components_ProfileMediaGrid_vue.js?v=07477f95a85b8ce344ea",
@@ -53,7 +53,7 @@
 	"Profile": [
 		"social-node_modules_babel-loader_lib_index_js_node_modules_vue-loader_dist_templateLoader_js_ruleSet-abf611.js?v=0130698e025d511d8400",
 		"social-profile.js?v=d9be39686433cfc24ed6",
-		"social-src_components_ActorAvatar_vue.js?v=ba09ff582c13f694acbb",
+		"social-src_components_ActorAvatar_vue.js?v=542f60668935d5d54718",
 		"social-src_components_EmptyContent_vue.js?v=fdb6d2278fa591ead048",
 		"social-src_components_MediaAttachment_vue.js?v=70507911c9d27b5dc939",
 		"social-src_components_ProfileMediaGrid_vue.js?v=07477f95a85b8ce344ea",
@@ -71,7 +71,7 @@
 	"ProfileCollections": [
 		"social-node_modules_babel-loader_lib_index_js_node_modules_vue-loader_dist_templateLoader_js_ruleSet-abf611.js?v=0130698e025d511d8400",
 		"social-profile.js?v=d9be39686433cfc24ed6",
-		"social-src_components_ActorAvatar_vue.js?v=ba09ff582c13f694acbb",
+		"social-src_components_ActorAvatar_vue.js?v=542f60668935d5d54718",
 		"social-src_components_EmptyContent_vue.js?v=fdb6d2278fa591ead048",
 		"social-src_components_MediaAttachment_vue.js?v=70507911c9d27b5dc939",
 		"social-src_components_ProfileMediaGrid_vue.js?v=07477f95a85b8ce344ea",
@@ -89,7 +89,7 @@
 	"ProfileDrafts": [
 		"social-node_modules_babel-loader_lib_index_js_node_modules_vue-loader_dist_templateLoader_js_ruleSet-abf611.js?v=0130698e025d511d8400",
 		"social-profile.js?v=d9be39686433cfc24ed6",
-		"social-src_components_ActorAvatar_vue.js?v=ba09ff582c13f694acbb",
+		"social-src_components_ActorAvatar_vue.js?v=542f60668935d5d54718",
 		"social-src_components_EmptyContent_vue.js?v=fdb6d2278fa591ead048",
 		"social-src_components_MediaAttachment_vue.js?v=70507911c9d27b5dc939",
 		"social-src_components_ProfileMediaGrid_vue.js?v=07477f95a85b8ce344ea",
@@ -107,7 +107,7 @@
 	"ProfileFollowers": [
 		"social-node_modules_babel-loader_lib_index_js_node_modules_vue-loader_dist_templateLoader_js_ruleSet-abf611.js?v=0130698e025d511d8400",
 		"social-profile.js?v=d9be39686433cfc24ed6",
-		"social-src_components_ActorAvatar_vue.js?v=ba09ff582c13f694acbb",
+		"social-src_components_ActorAvatar_vue.js?v=542f60668935d5d54718",
 		"social-src_components_EmptyContent_vue.js?v=fdb6d2278fa591ead048",
 		"social-src_components_MediaAttachment_vue.js?v=70507911c9d27b5dc939",
 		"social-src_components_ProfileMediaGrid_vue.js?v=07477f95a85b8ce344ea",
@@ -125,7 +125,7 @@
 	"ProfileSaved": [
 		"social-node_modules_babel-loader_lib_index_js_node_modules_vue-loader_dist_templateLoader_js_ruleSet-abf611.js?v=0130698e025d511d8400",
 		"social-profile.js?v=d9be39686433cfc24ed6",
-		"social-src_components_ActorAvatar_vue.js?v=ba09ff582c13f694acbb",
+		"social-src_components_ActorAvatar_vue.js?v=542f60668935d5d54718",
 		"social-src_components_EmptyContent_vue.js?v=fdb6d2278fa591ead048",
 		"social-src_components_MediaAttachment_vue.js?v=70507911c9d27b5dc939",
 		"social-src_components_ProfileMediaGrid_vue.js?v=07477f95a85b8ce344ea",
@@ -143,7 +143,7 @@
 	"ProfileStatistics": [
 		"social-node_modules_babel-loader_lib_index_js_node_modules_vue-loader_dist_templateLoader_js_ruleSet-abf611.js?v=0130698e025d511d8400",
 		"social-profile.js?v=d9be39686433cfc24ed6",
-		"social-src_components_ActorAvatar_vue.js?v=ba09ff582c13f694acbb",
+		"social-src_components_ActorAvatar_vue.js?v=542f60668935d5d54718",
 		"social-src_components_EmptyContent_vue.js?v=fdb6d2278fa591ead048",
 		"social-src_components_MediaAttachment_vue.js?v=70507911c9d27b5dc939",
 		"social-src_components_ProfileMediaGrid_vue.js?v=07477f95a85b8ce344ea",
@@ -161,7 +161,7 @@
 	"ProfileTagged": [
 		"social-node_modules_babel-loader_lib_index_js_node_modules_vue-loader_dist_templateLoader_js_ruleSet-abf611.js?v=0130698e025d511d8400",
 		"social-profile.js?v=d9be39686433cfc24ed6",
-		"social-src_components_ActorAvatar_vue.js?v=ba09ff582c13f694acbb",
+		"social-src_components_ActorAvatar_vue.js?v=542f60668935d5d54718",
 		"social-src_components_EmptyContent_vue.js?v=fdb6d2278fa591ead048",
 		"social-src_components_MediaAttachment_vue.js?v=70507911c9d27b5dc939",
 		"social-src_components_ProfileMediaGrid_vue.js?v=07477f95a85b8ce344ea",
@@ -179,7 +179,7 @@
 	"ProfileTimeline": [
 		"social-node_modules_babel-loader_lib_index_js_node_modules_vue-loader_dist_templateLoader_js_ruleSet-abf611.js?v=0130698e025d511d8400",
 		"social-profile.js?v=d9be39686433cfc24ed6",
-		"social-src_components_ActorAvatar_vue.js?v=ba09ff582c13f694acbb",
+		"social-src_components_ActorAvatar_vue.js?v=542f60668935d5d54718",
 		"social-src_components_EmptyContent_vue.js?v=fdb6d2278fa591ead048",
 		"social-src_components_MediaAttachment_vue.js?v=70507911c9d27b5dc939",
 		"social-src_components_ProfileMediaGrid_vue.js?v=07477f95a85b8ce344ea",
@@ -197,7 +197,7 @@
 	"Search": [
 		"social-node_modules_babel-loader_lib_index_js_node_modules_vue-loader_dist_templateLoader_js_ruleSet-abf611.js?v=0130698e025d511d8400",
 		"social-node_modules_nextcloud_vue_dist_components_NcPopover_index_mjs-src_utils_filters_js-node_modu-c5b764.js?v=7417c19eae0103aa281c",
-		"social-src_components_ActorAvatar_vue.js?v=ba09ff582c13f694acbb",
+		"social-src_components_ActorAvatar_vue.js?v=542f60668935d5d54718",
 		"social-src_components_MediaAttachment_vue.js?v=70507911c9d27b5dc939",
 		"social-src_components_Visibility_VisibilitiesInfos_js-src_services_accountColour_js-src_services_int-10b870.js?v=819d7b82dfc35a29d13c",
 		"social-src_utils_interactionPolicy_js-src_components_FollowButton_vue-src_components_PostAttachment_-c333c3.js?v=7197df9da91d6da2eeea",
@@ -206,7 +206,7 @@
 	],
 	"Settings": [
 		"social-settings.js?v=363d85ae942a6e4fe0e0",
-		"social-src_components_ActorAvatar_vue.js?v=ba09ff582c13f694acbb",
+		"social-src_components_ActorAvatar_vue.js?v=542f60668935d5d54718",
 		"social-src_components_EmptyContent_vue.js?v=fdb6d2278fa591ead048",
 		"social-vendors-node_modules_nextcloud_vue_dist_chunks_NcSelect_mjs.js?v=d0da39d1ed7926c9e0f6",
 		"social-vendors-node_modules_nextcloud_vue_dist_components_NcActions_index_mjs-node_modules_nextcloud-f82ce4.js?v=3368cb46c85c3391346b"
@@ -214,7 +214,7 @@
 	"StarterPack": [
 		"social-node_modules_babel-loader_lib_index_js_node_modules_vue-loader_dist_templateLoader_js_ruleSet-abf611.js?v=0130698e025d511d8400",
 		"social-profile.js?v=d9be39686433cfc24ed6",
-		"social-src_components_ActorAvatar_vue.js?v=ba09ff582c13f694acbb",
+		"social-src_components_ActorAvatar_vue.js?v=542f60668935d5d54718",
 		"social-src_components_EmptyContent_vue.js?v=fdb6d2278fa591ead048",
 		"social-src_components_MediaAttachment_vue.js?v=70507911c9d27b5dc939",
 		"social-src_components_ProfileMediaGrid_vue.js?v=07477f95a85b8ce344ea",
@@ -234,7 +234,7 @@
 	],
 	"Timeline": [
 		"social-node_modules_babel-loader_lib_index_js_node_modules_vue-loader_dist_templateLoader_js_ruleSet-abf611.js?v=0130698e025d511d8400",
-		"social-src_components_ActorAvatar_vue.js?v=ba09ff582c13f694acbb",
+		"social-src_components_ActorAvatar_vue.js?v=542f60668935d5d54718",
 		"social-src_components_EmptyContent_vue.js?v=fdb6d2278fa591ead048",
 		"social-src_components_MediaAttachment_vue.js?v=70507911c9d27b5dc939",
 		"social-src_components_ProfileMediaGrid_vue.js?v=07477f95a85b8ce344ea",
@@ -251,7 +251,7 @@
 	],
 	"TimelineSinglePost": [
 		"social-node_modules_babel-loader_lib_index_js_node_modules_vue-loader_dist_templateLoader_js_ruleSet-abf611.js?v=0130698e025d511d8400",
-		"social-src_components_ActorAvatar_vue.js?v=ba09ff582c13f694acbb",
+		"social-src_components_ActorAvatar_vue.js?v=542f60668935d5d54718",
 		"social-src_components_EmptyContent_vue.js?v=fdb6d2278fa591ead048",
 		"social-src_components_MediaAttachment_vue.js?v=70507911c9d27b5dc939",
 		"social-src_components_ProfileMediaGrid_vue.js?v=07477f95a85b8ce344ea",
