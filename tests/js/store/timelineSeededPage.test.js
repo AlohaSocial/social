@@ -84,6 +84,17 @@ describe('the first page the server rendered with', () => {
 		expect(axios.get).toHaveBeenCalledTimes(1)
 	})
 
+	/** A filter took every post out of it, which does not say what is older. */
+	it('is not used when nothing was left of it', async () => {
+		store.seededPage = []
+		axios.get.mockResolvedValue({ data: [post] })
+
+		await store.fetchTimeline()
+
+		expect(axios.get).toHaveBeenCalledTimes(1)
+		expect(store.timeline).toContain('1')
+	})
+
 	it('is absent on a page the server rendered without one', async () => {
 		axios.get.mockResolvedValue({ data: [] })
 

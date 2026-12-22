@@ -3845,6 +3845,17 @@ knows not to ask for another page on top of the ones it already has. It asks
 once for what is newer instead, and whatever comes back waits behind the "N new
 posts" pill, so the restored offset stays where it was.
 
+**Where a list ends.** Filters are applied to a page after it was cut, so a page
+can be short or empty with more behind it; what says so is the `Link` header.
+The store keeps the `rel="next"` cursor of each list (`nextCursors`, by
+identity; For you has its envelope's `next_cursor`) and `TimelineList` pages
+from it, falling back to the oldest id on the list where a route sends none.
+Favourites and bookmarks page right only this way, since their cursor is the
+mark's id and not the post's. A page with nothing new on it ends the list when
+no next page is named; otherwise the next one is asked for at once, and after
+five such pages in a row (`MAX_EMPTY_PAGES`) a **Load more** button takes over
+from the sentinel.
+
 Putting the reader back where they were then needs the page to exist first. Vue
 Router applies the offset Back remembers as soon as the route has changed, and at
 that moment the timeline is one screen tall, so the browser clamped a four-page

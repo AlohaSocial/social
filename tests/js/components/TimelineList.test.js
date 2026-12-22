@@ -1367,7 +1367,7 @@ describe('TimelineList', () => {
 			let finish
 			const { wrapper } = mountList({
 				timeline: [status('1')],
-				responses: [[status('1')], new Promise((resolve) => { finish = resolve })],
+				responses: [[status('0')], new Promise((resolve) => { finish = resolve })],
 			})
 			await flushPromises()
 			await intersect()
@@ -1542,7 +1542,7 @@ describe('TimelineList', () => {
 		})
 
 		it('loads the next page when the sentinel comes into view', async () => {
-			const { dispatch } = mountList({ timeline: [status('30'), status('20')], responses: [[status('20')], [status('10')]] })
+			const { dispatch } = mountList({ timeline: [status('30'), status('20')], responses: [[status('15')], [status('10')]] })
 			await flushPromises()
 			expect(dispatch).toHaveBeenCalledTimes(1)
 
@@ -1579,6 +1579,89 @@ describe('TimelineList', () => {
 			await flushPromises()
 			await intersect()
 			expect(dispatch).toHaveBeenCalledTimes(1)
+		})
+
+		describe('pages a filter has emptied', () => {
+			/**
+			 * A list whose server answers the pages given and names the next one, as `Link` does.
+			 *
+			 * @param {Array<[object[], string]>} pages the posts of each page and the cursor after it
+			 * @return {object} what mountList() answers
+			 */
+			function pagedList(pages) {
+				const mounted = mountList({ timeline: [status('30')], restored: true })
+				const { store, dispatch } = mounted
+				const identity = store.getTimelineIdentity
+				store.nextCursors[identity] = '30'
+				dispatch.mockImplementation(async (params) => {
+					if (params.min_id !== undefined) {
+						return []
+					}
+					const [posts, next] = pages.shift()
+					store.nextCursors[identity] = next
+					store.addToTimeline(posts)
+
+					return posts
+				})
+
+				return mounted
+			}
+			const cursors = (dispatch) => dispatch.mock.calls.map(([params]) => params.max_id).filter(Boolean)
+
+			it('goes on past an empty page while the server names a next one', async () => {
+				const { wrapper, dispatch } = pagedList([[[], '25'], [[], '20'], [[status('15')], '10']])
+				await flushPromises()
+				await intersect()
+
+				expect(cursors(dispatch)).toEqual(['30', '25', '20'])
+				expect(entryIds(wrapper)).toEqual(['30', '15'])
+				expect(wrapper.vm.allLoaded).toBe(false)
+			})
+
+			it('ends at the empty page the server names nothing after', async () => {
+				const { wrapper, dispatch } = pagedList([[[], '25'], [[], '']])
+				await flushPromises()
+				await intersect()
+				await intersect()
+
+				expect(cursors(dispatch)).toEqual(['30', '25'])
+				expect(wrapper.vm.allLoaded).toBe(true)
+			})
+
+			it('stops after a few of them and leaves the rest to a button', async () => {
+				const { wrapper, dispatch } = pagedList(Array.from({ length: 12 }, (_, index) => [[], String(29 - index)]))
+				await flushPromises()
+				await intersect()
+				await intersect()
+
+				expect(cursors(dispatch)).toEqual(['30', '29', '28', '27', '26'])
+				const more = wrapper.find('.list-more')
+				expect(more.text()).toBe('Load more')
+
+				await more.trigger('click')
+				await flushPromises()
+				expect(cursors(dispatch)).toHaveLength(10)
+			})
+
+			it('does not follow a cursor that stays where it is', async () => {
+				const { wrapper, dispatch } = pagedList([[[], '30'], [[], '30']])
+				await flushPromises()
+				await intersect()
+
+				expect(cursors(dispatch)).toEqual(['30'])
+				expect(wrapper.vm.allLoaded).toBe(true)
+			})
+
+			it('asks whether the end is still in view after a page too short to push it out', async () => {
+				const { wrapper } = pagedList([[[status('15')], '10']])
+				await flushPromises()
+				const sentinel = observer()
+				sentinel.observe.mockClear()
+				await intersect()
+
+				expect(sentinel.unobserve).toHaveBeenCalledWith(wrapper.find('.list-sentinel').element)
+				expect(sentinel.observe).toHaveBeenCalledWith(wrapper.find('.list-sentinel').element)
+			})
 		})
 	})
 

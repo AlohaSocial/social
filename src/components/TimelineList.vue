@@ -122,6 +122,15 @@
 		</div>
 		<div ref="sentinel" class="list-sentinel">
 			<WaveLoading v-if="loading && timeline.length > 0" class="list-loading" />
+			<!-- several pages in a row had nothing to show here: the reader decides
+			     whether to look further back -->
+			<NcButton
+				v-else-if="paused && !loading"
+				class="list-more"
+				variant="tertiary"
+				@click="infiniteHandler">
+				{{ t('social', 'Load more') }}
+			</NcButton>
 			<div v-else-if="!loading && !allLoaded" class="list-end" />
 			<!-- in every display, so the empty state names the tab that asked -->
 			<EmptyContent v-if="showEmptyContent" :item="emptyContentData" />
@@ -173,6 +182,12 @@ import { useServerData } from '../composables/useServerData.js'
 
 /** How many times fetchNewStatuses() may follow itself in one tick, so a server that ignores min_id cannot loop it. */
 const MAX_CATCHUP_PAGES = 10
+
+/**
+ * How many pages with nothing new to show one load follows by itself, e.g. where
+ * a filter hides everything a while back, before it is left to a button.
+ */
+const MAX_EMPTY_PAGES = 5
 
 /** The longest poll backoff in ms; each failure doubles the wait up to this and an answer resets it. */
 const MAX_POLL_WAIT = 5 * 60 * 1000
@@ -416,6 +431,8 @@ export default {
 			loading: false,
 			profileSyncChecking: false,
 			allLoaded: false,
+			/** Whether the automatic loading has stopped at a run of empty pages, though the list goes on. */
+			paused: false,
 			/** Which list the requests in flight belong to, so a late answer for a previous list is dropped. */
 			generation: 0,
 			/** what went wrong, when something did; null while all is well */
@@ -986,6 +1003,8 @@ export default {
 				this.allLoaded = false
 			} else if (this.timelinePageEmpty && !this.loading) {
 				this.allLoaded = true
+			} else if (!this.loading && !this.allLoaded) {
+				this.recheckSentinel()
 			}
 		},
 
@@ -1555,7 +1574,7 @@ export default {
 
 		setupIntersectionObserver() {
 			this.observer = new IntersectionObserver((entries) => {
-				if (entries[0].isIntersecting && !this.loading && !this.allLoaded && this.error === null) {
+				if (entries[0].isIntersecting && !this.loading && !this.allLoaded && !this.paused && this.error === null) {
 					this.infiniteHandler()
 				}
 			}, { rootMargin: '200px' })
@@ -1577,6 +1596,19 @@ export default {
 			if (this.observer && this.$refs.sentinel) {
 				this.observer.unobserve(this.$refs.sentinel)
 			}
+		},
+
+		/**
+		 * Has the sentinel say again whether it is in view: an observer reports
+		 * changes, and after a page too short to push it out there is none.
+		 * Only for the list, where every post takes up room.
+		 */
+		recheckSentinel() {
+			if (this.display !== 'list' || this.allLoaded || this.paused || this.error !== null) {
+				return
+			}
+			this.unwatchSentinel()
+			this.watchSentinel()
 		},
 
 		/**
@@ -1687,6 +1719,7 @@ export default {
 			// requests in flight belong to the previous list, disowned above
 			this.loading = false
 			this.allLoaded = false
+			this.paused = false
 			this.error = null
 			this.withheld = []
 			this.holdAbove = ''
@@ -1737,40 +1770,76 @@ export default {
 			this.infiniteHandler()
 		},
 
+		/**
+		 * Where the next page of this list starts: where the server said, else
+		 * after the last post shown.
+		 *
+		 * @return {string|undefined} the cursor, undefined for the first page
+		 */
+		pageCursor() {
+			const named = this.reverseOrder ? '' : this.timelineStore.getNextCursor
+			if (named !== '') {
+				return named
+			}
+			if (this.timeline.length === 0) {
+				return undefined
+			}
+			// Page on the ids, as strings: the getter sorts by created_at,
+			// and a federated post can have a high id with an old date. A
+			// ranked list pages from where the last page ended.
+			const ids = this.timeline.map((entry) => entry.id)
+
+			return !this.chronological
+				? ids[ids.length - 1]
+				: (this.reverseOrder ? newestId(ids) : oldestId(ids))
+		},
+
+		/**
+		 * Loads the next page. A page with nothing new on it is the end only
+		 * when the server names none after it; otherwise the next one is asked
+		 * for at once, up to `MAX_EMPTY_PAGES` of them.
+		 */
 		async infiniteHandler() {
 			if (this.loading) {
 				return
 			}
 			this.loading = true
+			this.paused = false
 
 			const generation = this.generation
-			const params = {}
-
-			if (this.timeline.length !== 0) {
-				// Page on the ids, as strings: the getter sorts by created_at,
-				// and a federated post can have a high id with an old date. A
-				// ranked list pages from where the last page ended.
-				const ids = this.timeline.map((entry) => entry.id)
-				const cursor = !this.chronological
-					? ids[ids.length - 1]
-					: (this.reverseOrder ? newestId(ids) : oldestId(ids))
-				if (cursor !== undefined) {
-					params[this.reverseOrder ? 'min_id' : 'max_id'] = cursor
-				}
-			}
+			const known = new Set(this.timeline.map((entry) => entry.id))
 
 			try {
-				const response = await this.timelineStore.fetchTimeline(params)
-				if (generation !== this.generation) {
-					return
+				for (let empty = 1; ; empty++) {
+					const cursor = this.pageCursor()
+					const response = await this.timelineStore.fetchTimeline(cursor === undefined
+						? {}
+						: { [this.reverseOrder ? 'min_id' : 'max_id']: cursor })
+					if (generation !== this.generation) {
+						return
+					}
+					this.error = null
+					// a /context response is the whole thread, not an array page
+					if (!Array.isArray(response)) {
+						this.allLoaded = !this.timelinePageFilling
+						break
+					}
+					if (response.some((entry) => !known.has(entry.id))) {
+						this.allLoaded = false
+						break
+					}
+					const next = this.timelineStore.getNextCursor
+					if (next === '' || next === cursor) {
+						this.allLoaded = !this.timelinePageFilling
+						break
+					}
+					if (empty >= MAX_EMPTY_PAGES) {
+						this.paused = true
+						break
+					}
 				}
-				this.error = null
-				// a /context response is the whole thread, not an array page
-				this.allLoaded = Array.isArray(response)
-					? response.length === 0 && !this.timelinePageFilling
-					: !this.timelinePageFilling
 			} catch (error) {
-				if (generation !== this.generation) {
+				if (generation !== this.generation || isCancelled(error)) {
 					return
 				}
 				logger.error('Failed to load more timeline entries', { error })
@@ -1784,6 +1853,7 @@ export default {
 				if (generation === this.generation) {
 					this.loading = false
 					this.$emit('settled')
+					this.$nextTick(() => this.recheckSentinel())
 				}
 			}
 		},

@@ -2100,6 +2100,72 @@ describe('the home read marker', () => {
  * posts being left.
  */
 /** A shelf beside the Videos grid: another list's first page, not held anywhere. */
+describe('where the next page of a list starts', () => {
+	const link = (cursor) => ({ link: `<https://cloud.example.org${API}/timelines/home?limit=15&max_id=${cursor}>; rel="next", <https://cloud.example.org/x?min_id=99>; rel="prev"` })
+	let store
+
+	beforeEach(() => {
+		setActivePinia(createPinia())
+		store = useTimelineStore()
+		axios.get.mockReset()
+	})
+
+	it('is what the server named, also for a page a filter emptied', async () => {
+		axios.get.mockResolvedValueOnce({ data: [], headers: link('80') })
+		await store.fetchTimeline()
+
+		expect(store.getNextCursor).toBe('80')
+		expect(store.timelinePageEmpty).toBe(false)
+
+		axios.get.mockResolvedValueOnce({ data: [], headers: {} })
+		await store.fetchTimeline({ max_id: '80' })
+		expect(store.getNextCursor).toBe('')
+		expect(store.timelinePageEmpty).toBe(true)
+	})
+
+	it('is not moved back by the first page read again', async () => {
+		axios.get.mockResolvedValueOnce({ data: [makeStatus('90')], headers: link('90') })
+		await store.fetchTimeline()
+		axios.get.mockResolvedValueOnce({ data: [makeStatus('70')], headers: link('70') })
+		await store.fetchTimeline({ max_id: '90' })
+
+		axios.get.mockResolvedValueOnce({ data: [makeStatus('90')], headers: link('90') })
+		await store.fetchTimeline()
+		axios.get.mockResolvedValueOnce({ data: [makeStatus('99')], headers: link('99') })
+		await store.fetchTimeline({ min_id: '90' })
+
+		expect(store.getNextCursor).toBe('70')
+	})
+
+	it('is kept with a list the reader comes back to, and dropped with one that is not', async () => {
+		axios.get.mockResolvedValueOnce({ data: [makeStatus('90')], headers: link('85') })
+		await store.fetchTimeline()
+
+		store.changeTimelineType({ type: 'favourites', params: {} })
+		expect(store.getNextCursor).toBe('')
+		store.changeTimelineType({ type: 'home', params: {} })
+		expect(store.getNextCursor).toBe('85')
+
+		store.resetTimeline()
+		expect(store.getNextCursor).toBe('')
+	})
+
+	it('comes with a page fetched ahead', async () => {
+		axios.get.mockResolvedValueOnce({ data: [makeStatus('90')], headers: link('85') })
+		await store.prefetchTimeline({ type: 'timeline' })
+		store.changeTimelineType({ type: 'timeline', params: {} })
+
+		expect(store.getNextCursor).toBe('85')
+	})
+
+	it('is the envelope\'s cursor for For you', () => {
+		store.changeTimelineType({ type: 'interests', params: {} })
+		store.recommendationCursors = { [store.getTimelineIdentity]: 'opaque' }
+
+		expect(store.getNextCursor).toBe('opaque')
+	})
+})
+
 describe('fetching a list for a shelf', () => {
 	let store
 
