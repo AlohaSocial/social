@@ -387,8 +387,8 @@ export default {
 			composerHeight: 0,
 			/** watches that composer, only while the pill is on screen */
 			composerObserver: null,
-			/** index of the post the keyboard is on, -1 when none */
-			focused: -1,
+			/** id of the post the keyboard is on, '' when none; an id, as posts arriving above move its place */
+			focusedId: '',
 			/**
 			 * Watches the post the keyboard is on, so it stops being the one
 			 * l/b/r act on once it has been scrolled away
@@ -890,6 +890,13 @@ export default {
 			return ids
 		},
 
+		/** @return {number} the place in `entries` of the post the keyboard is on, -1 when none */
+		focused() {
+			return this.focusedId === ''
+				? -1
+				: this.entries.findIndex((entry) => String(entry.id) === this.focusedId || entry.ids?.some((id) => String(id) === this.focusedId))
+		},
+
 		/** Whether the list being left is on screen, which lasts only while the next one is loading. */
 		holding() {
 			return this.loading && this.timeline.length === 0 && this.heldOver.length > 0 && this.holdable
@@ -968,6 +975,13 @@ export default {
 		timelinePageEmpty(empty) {
 			if (empty && !this.timelinePageFilling && !this.loading) {
 				this.allLoaded = true
+			}
+		},
+
+		// the post the keyboard was on has left the list
+		focused(index) {
+			if (index < 0 && this.focusedId !== '') {
+				this.setFocus(-1)
 			}
 		},
 
@@ -1877,7 +1891,7 @@ export default {
 		 * @param {number} index the post's place in `entries`
 		 */
 		setFocus(index) {
-			this.focused = index
+			this.focusedId = String(this.entries[index]?.id ?? '')
 			eventBus.emit('timeline:focused', index >= 0 ? this.entries[index] : null)
 			if (index < 0) {
 				this.focusObserver?.disconnect()

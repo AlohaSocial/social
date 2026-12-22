@@ -837,6 +837,23 @@ describe('TimelineList', () => {
 			expect(heard).toHaveBeenCalledWith(expect.objectContaining({ id: '1' }))
 		})
 
+		it('stays on its post when new ones arrive above it', async () => {
+			const { wrapper, store } = mountList({ timeline: [status('30'), status('20')], responses: [[]] })
+			await flushPromises()
+			eventBus.emit('shortcut:next')
+			eventBus.emit('shortcut:next')
+			await nextTick()
+
+			store.addToTimeline([status('400')])
+			await nextTick()
+
+			expect(entryIds(wrapper)).toEqual(['400', '30', '20'])
+			expect(wrapper.find('.timeline-entry--focused').attributes('data-id')).toBe('20')
+			eventBus.emit('shortcut:previous')
+			await nextTick()
+			expect(wrapper.find('.timeline-entry--focused').attributes('data-id')).toBe('30')
+		})
+
 		it('does nothing on an empty timeline', async () => {
 			const { wrapper } = mountList({ timeline: [] })
 			await flushPromises()
