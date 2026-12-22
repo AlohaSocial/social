@@ -6,6 +6,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import axios from '@nextcloud/axios'
+import { setLocale } from '@nextcloud/l10n'
 import { showError, showSuccess } from '../../../src/services/toast.js'
 
 import Migration from '../../../src/components/MigrationSettings.vue'
@@ -100,6 +101,15 @@ describe('Migration', () => {
 		vi.advanceTimersByTime(60 * 1000)
 
 		expect(axios.get).not.toHaveBeenCalled()
+	})
+
+	it('writes dates in the reader\'s Nextcloud locale', () => {
+		setLocale('de_DE')
+		try {
+			expect(mountPage().vm.dateOf(Date.UTC(2026, 8, 22, 12) / 1000)).toBe('22.9.2026')
+		} finally {
+			setLocale('en')
+		}
 	})
 
 	describe('the three choices', () => {

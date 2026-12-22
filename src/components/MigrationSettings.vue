@@ -623,6 +623,7 @@
 import axios from '@nextcloud/axios'
 import { generateUrl } from '@nextcloud/router'
 import { showError, showSuccess } from '../services/toast.js'
+import { userLocale } from '../utils/locale.js'
 import { errorOf, failureOf } from '../utils/serverError.js'
 import { confirmPassword } from '../services/externalApi.js'
 import BackupSettings from './BackupSettings.vue'
@@ -1056,7 +1057,7 @@ export default {
 		 * @return {string} the day, in the reader's locale
 		 */
 		dateOf(timestamp) {
-			return timestamp ? new Date(timestamp * 1000).toLocaleDateString() : ''
+			return timestamp ? new Date(timestamp * 1000).toLocaleDateString(userLocale()) : ''
 		},
 
 		/**

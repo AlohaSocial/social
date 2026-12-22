@@ -442,7 +442,8 @@ import { useAccountStore } from '../store/account.js'
 import { useCurrentUser } from '../composables/useCurrentUser.js'
 import { useInstanceStore } from '../store/instance.js'
 import { useNotificationsStore } from '../store/notifications.js'
-import { fullDateTime, shortAgo } from '../utils/relativeTime.js'
+import { userLocale } from '../utils/locale.js'
+import { fullDateTime, shortAgo, timeOfDay } from '../utils/relativeTime.js'
 import { nextCursor } from '../utils/linkHeader.js'
 import { idempotencyKeeper } from '../utils/idempotency.js'
 import { htmlToPlainText } from '../utils/plainText.js'
@@ -1669,12 +1670,11 @@ export default {
 
 		formatDay(value) {
 			const date = new Date(value)
-			return Number.isNaN(date.getTime()) ? '' : date.toLocaleDateString(undefined, { dateStyle: 'medium' })
+			return Number.isNaN(date.getTime()) ? '' : date.toLocaleDateString(userLocale(), { dateStyle: 'medium' })
 		},
 
 		formatMessageTime(value) {
-			const date = new Date(value)
-			return Number.isNaN(date.getTime()) ? '' : date.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
+			return timeOfDay(value)
 		},
 
 		showDaySeparator(message, index) {

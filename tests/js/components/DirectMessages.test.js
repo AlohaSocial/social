@@ -8,6 +8,7 @@ import { resolve } from 'node:path'
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import axios from '@nextcloud/axios'
+import { setLocale } from '@nextcloud/l10n'
 import { createPinia, setActivePinia } from 'pinia'
 import DirectMessages from '../../../src/components/DirectMessages.vue'
 import { useNotificationsStore } from '../../../src/store/notifications.js'
@@ -506,6 +507,20 @@ describe('DirectMessages', () => {
 
 		expect(wrapper.find('.direct-messages__age').text()).toBe(shortAgo(latest.created_at))
 		expect(wrapper.find('.direct-messages__age').attributes('datetime')).toBe(latest.created_at)
+	})
+
+	it('writes days and times in the reader\'s Nextcloud locale', async () => {
+		setLocale('de_DE')
+		try {
+			const wrapper = mountMessages('10')
+			await flushPromises()
+
+			expect(wrapper.find('.direct-messages__day').text()).toBe('22.09.2026')
+			expect(wrapper.vm.formatMessageTime('2026-09-22T21:05:00Z')).toMatch(/^\d\d:05$/)
+			expect(wrapper.vm.formatMessageTime('no date')).toBe('')
+		} finally {
+			setLocale('en')
+		}
 	})
 
 	it('names the other person by their handle above the thread', async () => {
