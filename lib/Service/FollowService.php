@@ -296,7 +296,7 @@ class FollowService {
 
 		try {
 			$this->followsRequest->getByPersons($actor->getId(), $remoteActor->getId());
-			$this->logger->info('FollowService::followAccount - already following', [
+			$this->logger->debug('FollowService::followAccount - already following', [
 				'actor' => $actor->getId(),
 				'target' => $remoteActor->getId(),
 			]);
@@ -307,7 +307,7 @@ class FollowService {
 			// their home timeline holds different posts from now on, which its
 			// ETag has no other way of knowing — see TimelineRevisionService
 			$this->timelineRevisionService->bumpForActor($actor->getId());
-			$this->logger->info('FollowService::followAccount - saved new follow', [
+			$this->logger->debug('FollowService::followAccount - saved new follow', [
 				'followId' => $follow->getId(),
 				'actor' => $actor->getId(),
 				'object' => $remoteActor->getId(),
@@ -324,7 +324,7 @@ class FollowService {
 					time()
 				);
 				$this->followInterface->processIncomingRequest($follow);
-				$this->logger->info('FollowService::followAccount - local follow handled in process');
+				$this->logger->debug('FollowService::followAccount - local follow handled in process');
 
 				return true;
 			}
@@ -336,7 +336,7 @@ class FollowService {
 			);
 			try {
 				$this->activityService->request($follow);
-				$this->logger->info('FollowService::followAccount - activity queued');
+				$this->logger->debug('FollowService::followAccount - activity queued');
 			} catch (Throwable $e) {
 				$this->logger->error('FollowService::followAccount - failed to queue activity', [
 					'error' => $e->getMessage(),
@@ -392,7 +392,7 @@ class FollowService {
 		} else {
 			$this->blueskyGraph->follow($actor, $remoteActor, $follow);
 		}
-		$this->logger->info('FollowService::followAccount - following a Bluesky account', ['actor' => $actor->getId(), 'object' => $remoteActor->getId()]);
+		$this->logger->debug('FollowService::followAccount - following a Bluesky account', ['actor' => $actor->getId(), 'object' => $remoteActor->getId()]);
 
 		return true;
 	}
