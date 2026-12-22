@@ -31,7 +31,8 @@ use OCA\Social\Atproto\Protocol\Encoding;
  * Only the signature makes a list trustworthy, so it may come from any mirror.
  */
 class ListVerifier {
-	private const MAX_ENVELOPE_BYTES = 2_000_000;
+	/** The largest list the directory may publish (its `docs/lists.md`, "Size limit"). */
+	private const MAX_ENVELOPE_BYTES = 8_000_000;
 	private const MAX_SIGNATURES = 8;
 	private const CLOCK_SKEW_SECONDS = 300;
 	private const TOO_OLD_DAYS = 90;
