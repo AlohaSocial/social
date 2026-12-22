@@ -1651,6 +1651,30 @@ class SignatureServiceTest extends TestCase {
 		$this->assertSame([[self::REMOTE_ACTOR, false], [self::REMOTE_ACTOR, true]], $lookups);
 	}
 
+	/**
+	 * PeerTube signs its documents in a way that does not verify here, and the
+	 * request that carries one is signed as well. The key is fetched again for
+	 * the first; the next ones within the interval were refused with a 503
+	 * instead of being judged by the request's own signature.
+	 */
+	public function testASecondUnverifiableObjectIsNotRefusedForTheKeysRefreshInterval(): void {
+		$this->registerContextCache();
+		$signed = $this->note(self::REMOTE_ACTOR);
+		$this->service->signObject($this->person(self::REMOTE_ACTOR, self::$publicKey, self::$privateKey), $signed);
+		$received = new Note();
+		$received->setSource(json_encode($signed, JSON_UNESCAPED_SLASHES));
+		$received->setActorId(self::REMOTE_ACTOR);
+		$cached = $this->createStub(CacheActorsRequest::class);
+		$cached->method('getFromId')->willReturn($this->person(self::REMOTE_ACTOR, self::$otherPublicKey));
+		$this->replaceLocalActorCache($cached);
+		$this->cacheActorService->expects($this->once())->method('getFromId')
+			->with(self::REMOTE_ACTOR, true)
+			->willReturn($this->person(self::REMOTE_ACTOR, self::$otherPublicKey));
+
+		$this->assertFalse($this->service->checkObject($received));
+		$this->assertFalse($this->service->checkObject($received));
+	}
+
 	public function testCheckObjectRejectsASignatureFromAnotherKey(): void {
 		$this->registerContextCache();
 		$signed = $this->note(self::REMOTE_ACTOR);
