@@ -85,6 +85,20 @@ describe('OAuth2Authorize', () => {
 		expect(block.text()).toMatch(/9:05/)
 	})
 
+	/** The page the decision answers with names no application. */
+	it.each([
+		['allow', 'Device authorized'],
+		['deny', 'Device denied'],
+		['invalid', 'Code unavailable'],
+	])('says how a device was decided without knowing the application (%s)', (result, heading) => {
+		document.getElementById('initial-state-social-appName')?.remove()
+		window._nc_initial_state?.clear()
+		setState('deviceDecisionUrl', '/apps/social/oauth/device')
+		setState('deviceDecisionResult', result)
+
+		expect(mount(OAuth2Authorize).find('h1').text()).toBe(heading)
+	})
+
 	it('has no code to compare for an application signing in through the browser', () => {
 		expect(wrapper.find('.device-code').exists()).toBe(false)
 	})

@@ -325,7 +325,8 @@ export default {
 			// out-of-band flow
 			code: loadState('social', 'code', ''),
 			copied: false,
-			appName: loadState('social', 'appName'),
+			// not named on the page that says how a device was decided
+			appName: loadState('social', 'appName', ''),
 			appWebsite: loadState('social', 'appWebsite', ''),
 			// a Bluesky app the administrator vouches for shows its own logo
 			appLogo: loadState('social', 'appLogo', ''),
