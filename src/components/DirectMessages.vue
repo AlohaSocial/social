@@ -1802,7 +1802,8 @@ export default {
 	display: flex;
 	align-items: center;
 	gap: 8px;
-	padding: 0 6px 0 14px;
+	padding-block: 0;
+	padding-inline: 14px 6px;
 	border: 1px solid transparent;
 	border-radius: 999px;
 	background: var(--color-background-hover);

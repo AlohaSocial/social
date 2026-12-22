@@ -2808,7 +2808,8 @@ $composer-duration: var(--social-motion-base);
 .reply-to {
 	background: var(--color-background-hover);
 	border-radius: 8px;
-	padding: 12px 12px 12px 36px;
+	padding-block: 12px;
+	padding-inline: 36px 12px;
 	margin-bottom: 12px;
 	position: relative;
 
@@ -2909,7 +2910,8 @@ $composer-duration: var(--social-motion-base);
 		color: var(--color-primary-element);
 		background-color: var(--color-background-dark);
 		border-radius: 4px;
-		padding: 1px 6px 1px 2px;
+		padding-block: 1px;
+		padding-inline: 2px 6px;
 		display: inline-flex;
 		align-items: center;
 
