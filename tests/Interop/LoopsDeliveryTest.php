@@ -82,7 +82,14 @@ class LoopsDeliveryTest extends TestCase {
 
 		[, $video] = $this->ourVideoArrives($ourIdThere, $words . ' #' . $tag);
 
-		$this->assertContains($tag, array_map('strtolower', (array)($video['tags'] ?? [])), 'the hashtag was lost: ' . json_encode($video['tags'] ?? null));
+		// Loops shows a video before it has filed its hashtags
+		$tags = [];
+		$this->loops->await(function () use ($video, $tag, &$tags): ?bool {
+			$tags = array_map('strtolower', (array)($this->loops->video((string)$video['id'])['tags'] ?? []));
+
+			return in_array($tag, $tags, true) ? true : null;
+		});
+		$this->assertContains($tag, $tags, 'the hashtag was lost: ' . json_encode($tags));
 	}
 
 	/** A like counts on the video and tells its author who it was. */
