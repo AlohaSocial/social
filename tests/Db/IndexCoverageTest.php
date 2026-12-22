@@ -65,6 +65,12 @@ class IndexCoverageTest extends TestCase {
 		yield 'the voters of the polls a sweep announces' => [
 			'social_action', ['poll_prim'],
 		];
+		yield 'the likes and boosts of a trend window, by the post they are about' => [
+			'social_action', ['creation', 'object_id_prim'],
+		];
+		yield 'the posts carrying one link, and the preview of a trending one' => [
+			'social_stream_card', ['url_prim'],
+		];
 		yield 'the polls that closed since the last sweep' => [
 			'social_stream', ['poll_ends_at'],
 		];

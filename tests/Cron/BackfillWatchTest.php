@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace OCA\Social\Tests\Cron;
 
+use OCA\Social\Cron\BackfillCardUrls;
 use OCA\Social\Cron\BackfillWatch;
 use OCA\Social\Cron\RowBackfill;
 use OCA\Social\Cron\SearchIndex;
@@ -55,17 +56,18 @@ class BackfillWatchTest extends TestCase {
 			[SearchIndex::class, null],
 			[StreamAuthorHosts::class, ['after' => RowBackfill::START]],
 			[ThreadRoots::class, null],
+			[BackfillCardUrls::class, ['after' => RowBackfill::START]],
 		], $this->watch([], []));
 	}
 
 	public function testOneThatWaitsOrRunsIsLeftAlone(): void {
-		$this->assertSame([], $this->watch([], [SearchIndex::class, StreamAuthorHosts::class, ThreadRoots::class]));
+		$this->assertSame([], $this->watch([], [SearchIndex::class, StreamAuthorHosts::class, ThreadRoots::class, BackfillCardUrls::class]));
 	}
 
 	public function testAFinishedOneIsLeftAlone(): void {
 		$this->assertSame(
 			[[ThreadRoots::class, null]],
-			$this->watch(['search_index_ready', 'stream_author_hosts_filled'], [])
+			$this->watch(['search_index_ready', 'stream_author_hosts_filled', 'stream_card_urls_filled'], [])
 		);
 		$this->assertSame([], $this->watch(array_values(BackfillWatch::FLAGS), []));
 	}

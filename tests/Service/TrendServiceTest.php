@@ -17,6 +17,8 @@ use OCA\Social\Service\HashtagService;
 use OCA\Social\Service\LinkPreviewService;
 use OCA\Social\Service\TrendReviewService;
 use OCA\Social\Service\TrendService;
+use OCA\Social\Tests\Helper\BuildsDurableCache;
+use OCA\Social\Tests\Helper\FrozenClock;
 use PHPUnit\Framework\MockObject\Stub;
 use PHPUnit\Framework\TestCase;
 
@@ -30,6 +32,8 @@ use PHPUnit\Framework\TestCase;
  * three unrelated ones.
  */
 class TrendServiceTest extends TestCase {
+	use BuildsDurableCache;
+
 	private TrendsRequest|Stub $trendsRequest;
 	private TrendReviewService|Stub $trendReviewService;
 	private TrendService $service;
@@ -53,7 +57,7 @@ class TrendServiceTest extends TestCase {
 	protected function setUp(): void {
 		$this->trendReviewService = $this->createStub(TrendReviewService::class);
 		$this->trendReviewService->method('filterLinks')->willReturnArgument(0);
-		$this->trendReviewService->method('statusIsRejected')->willReturn(false);
+		$this->trendReviewService->method('filterStatuses')->willReturnArgument(0);
 
 		$this->trendsRequest = $this->createStub(TrendsRequest::class);
 
@@ -305,7 +309,7 @@ class TrendServiceTest extends TestCase {
 	public function testTheNewestPublicPostsLeaveOutWhatAModeratorRejected(): void {
 		$this->recentPublic = [9, 8];
 		$review = $this->createStub(TrendReviewService::class);
-		$review->method('statusIsRejected')->willReturn(true);
+		$review->method('filterStatuses')->willReturn([]);
 
 		$statuses = (new TrendService($review, $this->trendsRequest))->newestPublic(5);
 
@@ -319,5 +323,75 @@ class TrendServiceTest extends TestCase {
 		$this->service->trendingStatuses(HashtagService::PERIOD_DEFAULT, 3, 0);
 
 		$this->assertNull($this->askedRecent);
+	}
+
+	private function cached(FrozenClock $clock): TrendService {
+		return new TrendService(
+			$this->trendReviewService, $this->trendsRequest, $clock, null, $this->durableCacheWithoutMemcache(clock: $clock)
+		);
+	}
+
+	/** @param Stream[] $statuses */
+	private function nidsOf(array $statuses): array {
+		return array_map(static fn (Stream $status): int => $status->getNid(), $statuses);
+	}
+
+	public function testARankingIsCountedOnceForAllItsPagesUntilItsTimeIsUp(): void {
+		$clock = new FrozenClock(1_800_000_000);
+		$this->nids = [9, 8, 7, 6];
+		$service = $this->cached($clock);
+
+		$this->assertSame([9, 8], $this->nidsOf($service->trendingStatuses('1d', 2, 0)));
+		$this->assertSame(['since' => 1_800_000_000 - HashtagService::TREND_1D, 'limit' => TrendService::RANKING_DEPTH, 'offset' => 0], $this->askedStatuses);
+
+		$this->askedStatuses = null;
+		$this->nids = [1];
+		$this->assertSame([7, 6], $this->nidsOf($service->trendingStatuses('no-such-window', 2, 2)));
+		$this->assertSame([], $this->nidsOf($service->trendingStatuses('1d', 40, 1000)), 'a ranking this short has no page there');
+		$this->assertNull($this->askedStatuses, 'the ranking was counted again');
+
+		$clock->advance(TrendService::RANKING_TTL);
+		$this->assertSame([1], $this->nidsOf($service->trendingStatuses('1d', 2, 0)));
+	}
+
+	public function testEachKindAndWindowHasARankingOfItsOwn(): void {
+		$service = $this->cached(new FrozenClock(1_800_000_000));
+		$this->nids = [9];
+		$service->trendingStatuses('1d', 1, 0);
+
+		foreach ([['1h', false, ''], ['1d', true, ''], ['1d', true, 'video']] as $i => [$period, $onlyMedia, $type]) {
+			$this->nids = [$i];
+			$this->assertSame([$i], $this->nidsOf($service->trendingStatuses($period, 1, 0, $onlyMedia, $type)));
+		}
+	}
+
+	public function testAPagePastTheKeptRankingIsCounted(): void {
+		$this->nids = range(1, TrendService::RANKING_DEPTH);
+		$service = $this->cached(new FrozenClock(1_800_000_000));
+		$service->trendingStatuses('1d', 20, 0);
+
+		$service->trendingStatuses('1d', 20, TrendService::RANKING_DEPTH);
+
+		$this->assertSame(20, $this->askedStatuses['limit']);
+		$this->assertSame(TrendService::RANKING_DEPTH, $this->askedStatuses['offset']);
+	}
+
+	public function testTheLinksAreCountedOnceTooAndTheRejectedOnesLeftOutAtOnce(): void {
+		$this->links = [['url' => 'https://example.org/a', 'shares' => 4], ['url' => 'https://example.org/b', 'shares' => 2]];
+		$rejected = [];
+		$review = $this->createStub(TrendReviewService::class);
+		$review->method('filterLinks')->willReturnCallback(static function (array $links) use (&$rejected): array {
+			return array_values(array_filter($links, static fn (array $link): bool => !in_array($link['url'], $rejected, true)));
+		});
+		$this->trendReviewService = $review;
+		$service = $this->cached(new FrozenClock(1_800_000_000));
+		$this->assertCount(2, $service->trendingLinks('1d', 20, 0));
+
+		$this->askedLinks = null;
+		$rejected = ['https://example.org/a'];
+		$links = $service->trendingLinks('1d', 20, 0);
+
+		$this->assertNull($this->askedLinks);
+		$this->assertSame(['https://example.org/b'], array_map(static fn ($link): string => $link->jsonSerialize()['url'], $links));
 	}
 }

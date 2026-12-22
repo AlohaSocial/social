@@ -12,6 +12,8 @@ namespace OCA\Social\Db;
 use OCA\Social\Model\ActivityPub\Object\Note;
 use OCA\Social\Model\ActivityPub\Stream;
 use OCA\Social\Model\StreamCard;
+use OCA\Social\Service\ConfigService;
+use OCP\DB\QueryBuilder\ICompositeExpression;
 use OCP\DB\QueryBuilder\IQueryBuilder;
 
 /**
@@ -76,7 +78,7 @@ class TrendsRequest extends TrendsRequestBuilder {
 			$qb->limitToMediaType($mediaType);
 		}
 
-		$qb->selectAlias($qb->createFunction('COUNT(a.id_prim)'), 'interactions');
+		$qb->selectAlias($qb->createFunction('COUNT(a.object_id_prim)'), 'interactions');
 		$qb->groupBy('s.nid');
 		$qb->orderBy('interactions', 'desc');
 		$qb->addOrderBy('s.nid', 'desc');
@@ -184,7 +186,8 @@ class TrendsRequest extends TrendsRequestBuilder {
 
 	/**
 	 * The statuses of a page that has already been decided, in its order; the
-	 * same shape as the list timeline's reader, which belongs to the lists.
+	 * same shape as the list timeline's reader, which belongs to the lists. Only
+	 * those that are public now: the page may have been decided minutes ago.
 	 *
 	 * @param string[] $nids
 	 *
@@ -199,6 +202,7 @@ class TrendsRequest extends TrendsRequestBuilder {
 		$qb->andWhere(
 			$qb->expr()->in('s.nid', $qb->createNamedParameter($nids, IQueryBuilder::PARAM_STR_ARRAY))
 		);
+		$qb->andWhere($qb->expr()->eq('s.visibility', $qb->createNamedParameter(Stream::TYPE_PUBLIC)));
 		$qb->linkToCacheActors('ca', 's.attributed_to_prim');
 		$qb->leftJoinStreamAction('sa');
 
@@ -283,7 +287,7 @@ class TrendsRequest extends TrendsRequestBuilder {
 					$expr->eq('s.visibility', $qb->createNamedParameter(Stream::TYPE_PUBLIC))
 				)
 			)
-			->where($expr->eq('sc.url', $qb->createNamedParameter($url)))
+			->where($this->cardUrlIn($qb, [$url]))
 			->orderBy('s.nid', 'desc')
 			->setMaxResults(max(1, min(40, $limit)));
 
@@ -322,9 +326,7 @@ class TrendsRequest extends TrendsRequestBuilder {
 		}
 
 		$qb = $this->getTrendingCardsSelectSql();
-		$qb->andWhere(
-			$qb->expr()->in('sc.url', $qb->createNamedParameter($urls, IQueryBuilder::PARAM_STR_ARRAY))
-		);
+		$qb->andWhere($this->cardUrlIn($qb, $urls));
 
 		$cards = [];
 		$cursor = $qb->executeQuery();
@@ -335,6 +337,27 @@ class TrendsRequest extends TrendsRequestBuilder {
 		$cursor->closeCursor();
 
 		return $cards;
+	}
+
+	/**
+	 * The cards of these addresses, by the indexed hash of the address; a card
+	 * the backfill has not reached has none and is matched by the address.
+	 *
+	 * @param string[] $urls
+	 */
+	private function cardUrlIn(SocialQueryBuilder $qb, array $urls): ICompositeExpression {
+		$expr = $qb->expr();
+		$prims = $qb->createNamedParameter(
+			array_map(static fn (string $url): string => md5($url), array_values($urls)), IQueryBuilder::PARAM_STR_ARRAY
+		);
+		$byHash = $expr->in('sc.url_prim', $prims);
+
+		return $expr->andX(
+			$this->configService->getAppValueBool(ConfigService::SOCIAL_STREAM_CARD_URLS_FILLED)
+				? $byHash
+				: $expr->orX($byHash, $expr->isNull('sc.url_prim')),
+			$expr->in('sc.url', $qb->createNamedParameter(array_values($urls), IQueryBuilder::PARAM_STR_ARRAY))
+		);
 	}
 
 	/**

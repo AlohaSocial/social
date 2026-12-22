@@ -12,6 +12,7 @@ namespace OCA\Social\Notification;
 use OCA\Social\AppInfo\Application;
 use OCA\Social\Model\Moderation;
 use OCA\Social\Model\Strike;
+use OCA\Social\Service\BackupService;
 use OCA\Social\Service\SetupNotificationService;
 use OCP\IL10N;
 use OCP\IURLGenerator;
@@ -191,6 +192,21 @@ class Notifier implements INotifier {
 
 			case 'digest':
 				$this->digest($notification, $params, $l10n);
+				break;
+
+			case BackupService::SUBJECT_READY:
+				$notification->setParsedSubject($l10n->t('Your Aloha Social archive is ready'));
+				$notification->setParsedMessage(
+					$l10n->t('It is in the folder "%s" of your Files.', [(string)($params['folder'] ?? '')])
+				);
+				$notification->setLink(
+					$this->url->linkToRouteAbsolute('files.View.showFile', ['fileid' => (int)($params['file'] ?? 0)])
+				);
+				break;
+
+			case BackupService::SUBJECT_FAILED:
+				$notification->setParsedSubject($l10n->t('Your Aloha Social archive could not be written'));
+				$notification->setParsedMessage((string)($params['reason'] ?? ''));
 				break;
 
 			case SetupNotificationService::SUBJECT:

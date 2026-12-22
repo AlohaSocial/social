@@ -44,8 +44,6 @@ use OCP\Http\Client\IClient;
 use OCP\Http\Client\IClientService;
 use OCP\Http\Client\IResponse;
 use OCP\IAppConfig;
-use OCP\ICache;
-use OCP\ICacheFactory;
 use OCP\IConfig;
 use OCP\ITempManager;
 use OCP\IURLGenerator;
@@ -174,15 +172,11 @@ class OutboundFederationWireTest extends TestCase {
 	}
 
 	private function signatureService(CurlService $curlService): SignatureService {
-		$cacheFactory = $this->createStub(ICacheFactory::class);
-		$cacheFactory->method('createDistributed')->willReturn($this->createStub(ICache::class));
-
 		return new SignatureService(
 			$this->createStub(CacheActorService::class),
 			$this->createStub(CacheActorsRequest::class),
 			$this->configService,
 			$this->httpSignatureService(),
-			$cacheFactory,
 			new NullLogger(),
 			$this->createStub(DurableCache::class),
 			$this->createStub(FediverseService::class),

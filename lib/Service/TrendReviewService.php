@@ -11,6 +11,7 @@ namespace OCA\Social\Service;
 
 use InvalidArgumentException;
 use OCA\Social\Db\TrendReviewRequest;
+use OCA\Social\Model\ActivityPub\Stream;
 
 /**
  * Keeping something out of what is trending, for Mastodon's trend admin
@@ -114,9 +115,23 @@ class TrendReviewService {
 		));
 	}
 
-	/** Whether one status has been kept out of the trending list. */
-	public function statusIsRejected(string $statusId): bool {
-		return isset($this->rejectedSet(TrendReviewRequest::KIND_STATUS)[strtolower($statusId)]);
+	/**
+	 * The same for statuses, which are named by their id.
+	 *
+	 * @param Stream[] $statuses
+	 *
+	 * @return Stream[]
+	 */
+	public function filterStatuses(array $statuses): array {
+		$rejected = ($statuses === []) ? [] : $this->rejectedSet(TrendReviewRequest::KIND_STATUS);
+		if ($rejected === []) {
+			return $statuses;
+		}
+
+		return array_values(array_filter(
+			$statuses,
+			static fn (Stream $status): bool => !isset($rejected[strtolower($status->getId())])
+		));
 	}
 
 	/**

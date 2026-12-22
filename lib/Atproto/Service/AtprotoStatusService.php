@@ -23,8 +23,8 @@ use OCA\Social\Db\AtprotoWatchRequest;
 use OCA\Social\Db\CoreRequestBuilder;
 use OCA\Social\Service\ConfigService;
 use OCA\Social\Service\CurlService;
+use OCA\Social\Service\DurableCache;
 use OCP\AppFramework\Utility\ITimeFactory;
-use OCP\ICacheFactory;
 use OCP\IConfig;
 use Throwable;
 
@@ -34,6 +34,7 @@ use Throwable;
  * does not probe the instance on every load.
  */
 class AtprotoStatusService {
+	/** The `DurableCache` namespace of the last checks, the health check job's included. */
 	private const CACHE_KEY = 'social_atproto_checks';
 	private const CACHE_OK = 3600;
 	private const CACHE_FAILED = 300;
@@ -48,7 +49,7 @@ class AtprotoStatusService {
 		private AtprotoRepoRequest $repoRequest,
 		private CurlService $curlService,
 		private IConfig $systemConfig,
-		private ICacheFactory $cacheFactory,
+		private DurableCache $durableCache,
 		private ITimeFactory $time,
 		private ?AtprotoWatchRequest $watches = null,
 		private ?Blocklist $blocklist = null,
@@ -105,9 +106,8 @@ class AtprotoStatusService {
 	 * @return array<int, array{id: string, state: string, detail: string}>
 	 */
 	public function checks(bool $fresh = false): array {
-		$cache = $this->cacheFactory->createDistributed(self::CACHE_KEY);
 		if (!$fresh) {
-			$cached = $cache->get('checks');
+			$cached = $this->durableCache->getBuffer(self::CACHE_KEY, 'checks');
 			if (is_array($cached)) {
 				return $cached;
 			}
@@ -142,7 +142,7 @@ class AtprotoStatusService {
 		}
 
 		$failed = count(array_filter($checks, static fn (array $check): bool => $check['state'] === 'error')) > 0;
-		$cache->set('checks', $checks, $failed ? self::CACHE_FAILED : self::CACHE_OK);
+		$this->durableCache->setBuffer(self::CACHE_KEY, 'checks', $checks, $failed ? self::CACHE_FAILED : self::CACHE_OK);
 
 		return $checks;
 	}

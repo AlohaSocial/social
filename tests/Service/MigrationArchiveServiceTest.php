@@ -90,6 +90,16 @@ class MigrationArchiveServiceTest extends TestCase {
 
 	// export
 
+	public function testOnlyASmallArchiveIsWrittenWhileAPageWaits(): void {
+		$user = $this->alice();
+		$this->migrator->method('getEstimatedExportSize')->willReturnOnConsecutiveCalls(
+			MigrationArchiveService::SMALL_AT_MOST, MigrationArchiveService::SMALL_AT_MOST + 1
+		);
+
+		$this->assertTrue($this->service->isSmall($user->getUID()));
+		$this->assertFalse($this->service->isSmall($user->getUID()));
+	}
+
 	public function testTheArchiveHoldsWhatTheMigratorWrote(): void {
 		$this->alice();
 		$this->migrator->method('export')->willReturnCallback(

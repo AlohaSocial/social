@@ -16,8 +16,7 @@ use OCA\Social\Atproto\Service\AtprotoConfig;
 use OCA\Social\Db\AtprotoLabelerRequest;
 use OCA\Social\Exceptions\AppViewNotFoundException;
 use OCA\Social\Model\Client\Filter;
-use OCP\ICache;
-use OCP\ICacheFactory;
+use OCA\Social\Service\DurableCache;
 use Psr\Log\LoggerInterface;
 use Throwable;
 
@@ -36,7 +35,9 @@ class LabelerService {
 	public const ACCEPT_LIMIT = 20;
 	private const DEFINITIONS_TTL = 86400;
 
-	private ICache $cache;
+	/** The `DurableCache` namespace of the labelers' definitions. */
+	private const CACHE_NAMESPACE = 'social.atproto.labelers';
+
 	/** @var array<string, array<string, array<string, string>>> user → labeler → label → setting */
 	private array $memo = [];
 
@@ -45,9 +46,8 @@ class LabelerService {
 		private AtprotoLabelerRequest $request,
 		private AppViewClient $appView,
 		private LoggerInterface $logger,
-		ICacheFactory $cacheFactory,
+		private DurableCache $durableCache,
 	) {
-		$this->cache = $cacheFactory->createDistributed('social.atproto.labelers');
 	}
 
 	/**
@@ -198,7 +198,7 @@ class LabelerService {
 		$found = [];
 		$missing = [];
 		foreach ($dids as $did) {
-			$cached = $this->cache->get($did);
+			$cached = $this->durableCache->get(self::CACHE_NAMESPACE, $did);
 			if (is_array($cached)) {
 				$found[$did] = $cached;
 			} else {
@@ -221,7 +221,7 @@ class LabelerService {
 				continue;
 			}
 			$definition = ['name' => (string)($view['creator']['displayName'] ?? $view['creator']['handle'] ?? ''), 'labels' => self::labelsOf($view)];
-			$this->cache->set($did, $definition, self::DEFINITIONS_TTL);
+			$this->durableCache->set(self::CACHE_NAMESPACE, $did, $definition, self::DEFINITIONS_TTL);
 			$found[$did] = $definition;
 		}
 

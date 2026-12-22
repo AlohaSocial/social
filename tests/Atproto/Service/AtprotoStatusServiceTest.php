@@ -23,9 +23,8 @@ use OCA\Social\Atproto\Service\AtprotoStatusService;
 use OCA\Social\Db\AtprotoRepoRequest;
 use OCA\Social\Service\ConfigService;
 use OCA\Social\Service\CurlService;
+use OCA\Social\Service\DurableCache;
 use OCP\AppFramework\Utility\ITimeFactory;
-use OCP\ICache;
-use OCP\ICacheFactory;
 use OCP\IConfig;
 use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
 use PHPUnit\Framework\TestCase;
@@ -113,8 +112,6 @@ class AtprotoStatusServiceTest extends TestCase {
 
 			return '';
 		});
-		$cacheFactory = $this->createMock(ICacheFactory::class);
-		$cacheFactory->method('createDistributed')->willReturn($this->createMock(ICache::class));
 		$daemon = $this->createMock(FirehoseDaemon::class);
 		$daemon->method('status')->willReturn(['running' => true]);
 
@@ -126,7 +123,7 @@ class AtprotoStatusServiceTest extends TestCase {
 		$configService = $this->createMock(ConfigService::class);
 		$configService->method('getAppValue')->willReturnCallback(static fn (string $key): string => $configValues[$key] ?? '0');
 
-		return new AtprotoStatusService($config, $configService, $identities, $this->createMock(InstanceKeyService::class), $this->createMock(EventService::class), $daemon, $this->createMock(AtprotoRepoRequest::class), $curl, $this->createMock(IConfig::class), $cacheFactory, $this->createMock(ITimeFactory::class), null, null, null, $keySeals);
+		return new AtprotoStatusService($config, $configService, $identities, $this->createMock(InstanceKeyService::class), $this->createMock(EventService::class), $daemon, $this->createMock(AtprotoRepoRequest::class), $curl, $this->createMock(IConfig::class), $this->createMock(DurableCache::class), $this->createMock(ITimeFactory::class), null, null, null, $keySeals);
 	}
 
 	public function testAdminStatusShowsAutomaticRelayCrawlTimesAndResults(): void {
@@ -277,11 +274,9 @@ class AtprotoStatusServiceTest extends TestCase {
 			}
 			return ['thread' => ['post' => ['uri' => $params['uri']]]];
 		});
-		$cacheFactory = $this->createMock(ICacheFactory::class);
-		$cacheFactory->method('createDistributed')->willReturn($this->createMock(ICache::class));
 		$daemon = $this->createMock(FirehoseDaemon::class);
 		$daemon->method('status')->willReturn(['running' => true]);
-		$status = new AtprotoStatusService($config, $this->createMock(ConfigService::class), $identities, $this->createMock(InstanceKeyService::class), $this->createMock(EventService::class), $daemon, $records, $curl, $this->createMock(IConfig::class), $cacheFactory, $this->createMock(ITimeFactory::class), null, null, null, null, $appView);
+		$status = new AtprotoStatusService($config, $this->createMock(ConfigService::class), $identities, $this->createMock(InstanceKeyService::class), $this->createMock(EventService::class), $daemon, $records, $curl, $this->createMock(IConfig::class), $this->createMock(DurableCache::class), $this->createMock(ITimeFactory::class), null, null, null, null, $appView);
 		$checks = array_column($status->checks(true), null, 'id');
 
 		$this->assertSame('ok', $checks['did_resolution']['state']);

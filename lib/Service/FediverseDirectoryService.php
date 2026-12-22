@@ -17,8 +17,6 @@ use OCA\Social\Model\ActivityPub\Actor\Person;
 use OCA\Social\Model\Client\DirectoryAccount;
 use OCA\Social\Model\Client\DirectorySource;
 use OCA\Social\Model\Details;
-use OCP\ICache;
-use OCP\ICacheFactory;
 use OCP\IURLGenerator;
 use Psr\Log\LoggerInterface;
 use Throwable;
@@ -159,7 +157,8 @@ class FediverseDirectoryService {
 		'lemmy' => DirectorySource::KIND_LEMMY,
 	];
 
-	private ICache $cache;
+	/** The `DurableCache` namespace of the directories' answers. */
+	private const CACHE_NAMESPACE = 'social.directories';
 
 	public function __construct(
 		private CurlService $curlService,
@@ -170,12 +169,10 @@ class FediverseDirectoryService {
 		private InstanceStatsRequest $instanceStatsRequest,
 		private LoggerInterface $logger,
 		private IURLGenerator $urlGenerator,
-		ICacheFactory $cacheFactory,
 		private ?BlueskySearch $bluesky = null,
 		private ?DirectoryLists $alohaLists = null,
 		private ?DurableCache $durableCache = null,
 	) {
-		$this->cache = $cacheFactory->createDistributed('social.directories');
 	}
 
 	/**
@@ -681,7 +678,7 @@ class FediverseDirectoryService {
 		}
 
 		$cacheKey = $this->cacheKey($source, $query, $limit);
-		$cached = $this->cache->get($cacheKey);
+		$cached = $this->durableCache?->get(self::CACHE_NAMESPACE, $cacheKey);
 		if (is_string($cached)) {
 			return $this->decode($cached, $source);
 		}
@@ -694,7 +691,7 @@ class FediverseDirectoryService {
 			default => $this->askMastodon($source, $query, $limit),
 		};
 
-		$this->cache->set($cacheKey, json_encode(array_map(
+		$this->durableCache?->set(self::CACHE_NAMESPACE, $cacheKey, json_encode(array_map(
 			static fn (DirectoryAccount $account): array => $account->jsonSerialize(), $found
 		)), self::CACHE_TTL);
 

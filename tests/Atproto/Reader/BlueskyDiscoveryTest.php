@@ -18,15 +18,17 @@ use OCA\Social\Atproto\Reader\BlueskyBlockedBy;
 use OCA\Social\Atproto\Reader\BlueskyDiscovery;
 use OCA\Social\Exceptions\AtprotoException;
 use OCA\Social\Model\ActivityPub\Actor\Person;
-use OCP\ICache;
-use OCP\ICacheFactory;
+use OCA\Social\Tests\Helper\BuildsDurableCache;
+use OCA\Social\Tests\Helper\InMemoryDurableCacheRequest;
 use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
 
 #[AllowMockObjectsWithoutExpectations]
 class BlueskyDiscoveryTest extends TestCase {
-	private array $cached = [];
+	use BuildsDurableCache;
+
+	private ?InMemoryDurableCacheRequest $cached = null;
 	private array $asked = [];
 	private ?array $topics = null;
 	private bool $hasIdentity = true;
@@ -52,17 +54,8 @@ class BlueskyDiscoveryTest extends TestCase {
 		$identities = $this->createMock(IdentityService::class);
 		$identities->method('activeForActor')->willReturnCallback(fn (): ?Identity => $this->hasIdentity ? new Identity(1, 'https://social.test/@alice', 'did:plc:alice', 'alice.social.test', '', '', '', Identity::STATE_ACTIVE, '', 0) : null);
 		$identities->method('signingKey')->willReturn(PrivateKey::generate(Curve::K256));
-		$cache = $this->createMock(ICache::class);
-		$cache->method('get')->willReturnCallback(fn (string $key): mixed => $this->cached[$key] ?? null);
-		$cache->method('set')->willReturnCallback(function (string $key, mixed $value): bool {
-			$this->cached[$key] = $value;
 
-			return true;
-		});
-		$factory = $this->createMock(ICacheFactory::class);
-		$factory->method('createDistributed')->willReturn($cache);
-
-		return new BlueskyDiscovery($appView, $identities, $factory, new NullLogger(), $this->blockedBy);
+		return new BlueskyDiscovery($appView, $identities, $this->durableCacheWithoutMemcache($this->cached ??= new InMemoryDurableCacheRequest()), new NullLogger(), $this->blockedBy);
 	}
 
 	public function testATrendIsAFeedToReadHereOrASearch(): void {

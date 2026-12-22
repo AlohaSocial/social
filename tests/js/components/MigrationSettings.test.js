@@ -244,6 +244,7 @@ describe('Migration', () => {
 		vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(click)
 		URL.createObjectURL = vi.fn(() => 'blob:archive')
 		URL.revokeObjectURL = vi.fn()
+		axios.post.mockResolvedValue({ data: { direct: true } })
 
 		const wrapper = mountPage()
 		await wrapper.find('.migration__export-button').trigger('click')
@@ -257,6 +258,7 @@ describe('Migration', () => {
 	})
 
 	it('says so when the export fails rather than downloading nothing', async () => {
+		axios.post.mockResolvedValue({ data: { direct: true } })
 		axios.get.mockRejectedValue(new Error('no room on the disk'))
 
 		const wrapper = mountPage()

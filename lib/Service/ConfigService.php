@@ -337,6 +337,13 @@ class ConfigService {
 	public const SOCIAL_STREAM_AUTHOR_HOSTS_FILLED = 'stream_author_hosts_filled';
 
 	/**
+	 * Whether every link preview carries the hash of its address in `url_prim`
+	 * yet; set by `Cron\BackfillCardUrls`. Until then a read by address also
+	 * matches a row with no hash.
+	 */
+	public const SOCIAL_STREAM_CARD_URLS_FILLED = 'stream_card_urls_filled';
+
+	/**
 	 * How far back a content search looks, in days; `0` searches everything.
 	 * `content ILIKE '%term%'` cannot use an index, so an unbounded search scans
 	 * every stored post.
@@ -604,6 +611,7 @@ class ConfigService {
 		self::SOCIAL_STREAM_ARCHIVED_FILLED => '0',
 		self::SOCIAL_STREAM_MEDIA_KIND_FILLED => '0',
 		self::SOCIAL_STREAM_AUTHOR_HOSTS_FILLED => '0',
+		self::SOCIAL_STREAM_CARD_URLS_FILLED => '0',
 		self::SOCIAL_SEARCH_WINDOW_DAYS => '365',
 		self::SOCIAL_NSFW_POLICY => 'default',
 		self::SOCIAL_REVIEW_VIDEOS => '0',

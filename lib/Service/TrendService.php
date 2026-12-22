@@ -16,10 +16,15 @@ use OCA\Social\Model\StreamCard;
 use OCP\AppFramework\Utility\ITimeFactory;
 
 /**
- * Trending statuses and trending links, computed on request as grouped
- * counts of `social_action` and `social_stream_card` rows; hashtag trends
- * need a cron-written table instead. The windows and default are
- * `HashtagService::PERIODS`'s, so all three trend routes cover the same span.
+ * Trending statuses and trending links, grouped counts of `social_action` and
+ * `social_stream_card` rows; hashtag trends need a cron-written table instead.
+ * The windows and default are `HashtagService::PERIODS`'s, so all three trend
+ * routes cover the same span.
+ *
+ * The first `RANKING_DEPTH` of a ranking are counted once every `RANKING_TTL`
+ * and shared by all readers: ids and addresses only, which say nothing about
+ * who asked. The posts themselves, and what a moderator rejected, are read
+ * for each request.
  */
 class TrendService {
 	/** @var array<string, int> the windows of HashtagService, in seconds */
@@ -35,11 +40,21 @@ class TrendService {
 	public const LIMIT = 20;
 	public const MAX_LIMIT = 40;
 
+	/** How long a ranking is kept, in seconds. */
+	public const RANKING_TTL = 300;
+
+	/** How many entries of a ranking are kept; a page past them is counted. */
+	public const RANKING_DEPTH = 200;
+
+	/** The `DurableCache` namespace of the rankings. */
+	private const RANKING_NAMESPACE = 'social.trends';
+
 	public function __construct(
 		private TrendReviewService $trendReviewService,
 		private TrendsRequest $trendsRequest,
 		private ?ITimeFactory $timeFactory = null,
 		private ?LinkPreviewService $linkPreviewService = null,
+		private ?DurableCache $durableCache = null,
 	) {
 	}
 
@@ -56,8 +71,12 @@ class TrendService {
 		string $mediaType = '',
 	): array {
 		$wanted = $this->limit($limit);
-		$nids = $this->trendsRequest->trendingStatusNids(
-			$this->since($period), $wanted, max(0, $offset), $onlyMedia, $mediaType
+		$period = $this->period($period);
+		$nids = $this->ranked(
+			'statuses/' . $period . '/' . ($onlyMedia ? 'media' : '') . '/' . $mediaType, $wanted, max(0, $offset),
+			fn (int $limit, int $offset): array => $this->trendsRequest->trendingStatusNids(
+				$this->since($period), $limit, $offset, $onlyMedia, $mediaType
+			)
 		);
 
 		// A young instance has nothing trending, which leaves the Photos and
@@ -70,14 +89,9 @@ class TrendService {
 			));
 		}
 
-		$statuses = $this->trendsRequest->statusesByNids($nids);
-
 		// what a moderator has kept out never reaches a trending page; it is
 		// still counted, so lifting the decision restores its number
-		return array_values(array_filter(
-			$statuses,
-			fn (Stream $status): bool => !$this->trendReviewService->statusIsRejected($status->getId())
-		));
+		return $this->trendReviewService->filterStatuses($this->trendsRequest->statusesByNids($nids));
 	}
 
 	/**
@@ -91,10 +105,7 @@ class TrendService {
 	public function newestPublic(int $limit, array $excluding = []): array {
 		$nids = $this->trendsRequest->recentPublicNids($this->limit($limit), $excluding);
 
-		return array_values(array_filter(
-			$this->trendsRequest->statusesByNids($nids),
-			fn (Stream $status): bool => !$this->trendReviewService->statusIsRejected($status->getId())
-		));
+		return $this->trendReviewService->filterStatuses($this->trendsRequest->statusesByNids($nids));
 	}
 
 	/**
@@ -122,8 +133,10 @@ class TrendService {
 	 * @return TrendingLink[]
 	 */
 	public function trendingLinks(string $period, int $limit, int $offset): array {
-		$counted = $this->trendsRequest->trendingLinks(
-			$this->since($period), $this->limit($limit), max(0, $offset)
+		$period = $this->period($period);
+		$counted = $this->ranked(
+			'links/' . $period, $this->limit($limit), max(0, $offset),
+			fn (int $limit, int $offset): array => $this->trendsRequest->trendingLinks($this->since($period), $limit, $offset)
 		);
 		if ($counted === []) {
 			return [];
@@ -142,14 +155,42 @@ class TrendService {
 	}
 
 	/**
-	 * The start of the window, as a unix time. An unknown period falls back to
-	 * the default rather than being refused, which is what
-	 * `HashtagService::getTrending()` does with the same parameter.
+	 * One page of a ranking, out of the kept start of it where that reaches.
+	 *
+	 * @template T
+	 * @param callable(int, int): list<T> $count the entries for a limit and an offset
+	 *
+	 * @return list<T>
 	 */
-	private function since(string $period): int {
-		$now = $this->timeFactory?->getTime() ?? time();
+	private function ranked(string $key, int $limit, int $offset, callable $count): array {
+		if ($this->durableCache === null) {
+			return $count($limit, $offset);
+		}
 
-		return $now - (self::WINDOWS[$period] ?? self::WINDOWS[HashtagService::PERIOD_DEFAULT]);
+		$ranking = $this->durableCache->get(self::RANKING_NAMESPACE, $key);
+		if (!is_array($ranking)) {
+			$ranking = $count(self::RANKING_DEPTH, 0);
+			$this->durableCache->set(self::RANKING_NAMESPACE, $key, $ranking, self::RANKING_TTL);
+		}
+
+		// a ranking shorter than what is kept has nothing past its end
+		return ($offset + $limit <= self::RANKING_DEPTH || count($ranking) < self::RANKING_DEPTH)
+			? array_slice($ranking, $offset, $limit)
+			: $count($limit, $offset);
+	}
+
+	/**
+	 * A window this app counts. An unknown period falls back to the default
+	 * rather than being refused, which is what `HashtagService::getTrending()`
+	 * does with the same parameter.
+	 */
+	private function period(string $period): string {
+		return isset(self::WINDOWS[$period]) ? $period : HashtagService::PERIOD_DEFAULT;
+	}
+
+	/** The start of the window, as a unix time. */
+	private function since(string $period): int {
+		return ($this->timeFactory?->getTime() ?? time()) - self::WINDOWS[$period];
 	}
 
 	private function limit(int $limit): int {

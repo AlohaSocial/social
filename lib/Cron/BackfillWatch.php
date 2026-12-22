@@ -30,6 +30,7 @@ class BackfillWatch extends TimedJob {
 		SearchIndex::class => SearchTermsRequest::READY,
 		StreamAuthorHosts::class => ConfigService::SOCIAL_STREAM_AUTHOR_HOSTS_FILLED,
 		ThreadRoots::class => ThreadRoots::FILLED,
+		BackfillCardUrls::class => ConfigService::SOCIAL_STREAM_CARD_URLS_FILLED,
 	];
 
 	private const INTERVAL = 86400;
