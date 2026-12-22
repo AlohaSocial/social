@@ -551,7 +551,8 @@ app, some of what is lost is protection:
   API request; a request already refused is not written), the inbox
   throttle (`inbox_throttle`), the
   records of Linked Data signatures and of signed requests already accepted,
-  which are what refuse a replayed activity, the `Idempotency-Key` record that
+  which are what refuse a replayed activity, the limit on how often an
+  unknown signer's key is fetched, the `Idempotency-Key` record that
   keeps a client's retried post from being published twice, and the
   statistics page's fifteen-minute copy. All of it works; each costs a few
   queries.

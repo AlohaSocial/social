@@ -23,7 +23,6 @@ use OCA\Social\Service\InstanceActorService;
 use OCA\Social\Service\SignatureService;
 use OCA\Social\Tests\Helper\InMemoryDurableCacheRequest;
 use OCP\AppFramework\Utility\ITimeFactory;
-use OCP\ICache;
 use OCP\ICacheFactory;
 use OCP\IRequest;
 use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
@@ -139,7 +138,6 @@ class SignatureVectorsTest extends TestCase {
 
 		$cacheFactory = $this->createStub(ICacheFactory::class);
 		$cacheFactory->method('isAvailable')->willReturn(false);
-		$cacheFactory->method('createDistributed')->willReturn($this->createStub(ICache::class));
 
 		$clock = $this->createStub(ITimeFactory::class);
 		$clock->method('getTime')->willReturn($vector['signedAt'] + 30);
@@ -151,7 +149,6 @@ class SignatureVectorsTest extends TestCase {
 			new HttpSignatureService(
 				$this->createStub(ActorsRequest::class), $this->createStub(InstanceActorService::class), new NullLogger()
 			),
-			$cacheFactory,
 			new NullLogger(),
 			new DurableCache($cacheFactory, new InMemoryDurableCacheRequest(), $clock),
 			$this->createStub(FediverseService::class),

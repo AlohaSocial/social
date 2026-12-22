@@ -46,7 +46,6 @@ use OCA\Social\Tests\Helper\InMemoryDurableCacheRequest;
 use OCP\AppFramework\Http;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\BackgroundJob\IJobList;
-use OCP\ICache;
 use OCP\ICacheFactory;
 use OCP\IRequest;
 use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
@@ -351,9 +350,7 @@ class InboxSignerBindingTest extends TestCase {
 		$config->method('getCloudAuthority')->willReturn(self::CLOUD_HOST);
 		$config->method('withRequestTimeout')->willReturnCallback(fn (int $timeout, callable $action) => $action());
 
-		$attempts = $this->createStub(ICache::class);
 		$caches = $this->createStub(ICacheFactory::class);
-		$caches->method('createDistributed')->willReturn($attempts);
 		$caches->method('isAvailable')->willReturn(false);
 		$time = $this->createStub(ITimeFactory::class);
 		$time->method('getTime')->willReturnCallback(static fn (): int => time());
@@ -363,7 +360,6 @@ class InboxSignerBindingTest extends TestCase {
 			$cacheActorsRequest,
 			$config,
 			new HttpSignatureService($this->createStub(ActorsRequest::class), $this->createStub(InstanceActorService::class), new NullLogger()),
-			$caches,
 			new NullLogger(),
 			new DurableCache($caches, new InMemoryDurableCacheRequest(), $time),
 			$fediverse,
