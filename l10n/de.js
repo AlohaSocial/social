@@ -3414,6 +3414,13 @@ OC.L10N.register(
     "Undo" : "Rückgängig",
     "This server does not deal with that account or its server, so you cannot move there from here. Ask your administrator about it." : "Dieser Server lässt dieses Konto oder dessen Server nicht zu, deshalb kannst du von hier aus nicht dorthin umziehen. Wende dich an deine Administration.",
     "Check that your own device shows this code. If it does not, or if somebody sent you this link, choose “Deny”." : "Prüfe, ob dein eigenes Gerät diesen Code zeigt. Falls nicht, oder falls dir jemand diesen Link geschickt hat, wähle „Verweigern“.",
-    "Requested by {appDisplayName} at {time}" : "Angefordert von {appDisplayName} um {time}"
+    "Requested by {appDisplayName} at {time}" : "Angefordert von {appDisplayName} um {time}",
+    "Could not be posted" : "Konnte nicht gepostet werden",
+    "Delete this scheduled post" : "Diesen geplanten Beitrag löschen",
+    "The post is published" : "Der Beitrag ist veröffentlicht",
+    "The scheduled post could not be posted" : "Der geplante Beitrag konnte nicht gepostet werden",
+    "A scheduled post could not be posted" : "Ein geplanter Beitrag konnte nicht gepostet werden",
+    "It is kept with your scheduled posts, where you can try again or delete it." : "Er bleibt bei deinen geplanten Beiträgen. Dort kannst du es erneut versuchen oder ihn löschen.",
+    "Posts stored before an update are still being prepared in the background, some with every cron run. Until that is done, a search may miss older posts." : "Beiträge, die vor einem Update gespeichert wurden, werden noch im Hintergrund aufbereitet, bei jedem Cron-Lauf ein Teil. Bis dahin kann eine Suche ältere Beiträge übersehen."
 },
 "nplurals=2; plural=(n != 1);");

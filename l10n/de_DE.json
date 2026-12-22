@@ -3428,6 +3428,13 @@
     "Undo" : "Rückgängig",
     "This server does not deal with that account or its server, so you cannot move there from here. Ask your administrator about it." : "Dieser Server lässt dieses Konto oder dessen Server nicht zu, deshalb können Sie von hier aus nicht dorthin umziehen. Wenden Sie sich an Ihre Administration.",
     "Check that your own device shows this code. If it does not, or if somebody sent you this link, choose “Deny”." : "Prüfen Sie, ob Ihr eigenes Gerät diesen Code zeigt. Falls nicht, oder falls Ihnen jemand diesen Link geschickt hat, wählen Sie „Verweigern“.",
-    "Requested by {appDisplayName} at {time}" : "Angefordert von {appDisplayName} um {time}"
+    "Requested by {appDisplayName} at {time}" : "Angefordert von {appDisplayName} um {time}",
+    "Could not be posted" : "Konnte nicht gepostet werden",
+    "Delete this scheduled post" : "Diesen geplanten Beitrag löschen",
+    "The post is published" : "Der Beitrag ist veröffentlicht",
+    "The scheduled post could not be posted" : "Der geplante Beitrag konnte nicht gepostet werden",
+    "A scheduled post could not be posted" : "Ein geplanter Beitrag konnte nicht gepostet werden",
+    "It is kept with your scheduled posts, where you can try again or delete it." : "Er bleibt bei Ihren geplanten Beiträgen. Dort können Sie es erneut versuchen oder ihn löschen.",
+    "Posts stored before an update are still being prepared in the background, some with every cron run. Until that is done, a search may miss older posts." : "Beiträge, die vor einem Update gespeichert wurden, werden noch im Hintergrund aufbereitet, bei jedem Cron-Lauf ein Teil. Bis dahin kann eine Suche ältere Beiträge übersehen."
 },"pluralForm" :"nplurals=2; plural=(n != 1);"
 }
