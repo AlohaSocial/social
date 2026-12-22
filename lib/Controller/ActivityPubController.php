@@ -30,6 +30,7 @@ use OCA\Social\Exceptions\TooManyRequestsException;
 use OCA\Social\Exceptions\UnauthorizedFediverseException;
 use OCA\Social\Exceptions\UrlCloudException;
 use OCA\Social\Interfaces\Activity\QuoteRequestInterface;
+use OCA\Social\Middleware\AnonymousRateLimit;
 use OCA\Social\Model\ActivityPub\ACore;
 use OCA\Social\Model\ActivityPub\Activity\Create;
 use OCA\Social\Model\ActivityPub\Activity\Delete;
@@ -207,6 +208,7 @@ class ActivityPubController extends Controller {
 	 */
 	#[NoCSRFRequired]
 	#[PublicPage]
+	#[AnonymousRateLimit(limit: 300, period: 60)]
 	#[FrontpageRoute(verb: 'GET', url: '/@{username}.rss')]
 	public function feed(string $username): Response {
 		// No secure-mode check: feed readers sign nothing, and secure mode refuses

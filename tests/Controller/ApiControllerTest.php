@@ -4827,6 +4827,24 @@ class ApiControllerTest extends TestCase {
 		$this->assertSame('show_all', $chosen);
 	}
 
+	public function testASuspendedAccountMayNotRewriteItsPreferences(): void {
+		$this->loggedInAs();
+		$this->clientService->method('isSuspendedAccount')->willReturn(true);
+		$chosen = 0;
+		$this->sensitiveMediaService->method('choose')->willReturnCallback(
+			static function () use (&$chosen): bool {
+				$chosen++;
+
+				return true;
+			}
+		);
+
+		$response = $this->controller()->preferencesUpdate(expand_media: 'show_all');
+
+		$this->assertSame(Http::STATUS_FORBIDDEN, $response->getStatus());
+		$this->assertSame(0, $chosen);
+	}
+
 	/**
 	 * The types Mastodon does not define -- a story reaction, a photo tag,
 	 * what only Bluesky tells -- reach the web app, and a client that named

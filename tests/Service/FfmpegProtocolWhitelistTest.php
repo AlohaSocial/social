@@ -15,6 +15,7 @@ use OCA\Social\Service\VideoThumbnailService;
 use OCA\Social\Service\VideoTranscodeService;
 use OCP\IBinaryFinder;
 use OCP\ITempManager;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
 
@@ -23,12 +24,12 @@ use Psr\Log\NullLogger;
  *
  * A video somebody uploaded is a container, and a container can name other
  * inputs: an HLS playlist or a concat list pointing at `http://`, a device,
- * another file on the server. ffmpeg follows them unless
- * `-protocol_whitelist file` says not to, which makes an upload a way to
- * have the server fetch an internal URL or read a file into a video
- * somebody else can download. The binaries are replaced here by a script
- * that records its arguments, and every call is held to the option, ahead
- * of the input it governs.
+ * another file on the server. `-protocol_whitelist file` keeps the network
+ * out, and `-format_whitelist` refuses a file that is a playlist or a list
+ * rather than one of the containers accepted here. The binaries are replaced
+ * by a script that records its arguments, and every call is held to both
+ * options, ahead of the input they govern; where the real ones are
+ * installed, a file of each container goes through them.
  */
 class FfmpegProtocolWhitelistTest extends TestCase {
 	private string $log = '';
@@ -100,15 +101,122 @@ class FfmpegProtocolWhitelistTest extends TestCase {
 
 		$this->assertGreaterThanOrEqual($atLeast, count($calls), 'the binaries were run');
 		foreach ($calls as $argv) {
-			$option = array_search('-protocol_whitelist', $argv, true);
-			$this->assertNotFalse($option, 'no -protocol_whitelist in: ' . implode(' ', $argv));
-			$this->assertSame('file', $argv[$option + 1] ?? null, implode(' ', $argv));
-
 			$input = array_search('-i', $argv, true);
 			$input = ($input === false) ? array_search($this->video, $argv, true) : $input;
 			$this->assertNotFalse($input, 'no input in: ' . implode(' ', $argv));
-			$this->assertLessThan($input, $option, 'the whitelist comes after the input it should govern: ' . implode(' ', $argv));
+
+			foreach (['-protocol_whitelist', '-format_whitelist', '-max_alloc', '-threads'] as $name) {
+				$option = array_search($name, $argv, true);
+				$this->assertNotFalse($option, 'no ' . $name . ' in: ' . implode(' ', $argv));
+				$this->assertLessThan($input, $option, $name . ' comes after the input it should govern: ' . implode(' ', $argv));
+			}
+			$this->assertSame('file', $argv[(int)array_search('-protocol_whitelist', $argv, true) + 1], implode(' ', $argv));
+			$formats = explode(',', $argv[(int)array_search('-format_whitelist', $argv, true) + 1]);
+			$this->assertSame([], array_intersect($formats, ['hls', 'dash', 'concat', 'image2', 'lavfi', 'tee', 'sdp', 'rtsp']));
 		}
+	}
+
+	/** @return array<string, array{0: string, 1: string}> the file's extension, what writes it */
+	public static function videos(): array {
+		return [
+			'an MP4' => ['.mp4', '-c:v libx264 -pix_fmt yuv420p'],
+			'a QuickTime movie' => ['.mov', '-c:v libx264 -pix_fmt yuv420p'],
+			'a WebM' => ['.webm', '-c:v libvpx'],
+			'a Matroska file' => ['.mkv', '-c:v libx264 -pix_fmt yuv420p'],
+			'an Ogg video' => ['.ogv', '-c:v libvpx -f ogg'],
+			'an AVI' => ['.avi', '-c:v mpeg4'],
+			'an MPEG program stream' => ['.mpg', '-c:v mpeg2video'],
+			'an MPEG video stream' => ['.m2v', '-c:v mpeg2video'],
+		];
+	}
+
+	/** Every container taken here still gets its poster, its H.264 copy and its rung. */
+	#[DataProvider('videos')]
+	public function testARealVideoOfEachContainerIsStillRead(string $suffix, string $codec): void {
+		$source = $this->generated('testsrc=duration=2:size=320x240:rate=25', $codec, $suffix);
+		$binaries = $this->installed();
+
+		$poster = (new VideoThumbnailService($binaries, $this->temp(), new NullLogger()))->poster($source);
+		$this->assertSame(320, $poster['width'] ?? null);
+
+		$transcoder = new VideoTranscodeService($binaries, $this->temp(), $this->config(), new NullLogger());
+		$converted = $transcoder->convert($source);
+		$this->assertNotNull($converted);
+		$this->tempFiles[] = $converted;
+		$this->assertSame('h264', $transcoder->videoCodec($converted));
+
+		$ladder = new VideoLadderService($binaries, $this->temp(), $this->config(), new NullLogger());
+		$this->assertSame(240, $ladder->heightOf($converted));
+		$rung = $ladder->encode($source, 144);
+		$this->assertNotNull($rung);
+		$this->assertStringStartsWith('#EXTM3U', $rung['playlist']);
+		// a rung is an MP4 of its own, and may be read again
+		$this->assertSame(144, $ladder->heightOf($rung['file']));
+	}
+
+	/** @return array<string, array{0: string, 1: string, 2: string}> */
+	public static function sounds(): array {
+		return [
+			'an MP3' => ['.mp3', '', 'audio/mpeg'],
+			'an M4A' => ['.m4a', '-c:a aac', 'audio/mp4'],
+			'an Ogg Vorbis or FLAC' => ['.ogg', '', 'audio/ogg'],
+			'an Opus file' => ['.opus', '-c:a libopus', 'audio/opus'],
+			'a WAV' => ['.wav', '', 'audio/x-wav'],
+			'a FLAC' => ['.flac', '', 'audio/flac'],
+			'an ADTS stream' => ['.aac', '-c:a aac', 'audio/aac'],
+		];
+	}
+
+	#[DataProvider('sounds')]
+	public function testARealSoundFileOfEachContainerIsStillRewritten(string $suffix, string $codec, string $mime): void {
+		$source = $this->generated('sine=duration=1', $codec, $suffix);
+		$transcoder = new VideoTranscodeService($this->installed(), $this->temp(), $this->config(), new NullLogger());
+
+		$rewritten = $transcoder->withoutMetadata($source, $mime);
+
+		$this->assertNotNull($rewritten);
+		$this->tempFiles[] = $rewritten;
+	}
+
+	/** A list naming another file on the server, sent under a video's name. */
+	public function testAListOfOtherFilesIsNotRead(): void {
+		$other = $this->generated('testsrc=duration=2:size=320x240:rate=25', '-c:v libx264 -pix_fmt yuv420p', '.mp4');
+		$list = $this->tempFile('.mp4');
+		file_put_contents($list, "ffconcat version 1.0\nfile " . basename($other) . "\n");
+		$binaries = $this->installed();
+
+		$this->assertNull((new VideoThumbnailService($binaries, $this->temp(), new NullLogger()))->poster($list));
+		$this->assertSame(0, (new VideoThumbnailService($binaries, $this->temp(), new NullLogger()))->duration($list));
+		$transcoder = new VideoTranscodeService($binaries, $this->temp(), $this->config(), new NullLogger());
+		$this->assertNull($transcoder->convert($list));
+		$this->assertNull($transcoder->withoutMetadata($list, 'video/mp4'));
+	}
+
+	/** A short file written by the installed ffmpeg, or a skip when it cannot. */
+	private function generated(string $source, string $codec, string $suffix): string {
+		$path = $this->tempFile($suffix);
+		$ffmpeg = $this->installed()->findBinaryPath('ffmpeg');
+		exec(escapeshellarg((string)$ffmpeg) . ' -v error -nostdin -f lavfi -i ' . $source . ' ' . $codec
+			. ' -y ' . escapeshellarg($path) . ' 2>&1', $out, $status);
+		if ($status !== 0) {
+			$this->markTestSkipped('this ffmpeg cannot write ' . $suffix . ': ' . implode(' ', $out));
+		}
+
+		return $path;
+	}
+
+	private function installed(): IBinaryFinder {
+		$paths = [];
+		foreach (['ffmpeg', 'ffprobe'] as $name) {
+			$paths[$name] = trim((string)shell_exec('command -v ' . $name . ' 2>/dev/null'));
+			if ($paths[$name] === '') {
+				$this->markTestSkipped('no ' . $name . ' here');
+			}
+		}
+		$finder = $this->createStub(IBinaryFinder::class);
+		$finder->method('findBinaryPath')->willReturnCallback(static fn (string $name): string => $paths[$name]);
+
+		return $finder;
 	}
 
 	private function binaries(): IBinaryFinder {

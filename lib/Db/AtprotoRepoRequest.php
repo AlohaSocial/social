@@ -164,12 +164,31 @@ class AtprotoRepoRequest extends CoreRequestBuilder {
 	 * @return array{records: int, bytes: int}
 	 */
 	public function usageOutside(string $did, array $collections): array {
+		return $this->usage($did, $collections, false);
+	}
+
+	/**
+	 * The same for the records it keeps in the given collections.
+	 *
+	 * @param non-empty-list<string> $collections
+	 * @return array{records: int, bytes: int}
+	 */
+	public function usageWithin(string $did, array $collections): array {
+		return $this->usage($did, $collections, true);
+	}
+
+	/**
+	 * @param non-empty-list<string> $collections
+	 * @return array{records: int, bytes: int}
+	 */
+	private function usage(string $did, array $collections, bool $within): array {
 		$qb = $this->getQueryBuilder();
+		$names = $qb->createNamedParameter($collections, IQueryBuilder::PARAM_STR_ARRAY);
 		$qb->select($qb->func()->count('id', 'records'))
 			->selectAlias($qb->func()->sum($qb->func()->octetLength('bytes')), 'bytes')
 			->from(self::TABLE_ATPROTO_RECORD)
 			->where($qb->expr()->eq('did', $qb->createNamedParameter($did)))
-			->andWhere($qb->expr()->notIn('collection', $qb->createNamedParameter($collections, IQueryBuilder::PARAM_STR_ARRAY)));
+			->andWhere($within ? $qb->expr()->in('collection', $names) : $qb->expr()->notIn('collection', $names));
 		$cursor = $qb->executeQuery();
 		$row = $cursor->fetch();
 		$cursor->closeCursor();

@@ -40,9 +40,9 @@ class DeviceAuthorizationService {
 
 		return [
 			'device_code' => $deviceCode,
-			'user_code' => substr($userCode, 0, 4) . '-' . substr($userCode, 4),
+			'user_code' => self::displayedUserCode($userCode),
 			'verification_uri' => $verification,
-			'verification_uri_complete' => $verification . '?user_code=' . substr($userCode, 0, 4) . '-' . substr($userCode, 4),
+			'verification_uri_complete' => $verification . '?user_code=' . self::displayedUserCode($userCode),
 			'expires_in' => self::LIFETIME,
 			'interval' => self::INTERVAL,
 		];
@@ -61,6 +61,13 @@ class DeviceAuthorizationService {
 		return $this->requests->setDecision((int)$row['id'], $allow ? 'allowed' : 'denied', $allow ? $userId : '');
 	}
 
+	/**
+	 * A pending request, for the person deciding on it. The code comes back
+	 * the way the device shows it, whatever the case and separators of the
+	 * one looked up.
+	 *
+	 * @return array{client_id: string, scopes: string, user_code: string, created: int}|null
+	 */
 	public function inspect(string $code): ?array {
 		$normalized = self::normalizeUserCode($code);
 		if ($normalized === null) {
@@ -71,7 +78,12 @@ class DeviceAuthorizationService {
 			return null;
 		}
 
-		return ['client_id' => (string)$row['client_id'], 'scopes' => (string)$row['scopes']];
+		return [
+			'client_id' => (string)$row['client_id'],
+			'scopes' => (string)$row['scopes'],
+			'user_code' => self::displayedUserCode($normalized),
+			'created' => (int)$row['created'],
+		];
 	}
 
 	public function poll(string $deviceCode, string $clientId): array {
@@ -90,6 +102,10 @@ class DeviceAuthorizationService {
 	public static function normalizeUserCode(string $code): ?string {
 		$normalized = strtoupper(preg_replace('/[-\s]/u', '', trim($code)) ?? '');
 		return preg_match('/^[BCDFGHJKLMNPQRSTVWXZ]{8}$/', $normalized) === 1 ? $normalized : null;
+	}
+
+	private static function displayedUserCode(string $userCode): string {
+		return substr($userCode, 0, 4) . '-' . substr($userCode, 4);
 	}
 
 	private static function userCode(): string {
