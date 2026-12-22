@@ -952,7 +952,8 @@ export default {
 	gap: 6px;
 	max-width: 100%;
 	margin-bottom: 6px;
-	padding: 2px 10px 2px 6px;
+	padding-block: 2px;
+	padding-inline: 6px 10px;
 	border-radius: var(--border-radius-pill);
 	background-color: var(--color-background-hover);
 	color: var(--color-text-maxcontrast);

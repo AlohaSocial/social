@@ -1193,7 +1193,8 @@ export default {
 	display: flex;
 	align-items: center;
 	gap: calc(var(--default-grid-baseline) * 2);
-	padding: 6px 14px 6px 8px;
+	padding-block: 6px;
+	padding-inline: 8px 14px;
 	border-radius: var(--border-radius-pill, 20px);
 	background: var(--color-background-dark);
 	color: var(--color-main-text);
@@ -1328,7 +1329,8 @@ export default {
 		flex-direction: column;
 		gap: 1px;
 		list-style: none;
-		margin: 4px 0 8px 26px;
+		margin-block: 4px 8px;
+		margin-inline: 26px 0;
 		padding-inline-start: 16px;
 		border-inline-start: 2px solid var(--color-border);
 	}

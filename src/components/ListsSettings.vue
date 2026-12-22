@@ -709,7 +709,8 @@ export default {
 	}
 
 	&__members {
-		padding: 4px 0 8px 28px;
+		padding-block: 4px 8px;
+		padding-inline: 28px 0;
 	}
 
 	&__visibility {

@@ -356,7 +356,8 @@
 		flex-direction: column;
 		gap: 6px;
 		/* room on the end for the sound button, which sits over this */
-		padding: 16px 72px 16px 16px;
+		padding-block: 16px;
+		padding-inline: 16px 72px;
 		color: var(--social-on-dark-text);
 		/* the words carry their own dark ground over the video */
 		background: linear-gradient(to top, var(--social-on-dark-scrim-heavy), transparent);
