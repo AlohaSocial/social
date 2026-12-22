@@ -3412,6 +3412,8 @@ OC.L10N.register(
     "For you recommendations" : "Empfehlungen „Für dich“",
     "Hide this post from For you" : "Diesen Beitrag aus ‚Für dich‘ ausblenden",
     "Undo" : "Rückgängig",
-    "This server does not deal with that account or its server, so you cannot move there from here. Ask your administrator about it." : "Dieser Server lässt dieses Konto oder dessen Server nicht zu, deshalb kannst du von hier aus nicht dorthin umziehen. Wende dich an deine Administration."
+    "This server does not deal with that account or its server, so you cannot move there from here. Ask your administrator about it." : "Dieser Server lässt dieses Konto oder dessen Server nicht zu, deshalb kannst du von hier aus nicht dorthin umziehen. Wende dich an deine Administration.",
+    "Check that your own device shows this code. If it does not, or if somebody sent you this link, choose “Deny”." : "Prüfe, ob dein eigenes Gerät diesen Code zeigt. Falls nicht, oder falls dir jemand diesen Link geschickt hat, wähle „Verweigern“.",
+    "Requested by {appDisplayName} at {time}" : "Angefordert von {appDisplayName} um {time}"
 },
 "nplurals=2; plural=(n != 1);");
