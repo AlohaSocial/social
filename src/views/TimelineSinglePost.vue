@@ -23,8 +23,11 @@
 				:reverseOrder="true" />
 			<!-- a video gets a page about the video, with its channel and chapters -->
 			<VideoHeader v-if="isVideo" :status="singlePost" />
+			<!-- one entry per post: a translation, a lifted warning or filter
+			     belongs to the post it was asked for on -->
 			<TimelineEntry
 				v-else-if="singlePost"
+				:key="singlePost.id"
 				ref="mainPost"
 				class="main-post"
 				:item="singlePost"

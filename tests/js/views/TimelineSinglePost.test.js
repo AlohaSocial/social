@@ -110,6 +110,21 @@ describe('TimelineSinglePost', () => {
 		$router.push.mockClear()
 	})
 
+	it('draws another post in an entry of its own, so nothing lifted on the first carries over', async () => {
+		const route = reactive({ name: 'single-post', params: { account: 'bob', id: '123' } })
+		vi.spyOn(store, 'fetchStatus').mockImplementation(async (id) => {
+			store.addToStatuses(id === '120' ? parent : status)
+		})
+		const wrapper = mountView(route)
+		await flushPromises()
+		const first = wrapper.findComponent(TimelineEntryStub).vm
+
+		route.params.id = '120'
+		await flushPromises()
+		expect(wrapper.findComponent(TimelineEntryStub).props('item').id).toBe('120')
+		expect(wrapper.findComponent(TimelineEntryStub).vm).not.toBe(first)
+	})
+
 	describe('the way back', () => {
 		const backButton = (wrapper) => wrapper.find('.thread__back')
 
