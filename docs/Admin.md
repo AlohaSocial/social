@@ -1862,7 +1862,8 @@ outgrows that with a popular post, and `occ social:worker` is the same delivery
 in a loop that does not stop; **several may run at once**, see
 [OCC-Commands.md](OCC-Commands.md) for a systemd unit. Each delivers in the same
 waves of twenty servers, so it is more processes, not wider ones, that add
-capacity.
+capacity. It also sends the push notifications of Mastodon apps within seconds,
+which otherwise wait for the next cron run.
 
 **Watch the cron actually finish.** The steps are budgeted at 300 seconds a pass
 and resume where they stopped, so a pass that runs out of time is normal. A pass

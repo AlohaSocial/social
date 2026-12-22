@@ -150,6 +150,32 @@ class MastodonPushNotificationTest extends TestCase {
 		$this->runJob($streams, $actors, $subscriptions, $client);
 	}
 
+	/**
+	 * What cannot be sent to one device is retried for that device: a retry
+	 * of the whole notification would reach the other one twice.
+	 */
+	public function testADeviceThatCannotBeWrittenToIsRetriedAlone(): void {
+		$recipient = new Person();
+		$recipient->setId(self::RECIPIENT)->setUserId('alice');
+		$streams = $this->createStub(StreamRequest::class);
+		$streams->method('getStreamByNid')->willReturn($this->notification());
+		$actors = $this->createStub(ActorsRequest::class);
+		$actors->method('getFromId')->willReturn($recipient);
+		$broken = ['id' => '18', 'accessToken' => "not utf-8 \xff"] + $this->subscription(true);
+		$subscriptions = $this->createStub(PushSubscriptionService::class);
+		$subscriptions->method('hasAny')->willReturn(true);
+		$subscriptions->method('forUser')->willReturn([$this->subscription(true), $broken]);
+		$client = $this->createMock(SafeWebPushClient::class);
+		$client->expects(self::once())->method('sendRequest')->willReturn(new Response(201));
+		$jobList = $this->createMock(IJobList::class);
+		$jobList->expects(self::once())->method('scheduleAfter')->with(
+			MastodonPushNotification::class, self::anything(),
+			['tries' => 1, 'subscription' => '18', 'user' => 'alice', 'nid' => '123'],
+		);
+
+		$this->runJob($streams, $actors, $subscriptions, $client, true, $jobList);
+	}
+
 	public function testADisabledAccountsDevicesAreSentNothing(): void {
 		$recipient = new Person();
 		$recipient->setId(self::RECIPIENT)->setUserId('alice');
@@ -179,7 +205,7 @@ class MastodonPushNotificationTest extends TestCase {
 		$this->runJob($streams, $this->createStub(ActorsRequest::class), $subscriptions, $client);
 	}
 
-	private function runJob(StreamRequest $streams, ActorsRequest $actors, PushSubscriptionService $subscriptions, SafeWebPushClient $client, bool $enabled = true): void {
+	private function runJob(StreamRequest $streams, ActorsRequest $actors, PushSubscriptionService $subscriptions, SafeWebPushClient $client, bool $enabled = true, ?IJobList $jobList = null): void {
 		$keys = VAPID::createVapidKeys();
 		$vapid = $this->createStub(VapidService::class);
 		$vapid->method('auth')->willReturn([
@@ -195,7 +221,7 @@ class MastodonPushNotificationTest extends TestCase {
 		$user->method('isEnabled')->willReturn($enabled);
 		$manager = $this->createStub(IUserManager::class);
 		$manager->method('get')->willReturn($user);
-		$jobList = $this->createStub(IJobList::class);
+		$jobList ??= $this->createStub(IJobList::class);
 		$time = $this->createStub(ITimeFactory::class);
 		$job = new MastodonPushNotification(
 			$time,
