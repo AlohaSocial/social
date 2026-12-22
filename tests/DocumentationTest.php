@@ -521,7 +521,7 @@ class DocumentationTest extends TestCase {
 
 	public function testArchitectureStatesTheAppVersion(): void {
 		$found = preg_match(
-			'/\*\*App version:\*\*\s*`?([0-9][0-9.]*)`?/',
+			'/\*\*App version:\*\*\s*`?([0-9][0-9A-Za-z.-]*)`?/',
 			$this->read('docs/Architecture.md'),
 			$match
 		);
