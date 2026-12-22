@@ -394,6 +394,8 @@ export const useAccountStore = defineStore('account', {
 					title: t('social', 'Account lookup failed'),
 					message: t('social', 'Could not load account {account}. The remote server may be unreachable.', { account }),
 				})
+
+				return null
 			}
 		},
 		async fetchAccountRelationshipInfo(ids) {
@@ -458,6 +460,8 @@ export const useAccountStore = defineStore('account', {
 					title: t('social', 'Account lookup failed'),
 					message: t('social', 'Could not load account {account}. The remote server may be unreachable.', { account: uid }),
 				})
+
+				return null
 			}
 		},
 		/**
