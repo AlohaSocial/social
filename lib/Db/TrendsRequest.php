@@ -186,7 +186,8 @@ class TrendsRequest extends TrendsRequestBuilder {
 
 	/**
 	 * The statuses of a page that has already been decided, in its order; the
-	 * same shape as the list timeline's reader, which belongs to the lists.
+	 * same shape as the list timeline's reader, which belongs to the lists. Only
+	 * those that are public now: the page may have been decided minutes ago.
 	 *
 	 * @param string[] $nids
 	 *
@@ -201,6 +202,7 @@ class TrendsRequest extends TrendsRequestBuilder {
 		$qb->andWhere(
 			$qb->expr()->in('s.nid', $qb->createNamedParameter($nids, IQueryBuilder::PARAM_STR_ARRAY))
 		);
+		$qb->andWhere($qb->expr()->eq('s.visibility', $qb->createNamedParameter(Stream::TYPE_PUBLIC)));
 		$qb->linkToCacheActors('ca', 's.attributed_to_prim');
 		$qb->leftJoinStreamAction('sa');
 

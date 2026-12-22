@@ -190,6 +190,8 @@ class TrendsRequestTest extends TestCase {
 		$statuses = $this->trends->statusesByNids([$quiet, $busy, '999999999999']);
 
 		$this->assertSame([$quiet, $busy], array_map(fn ($s) => (string)$s->getNid(), $statuses));
+		$private = $this->note('private', false);
+		$this->assertSame([], $this->trends->statusesByNids([$private]), 'a page decided minutes ago may name a post that is no longer public');
 		$this->assertSame([], $this->trends->statusesByNids([]));
 	}
 
