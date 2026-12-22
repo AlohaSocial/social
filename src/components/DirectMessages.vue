@@ -1439,12 +1439,21 @@ export default {
 		/**
 		 * Direct posts carry a leading mention for ActivityPub delivery; the
 		 * chat header already names the peer, so it is hidden in the bubbles.
+		 * So is the reader's own in what the peer of a chat of two writes; in a
+		 * group it says who is meant.
 		 *
 		 * @param {object} message Direct message status.
 		 * @return {object} the original message unless a leading protocol mention was removed
 		 */
 		messageForDisplay(message) {
-			const content = this.withoutProtocolRecipient(message, this.conversationPeer(this.activeConversation))
+			let content = this.withoutProtocolRecipient(message, this.conversationPeer(this.activeConversation))
+			const others = (this.activeConversation?.accounts ?? []).filter((account) => !this.isOwnAccount(account))
+			if (content === message.content && others.length === 1 && !this.isOutgoing(message)) {
+				const words = this.withoutProtocolRecipient(message, this.readerAsRecipient)
+				// a message that is nothing but the handle keeps it
+				content = htmlToPlainText(words) === '' ? content : words
+			}
+
 			return content === message.content ? message : { ...message, content }
 		},
 

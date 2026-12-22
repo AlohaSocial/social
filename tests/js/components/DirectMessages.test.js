@@ -727,9 +727,9 @@ describe('DirectMessages', () => {
 	 * A message from the other side opens with the reader's own handle, so
 	 * every preview in the inbox began "@alice …". The row already says whose
 	 * chat it is; the handle is routing, and the preview starts at the words.
-	 * The bubble keeps it: there it is part of what was said.
+	 * A bubble hides it only in an open chat of two (below).
 	 */
-	it('leaves the reader\'s own handle out of a preview, not out of the message', async () => {
+	it('leaves the reader\'s own handle out of a preview, not out of a message with no chat open', async () => {
 		const toAlice = (content) => ({ id: '30', visibility: 'direct', content, created_at: '2026-09-23T12:00:00Z', account: bob })
 		get.mockResolvedValueOnce({ data: [{ ...structuredClone(conversation), last_status: toAlice('<p><span class="h-card"><a href="http://localhost/index.php/apps/social/@alice">@<span>alice</span></a></span> hey, private</p>') }] })
 		const wrapper = mountMessages()
@@ -742,6 +742,33 @@ describe('DirectMessages', () => {
 		// somebody else's handle is what the message is about
 		expect(wrapper.vm.preview(toAlice('<p>@carol hey</p>'), conversation)).toBe('@carol hey')
 		expect(wrapper.vm.messageForDisplay(toAlice('<p>@alice hey, private</p>')).content).toBe('<p>@alice hey, private</p>')
+	})
+
+	it('hides the reader\'s own leading handle in the bubbles of a chat of two, and nothing else', async () => {
+		const says = (content, account = bob) => ({ id: '30', visibility: 'direct', content, created_at: '2026-09-23T12:00:00Z', account })
+		const card = '<span class="h-card"><a href="http://localhost/index.php/apps/social/@alice">@<span>alice</span></a></span>'
+		const wrapper = mountMessages('10')
+		await flushPromises()
+		const shown = (message) => wrapper.vm.messageForDisplay(message).content
+
+		expect(shown(says(`<p>${card} the lake on Saturday?</p>`))).toBe('<p>the lake on Saturday?</p>')
+		expect(shown(says(`<p>@alice@${window.location.host} hello @alice</p>`))).toBe('<p>hello @alice</p>')
+		// another person, the words alone, and a handle that is the whole message stay
+		expect(shown(says('<p>@carol hello</p>'))).toBe('<p>@carol hello</p>')
+		expect(shown(says('<p>ask @alice</p>'))).toBe('<p>ask @alice</p>')
+		expect(shown(says(`<p>${card}</p>`))).toBe(`<p>${card}</p>`)
+		expect(shown(says('<p>@alice</p>'))).toBe('<p>@alice</p>')
+		// the reader naming themselves
+		expect(shown(says('<p>@alice is me</p>', { acct: 'alice', username: 'alice' }))).toBe('<p>@alice is me</p>')
+	})
+
+	it('keeps the reader\'s own handle in the bubbles of a group, where it says who is meant', async () => {
+		get.mockResolvedValueOnce({ data: [{ ...structuredClone(conversation), accounts: [bob, carol] }] })
+		const wrapper = mountMessages('10')
+		await flushPromises()
+		const message = { id: '30', visibility: 'direct', content: '<p>@alice your turn</p>', account: carol }
+
+		expect(wrapper.vm.messageForDisplay(message)).toBe(message)
 	})
 
 	it('removes recipient routing mentions returned as ordinary links or plain text', async () => {
