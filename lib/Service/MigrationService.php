@@ -20,6 +20,7 @@ use OCA\Social\Db\StreamRequest;
 use OCA\Social\Exceptions\FollowSameAccountException;
 use OCA\Social\Exceptions\InvalidResourceException;
 use OCA\Social\Exceptions\MoveErrorException;
+use OCA\Social\Exceptions\UnauthorizedFediverseException;
 use OCA\Social\Model\ActivityPub\ACore;
 use OCA\Social\Model\ActivityPub\Activity\Move;
 use OCA\Social\Model\ActivityPub\Actor\Person;
@@ -107,6 +108,8 @@ class MigrationService {
 		private LoggerInterface $logger,
 		private BlueskyAfterMoveOut $blueskyAfterMove,
 		private BlockSeparation $blockSeparation,
+		private ModerationService $moderationService,
+		private FediverseService $fediverseService,
 	) {
 	}
 
@@ -201,6 +204,7 @@ class MigrationService {
 		if ($target->getId() === $actor->getId()) {
 			throw new MoveErrorException('an account cannot be moved onto itself', 'move-onto-self');
 		}
+		$this->assertTargetAccepted($target);
 
 		if (!in_array($actor->getId(), $target->getAlsoKnownAs(), true)) {
 			throw new MoveErrorException(
@@ -244,6 +248,26 @@ class MigrationService {
 		}
 
 		return $target;
+	}
+
+	/**
+	 * This server takes nothing in from an account it suspended or an instance
+	 * it does not federate with, so followers here could not go along.
+	 *
+	 * @throws MoveErrorException
+	 */
+	private function assertTargetAccepted(Person $target): void {
+		if ($this->moderationService->isSuspended($target->getId())) {
+			throw new MoveErrorException($target->getId() . ' is suspended on this server', 'move-target-refused');
+		}
+
+		try {
+			$this->fediverseService->authorized((string)parse_url($target->getId(), PHP_URL_HOST));
+		} catch (UnauthorizedFediverseException $e) {
+			throw new MoveErrorException(
+				'this server does not federate with the server of ' . $target->getId(), 'move-target-refused', $e
+			);
+		}
 	}
 
 	/**

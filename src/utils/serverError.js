@@ -114,6 +114,7 @@ const SENTENCES = {
 	'confirm-handle': () => t('social', 'Type your own handle to confirm the move. The details show it.'),
 	'move-cooldown': () => t('social', 'This account moved not long ago. The details say when it can move again.'),
 	'move-onto-self': () => t('social', 'An account cannot move onto itself. Type the address of your new account.'),
+	'move-target-refused': () => t('social', 'This server does not deal with that account or its server, so you cannot move there from here. Ask your administrator about it.'),
 	'alias-missing': () => t('social', 'Your new account does not name this one yet. Add this account as an alias on the new account first, then try again.'),
 	'finish-not-possible': () => t('social', 'The last step cannot be done from here for that server. Finish the move there, with its own button.'),
 	'old-server-refused': () => t('social', 'The old server did not let this one finish the move. Try again later, or finish the move there.'),
