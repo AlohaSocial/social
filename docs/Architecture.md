@@ -4953,7 +4953,9 @@ $context->registerEventListener(PostPublishedEvent::class, MyListener::class);
 The four timeline tiles (home, mentions, direct, bookmarks) extend
 `Dashboard\TimelineWidget`, which resolves the viewer, builds the `ProbeOptions`
 and turns a stream row into a tile row; a subclass supplies the probe, the
-`/timeline/{path}` it opens and its empty-state wording. A row's `sinceId` is
+`/timeline/{path}` it opens and its empty-state wording. The home tile reads
+through `ReaderFeedService`, so it leaves out what the reader's home page leaves
+out, and also the posts a filter only warns about. A row's `sinceId` is
 the stream `nid`, which is what the widget feeds back to `ProbeOptions::setSince()`
 on the next poll — `setMinId()` would return the oldest matching rows instead of
 the newest. A boost renders as the post it repeats, subtitled with who boosted
