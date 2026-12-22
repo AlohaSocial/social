@@ -552,6 +552,21 @@ class OAuthControllerTest extends TestCase {
 		$this->assertStringNotContainsString('/callback', $policy);
 	}
 
+	/**
+	 * A row registered before its host was checked: refused as an address the
+	 * client never registered, with nothing of it in the page's policy.
+	 */
+	public function testAStoredRedirectUriWithoutAValidHostIsRefused(): void {
+		$uri = 'https://app.example; script-src */callback';
+		$this->loggedIn();
+		$this->knownClient('client-1', 'Tusky', [$uri]);
+
+		$response = $this->controller->authorize('client-1', $uri, 'code', 'read');
+
+		$this->assertSame(Http::STATUS_BAD_REQUEST, $response->getStatus());
+		$this->assertStringNotContainsString('script-src *', $response->getContentSecurityPolicy()->buildPolicy());
+	}
+
 	/** Out-of-band is answered by a page on this server, so nothing is widened. */
 	public function testOutOfBandWidensNothing(): void {
 		$this->loggedIn();
@@ -951,14 +966,14 @@ class OAuthControllerTest extends TestCase {
 	private const ATPROTO_CLIENT = 'https://app.example/client-metadata.json';
 
 	/** A pushed request of a Bluesky app, waiting for an answer. */
-	private function atprotoRequest(): array {
+	private function atprotoRequest(array $metadata = ['client_name' => 'Skeets']): array {
 		$this->atprotoConfig->method('isEnabled')->willReturn(true);
 		$request = new OAuthRequest(1, 'req-1', self::ATPROTO_CLIENT, [], [
 			'redirect_uri' => 'https://app.example/callback',
 			'scope' => 'atproto transition:generic',
 			'state' => 'st-2',
 		], 'jkt');
-		$requested = ['request' => $request, 'metadata' => ['client_name' => 'Skeets'], 'scopes' => ['atproto', 'transition:generic']];
+		$requested = ['request' => $request, 'metadata' => $metadata, 'scopes' => ['atproto', 'transition:generic']];
 		$this->atprotoOAuth->method('requested')->with(self::ATPROTO_CLIENT, self::REQUEST_URI)->willReturn($requested);
 		$this->atprotoOAuth->method('refusal')->willReturn('https://app.example/callback?error=access_denied');
 
@@ -1017,6 +1032,30 @@ class OAuthControllerTest extends TestCase {
 
 		$this->assertSame('@alice.cloud.example', $states['account']['handle']);
 		$this->assertArrayNotHasKey('setup', $states->getArrayCopy());
+	}
+
+	/** @return array<string, array{0: string, 1: string}> */
+	public static function logos(): array {
+		return [
+			'on a host with a port' => ['https://cdn.example:8443/logo.png', 'https://cdn.example:8443'],
+			'on no host' => ['https://cdn.example; script-src */logo.png', ''],
+		];
+	}
+
+	/** The policy names the logo's origin, and a logo it could not name is not shown. */
+	#[DataProvider('logos')]
+	public function testAVouchedForAppsLogoIsShownFromItsOrigin(string $logo, string $origin): void {
+		$this->signedInWithoutAnAccount();
+		$this->atprotoConfig->method('isTrustedClient')->willReturn(true);
+		$this->atprotoRequest(['client_name' => 'Skeets', 'logo_uri' => $logo]);
+		$states = $this->recordInitialState();
+
+		$policy = $this->controller->authorize(self::ATPROTO_CLIENT, '', '', 'read', '', '', '', self::REQUEST_URI)
+			->getContentSecurityPolicy()->buildPolicy();
+
+		$this->assertSame($origin === '' ? '' : $logo, $states['appLogo']);
+		$this->assertStringContainsString($origin === '' ? "img-src 'self' data: blob:;" : $origin . ';', $policy);
+		$this->assertStringNotContainsString('script-src *', $policy);
 	}
 
 	public function testABlueskyAppsSpentRequestIsRefusedWithoutOfferingSetup(): void {

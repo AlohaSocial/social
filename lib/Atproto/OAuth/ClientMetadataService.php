@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace OCA\Social\Atproto\OAuth;
 
+use OCA\Social\Service\ClientService;
 use OCA\Social\Service\CurlService;
 use OCP\ICache;
 use OCP\ICacheFactory;
@@ -180,7 +181,7 @@ class ClientMetadataService {
 		}
 		$scheme = strtolower($url['scheme'] ?? '');
 		if ($scheme === 'https') {
-			return ($url['host'] ?? '') !== '' && ($applicationType === 'web' || strcasecmp($url['host'], $host) === 0);
+			return ClientService::httpOrigin($uri) !== '' && ($applicationType === 'web' || strcasecmp($url['host'], $host) === 0);
 		}
 		if ($applicationType !== 'native') {
 			return false;

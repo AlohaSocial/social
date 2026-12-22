@@ -556,14 +556,7 @@ class OAuthController extends Controller {
 			return $scheme . ':';
 		}
 
-		$host = (string)parse_url($redirectUri, PHP_URL_HOST);
-		if ($host === '') {
-			return '';
-		}
-
-		$port = parse_url($redirectUri, PHP_URL_PORT);
-
-		return $scheme . '://' . $host . (is_int($port) ? ':' . $port : '');
+		return ClientService::httpOrigin($redirectUri);
 	}
 
 	/**
@@ -596,8 +589,14 @@ class OAuthController extends Controller {
 	/**
 	 * RFC 6749 §3.1.2.3: the `redirect_uri` of a request has to be, exactly,
 	 * one the client registered. Compared as strings, not by origin or prefix.
+	 * A web address without a valid host is refused even when it is on the
+	 * client's row: nothing could be sent there, and registration refuses it.
 	 */
 	private function isRegisteredRedirectUri(SocialClient $client, string $redirectUri): bool {
+		if (preg_match('/^https?:/i', $redirectUri) === 1 && ClientService::httpOrigin($redirectUri) === '') {
+			return false;
+		}
+
 		return in_array($redirectUri, $client->getAppRedirectUris(), true);
 	}
 
@@ -1109,6 +1108,8 @@ class OAuthController extends Controller {
 		$trusted = $this->atprotoConfig->isTrustedClient($clientId);
 		$name = $trusted && is_string($metadata['client_name'] ?? null) ? trim($metadata['client_name']) : '';
 		$logo = $trusted && is_string($metadata['logo_uri'] ?? null) && str_starts_with($metadata['logo_uri'], 'https://') ? $metadata['logo_uri'] : '';
+		$logoOrigin = ClientService::httpOrigin($logo);
+		$logo = ($logoOrigin === '') ? '' : $logo;
 		$this->initialState->provideInitialState('appName', $name !== '' ? mb_substr($name, 0, 100) : (parse_url($clientId, PHP_URL_HOST) ?: $clientId));
 		$this->initialState->provideInitialState('appWebsite', $clientId);
 		$this->initialState->provideInitialState('appLogo', $logo);
@@ -1132,7 +1133,7 @@ class OAuthController extends Controller {
 		$response = new TemplateResponse(Application::APP_ID, 'oauth2', [], TemplateResponse::RENDER_AS_GUEST);
 		$policy = $this->consentPolicy($redirectUri);
 		if ($logo !== '') {
-			$policy->addAllowedImageDomain((string)parse_url($logo, PHP_URL_SCHEME) . '://' . (string)parse_url($logo, PHP_URL_HOST));
+			$policy->addAllowedImageDomain($logoOrigin);
 		}
 		$response->setContentSecurityPolicy($policy);
 
