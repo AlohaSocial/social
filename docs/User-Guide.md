@@ -139,12 +139,7 @@ account for Aloha Social only cannot invite people.
   fediverse listed first under *On your Nextcloud*), **Starter packs**,
   **Photos** and **Videos** being looked at, and **Hashtags** that are
   trending, ranked over a window you pick.
-- **Your island and its neighbours** opens the People tab: a map of the
-  fediverse as islands. Your own server is in the middle, with your picture on
-  it. Around it is an island for each server you follow people on (up to
-  eight, larger where you follow more people), each joined to yours by a canoe
-  route, and the sentence under the map says how many there are.
-- **Find people across the fediverse** comes next on the People tab. Type a
+- **Find people across the fediverse** opens the People tab. Type a
   name, a handle or a subject and this server asks several directories at once —
   its own first, then the ones its administrator configured — and offers a
   **Follow** on every row. Pick one directory with the buttons under the box to
@@ -160,6 +155,11 @@ account for Aloha Social only cannot invite people.
   they came through. It settles by itself; drag a star anywhere and it stays
   there, and press one to follow. **List** puts it back. Every star is a
   button that says who it is and why, so a keyboard gets there too.
+- **Your island and its neighbours** closes the People tab: a map of the
+  fediverse as islands. Your own server is in the middle, with your picture on
+  it. Around it is an island for each server you follow people on (up to
+  eight, larger where you follow more people), each joined to yours by a canoe
+  route, and the sentence under the map says how many there are.
 - **Starter packs** are named handfuls of accounts. Open one to see who is in
   it: everybody you do not follow yet has a **Follow** of their own, and one
   button follows them all, counting as it goes, asking first when that is more
@@ -272,7 +272,9 @@ discarding. **Escape** closes the popup subject to that protection.
   one that is too large is refused before it is sent. A video has its own,
   larger ceiling, and one over it is refused before it is sent too — the
   message names the size your server takes. When the server itself refuses an
-  upload, its reason is what you are shown.
+  upload, its reason is what you are shown. A file that did not upload is not
+  part of the post: a note beside Post says how many there are, with a way to
+  try them again, or to take off one that is too large.
 - **The GIF button** opens a picker with 881 animated emoji in it, searchable by
   name — "party", "sad", "hedgehog" — plus whatever your administrator has added
   for this instance, which comes first. Nothing you type goes anywhere but your
@@ -296,7 +298,10 @@ discarding. **Escape** closes the popup subject to that protection.
   picker at the time it has, and **Save** sends the new one. The five-minute
   rule applies again, and so does the limit of 25 posts a day; a time the
   server refuses leaves the post where it was, and the reason is shown.
-  What a waiting post says cannot be changed there.
+  What a waiting post says cannot be changed there. A post that could not go
+  out is tried a few more times; if it still fails, you get a notification and
+  the post stays in that list, where you can **Try again**, give it another
+  time or delete it.
 - **A card.** While a post is short (up to 120 characters) and has nothing
   attached, the card button draws it big on one of six backgrounds. It goes
   out as a picture of the words, described with those words, and the words
@@ -948,9 +953,14 @@ or on a public page.
 
 **Settings → Blocked and muted** has a third list: the servers you
 have hidden. Hiding one hides every account on it and everything they post, and
-takes your follows in both directions with it. It is the answer to being
-bothered by a server rather than by one person — the alternative was blocking
-accounts one at a time as they appeared.
+takes your follows in both directions with it, within a few minutes. Somebody on
+that server who tries to follow you afterwards is refused. It is the answer to
+being bothered by a server rather than by one person — the alternative was
+blocking accounts one at a time as they appeared.
+
+The server gets no message saying you have hidden it, but it can work that out:
+it is told that the follows ended, and that new ones are refused. If you show the
+server again, its posts come back; the follows do not, so follow people again.
 
 ### Posts made with AI
 
@@ -1067,7 +1077,8 @@ hand, it is picked up as one.
   out, a chime when a direct message arrives, and on a phone a short tap in the
   hand (not when your system asks for less motion). Shorts start with their
   sound on where the browser allows it; muting one keeps the rest muted until
-  you close the tab.
+  you close the tab. When your system asks for less motion each short waits
+  for you to press Play.
 - **Profile.** **My profile** (behind your portrait at the bottom of the
   sidebar) → **Edit profile**: a banner (upload one or give the address of
   one), a bio, and up to four name/value fields shown under it — your website,
@@ -1197,7 +1208,9 @@ hand, it is picked up as one.
   mutes, lists, blocked domains, bookmarks, likes and every post you wrote, the direct
   messages you received (Bluesky chat messages included), your filters, scheduled posts,
   notes about accounts, followed and featured hashtags, emoji reactions, albums and For You
-  preferences — your private key is deliberately not in it. **Import an archive** reads such
+  preferences — your private key is deliberately not in it. A large archive is written
+  into the folder *Aloha Social Backup* of your Files in the background, and a notification
+  tells you when it is ready. **Import an archive** reads such
   an archive (or a Nextcloud account export) back in without deleting anything; posts in it
   are listed, not published again. It runs in the background like the other imports, and
   **Your imports** shows how far it got and, once done, what it restored. Filters, notes about accounts and hashtags come back;

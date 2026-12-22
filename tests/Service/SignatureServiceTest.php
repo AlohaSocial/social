@@ -29,11 +29,11 @@ use OCA\Social\Model\RequestQueue;
 use OCA\Social\Service\CacheActorService;
 use OCA\Social\Service\ConfigService;
 use OCA\Social\Service\CurlService;
-use OCA\Social\Service\DurableCache;
 use OCA\Social\Service\FediverseService;
 use OCA\Social\Service\HttpSignatureService;
 use OCA\Social\Service\InstanceActorService;
 use OCA\Social\Service\SignatureService;
+use OCA\Social\Tests\Helper\BuildsDurableCache;
 use OCA\Social\Tests\Helper\FrozenClock;
 use OCA\Social\Tests\Helper\InMemoryDurableCacheRequest;
 use OCA\Social\Tests\Helper\RsaPssSigner;
@@ -46,8 +46,6 @@ use OCP\Files\IAppData;
 use OCP\Files\NotFoundException;
 use OCP\Files\SimpleFS\ISimpleFile;
 use OCP\Files\SimpleFS\ISimpleFolder;
-use OCP\ICache;
-use OCP\ICacheFactory;
 use OCP\IRequest;
 use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -57,6 +55,8 @@ use Psr\Log\NullLogger;
 
 #[AllowMockObjectsWithoutExpectations]
 class SignatureServiceTest extends TestCase {
+	use BuildsDurableCache;
+
 	private const CLOUD_HOST = 'cloud.example.com';
 
 	/** What the configured cloud URL answers as `host[:port]`. */
@@ -79,10 +79,6 @@ class SignatureServiceTest extends TestCase {
 	private InMemoryDurableCacheRequest $seenSignatures;
 	/** the clock both the windows and the replay records read; the wall clock unless a test moves it */
 	private FrozenClock $clock;
-	/** @var array<string, mixed> backing store of the mocked key-attempt cache */
-	private array $keyAttempts = [];
-	/** @var array<string, int> the ttl each cache entry was written with */
-	private array $cacheTtl = [];
 
 	public static function setUpBeforeClass(): void {
 		[self::$privateKey, self::$publicKey] = self::keyPair();
@@ -114,15 +110,8 @@ class SignatureServiceTest extends TestCase {
 		$configService->method('withRequestTimeout')
 			->willReturnCallback(fn (int $timeout, callable $action) => $action());
 
-		// in-memory stand-ins for the two distributed caches
 		$this->clock = new FrozenClock(time());
 		$this->seenSignatures = new InMemoryDurableCacheRequest();
-		$this->keyAttempts = [];
-		$this->cacheTtl = [];
-		$cacheFactory = $this->createStub(ICacheFactory::class);
-		$cacheFactory->method('createDistributed')->willReturnCallback(
-			fn (string $prefix): ICache => $this->arrayCache($this->keyAttempts)
-		);
 
 		$this->service = new SignatureService(
 			$this->cacheActorService,
@@ -131,53 +120,11 @@ class SignatureServiceTest extends TestCase {
 			new HttpSignatureService(
 				$this->actorsRequest, $this->createStub(InstanceActorService::class), new NullLogger()
 			),
-			$cacheFactory,
 			new NullLogger(),
-			$this->durableCache(),
+			$this->durableCacheWithoutMemcache($this->seenSignatures, $this->clock),
 			$this->fediverseService,
 			$this->clock,
 		);
-	}
-
-	/**
-	 * The LD replay records as an instance with no memcache keeps them: there,
-	 * `createDistributed()` forgets every write, and a replay cache kept in it
-	 * accepted the same signature twice.
-	 */
-	private function durableCache(): DurableCache {
-		$cacheFactory = $this->createStub(ICacheFactory::class);
-		$cacheFactory->method('isAvailable')->willReturn(false);
-		return new DurableCache($cacheFactory, $this->seenSignatures, $this->clock);
-	}
-
-	/**
-	 * @param array<string, mixed> $store
-	 * @return ICache&MockObject
-	 */
-	private function arrayCache(array &$store): ICache {
-		$cache = $this->createMock(ICache::class);
-		$cache->method('get')->willReturnCallback(
-			function (string $key) use (&$store) {
-				return $store[$key] ?? null;
-			}
-		);
-		$cache->method('set')->willReturnCallback(
-			function (string $key, $value, $ttl = 0) use (&$store) {
-				$store[$key] = $value;
-				$this->cacheTtl[$key] = (int)$ttl;
-
-				return true;
-			}
-		);
-		$cache->method('remove')->willReturnCallback(
-			function (string $key) use (&$store) {
-				unset($store[$key]);
-
-				return true;
-			}
-		);
-
-		return $cache;
 	}
 
 	protected function tearDown(): void {
@@ -1287,7 +1234,11 @@ class SignatureServiceTest extends TestCase {
 		}
 
 		$this->assertSame('', $signer);
-		$this->assertSame([], $this->seenSignatures->rows, 'something was remembered about a key that was refused');
+		$this->assertArrayNotHasKey(
+			hash('sha256', SignatureService::KEY_HOLDER_NAMESPACE . "\n" . $keyId),
+			$this->seenSignatures->rows,
+			'an owner was remembered for a key that was refused'
+		);
 	}
 
 	/** A key whose holder's own document carries another key does not verify. */
@@ -1381,7 +1332,7 @@ class SignatureServiceTest extends TestCase {
 
 		$this->assertSame(
 			[SignatureService::KEY_UNREACHABLE_TTL],
-			array_values($this->cacheTtl),
+			$this->rememberedFor(),
 			'an unreachable host is not held against its keyId for the full interval'
 		);
 	}
@@ -1400,7 +1351,7 @@ class SignatureServiceTest extends TestCase {
 
 		$this->assertSame(
 			[SignatureService::KEY_FAILURE_TTL],
-			array_values($this->cacheTtl),
+			$this->rememberedFor(),
 			'the peer answered, and the answer is a fact about the keyId'
 		);
 	}
@@ -1413,7 +1364,11 @@ class SignatureServiceTest extends TestCase {
 
 		$this->service->checkRequest($this->incomingRequest($headers), $body);
 
-		$this->assertSame([], $this->keyAttempts, 'the in-flight marker is dropped on success');
+		$this->assertArrayNotHasKey(
+			hash('sha256', SignatureService::KEY_ATTEMPT_NAMESPACE . "\nresolve." . hash('sha256', self::REMOTE_ACTOR)),
+			$this->seenSignatures->rows,
+			'the in-flight marker is dropped on success'
+		);
 	}
 
 	/**
@@ -1467,6 +1422,18 @@ class SignatureServiceTest extends TestCase {
 		$this->service->checkRequest($this->incomingRequest($headers), $body);
 	}
 
+	/**
+	 * How long each entry of the table still lives.
+	 *
+	 * @return list<int>
+	 */
+	private function rememberedFor(): array {
+		return array_map(
+			fn (array $row): int => $row['expires'] - $this->clock->getTime(),
+			array_values($this->seenSignatures->rows)
+		);
+	}
+
 	/** Rebuilds the service around a different local actor cache. */
 	private function replaceLocalActorCache(CacheActorsRequest $cache): void {
 		$this->cacheActorsRequest = $cache;
@@ -1482,11 +1449,6 @@ class SignatureServiceTest extends TestCase {
 				->willReturnCallback(fn (int $timeout, callable $action) => $action());
 		}
 
-		$cacheFactory = $this->createStub(ICacheFactory::class);
-		$cacheFactory->method('createDistributed')->willReturnCallback(
-			fn (string $prefix): ICache => $this->arrayCache($this->keyAttempts)
-		);
-
 		$this->service = new SignatureService(
 			$this->cacheActorService,
 			$this->cacheActorsRequest,
@@ -1494,9 +1456,8 @@ class SignatureServiceTest extends TestCase {
 			new HttpSignatureService(
 				$this->actorsRequest, $this->createStub(InstanceActorService::class), new NullLogger()
 			),
-			$cacheFactory,
 			new NullLogger(),
-			$this->durableCache(),
+			$this->durableCacheWithoutMemcache($this->seenSignatures, $this->clock),
 			$this->fediverseService,
 		);
 	}
@@ -1688,6 +1649,30 @@ class SignatureServiceTest extends TestCase {
 		$this->assertSame('', $received->getOrigin());
 		// the second lookup must bypass the cache, or the refresh is not a refresh
 		$this->assertSame([[self::REMOTE_ACTOR, false], [self::REMOTE_ACTOR, true]], $lookups);
+	}
+
+	/**
+	 * PeerTube signs its documents in a way that does not verify here, and the
+	 * request that carries one is signed as well. The key is fetched again for
+	 * the first; the next ones within the interval were refused with a 503
+	 * instead of being judged by the request's own signature.
+	 */
+	public function testASecondUnverifiableObjectIsNotRefusedForTheKeysRefreshInterval(): void {
+		$this->registerContextCache();
+		$signed = $this->note(self::REMOTE_ACTOR);
+		$this->service->signObject($this->person(self::REMOTE_ACTOR, self::$publicKey, self::$privateKey), $signed);
+		$received = new Note();
+		$received->setSource(json_encode($signed, JSON_UNESCAPED_SLASHES));
+		$received->setActorId(self::REMOTE_ACTOR);
+		$cached = $this->createStub(CacheActorsRequest::class);
+		$cached->method('getFromId')->willReturn($this->person(self::REMOTE_ACTOR, self::$otherPublicKey));
+		$this->replaceLocalActorCache($cached);
+		$this->cacheActorService->expects($this->once())->method('getFromId')
+			->with(self::REMOTE_ACTOR, true)
+			->willReturn($this->person(self::REMOTE_ACTOR, self::$otherPublicKey));
+
+		$this->assertFalse($this->service->checkObject($received));
+		$this->assertFalse($this->service->checkObject($received));
 	}
 
 	public function testCheckObjectRejectsASignatureFromAnotherKey(): void {

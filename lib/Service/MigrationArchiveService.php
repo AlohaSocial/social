@@ -32,6 +32,9 @@ use ZipArchive;
 class MigrationArchiveService {
 	public const MANIFEST = ZipImportSource::MANIFEST;
 
+	/** The largest archive, in KiB as estimated, that is written while a page waits for it. */
+	public const SMALL_AT_MOST = 50 * 1024;
+
 	public function __construct(
 		private SocialMigrator $migrator,
 		private IUserManager $userManager,
@@ -85,6 +88,17 @@ class MigrationArchiveService {
 		$destination->removeTemporaryFiles();
 
 		return $path;
+	}
+
+	/**
+	 * Whether an account's archive is small enough to be written in the
+	 * request that asks for it, by the migrator's estimate.
+	 *
+	 * @param string $userId whose data
+	 * @throws ItemUnknownException
+	 */
+	public function isSmall(string $userId): bool {
+		return $this->migrator->getEstimatedExportSize($this->user($userId)) <= self::SMALL_AT_MOST;
 	}
 
 	/**

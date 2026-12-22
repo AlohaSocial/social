@@ -80,6 +80,7 @@ class MastodonStreamingDaemon {
 		private ITimeFactory $time,
 		private LoggerInterface $logger,
 		private MastodonStreamingStatus $status,
+		private ReaderFeedService $readerFeedService,
 		private ?RemoteEmojiService $remoteEmojiService = null,
 	) {
 	}
@@ -545,6 +546,7 @@ class MastodonStreamingDaemon {
 	 */
 	private function beginPass(): void {
 		$this->tick = [];
+		ProcessMemos::reset();
 		$this->filterService->forget();
 		$this->remoteEmojiService?->forget();
 	}
@@ -891,7 +893,9 @@ class MastodonStreamingDaemon {
 		$public = ($activeStreams !== [] || $hashtagSubscriptions !== [])
 			? array_flip($this->streamRequest->publicNidsAmong($nids))
 			: [];
+		$public = $this->shownIn($public, $edited, ProbeOptions::PUBLIC, $viewer);
 		$home = isset($subscriptions['user']) ? array_flip($this->streamRequest->homeNidsAmong($nids)) : [];
+		$home = $this->shownIn($home, $edited, ProbeOptions::HOME, $viewer);
 		$hidesReplies = $this->feedDisplayService->hidesReplies($viewer->getUserId());
 
 		foreach ($edited as $streamIdPrim => $status) {
@@ -913,7 +917,7 @@ class MastodonStreamingDaemon {
 				}
 			}
 			$skipsReply = $hidesReplies && $status->getInReplyTo() !== '';
-			if (isset($home[$nid]) && !$skipsReply) {
+			if (isset($home[$nid])) {
 				$matching[] = 'user';
 			}
 			if (isset($subscriptions['direct']) && $visibility === Stream::TYPE_DIRECT) {
@@ -949,6 +953,27 @@ class MastodonStreamingDaemon {
 				}
 			}
 		}
+	}
+
+	/**
+	 * The ids among `$members` whose post the feed's rules leave in.
+	 *
+	 * @param array<int|string, mixed> $members by nid
+	 * @param Stream[] $posts the posts those ids name, and maybe others
+	 * @return array<int|string, true> by nid
+	 */
+	private function shownIn(array $members, array $posts, string $probe, Person $viewer): array {
+		$posts = array_filter($posts, static fn (Stream $post): bool => isset($members[(string)$post->getNid()]));
+		if ($posts === []) {
+			return [];
+		}
+
+		$shown = [];
+		foreach ($this->readerFeedService->shown($posts, $probe, $viewer) as $post) {
+			$shown[(string)$post->getNid()] = true;
+		}
+
+		return $shown;
 	}
 
 	/**
@@ -1123,18 +1148,7 @@ class MastodonStreamingDaemon {
 				->setSince($since)
 				->setLimit(self::BATCH)
 				->setInverted(true);
-			$statuses = $this->streamService->getTimeline($options);
-			$cursor = $statuses === [] ? $since : (string)$statuses[0]->getNid();
-			$hasMore = count($statuses) === self::BATCH;
-			$statuses = array_reverse($statuses);
-			if ($this->feedDisplayService->hidesReplies($viewer->getUserId())) {
-				$statuses = array_values(array_filter($statuses, static fn (Stream $status): bool => $status->getInReplyTo() === ''));
-			}
-			return [
-				'cursor' => $cursor,
-				'items' => $this->filterService->apply($statuses, Filter::CONTEXT_PUBLIC, $viewer),
-				'hasMore' => $hasMore,
-			];
+			return $this->feedPage($options, Filter::CONTEXT_PUBLIC, $viewer, $since);
 		}, 'update', [$subscription['stream']]);
 	}
 
@@ -1152,15 +1166,7 @@ class MastodonStreamingDaemon {
 				->setSince($since)
 				->setLimit(self::BATCH)
 				->setInverted(true);
-			$statuses = $this->streamService->getTimeline($options);
-			$cursor = $statuses === [] ? $since : (string)$statuses[0]->getNid();
-			$hasMore = count($statuses) === self::BATCH;
-			$statuses = array_reverse($statuses);
-			if ($this->feedDisplayService->hidesReplies($viewer->getUserId())) {
-				$statuses = array_values(array_filter($statuses, static fn (Stream $status): bool => $status->getInReplyTo() === ''));
-			}
-			$filtered = $this->filterService->apply($statuses, Filter::CONTEXT_PUBLIC, $viewer);
-			return ['cursor' => $cursor, 'items' => $filtered, 'hasMore' => $hasMore];
+			return $this->feedPage($options, Filter::CONTEXT_PUBLIC, $viewer, $since);
 		}, 'update', [$stream]);
 	}
 
@@ -1172,11 +1178,24 @@ class MastodonStreamingDaemon {
 				->setSince($since)
 				->setLimit(self::BATCH)
 				->setInverted(true);
-			$statuses = $this->streamService->getTimeline($options);
-			$cursor = $statuses === [] ? $since : (string)$statuses[0]->getNid();
-			$filtered = $this->filterService->apply(array_reverse($statuses), Filter::CONTEXT_HOME, $viewer);
-			return ['cursor' => $cursor, 'items' => $filtered, 'hasMore' => count($statuses) === self::BATCH];
+			return $this->feedPage($options, Filter::CONTEXT_HOME, $viewer, $since);
 		}, 'update', ['user']);
+	}
+
+	/**
+	 * The posts a feed gained past `$since`, oldest first, as the REST route
+	 * shows them. The cursor moves past the ones it hides as well.
+	 *
+	 * @return array{cursor: string, items: array, hasMore: bool}
+	 */
+	private function feedPage(ProbeOptions $options, string $context, Person $viewer, string $since): array {
+		$page = $this->readerFeedService->read($options, $context, $viewer);
+
+		return [
+			'cursor' => Nid::compare($page->reach, $since) > 0 ? $page->reach : $since,
+			'items' => array_reverse($page->statuses),
+			'hasMore' => $page->hasMore,
+		];
 	}
 
 	private function sendNotifications(WebSocketServer $server, Subscriber $subscriber, Person $viewer): void {

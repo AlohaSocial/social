@@ -9,12 +9,34 @@ declare(strict_types=1);
 
 namespace OCA\Social\Dashboard;
 
+use OCA\Social\Model\ActivityPub\Actor\Person;
+use OCA\Social\Model\ActivityPub\Stream;
+use OCA\Social\Model\Client\Filter;
 use OCA\Social\Model\Client\Options\ProbeOptions;
+use OCA\Social\Service\AccountService;
+use OCA\Social\Service\CacheActorService;
+use OCA\Social\Service\ReaderFeedService;
+use OCA\Social\Service\StreamService;
+use OCP\IL10N;
+use OCP\IURLGenerator;
+use Psr\Log\LoggerInterface;
 
 /**
- * The posts of the accounts the reader follows.
+ * The home timeline, with what the reader hides from it left out.
  */
 class SocialTimelineWidget extends TimelineWidget {
+	public function __construct(
+		IL10N $l10n,
+		IURLGenerator $urlGenerator,
+		AccountService $accountService,
+		CacheActorService $cacheActorService,
+		StreamService $streamService,
+		LoggerInterface $logger,
+		private ReaderFeedService $readerFeedService,
+	) {
+		parent::__construct($l10n, $urlGenerator, $accountService, $cacheActorService, $streamService, $logger);
+	}
+
 	#[\Override]
 	public function getId(): string {
 		return 'social_timeline';
@@ -33,6 +55,25 @@ class SocialTimelineWidget extends TimelineWidget {
 	#[\Override]
 	protected function getProbe(): string {
 		return ProbeOptions::HOME;
+	}
+
+	/**
+	 * A post a keyword filter only warns about is left out as well: a row has
+	 * no room for the warning, and showing the words would defeat it.
+	 */
+	#[\Override]
+	protected function read(ProbeOptions $options, Person $viewer): array {
+		$page = $this->readerFeedService->read($options, Filter::CONTEXT_HOME, $viewer);
+		$shown = [];
+		foreach ($page->statuses as $status) {
+			if (($status['filtered'] ?? []) === []) {
+				$shown[(string)$status['id']] = true;
+			}
+		}
+
+		return array_values(array_filter(
+			$page->posts, static fn (Stream $post): bool => isset($shown[(string)$post->getNid()])
+		));
 	}
 
 	#[\Override]

@@ -454,28 +454,71 @@ class StreamDestRequest extends StreamDestRequestBuilder {
 	}
 
 	/**
+	 * Who wrote the posts addressed to an account or to its collections.
+	 *
+	 * @return string[] actor ids
+	 */
+	public function getAuthorsAddressing(Person $actor): array {
+		$qb = $this->getQueryBuilder();
+		$prims = array_map(
+			static fn (string $id): string => $qb->prim($id),
+			[$actor->getId(), $actor->getFollowers(), $actor->getFollowing()]
+		);
+		$qb->selectDistinct('s.attributed_to')
+			->from(self::TABLE_STREAM_DEST, 'sd')
+			->innerJoin('sd', self::TABLE_STREAM, 's', $qb->expr()->eq('s.id_prim', 'sd.stream_id'))
+			->where($qb->expr()->in('sd.actor_id', $qb->createNamedParameter($prims, IQueryBuilder::PARAM_STR_ARRAY)));
+
+		$authors = [];
+		$cursor = $qb->executeQuery();
+		while ($data = $cursor->fetch()) {
+			$authors[] = (string)$data['attributed_to'];
+		}
+		$cursor->closeCursor();
+
+		return $authors;
+	}
+
+	/**
 	 * Readdresses every post addressed to `$actorId` to `$newId`, copying a
 	 * page at a time and then removing: an UPDATE onto an existing
 	 * (stream_id, actor_id, type) row of `sat` would be refused, and the whole
 	 * Move with it. Nothing here can be refused, so it can run inside a
 	 * transaction on PostgreSQL.
+	 *
+	 * @param string[] $exceptBy the authors whose posts stay addressed as
+	 *                           they are
 	 */
-	public function moveActor(string $actorId, string $newId): void {
-		$newPrim = $this->getQueryBuilder()->prim($newId);
+	public function moveActor(string $actorId, string $newId, array $exceptBy = []): void {
+		$prims = $this->getQueryBuilder();
+		$newPrim = $prims->prim($newId);
+		$kept = [];
+		foreach ($exceptBy as $author) {
+			$kept[$prims->prim($author)] = true;
+		}
 		$afterId = 0;
 		do {
 			$qb = $this->getQueryBuilder();
-			$qb->select('id', 'stream_id', 'type', 'subtype', 'nid')
-				->from(self::TABLE_STREAM_DEST)
-				->where($qb->expr()->eq('actor_id', $qb->createNamedParameter($qb->prim($actorId))))
-				->andWhere($qb->expr()->gt('id', $qb->createNamedParameter($afterId, IQueryBuilder::PARAM_INT)))
-				->orderBy('id', 'asc')
+			$qb->select('sd.id', 'sd.stream_id', 'sd.type', 'sd.subtype', 'sd.nid', 's.attributed_to_prim')
+				->from(self::TABLE_STREAM_DEST, 'sd')
+				->leftJoin('sd', self::TABLE_STREAM, 's', $qb->expr()->eq('s.id_prim', 'sd.stream_id'))
+				->where($qb->expr()->eq('sd.actor_id', $qb->createNamedParameter($qb->prim($actorId))))
+				->andWhere($qb->expr()->gt('sd.id', $qb->createNamedParameter($afterId, IQueryBuilder::PARAM_INT)))
+				->orderBy('sd.id', 'asc')
 				->setMaxResults(self::INSERT_IGNORE_CHUNK);
 
+			$read = 0;
+			$moved = [];
 			$rows = [];
 			$cursor = $qb->executeQuery();
 			while ($data = $cursor->fetch()) {
+				$read++;
 				$afterId = (int)$data['id'];
+				if (isset($kept[(string)$data['attributed_to_prim']])) {
+					continue;
+				}
+
+				$moved[] = $afterId;
 				$rows[] = [
 					'stream_id' => (string)$data['stream_id'],
 					'actor_id' => $newPrim,
@@ -487,8 +530,18 @@ class StreamDestRequest extends StreamDestRequestBuilder {
 			$cursor->closeCursor();
 
 			$this->insertIgnoringConflicts(self::TABLE_STREAM_DEST, $rows);
-		} while (count($rows) === self::INSERT_IGNORE_CHUNK);
+			$this->deleteRows($moved);
+		} while ($read === self::INSERT_IGNORE_CHUNK);
+	}
 
-		$this->deleteRelatedToActor($actorId);
+	/** @param int[] $ids at most INSERT_IGNORE_CHUNK of them */
+	private function deleteRows(array $ids): void {
+		if ($ids === []) {
+			return;
+		}
+
+		$qb = $this->getStreamDestDeleteSql();
+		$qb->where($qb->expr()->in('id', $qb->createNamedParameter($ids, IQueryBuilder::PARAM_INT_ARRAY)));
+		$qb->executeStatement();
 	}
 }

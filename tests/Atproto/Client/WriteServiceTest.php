@@ -1056,12 +1056,30 @@ class WriteServiceTest extends TestCase {
 		$this->writes->put($this->session, ['repo' => self::DID, 'collection' => 'com.example.notes.entry', 'rkey' => 'first', 'record' => $new]);
 	}
 
-	public function testListsAndOtherCollectionsSocialKnowsAreNotCapped(): void {
+	public function testListsAndOtherCollectionsSocialKnowsCountAgainstACapOfTheirOwn(): void {
 		$this->keepWrites();
-		$this->quota->expects($this->never())->method('assertRoom');
-
-		$this->writes->create($this->session, ['repo' => self::DID, 'collection' => 'app.bsky.graph.list', 'record' => [
+		$record = [
 			'$type' => 'app.bsky.graph.list', 'purpose' => 'app.bsky.graph.defs#curatelist', 'name' => 'Friends', 'createdAt' => '2026-11-08T10:00:00.000Z',
+		];
+		$this->quota->expects($this->never())->method('assertRoom');
+		$this->quota->expects($this->once())->method('assertRoomForKept')->with(self::DID, 1, strlen(DagCbor::encode($record)));
+
+		$this->writes->create($this->session, ['repo' => self::DID, 'collection' => 'app.bsky.graph.list', 'record' => $record]);
+	}
+
+	public function testABatchIsCountedAgainstBothCapsSeparately(): void {
+		$this->keepWrites();
+		$list = [
+			'$type' => 'app.bsky.graph.list', 'purpose' => 'app.bsky.graph.defs#curatelist', 'name' => 'Friends', 'createdAt' => '2026-11-08T10:00:00.000Z',
+		];
+		$note = ['$type' => 'com.example.notes.entry', 'text' => 'First'];
+		$this->quota->expects($this->once())->method('assertRoom')->with(self::DID, 1, strlen(DagCbor::encode($note)));
+		$this->quota->expects($this->once())->method('assertRoomForKept')->with(self::DID, 2, 2 * strlen(DagCbor::encode($list)));
+
+		$this->writes->apply($this->session, ['repo' => self::DID, 'writes' => [
+			['$type' => 'com.atproto.repo.applyWrites#create', 'collection' => 'app.bsky.graph.list', 'rkey' => '3kznmn7xqxl22', 'value' => $list],
+			['$type' => 'com.atproto.repo.applyWrites#create', 'collection' => 'com.example.notes.entry', 'rkey' => 'b', 'value' => $note],
+			['$type' => 'com.atproto.repo.applyWrites#create', 'collection' => 'app.bsky.graph.list', 'rkey' => '3kznmn7xqxl23', 'value' => $list],
 		]]);
 	}
 

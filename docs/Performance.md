@@ -79,8 +79,8 @@ current without re-reading whole statuses:
   `View`s.
 - **When it asks.** A timeline watches its entries with an
   `IntersectionObserver` and asks once scrolling has rested for 1.5 s, then
-  every 60 s for the posts still on screen. A post is never asked about twice
-  within 50 s, and nothing runs per scroll event. An opened post is asked
+  every 2 minutes for the posts still on screen. A post is never asked about
+  twice within 110 s, and nothing runs per scroll event. An opened post is asked
   about every 30 s. Opening a post (`GET /api/v1/statuses/{nid}`) is still a
   full read and counts as a view.
 - **When the origin is asked.** `CountService::VISIBLE_WINDOWS` sets how long

@@ -15,8 +15,7 @@ use OCA\Social\Atproto\Moderation\LabelerService;
 use OCA\Social\Atproto\Service\AtprotoConfig;
 use OCA\Social\Db\AtprotoLabelerRequest;
 use OCA\Social\Model\Client\Filter;
-use OCP\ICache;
-use OCP\ICacheFactory;
+use OCA\Social\Tests\Helper\BuildsDurableCache;
 use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
@@ -24,6 +23,8 @@ use Psr\Log\NullLogger;
 
 #[AllowMockObjectsWithoutExpectations]
 class LabelerServiceTest extends TestCase {
+	use BuildsDurableCache;
+
 	private const MOD = 'did:plc:ar7c4by46qjdydhdevvrndac';
 	private const XBLOCK = 'did:plc:newitj5jo3uel7o4mnf3vj2o';
 
@@ -74,11 +75,7 @@ class LabelerServiceTest extends TestCase {
 
 			return ['views' => $views];
 		});
-		$cache = $this->createMock(ICache::class);
-		$cache->method('get')->willReturn(null);
-		$factory = $this->createMock(ICacheFactory::class);
-		$factory->method('createDistributed')->willReturn($cache);
-		$this->service = new LabelerService($config, $request, $this->appView, new NullLogger(), $factory);
+		$this->service = new LabelerService($config, $request, $this->appView, new NullLogger(), $this->durableCacheWithoutMemcache());
 	}
 
 	public function testBlueskysOwnServiceIsAlwaysThereAndCannotBeRemoved(): void {
@@ -89,6 +86,17 @@ class LabelerServiceTest extends TestCase {
 		$this->assertSame('Bluesky Moderation Service', $labelers[0]['name']);
 	}
 
+	/** Written by another process, as a web request's change is for the streaming daemon. */
+	public function testForgettingShowsWhatAnotherProcessWrote(): void {
+		$this->assertCount(1, $this->service->forUser('alice'));
+		$this->rows['alice'] = [self::XBLOCK => []];
+		$this->assertCount(1, $this->service->forUser('alice'));
+
+		$this->service->forget();
+
+		$this->assertCount(2, $this->service->forUser('alice'));
+	}
+
 	public function testALabelerIsSubscribedByHandleWithItsOwnDefaults(): void {
 		$this->assertSame(self::XBLOCK, $this->service->subscribe('alice', '@xblock.aendra.dev'));
 		$xblock = $this->service->forUser('alice')[1];
@@ -97,6 +105,13 @@ class LabelerServiceTest extends TestCase {
 		$this->assertSame(['value' => 'twitter-screenshot', 'name' => 'Screenshot of X', 'description' => 'A screenshot of a post on X', 'setting' => 'hide'], $xblock['labels'][0], 'English, and the labeler\'s default');
 		$this->assertSame('warn', $xblock['labels'][1]['setting'], 'a value without a definition warns');
 		$this->assertCount(2, $xblock['labels'], 'no `!` values: those are Bluesky\'s own');
+	}
+
+	public function testALabelersDefinitionsAreKeptWithoutAMemcache(): void {
+		$this->appView->expects($this->once())->method('query');
+
+		$this->service->forUser('alice');
+		$this->assertSame('Bluesky Moderation Service', $this->service->forUser('alice')[0]['name']);
 	}
 
 	public function testSomethingThatIsNoLabelerIsRefused(): void {

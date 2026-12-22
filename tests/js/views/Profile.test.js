@@ -18,7 +18,7 @@ vi.hoisted(() => {
 	document.title = 'Aloha - Nextcloud'
 })
 
-const ProfileInfoStub = { name: 'ProfileInfo', props: ['uid'], template: '<section class="profile-info-stub" />' }
+const ProfileInfoStub = { name: 'ProfileInfo', props: ['uid', 'compact'], template: '<section class="profile-info-stub" />' }
 const ComposerStub = { name: 'Composer', props: ['initialMention', 'defaultVisibility', 'oneLine', 'listenForIntents'], template: '<div class="composer-stub" />' }
 const RouterViewStub = { name: 'RouterView', props: ['name'], template: '<div class="router-view-stub" :data-name="name" />' }
 
@@ -110,6 +110,27 @@ describe('Profile', () => {
 		vi.restoreAllMocks()
 	})
 
+	it('opens the pages that are not about the person under one row of it', async () => {
+		const route = reactive({ name: 'profile', params: { account: 'carol' } })
+		const wrapper = mountProfile(route)
+		await flushPromises()
+		const info = wrapper.findComponent(ProfileInfoStub)
+		expect(info.props('compact')).toBe(false)
+
+		for (const name of ['profile.tagged', 'profile.collections', 'profile.saved', 'profile.drafts', 'profile.statistics']) {
+			route.name = name
+			await wrapper.vm.$nextTick()
+			expect(info.props('compact'), name).toBe(true)
+		}
+
+		// their counters are how the reader gets from one to the other
+		for (const name of ['profile.following', 'profile.followers']) {
+			route.name = name
+			await wrapper.vm.$nextTick()
+			expect(info.props('compact'), name).toBe(false)
+		}
+	})
+
 	it('loads the routed remote account, then its relationship, and shows the profile with the details view', async () => {
 		const wrapper = mountProfile({ name: 'profile', params: { account: 'bob@remote.example' } })
 		expect(wrapper.classes()).toContain('icon-loading')
@@ -159,10 +180,12 @@ describe('Profile', () => {
 		expect(accountStore.fetchPublicAccountInfo).not.toHaveBeenCalled()
 	})
 
-	it('stays in the loading state when the account cannot be resolved', async () => {
+	it('stops loading when the account cannot be resolved, and names the page', async () => {
 		const wrapper = mountProfile({ name: 'profile', params: { account: 'nobody@remote.example' } })
-		await flushPromises()
 		expect(wrapper.classes()).toContain('icon-loading')
+		await flushPromises()
+		expect(wrapper.classes()).not.toContain('icon-loading')
+		expect(wrapper.find('h1').text()).toBe('nobody@remote.example')
 		expect(wrapper.findComponent(ProfileInfoStub).exists()).toBe(false)
 		expect(wrapper.findComponent(RouterViewStub).exists()).toBe(false)
 		expect(accountStore.fetchAccountRelationshipInfo).not.toHaveBeenCalled()
@@ -182,6 +205,56 @@ describe('Profile', () => {
 		await flushPromises()
 		expect(accountStore.fetchAccountInfo).toHaveBeenCalledWith('carol@cloud.example.org')
 		expect(wrapper.findComponent(ProfileInfoStub).props('uid')).toBe('carol')
+	})
+
+	it('drops the answer for a profile the reader has left', async () => {
+		let answerBob
+		accountStore.fetchAccountInfo.mockImplementation((handle) => handle === 'bob@remote.example'
+			? new Promise((resolve) => {
+					answerBob = () => {
+						accountStore.addAccount({ actorId: bob.url, data: bob })
+						resolve(bob)
+					}
+				})
+			: fetchAccount(handle))
+		const route = reactive({ name: 'profile', params: { account: 'bob@remote.example' } })
+		const wrapper = mountProfile(route)
+		await flushPromises()
+
+		route.params.account = 'carol'
+		await flushPromises()
+		accountStore.fetchAccountRelationshipInfo.mockClear()
+		answerBob()
+		await flushPromises()
+
+		expect(wrapper.findComponent(ProfileInfoStub).props('uid')).toBe('carol')
+		expect(accountStore.fetchAccountRelationshipInfo).not.toHaveBeenCalled()
+	})
+
+	it('draws each account in a header of its own', async () => {
+		const route = reactive({ name: 'profile', params: { account: 'bob@remote.example' } })
+		const wrapper = mountProfile(route)
+		await flushPromises()
+		const first = wrapper.findComponent(ProfileInfoStub).vm
+		// known already, so the header is never taken down in between
+		accountStore.addAccount({ actorId: carol.url, data: carol })
+
+		route.params.account = 'carol'
+		await flushPromises()
+		expect(wrapper.findComponent(ProfileInfoStub).vm).not.toBe(first)
+	})
+
+	it('tells a server that did not answer from an account that is not there, and asks again', async () => {
+		accountStore.fetchAccountInfo.mockResolvedValueOnce(null)
+		const wrapper = mountProfile({ name: 'profile', params: { account: 'bob@remote.example' } })
+		await flushPromises()
+
+		expect(wrapper.find('.profile-missing').text()).toContain('Could not load this profile')
+		expect(wrapper.text()).not.toContain('User not found')
+
+		await wrapper.find('.profile-missing button').trigger('click')
+		await flushPromises()
+		expect(wrapper.findComponent(ProfileInfoStub).props('uid')).toBe('bob@remote.example')
 	})
 
 	describe('composer', () => {
@@ -287,8 +360,27 @@ describe('Profile', () => {
 			expect(wrapper.findComponent(ProfileInfoStub).props('uid')).toBe('nextcloud@mastodon.xyz')
 		})
 
+		it('drops the lookup when the reader has gone on to a profile', async () => {
+			let answer
+			vi.spyOn(axios, 'post').mockReturnValue(new Promise((resolve, reject) => {
+				answer = reject
+			}))
+			const route = reactive({ name: undefined, params: {} })
+			const wrapper = mountProfile(route)
+			await flushPromises()
+			await wrapper.find('.profile-look-up button').trigger('click')
+
+			route.params.account = 'carol'
+			await flushPromises()
+			answer(new Error('Network Error'))
+			await flushPromises()
+
+			expect(wrapper.findComponent(ProfileInfoStub).props('uid')).toBe('carol')
+			expect(wrapper.find('.profile-missing').exists()).toBe(false)
+		})
+
 		it('says the account was not found when nobody has it', async () => {
-			vi.spyOn(axios, 'post').mockRejectedValue(new Error('404'))
+			vi.spyOn(axios, 'post').mockRejectedValue(Object.assign(new Error('404'), { response: { status: 404 } }))
 			const wrapper = mountProfile({ name: undefined, params: {} })
 			await flushPromises()
 
@@ -297,7 +389,7 @@ describe('Profile', () => {
 
 			expect(fetchAccount).not.toHaveBeenCalled()
 			expect(wrapper.find('.profile-look-up').exists()).toBe(false)
-			expect(wrapper.find('.profile-missing').exists()).toBe(true)
+			expect(wrapper.find('.profile-missing').text()).toContain('User not found')
 		})
 	})
 

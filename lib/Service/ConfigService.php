@@ -337,6 +337,13 @@ class ConfigService {
 	public const SOCIAL_STREAM_AUTHOR_HOSTS_FILLED = 'stream_author_hosts_filled';
 
 	/**
+	 * Whether every link preview carries the hash of its address in `url_prim`
+	 * yet; set by `Cron\BackfillCardUrls`. Until then a read by address also
+	 * matches a row with no hash.
+	 */
+	public const SOCIAL_STREAM_CARD_URLS_FILLED = 'stream_card_urls_filled';
+
+	/**
 	 * How far back a content search looks, in days; `0` searches everything.
 	 * `content ILIKE '%term%'` cannot use an index, so an unbounded search scans
 	 * every stored post.
@@ -512,6 +519,10 @@ class ConfigService {
 	public const ATPROTO_OPAQUE_RECORDS = 'atproto_opaque_records';
 	/** the most megabytes those records take; 0 is no limit */
 	public const ATPROTO_OPAQUE_MB = 'atproto_opaque_mb';
+	/** the most lists, list items, starter packs, feed generators, gates and profile links one account keeps; 0 is no limit */
+	public const ATPROTO_KEPT_RECORDS = 'atproto_kept_records';
+	/** the most megabytes those records take; 0 is no limit */
+	public const ATPROTO_KEPT_MB = 'atproto_kept_mb';
 	/** the largest repository, in megabytes, a Bluesky account moving here may bring; 0 is no limit but memory's */
 	public const ATPROTO_MOVE_REPO_MB = 'atproto_move_repo_mb';
 
@@ -546,6 +557,8 @@ class ConfigService {
 		self::ATPROTO_OAUTH_TRUSTED => '[]',
 		self::ATPROTO_OPAQUE_RECORDS => '10000',
 		self::ATPROTO_OPAQUE_MB => '50',
+		self::ATPROTO_KEPT_RECORDS => '100000',
+		self::ATPROTO_KEPT_MB => '100',
 		self::ATPROTO_MOVE_REPO_MB => '256',
 		self::VERIFICATION_ACCOUNT => '',
 		self::CLOUD_URL => '',
@@ -598,6 +611,7 @@ class ConfigService {
 		self::SOCIAL_STREAM_ARCHIVED_FILLED => '0',
 		self::SOCIAL_STREAM_MEDIA_KIND_FILLED => '0',
 		self::SOCIAL_STREAM_AUTHOR_HOSTS_FILLED => '0',
+		self::SOCIAL_STREAM_CARD_URLS_FILLED => '0',
 		self::SOCIAL_SEARCH_WINDOW_DAYS => '365',
 		self::SOCIAL_NSFW_POLICY => 'default',
 		self::SOCIAL_REVIEW_VIDEOS => '0',

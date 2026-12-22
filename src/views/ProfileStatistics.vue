@@ -8,6 +8,10 @@
 			:options="kinds"
 			value="statistics"
 			:label="t('social', 'Which of their posts to show')" />
+		<!-- the page's sections are a level below the profile's name -->
+		<h2 class="hidden-visually">
+			{{ t('social', 'Statistics') }}
+		</h2>
 		<WeeklyRecap />
 		<Statistics embedded />
 	</div>

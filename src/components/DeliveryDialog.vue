@@ -224,7 +224,7 @@ export default {
 	line-height: 1.5;
 
 	&--muted {
-		color: var(--color-text-lighter);
+		color: var(--color-text-maxcontrast);
 	}
 
 	&--error {
@@ -271,7 +271,7 @@ export default {
 
 	&__state {
 		flex: none;
-		color: var(--color-text-lighter);
+		color: var(--color-text-maxcontrast);
 		font-size: 13px;
 	}
 

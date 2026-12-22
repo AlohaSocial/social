@@ -133,7 +133,7 @@ abstract class TimelineWidget implements IAPIWidgetV2, IIconWidget, IButtonWidge
 
 			$link = $this->getTimelineUrl();
 			$items = [];
-			foreach ($this->streamService->getTimeline($options) as $stream) {
+			foreach ($this->read($options, $viewer) as $stream) {
 				$item = $this->itemFor($stream, $link);
 				if ($item !== null) {
 					$items[] = $item;
@@ -156,6 +156,15 @@ abstract class TimelineWidget implements IAPIWidgetV2, IIconWidget, IButtonWidge
 
 			return new WidgetItems([], $failed, $failed);
 		}
+	}
+
+	/**
+	 * The posts the rows are made of, newest first.
+	 *
+	 * @return Stream[]
+	 */
+	protected function read(ProbeOptions $options, Person $viewer): array {
+		return $this->streamService->getTimeline($options);
 	}
 
 	/** Narrow the probe further; the base asks only for the probe and a limit. */

@@ -296,6 +296,8 @@ class DiscoveryController extends ClientApiController {
 	 */
 	#[NoCSRFRequired]
 	#[PublicPage]
+	#[AnonymousRateLimit(limit: 60, period: 60)]
+	#[UserRateLimit(limit: 60, period: 60)]
 	#[FrontpageRoute(verb: 'GET', url: '/api/v1/trends/statuses')]
 	public function trendStatuses(
 		int $limit = TrendService::LIMIT,
@@ -324,6 +326,8 @@ class DiscoveryController extends ClientApiController {
 	 */
 	#[NoCSRFRequired]
 	#[PublicPage]
+	#[AnonymousRateLimit(limit: 60, period: 60)]
+	#[UserRateLimit(limit: 60, period: 60)]
 	#[FrontpageRoute(verb: 'GET', url: '/api/v2/discover/posts')]
 	public function discoverPosts(
 		int $limit = TrendService::LIMIT,
@@ -410,6 +414,8 @@ class DiscoveryController extends ClientApiController {
 	 */
 	#[NoCSRFRequired]
 	#[PublicPage]
+	#[AnonymousRateLimit(limit: 60, period: 60)]
+	#[UserRateLimit(limit: 60, period: 60)]
 	#[FrontpageRoute(verb: 'GET', url: '/api/v1/timelines/link')]
 	public function linkTimeline(
 		string $url = '',
@@ -432,6 +438,8 @@ class DiscoveryController extends ClientApiController {
 
 	#[NoCSRFRequired]
 	#[PublicPage]
+	#[AnonymousRateLimit(limit: 60, period: 60)]
+	#[UserRateLimit(limit: 60, period: 60)]
 	#[FrontpageRoute(verb: 'GET', url: '/api/v1/trends/links')]
 	public function trendLinks(
 		int $limit = TrendService::LIMIT,

@@ -1238,7 +1238,8 @@ export default {
 	justify-content: space-between;
 	gap: 12px;
 	margin-bottom: 8px;
-	padding: 4px 4px 4px 14px;
+	padding-block: 4px;
+	padding-inline: 14px 4px;
 	border-radius: var(--border-radius-large);
 	background: var(--color-primary-element-light);
 }

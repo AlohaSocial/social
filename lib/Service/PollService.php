@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace OCA\Social\Service;
 
 use OCA\Social\AP;
+use OCA\Social\Cron\PollCounts;
 use OCA\Social\Db\ActionsRequest;
 use OCA\Social\Db\StreamActionsRequest;
 use OCA\Social\Db\StreamRequest;
@@ -24,6 +25,7 @@ use OCA\Social\Model\InstancePath;
 use OCA\Social\Model\StreamAction;
 use OCA\Social\Tools\Traits\TStringTools;
 use OCP\AppFramework\Utility\ITimeFactory;
+use OCP\BackgroundJob\IJobList;
 use OCP\Lock\ILockingProvider;
 use OCP\Lock\LockedException;
 use Psr\Log\LoggerInterface;
@@ -34,8 +36,8 @@ use Psr\Log\LoggerInterface;
  * A vote on a remote poll is a bare Note whose `name` is the chosen option,
  * addressed only to the poll's author, as Mastodon expects; the counts arrive
  * later as Update{Question}. A vote on a local poll is counted here, through
- * the same path an incoming vote takes, and the new counts go out as
- * Update{Question}. Either way the chosen indices are kept per viewer in the
+ * the same path an incoming vote takes, and the new counts go out later as
+ * Update{Question}, from one `Cron\PollCounts` job per poll. Either way the chosen indices are kept per viewer in the
  * stream action.
  */
 class PollService {
@@ -55,6 +57,7 @@ class PollService {
 		private LoggerInterface $logger,
 		private ?ITimeFactory $timeFactory = null,
 		private ?ILockingProvider $locks = null,
+		private ?IJobList $jobs = null,
 	) {
 	}
 
@@ -69,6 +72,12 @@ class PollService {
 	/** How long a vote waits for another one on the same poll, in microseconds. */
 	protected const VOTE_LOCK_WAIT = 3000000;
 	private const VOTE_LOCK_STEP = 50000;
+
+	/**
+	 * How long counts wait for more votes before they are sent, in seconds:
+	 * the followers' servers get one Update for all votes in that time.
+	 */
+	public const COUNTS_DELAY = 180;
 
 	/**
 	 * @throws StreamNotFoundException when the id is not a known poll
@@ -255,7 +264,7 @@ class PollService {
 
 	/**
 	 * Counts votes on a poll this instance holds, snapshots the new counts into
-	 * the stored source and tells the author's followers about them. An option
+	 * the stored source and queues them for the author's followers. An option
 	 * this voter already voted for is skipped, so a redelivered vote and a
 	 * retried request count once.
 	 *
@@ -281,15 +290,61 @@ class PollService {
 		$poll->setSource($poll->wireSource());
 		$this->streamRequest->update($poll);
 
-		// tell the followers the new counts
+		$this->queueCounts($poll);
+	}
+
+	/**
+	 * Queues the poll's `Cron\PollCounts` job, unless one already waits: it
+	 * reads the counts when it runs, so it covers this vote too. Due after
+	 * `COUNTS_DELAY`, or as the poll closes where that is sooner, so the final
+	 * counts go out on time.
+	 *
+	 * Called after the counts are stored: a job leaves the list before it
+	 * runs, so one that is not found here has read them or was never queued.
+	 */
+	private function queueCounts(Question $poll): void {
+		$argument = ['nid' => (string)$poll->getNid()];
 		try {
+			if ($this->jobs === null || $this->jobs->has(PollCounts::class, $argument)) {
+				return;
+			}
+
+			$due = $this->now() + self::COUNTS_DELAY;
+			$end = $poll->getEndTimestamp();
+			if ($end !== null) {
+				$due = min($due, $end + 1);
+			}
+			$this->jobs->scheduleAfter(PollCounts::class, $due, $argument);
+		} catch (\Exception $e) {
+			// the vote is counted; the next one queues the counts again
+			$this->logger->warning('could not queue the counts of a poll', ['poll' => $poll->getId(), 'exception' => $e]);
+		}
+	}
+
+	/**
+	 * Sends the counts a poll of this instance has now to its author's
+	 * followers, as an Update{Question}.
+	 */
+	public function federateCounts(int|string $nid): void {
+		try {
+			$poll = $this->getPoll($nid);
+			if (!$poll->isLocal()) {
+				return;
+			}
+
 			$author = $this->accountService->getFromId($poll->getAttributedTo());
 			$poll->addInstancePath(new InstancePath(
 				$author->getId(), InstancePath::TYPE_FOLLOWERS, InstancePath::PRIORITY_LOW
 			));
-			$this->activityService->updateActivity($author, $poll);
+			// votes leave the poll's edit time alone, and a server drops an
+			// Update whose id it has seen: the serial makes each one new
+			$this->activityService->updateActivity(
+				$author, $poll, 0, (string)(int)floor(microtime(true) * 1000.0)
+			);
+		} catch (StreamNotFoundException $e) {
+			// deleted since the vote
 		} catch (\Exception $e) {
-			$this->logger->warning('failed to federate poll counts', ['exception' => $e]);
+			$this->logger->warning('failed to federate poll counts', ['nid' => $nid, 'exception' => $e]);
 		}
 	}
 

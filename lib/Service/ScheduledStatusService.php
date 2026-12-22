@@ -9,10 +9,15 @@ declare(strict_types=1);
 
 namespace OCA\Social\Service;
 
+use DateTime;
+use OCA\Social\AppInfo\Application;
 use OCA\Social\Db\ScheduledStatusesRequest;
+use OCA\Social\Db\StreamRequest;
+use OCA\Social\Exceptions\AccountMovedException;
 use OCA\Social\Exceptions\InvalidActionException;
 use OCA\Social\Exceptions\ItemNotFoundException;
 use OCA\Social\Exceptions\PostHeldException;
+use OCA\Social\Exceptions\StreamNotFoundException;
 use OCA\Social\Model\ActivityPub\Actor\Person;
 use OCA\Social\Model\ActivityPub\Object\Document;
 use OCA\Social\Model\ActivityPub\Stream;
@@ -23,7 +28,9 @@ use OCA\Social\Model\Post;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\IURLGenerator;
 use OCP\IUserManager;
+use OCP\Notification\IManager as INotificationManager;
 use Psr\Log\LoggerInterface;
+use RuntimeException;
 use Throwable;
 
 /**
@@ -32,6 +39,12 @@ use Throwable;
  * entity, as in Mastodon. The whole request is kept rather than a rendered
  * post, so publishing goes through `PostService::createPost()` with a `Post`
  * built as `StatusApiController::statusNew()` builds one.
+ *
+ * A due post is claimed, published and only then removed. Its id is chosen
+ * with the claim and kept on the row, so an attempt after one that was killed
+ * finds the post the other stored instead of making a second. An attempt that
+ * stored nothing is made again (`RETRY_AFTER`), and after the last the row
+ * stays as failed, for its author to try again, move or delete.
  */
 class ScheduledStatusService {
 	/**
@@ -55,6 +68,20 @@ class ScheduledStatusService {
 	 */
 	public const PUBLISH_PER_RUN = 50;
 
+	/**
+	 * How long a claim holds, in seconds, well above what one `createPost()`
+	 * takes: past it the process that made it is gone.
+	 */
+	public const CLAIM_SECONDS = 900;
+
+	/** How long after each failed attempt the next is made, in seconds. */
+	public const RETRY_AFTER = [300, 900, 3600];
+	public const MAX_ATTEMPTS = 4;
+
+	/** The bell entry about a post that failed. */
+	public const FAILED_SUBJECT = 'scheduled_failed';
+	private const NOTIFICATION_OBJECT = 'scheduled_status';
+
 	/** How many times one run reads again after finding accounts to hold. */
 	private const HELD_ROUNDS = 5;
 
@@ -68,6 +95,9 @@ class ScheduledStatusService {
 		private ITimeFactory $time,
 		private LoggerInterface $logger,
 		private IUserManager $userManager,
+		private StreamRequest $streamRequest,
+		private ConfigService $configService,
+		private INotificationManager $notificationManager,
 	) {
 	}
 
@@ -102,8 +132,7 @@ class ScheduledStatusService {
 	/**
 	 * Stores a post to be published later, and answers with the entity the
 	 * client gets in place of a Status. What `createPost()` would refuse is
-	 * refused here, while a client can still be told: the cron deletes the row
-	 * before posting, so a later refusal is lost.
+	 * refused here, while a client can still be told.
 	 *
 	 * @param array<string, mixed> $request the decoded request body
 	 *
@@ -197,9 +226,9 @@ class ScheduledStatusService {
 	}
 
 	/**
-	 * Moves a waiting post to another time. The row is read first, as an
-	 * update matching nothing looks like success, and another account's post
-	 * or a missing one must answer 404.
+	 * Moves a waiting post to another time, or gives a failed one a new one.
+	 * One that is another account's, missing or being published right now
+	 * is a 404.
 	 *
 	 * @param array<string, mixed> $request the decoded request body
 	 *
@@ -224,7 +253,10 @@ class ScheduledStatusService {
 		}
 
 		$this->scheduledRequest->reschedule($id, $actor->getId(), $when);
-		$scheduled->setScheduledAt($when);
+		if ($scheduled->isFailed()) {
+			$this->withdrawNotification($id);
+		}
+		$scheduled->setScheduledAt($when)->setState(ScheduledStatus::STATE_SCHEDULED);
 		$this->hydrateMedia($scheduled, $actor);
 
 		return $scheduled;
@@ -233,12 +265,45 @@ class ScheduledStatusService {
 	/**
 	 * @throws ItemNotFoundException no such waiting post of this account, which
 	 *                               is also the answer for one that is not
-	 *                               theirs
+	 *                               theirs, or is being published right now
 	 */
 	public function delete(Person $actor, int $id): void {
 		if (!$this->scheduledRequest->delete($id, $actor->getId())) {
 			throw new ItemNotFoundException('no scheduled status ' . $id);
 		}
+		$this->withdrawNotification($id);
+	}
+
+	/**
+	 * Publishes a failed post now, because its author asked for it. Failing
+	 * again leaves it as it was, and the reason goes to the caller.
+	 *
+	 * @throws ItemNotFoundException no such failed post of this account
+	 * @throws Throwable why it could not be published
+	 */
+	public function retry(Person $actor, int $id): void {
+		$scheduled = $this->scheduledRequest->getById($id, $actor->getId());
+		$postId = $scheduled->getPostId() ?: $this->newPostId($actor);
+		if (!$scheduled->isFailed()
+			|| !$this->scheduledRequest->claimFailed($id, $postId, $this->time->getTime() + self::CLAIM_SECONDS)) {
+			throw new ItemNotFoundException('no failed scheduled status ' . $id);
+		}
+		$scheduled->setPostId($postId)->setAttempts(1);
+
+		try {
+			$this->publish($scheduled, $actor);
+			$this->scheduledRequest->finish($id);
+		} catch (Throwable $e) {
+			$this->logFailure($scheduled, $e);
+			if ($this->storedPost($scheduled) === null) {
+				$this->scheduledRequest->fail($id, 1);
+
+				throw $e;
+			}
+			// it is out; the cron finishes what was left undone
+			$this->scheduledRequest->release($id, 1, $this->time->getTime() + self::RETRY_AFTER[0]);
+		}
+		$this->withdrawNotification($id);
 	}
 
 	/**
@@ -287,35 +352,141 @@ class ScheduledStatusService {
 			return false;
 		}
 
-		if (!$this->scheduledRequest->claim($scheduled->getId())) {
+		$now = $this->time->getTime();
+		$postId = $scheduled->getPostId();
+		if ($postId === '' && $actor !== null) {
+			$postId = $this->newPostId($actor);
+		}
+		if (!$this->scheduledRequest->claim(
+			$scheduled->getId(), $postId, $scheduled->getAttempts(), $now, $now + self::CLAIM_SECONDS
+		)) {
 			// another worker got there first; it is publishing this one
 			return false;
 		}
+		$scheduled->setPostId($postId)->setAttempts($scheduled->getAttempts() + 1);
 
 		try {
 			$this->publish($scheduled, $actor);
+			$this->scheduledRequest->finish($scheduled->getId());
 
 			return true;
 		} catch (Throwable $e) {
-			// The row is already gone, so this post is not retried: publishing
-			// first and deleting after would federate it twice whenever a worker
-			// dies in between. Logged at warning, as Nextcloud's default loglevel
-			// is 2 and the author has no other way to find out.
-			$this->logger->warning(
-				'[ScheduledStatusService] could not publish scheduled status '
-				. $scheduled->getId() . ' of ' . $scheduled->getActorId()
-				. ': ' . $e->getMessage(),
-				['exception' => $e, 'scheduled' => $scheduled->getId()]
-			);
+			$this->logFailure($scheduled, $e);
+			$this->settleFailure($scheduled, $actor, $e);
 		}
 
 		return false;
 	}
 
+	/**
+	 * What becomes of a post whose attempt failed: another attempt later, or,
+	 * after the last one or a refusal that would only be repeated, the failed
+	 * state and a word to its author. One that was stored is out, so it is
+	 * tried again only for what follows the storing, and never failed.
+	 */
+	private function settleFailure(ScheduledStatus $scheduled, ?Person $actor, Throwable $e): void {
+		$id = $scheduled->getId();
+		$attempts = $scheduled->getAttempts();
+		$last = $attempts >= self::MAX_ATTEMPTS;
+		try {
+			$stored = $this->storedPost($scheduled) !== null;
+			if ($stored && $last) {
+				$this->scheduledRequest->finish($id);
+			} elseif (!$stored && ($last || $this->isRefusal($e))) {
+				if ($this->scheduledRequest->fail($id, $attempts)) {
+					$this->notifyFailed($scheduled, $actor);
+				}
+			} else {
+				$this->scheduledRequest->release($id, $attempts, $this->time->getTime() + self::RETRY_AFTER[$attempts - 1]);
+			}
+		} catch (Throwable $again) {
+			// the database is what fails; the claim lapses and a later run goes on
+			$this->logFailure($scheduled, $again);
+		}
+	}
+
+	/** Whether asking again would get the same answer. */
+	private function isRefusal(Throwable $e): bool {
+		return $e instanceof InvalidActionException
+			|| $e instanceof AccountMovedException
+			|| $e instanceof StreamNotFoundException;
+	}
+
+	/** At warning, as Nextcloud's default loglevel is 2. */
+	private function logFailure(ScheduledStatus $scheduled, Throwable $e): void {
+		$this->logger->warning(
+			'[ScheduledStatusService] could not publish scheduled status '
+			. $scheduled->getId() . ' of ' . $scheduled->getActorId()
+			. ' (attempt ' . $scheduled->getAttempts() . '): ' . $e->getMessage(),
+			['exception' => $e, 'scheduled' => $scheduled->getId()]
+		);
+	}
+
+	/**
+	 * Tells the author, once, that a post of theirs did not go out. A team's
+	 * or a channel's account is nobody's bell; its list shows the post.
+	 */
+	private function notifyFailed(ScheduledStatus $scheduled, ?Person $actor): void {
+		$userId = $actor?->getUserId() ?? '';
+		if ($actor === null || !self::isPerson($userId)) {
+			return;
+		}
+
+		try {
+			$notification = $this->notificationManager->createNotification();
+			$notification->setApp(Application::APP_ID)
+				->setDateTime(new DateTime('now'))
+				->setUser($userId)
+				->setObject(self::NOTIFICATION_OBJECT, (string)$scheduled->getId())
+				->setSubject(self::FAILED_SUBJECT, [
+					'link' => $this->configService->getSocialUrl() . '@' . $actor->getPreferredUsername() . '/drafts',
+				]);
+			$this->notificationManager->notify($notification);
+		} catch (Throwable $e) {
+			$this->logger->warning('could not tell an account about a scheduled post that failed', [
+				'actor' => $scheduled->getActorId(), 'exception' => $e,
+			]);
+		}
+	}
+
+	/** Takes the bell entry about a post down once its author has dealt with it. */
+	private function withdrawNotification(int $id): void {
+		try {
+			$notification = $this->notificationManager->createNotification();
+			$notification->setApp(Application::APP_ID)
+				->setObject(self::NOTIFICATION_OBJECT, (string)$id);
+			$this->notificationManager->markProcessed($notification);
+		} catch (Throwable $e) {
+			$this->logger->info('could not withdraw a notification', ['scheduled' => $id, 'exception' => $e]);
+		}
+	}
+
+	private function newPostId(Person $actor): string {
+		return $this->configService->generateId('@' . $actor->getPreferredUsername());
+	}
+
+	/** The post an attempt stored, null while none did. */
+	private function storedPost(ScheduledStatus $scheduled): ?Stream {
+		if ($scheduled->getPostId() === '') {
+			return null;
+		}
+
+		try {
+			return $this->streamRequest->getStreamById($scheduled->getPostId());
+		} catch (StreamNotFoundException) {
+			return null;
+		}
+	}
+
+	/** Whether an account's user id is a Nextcloud user's. */
+	private static function isPerson(string $userId): bool {
+		return $userId !== '' && !str_starts_with($userId, 'team/') && !str_starts_with($userId, 'channel/');
+	}
+
 	/** Whether the account belongs to a Nextcloud user that is disabled. */
 	private function isDisabled(Person $actor): bool {
 		$userId = $actor->getUserId();
-		if ($userId === '' || str_starts_with($userId, 'team/') || str_starts_with($userId, 'channel/')) {
+		if (!self::isPerson($userId)) {
 			return false;
 		}
 
@@ -325,16 +496,31 @@ class ScheduledStatusService {
 	}
 
 	/**
-	 * Publishes one waiting post, down the path an immediate post takes.
+	 * Publishes one claimed post, down the path an immediate post takes. One
+	 * an earlier attempt stored is only completed.
 	 *
 	 * @throws \Exception whatever `createPost()` refuses it for
 	 */
-	private function publish(ScheduledStatus $scheduled, ?Person $actor = null): void {
+	private function publish(ScheduledStatus $scheduled, ?Person $actor): void {
 		$actor ??= $this->accountService->getFromId($scheduled->getActorId());
+
+		$stored = $this->storedPost($scheduled);
+		if ($stored !== null) {
+			$this->postService->completePost($actor, $stored);
+
+			return;
+		}
+
+		if ($scheduled->getAttempts() > self::MAX_ATTEMPTS) {
+			// the claim of the last attempt lapsed: what it met ends the process
+			throw new RuntimeException('no attempt came to an end');
+		}
 
 		// reviewed when it was scheduled (`schedule()`)
 		$this->postService->createPost(
-			$this->statusAssemblyService->fromParams($actor, $scheduled)->setReview(Post::REVIEW_EXEMPT)
+			$this->statusAssemblyService->fromParams($actor, $scheduled)
+				->setReview(Post::REVIEW_EXEMPT)
+				->setId($scheduled->getPostId())
 		);
 	}
 
@@ -404,8 +590,7 @@ class ScheduledStatusService {
 
 	/**
 	 * Refusals `PostService::createPost()` would raise, raised here instead,
-	 * the poll check above all: from the cron a refused poll is a post
-	 * silently dropped.
+	 * while the author is there to change the post.
 	 *
 	 * @param ?array $poll ['options' => string[], …] as the client sent it
 	 *

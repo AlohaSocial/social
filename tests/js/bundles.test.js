@@ -41,7 +41,7 @@ describe('the built bundles', () => {
 		expect(included).toEqual([])
 	})
 
-	it.each(['social-dashboard.js', 'social-profilePage.js', 'social-ostatus.js'])(
+	it.each(['social-dashboard-widget.js', 'social-profile-section.js', 'social-ostatus.js'])(
 		'%s does not carry the emoji picker',
 		(name) => {
 			const content = bundle(name)
@@ -200,19 +200,51 @@ describe('the shared framework chunk', () => {
 })
 
 /**
- * The Dashboard widget and the section on Nextcloud's profile pages are drawn
+ * The Dashboard widget and the section on Nextcloud's profile pages are loaded
  * for everybody who opens those pages, most of whom may never open Social, so
- * they do not ask for the framework: each carries the part of Vue and
- * @nextcloud/vue it draws with, and works served alone.
+ * they do not ask for the framework: a few KB register each, served alone, and
+ * the chunk that draws it, with the part of Vue and @nextcloud/vue it draws
+ * with, is fetched when there is something to draw.
  */
 describe('the entries drawn outside the app', () => {
-	it('registers the dashboard widget when served alone', async () => {
-		const registered = []
+	/** An app folder that is not `/apps`, which the chunk has to be fetched from. */
+	const ROOT = '/custom_apps/social'
+
+	/**
+	 * What the page offers the entries besides `OC`.
+	 *
+	 * @param {Window} w the page's window
+	 */
+	function offer(w) {
+		w._oc_webroot = ''
+		w._oc_appswebroots = { social: ROOT }
+		w.t = (app, text) => text
+		w.n = (app, one, many, count) => count === 1 ? one : many
+		w.IntersectionObserver = undefined
+	}
+
+	/**
+	 * Runs the chunk the entry asked for, as the browser would once it arrived.
+	 *
+	 * @param {Window} w the page's window
+	 * @param {string} name the file that must have been asked for
+	 */
+	async function arrive(w, name) {
+		const asked = [...w.document.querySelectorAll('script')].map((script) => script.getAttribute('src'))
+		expect(asked).toHaveLength(1)
+		expect(asked[0]).toMatch(new RegExp(`^${ROOT}/js/${name}\\?v=[0-9a-f]+$`))
+
+		w.eval(bundle(name))
+		await new Promise((resolve) => setTimeout(resolve, 50))
+	}
+
+	it('registers the dashboard widget when served alone, and fetches it to draw it', async () => {
+		const registered = new Map()
 		let page
 		const styles = await boot(['social-dashboard.js'], (w) => {
 			page = w
-			w.OC.linkTo = (app, file) => `/apps/${app}/${file}`
-			w.OCA.Dashboard = { register: (id) => registered.push(id) }
+			offer(w)
+			w.OCA.Dashboard = { register: (id, draw) => registered.set(id, draw) }
 		})
 		if (styles === null) {
 			return
@@ -221,24 +253,40 @@ describe('the entries drawn outside the app', () => {
 		// happened before the script ran
 		page.document.dispatchEvent(new page.Event('DOMContentLoaded'))
 
-		expect(styles).toBeGreaterThan(0)
-		expect(registered).toEqual(['social_notifications'])
+		expect([...registered.keys()]).toEqual(['social_notifications'])
+		expect(page.document.querySelectorAll('script')).toHaveLength(0)
+
+		const el = page.document.getElementById('content')
+		registered.get('social_notifications')(el, { widget: { title: 'Activities' } })
+		await arrive(page, 'social-dashboard-widget.js')
+
+		expect(page.document.querySelectorAll('style').length).toBeGreaterThan(0)
+		expect(el.childElementCount).toBeGreaterThan(0)
 	})
 
-	it('registers the profile section when served alone', async () => {
+	it('registers the profile section when served alone, and fetches it to draw it', async () => {
 		const sections = []
 		let page
 		const styles = await boot(['social-profilePage.js'], (w) => {
 			page = w
+			offer(w)
 			w.OCA.Profile = { ProfileSections: { registerSection: (section) => sections.push(section.id) } }
 		})
 		if (styles === null) {
 			return
 		}
 
-		expect(styles).toBeGreaterThan(0)
 		expect(sections).toEqual(['social-profile-section'])
 		expect(page.customElements.get('social-profile-section')).toBeDefined()
+		expect(page.document.querySelectorAll('script')).toHaveLength(0)
+
+		const el = page.document.createElement('social-profile-section')
+		el.user = 'alice'
+		page.document.body.append(el)
+		await arrive(page, 'social-profile-section.js')
+
+		expect(page.document.querySelectorAll('style').length).toBeGreaterThan(0)
+		expect(el.querySelector('.social-profile')).not.toBeNull()
 	})
 
 	it.each([
@@ -266,27 +314,26 @@ describe('the entries drawn outside the app', () => {
 describe('the compressed size of what a page downloads', () => {
 	const KB = 1024
 	const CEILINGS = [
-		// 218 KB when this was written; every page of the app loads it first
-		['social-framework.js', 240 * KB],
-		// The core entry has grown to 105 KB as profile and feed features were
-		// added. Keep 3 KB of headroom so a small feature does not turn a
-		// healthy build into a CI failure; larger growth calls for splitting.
-		['social-social.js', 108 * KB],
+		// 150 KB when this was written; every page of the app loads it first
+		['social-framework.js', 165 * KB],
+		// 82 KB; keep a little headroom so a small feature does not turn a
+		// healthy build into a CI failure; larger growth calls for splitting
+		['social-social.js', 88 * KB],
 		// 175 KB, loaded when a video is played
 		['social-hls.js', 193 * KB],
-		// 104 KB, the administration page, since the GIF library, server-block
-		// reasons and the signup proof-of-work settings were added; keep 3 KB
-		// of headroom so a small section does not turn the build red
-		['social-adminSettings.js', 107 * KB],
-		// 74 KB, the personal settings page
-		['social-settings.js', 82 * KB],
+		// 89 KB, the administration page
+		['social-adminSettings.js', 95 * KB],
+		// 47 KB, the personal settings page
+		['social-settings.js', 53 * KB],
 		// 130 KB, loaded when the composer's emoji button is pressed
 		['social-emoji-picker.js', 144 * KB],
-		// 149 KB, everything the Dashboard widget loads
-		['social-dashboard.js', 164 * KB],
-		// 206 KB, everything the section on a profile page loads before it has
-		// a post to draw
-		['social-profilePage.js', 227 * KB],
+		// 3 KB on every Dashboard, and 128 KB more where the widget is on it
+		['social-dashboard.js', 5 * KB],
+		['social-dashboard-widget.js', 141 * KB],
+		// 4 KB on every profile page, and 168 KB more once the reader gets near
+		// the section, before it has a post to draw
+		['social-profilePage.js', 6 * KB],
+		['social-profile-section.js', 185 * KB],
 	]
 
 	function gzipped(name) {
@@ -301,14 +348,15 @@ describe('the compressed size of what a page downloads', () => {
 	})
 
 	it('all of js/ together stays under its ceiling', () => {
-		// 2,498 KB across every entry and lazy chunk, including the signup
-		// proof-of-work worker and the copies of Vue and @nextcloud/vue the
-		// Dashboard widget and the profile section carry
+		// 2,355 KB across every entry and lazy chunk, including the signup
+		// proof-of-work worker, the copies of Vue and @nextcloud/vue the
+		// Dashboard widget and the profile section carry, and 231 KB of library
+		// translations, of which a reader gets one language
 		const total = readdirSync(JS)
 			.filter((entry) => entry.endsWith('.js'))
 			.reduce((sum, entry) => sum + gzipped(entry), 0)
 
-		expect(total, `js/ is ${Math.round(total / KB)} KB gzipped`).toBeLessThan(2560 * KB)
+		expect(total, `js/ is ${Math.round(total / KB)} KB gzipped`).toBeLessThan(2450 * KB)
 	})
 })
 
@@ -366,6 +414,18 @@ describe('the pages that load the bundles', () => {
 		['templates/signup.php', 'social-signup'],
 		['lib/Settings/AdminSettings.php', 'social-adminSettings'],
 	]
+
+	it.each([
+		...SITES,
+		['lib/Dashboard/SocialWidget.php', 'social-dashboard'],
+		['lib/Listeners/ProfileSectionListener.php', 'social-profilePage'],
+	])('%s loads the libraries\' translations before any script', (file) => {
+		const source = readFileSync(resolve(process.cwd(), file), 'utf8')
+		const translations = source.indexOf('LibraryTranslations::load()')
+
+		expect(translations, `${file} leaves the libraries in English`).toBeGreaterThan(-1)
+		expect(translations).toBeLessThan(source.indexOf('Util::addScript('))
+	})
 
 	it.each(SITES)('%s loads the framework before %s', (file, entry) => {
 		const source = readFileSync(resolve(process.cwd(), file), 'utf8')
@@ -470,5 +530,95 @@ describe('the recovery tool entry', () => {
 			return
 		}
 		expect(content.includes('noble-secp256k1')).toBe(false)
+	})
+})
+
+/**
+ * `@nextcloud/vue` and `@nextcloud/dialogs` bring the strings of their own
+ * components in every language; `tools/webpack/LibraryTranslationsPlugin.js`
+ * takes them out of the scripts and into one file per language.
+ */
+describe('the translations of the libraries', () => {
+	const files = () => readdirSync(JS).filter((name) => /^social-l10n-.+\.js$/.test(name))
+
+	/**
+	 * @param {string} name a language file
+	 * @return {object} what it leaves on the page
+	 */
+	function strings(name) {
+		return new Function('globalThis', `${bundle(name)}; return globalThis._social_library_l10n`)({})
+	}
+
+	it('are there for the languages Nextcloud tells apart', () => {
+		for (const language of ['de', 'de_DE', 'fr', 'ja', 'pt_BR', 'pt_PT', 'zh_CN', 'zh_TW', 'zh_HK']) {
+			expect(files()).toContain(`social-l10n-${language}.js`)
+		}
+	})
+
+	it('hold one language each, of both libraries', () => {
+		for (const [name, code] of [['social-l10n-de.js', 'de'], ['social-l10n-de_DE.js', 'de_DE'], ['social-l10n-zh_CN.js', 'zh_CN']]) {
+			const modules = strings(name)
+			expect(Object.keys(modules).map((key) => key.split('/')[0]).sort()).toEqual(['dialogs', 'vue'])
+
+			const languages = Object.values(modules).flat(2).map((entry) => entry.l ?? entry.language)
+			expect(new Set(languages.map((language) => language.replaceAll('-', '_')))).toEqual(new Set([code]))
+		}
+	})
+
+	it('are in no other script', () => {
+		const scripts = readdirSync(JS).filter((name) => name.endsWith('.js') && !name.startsWith('social-l10n-'))
+		// the longest string of each module, which nothing else will say by chance
+		const samples = Object.values(strings('social-l10n-ja.js')).map((tables) => {
+			const texts = [...JSON.stringify(tables).matchAll(/"((?:[^"\\]|\\.)*)"/g)].map(([, text]) => text)
+			return texts.filter((text) => /[\u3040-\u30ff]/.test(text) && !text.includes('\\')).sort((a, b) => b.length - a.length)[0]
+		})
+
+		expect(samples).toHaveLength(2)
+		for (const name of scripts) {
+			const content = bundle(name)
+			for (const sample of samples) {
+				expect(content.includes(sample), `${name} carries the libraries' translations`).toBe(false)
+			}
+		}
+	})
+})
+
+/**
+ * What `ViewPreloadService` has the browser fetch along with the entry. An
+ * address that differs from the one webpack asks for would be downloaded for
+ * nothing, and the file a second time.
+ */
+describe('the files of each view', () => {
+	const views = () => JSON.parse(bundle('social-views.json'))
+
+	it('are files in js/, asked for by the address the entry uses', () => {
+		const entry = bundle('social-social.js')
+
+		for (const [view, files] of Object.entries(views())) {
+			expect(files.length, `${view} has no chunk`).toBeGreaterThan(0)
+			for (const file of files) {
+				const [, name, hash] = file.match(/^social-(.+)\.js\?v=([0-9a-f]+)$/)
+				expect(existsSync(join(JS, `social-${name}.js`)), `${file} of ${view} is missing`).toBe(true)
+				expect(entry.includes(`"${name}":"${hash}"`) || entry.includes(`${name}:"${hash}"`), `the entry does not ask for ${file}`).toBe(true)
+			}
+		}
+	})
+
+	it('are known for every view the server preloads', () => {
+		const source = readFileSync(resolve(process.cwd(), 'lib/Service/ViewPreloadService.php'), 'utf8')
+		const preloaded = [...source.matchAll(/^\t\t'(\w+)' => '~/gm)].map(([, view]) => view)
+
+		expect(preloaded).toContain('Timeline')
+		expect(Object.keys(views())).toEqual(expect.arrayContaining(preloaded))
+	})
+})
+
+describe('the stylesheets inside the scripts', () => {
+	it('come without a source map, which would hold each of them again', () => {
+		const withMaps = readdirSync(JS)
+			.filter((name) => name.endsWith('.js'))
+			.filter((name) => /sourcesContent:\[/.test(bundle(name)))
+
+		expect(withMaps).toEqual([])
 	})
 })

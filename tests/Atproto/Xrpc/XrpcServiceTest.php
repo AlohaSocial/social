@@ -32,8 +32,7 @@ use OCA\Social\Exceptions\AtprotoIdentityNotFoundException;
 use OCA\Social\Service\ConfigService;
 use OCA\Social\Service\CurlService;
 use OCA\Social\Service\ModerationService;
-use OCP\ICache;
-use OCP\ICacheFactory;
+use OCA\Social\Tests\Helper\BuildsDurableCache;
 use OCP\IRequest;
 use OCP\Security\RateLimiting\ILimiter;
 use OCP\Security\RateLimiting\IRateLimitExceededException;
@@ -47,6 +46,8 @@ use PHPUnit\Framework\TestCase;
  */
 #[AllowMockObjectsWithoutExpectations]
 class XrpcServiceTest extends TestCase {
+	use BuildsDurableCache;
+
 	private const DID = 'did:plc:ewvi7nxzyoun6zhxrhs64oiz';
 
 	/** @var AtprotoConfig&MockObject */
@@ -168,18 +169,6 @@ class XrpcServiceTest extends TestCase {
 	}
 
 	public function testAnIdentityAnotherServerAnsweredIsRememberedAndLookupsAreBudgetedPerAddress(): void {
-		$stored = [];
-		$cache = $this->createMock(ICache::class);
-		$cache->method('get')->willReturnCallback(static function (string $key) use (&$stored): mixed {
-			return $stored[$key] ?? null;
-		});
-		$cache->method('set')->willReturnCallback(static function (string $key, mixed $value) use (&$stored): bool {
-			$stored[$key] = $value;
-
-			return true;
-		});
-		$cacheFactory = $this->createMock(ICacheFactory::class);
-		$cacheFactory->method('createDistributed')->willReturn($cache);
 		$request = $this->createMock(IRequest::class);
 		$request->method('getRemoteAddress')->willReturn('203.0.113.7');
 		$limiter = $this->createMock(ILimiter::class);
@@ -187,7 +176,7 @@ class XrpcServiceTest extends TestCase {
 			->with($this->anything(), $this->greaterThan(0), $this->greaterThan(0), '203.0.113.7')
 			->willReturnOnConsecutiveCalls(null, $this->throwException($this->createMock(IRateLimitExceededException::class)));
 		$this->handles->expects($this->once())->method('resolve')->with('alice.example.org')->willReturn(null);
-		$xrpc = new XrpcService($this->config, $this->identities, $this->repositories, $this->repoRequest, $this->blobRequest, $this->pictures, $this->videos, $this->createMock(ConfigService::class), $this->moderation, $this->identityRequest, $this->handles, $this->plc, $this->curl, $cacheFactory, $limiter, $request);
+		$xrpc = new XrpcService($this->config, $this->identities, $this->repositories, $this->repoRequest, $this->blobRequest, $this->pictures, $this->videos, $this->createMock(ConfigService::class), $this->moderation, $this->identityRequest, $this->handles, $this->plc, $this->curl, $this->durableCacheWithoutMemcache(), $limiter, $request);
 
 		foreach ([1, 2] as $attempt) {
 			try {

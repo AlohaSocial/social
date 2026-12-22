@@ -24,7 +24,8 @@ use Throwable;
  * lossy and replaces the original; an H.264 MP4 is never re-encoded. Every
  * upload loses its container metadata (such as GPS) via `withoutMetadata()`,
  * which remuxes without re-encoding. Conversion runs in a background job,
- * never in a request. ffmpeg's protocol whitelist is `file`, and a deadline
+ * never in a request. Every ffmpeg and ffprobe here reads local files in the
+ * containers this app takes and nothing else (`READ_LIMITS`), and a deadline
  * kills a decoder a crafted file makes spin.
  */
 class VideoTranscodeService {
@@ -80,6 +81,32 @@ class VideoTranscodeService {
 	 * it — is copied into what it writes.
 	 */
 	public const WITHOUT_METADATA = ['-map_metadata', '-1', '-map_chapters', '-1'];
+
+	/**
+	 * How many threads one ffmpeg decodes, filters and encodes with. Left to
+	 * itself it takes every core there is, and memory with each of them.
+	 */
+	private const THREADS = '4';
+
+	/**
+	 * What every ffmpeg and ffprobe is told before its input. ffmpeg goes by
+	 * what a file holds, not by its name, so an upload that is really a
+	 * playlist or a list of files would be read as one and whatever it names
+	 * opened with it: only the demuxers of the containers accepted on upload
+	 * (`CacheDocumentService::filterMimeTypes()`) and of `CONVERTIBLE` are
+	 * allowed. `-protocol_whitelist file` alone keeps the network out and
+	 * leaves a playlist of local files readable. `-max_alloc` bounds one
+	 * allocation, in bytes, several times what an 8K frame takes.
+	 */
+	public const READ_LIMITS = [
+		'-protocol_whitelist', 'file',
+		'-format_whitelist', 'mov,matroska,ogg,avi,mpeg,mpegvideo,mp3,aac,wav,flac',
+		'-max_alloc', '268435456',
+		'-threads', self::THREADS,
+	];
+
+	/** What an ffmpeg that encodes is told after its input. */
+	public const ENCODE_LIMITS = ['-threads', self::THREADS, '-filter_threads', self::THREADS];
 
 	/** How long ffprobe gets to read a file's header. */
 	private const PROBE_TIMEOUT_SECONDS = 30;
@@ -170,7 +197,7 @@ class VideoTranscodeService {
 		$ran = $this->run([
 			$ffprobe,
 			'-v', 'error',
-			'-protocol_whitelist', 'file',
+			...self::READ_LIMITS,
 			'-select_streams', 'v:0',
 			'-show_entries', 'stream=codec_name',
 			'-of', 'default=noprint_wrappers=1:nokey=1',
@@ -214,10 +241,9 @@ class VideoTranscodeService {
 		$ran = $this->run([
 			$ffmpeg,
 			'-nostdin',
-			// a file somebody uploaded is not a playlist, a device or a URL,
-			// and ffmpeg will read all three if a container asks it to
-			'-protocol_whitelist', 'file',
+			...self::READ_LIMITS,
 			'-i', $path,
+			...self::ENCODE_LIMITS,
 			// only ever smaller
 			'-vf', 'scale=-2:\'min(' . $height . ',ih)\'',
 			'-c:v', 'libx264',
@@ -273,7 +299,7 @@ class VideoTranscodeService {
 		$ran = $this->run(array_merge([
 			$ffmpeg,
 			'-nostdin',
-			'-protocol_whitelist', 'file',
+			...self::READ_LIMITS,
 			'-i', $path,
 			...self::WITHOUT_METADATA,
 			'-c', 'copy',

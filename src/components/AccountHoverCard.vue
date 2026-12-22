@@ -146,6 +146,7 @@ import { isBlueskyAccount, nextcloudUserOf } from '../utils/accountLocality.js'
 import { accountAvatarUrl } from '../utils/accountAvatar.js'
 import { patternAvatarUrl } from '../utils/patternAvatar.js'
 import { originOf } from '../utils/instanceIdentity.js'
+import { userLocale } from '../utils/locale.js'
 import { profileFields } from '../utils/profileFields.js'
 import { sanitizeHtml } from '../utils/sanitizeHtml.js'
 import { mapStores } from 'pinia'
@@ -353,7 +354,7 @@ export default {
 			}
 
 			return t('social', 'Joined {date}', {
-				date: date.toLocaleDateString(undefined, { year: 'numeric', month: 'long' }),
+				date: date.toLocaleDateString(userLocale(), { year: 'numeric', month: 'long' }),
 			})
 		},
 
@@ -654,7 +655,7 @@ export default {
 	}
 
 	&__handle {
-		color: var(--color-text-lighter);
+		color: var(--color-text-maxcontrast);
 		white-space: nowrap;
 		overflow: hidden;
 		text-overflow: ellipsis;
@@ -678,7 +679,7 @@ export default {
 	}
 
 	&__joined {
-		color: var(--color-text-maxcontrast, var(--color-text-lighter));
+		color: var(--color-text-maxcontrast);
 		font-size: 12px;
 		white-space: nowrap;
 		overflow: hidden;
@@ -696,7 +697,7 @@ export default {
 		padding: 1px 8px;
 		border-radius: var(--border-radius-pill, 100px);
 		background: var(--color-background-dark);
-		color: var(--color-text-lighter);
+		color: var(--color-text-maxcontrast);
 		font-size: 12px;
 	}
 
@@ -726,7 +727,7 @@ export default {
 		dt {
 			flex: 0 0 34%;
 			font-weight: 600;
-			color: var(--color-text-lighter);
+			color: var(--color-text-maxcontrast);
 		}
 
 		dd {
@@ -764,7 +765,7 @@ export default {
 		display: flex;
 		gap: 16px;
 		margin-top: 10px;
-		color: var(--color-text-lighter);
+		color: var(--color-text-maxcontrast);
 
 		strong {
 			color: var(--color-main-text);

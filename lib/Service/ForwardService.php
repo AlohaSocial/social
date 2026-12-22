@@ -17,8 +17,6 @@ use OCA\Social\Exceptions\StreamNotFoundException;
 use OCA\Social\Model\ActivityPub\ACore;
 use OCA\Social\Model\ActivityPub\Stream;
 use OCA\Social\Model\InstancePath;
-use OCP\ICache;
-use OCP\ICacheFactory;
 use Psr\Log\LoggerInterface;
 
 /**
@@ -36,7 +34,8 @@ class ForwardService {
 	 */
 	private const SEEN_TTL = 3600;
 
-	private ICache $forwarded;
+	/** The `DurableCache` namespace of the activities already forwarded. */
+	private const SEEN_NAMESPACE = 'social.forwarded';
 
 	public function __construct(
 		private ActorsRequest $actorsRequest,
@@ -46,9 +45,8 @@ class ForwardService {
 		private CurlService $curlService,
 		private ConfigService $configService,
 		private LoggerInterface $logger,
-		ICacheFactory $cacheFactory,
+		private DurableCache $durableCache,
 	) {
-		$this->forwarded = $cacheFactory->createDistributed('social.forwarded');
 	}
 
 	/**
@@ -125,20 +123,14 @@ class ForwardService {
 	/**
 	 * Whether this is the first time we are asked to forward this activity.
 	 * A re-delivery normally finds the note stored and never gets here; this
-	 * covers two copies arriving at once.
+	 * covers two copies arriving at once, so the claim is atomic.
 	 */
 	private function firstSighting(string $activityId): bool {
 		if ($activityId === '') {
 			return false;
 		}
 
-		$key = hash('sha256', $activityId);
-		if ($this->forwarded->get($key) !== null) {
-			return false;
-		}
-		$this->forwarded->set($key, 1, self::SEEN_TTL);
-
-		return true;
+		return $this->durableCache->addShared(self::SEEN_NAMESPACE, $activityId, 1, self::SEEN_TTL);
 	}
 
 	/**

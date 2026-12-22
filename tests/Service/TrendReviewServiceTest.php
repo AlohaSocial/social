@@ -11,6 +11,7 @@ namespace OCA\Social\Tests\Service;
 
 use InvalidArgumentException;
 use OCA\Social\Db\TrendReviewRequest;
+use OCA\Social\Model\ActivityPub\Object\Note;
 use OCA\Social\Service\TrendReviewService;
 use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
 use PHPUnit\Framework\MockObject\MockObject;
@@ -155,11 +156,14 @@ class TrendReviewServiceTest extends TestCase {
 		$this->assertSame([0], array_keys($kept));
 	}
 
-	public function testAStatusKeptOutOfTrendingSaysSo(): void {
+	public function testAStatusKeptOutOfTrendingIsTakenOutOfAPage(): void {
 		$this->reject(TrendReviewRequest::KIND_STATUS, ['https://remote.example/statuses/1']);
+		$first = new Note();
+		$first->setId('https://remote.example/statuses/1');
+		$second = new Note();
+		$second->setId('https://remote.example/statuses/2');
 
-		$this->assertTrue($this->service->statusIsRejected('https://remote.example/statuses/1'));
-		$this->assertFalse($this->service->statusIsRejected('https://remote.example/statuses/2'));
+		$this->assertSame([$second], $this->service->filterStatuses([$first, $second]));
 	}
 
 	/**

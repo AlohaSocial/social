@@ -265,7 +265,8 @@ describe('account store actions', () => {
 		it('records an app error instead of throwing when the lookup fails', async () => {
 			axios.get.mockRejectedValue(new Error('unreachable'))
 
-			await expect(store.fetchAccountInfo(bob.acct)).resolves.toBeUndefined()
+			// null, not the undefined of an account that does not exist
+			await expect(store.fetchAccountInfo(bob.acct)).resolves.toBeNull()
 
 			expect(errorsStore.appErrors).toEqual([expect.objectContaining({
 				title: 'Account lookup failed',
@@ -328,7 +329,7 @@ describe('account store actions', () => {
 		it('records an app error naming the uid when the lookup fails', async () => {
 			axios.get.mockRejectedValue(new Error('boom'))
 
-			await expect(store.fetchPublicAccountInfo('alice')).resolves.toBeUndefined()
+			await expect(store.fetchPublicAccountInfo('alice')).resolves.toBeNull()
 
 			expect(errorsStore.appErrors).toEqual([expect.objectContaining({
 				title: 'Account lookup failed',

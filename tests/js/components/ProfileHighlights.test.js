@@ -46,6 +46,18 @@ describe('ProfileHighlights', () => {
 		axios.get.mockReset()
 	})
 
+	it('names the month in the reader\'s Nextcloud locale', async () => {
+		globalThis._nc_l10n_locale = 'de_DE'
+		try {
+			// 15 December 2023
+			const wrapper = await mountHighlights(available({ since: 1702641600 }))
+
+			expect(wrapper.find('.profile-highlights__since').text()).toContain('Dezember 2023')
+		} finally {
+			delete globalThis._nc_l10n_locale
+		}
+	})
+
 	it('places posting activity in a card that stays hidden after dismissal', async () => {
 		const wrapper = await mountHighlights(available())
 		expect(wrapper.find('.info-card').attributes('aria-label')).toBe('Posting activity')

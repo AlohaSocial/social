@@ -25,12 +25,27 @@ class RowBackfillTest extends TestCase {
 	/** @var list<array{string, mixed}> what the job queued, class and argument */
 	private array $queued = [];
 	private int $now = 1_800_000_000;
+	/** @var array<string, array{int, mixed}> the rows waiting to resume a killed run: when and with what */
+	private array $resuming = [];
+	/** @var list<array{int, mixed}> the resuming rows while the last page was read */
+	private array $duringPage = [];
+	/** whether the job list holds a row of the pass besides the one that runs */
+	private bool $another = false;
 
 	private function jobList(): IJobList {
 		$jobList = $this->createStub(IJobList::class);
 		$jobList->method('add')->willReturnCallback(function ($job, $argument = null): void {
 			$this->queued[] = [is_string($job) ? $job : get_class($job), $argument];
 		});
+		$jobList->method('scheduleAfter')->willReturnCallback(function (string $job, int $at, $argument = null): void {
+			$this->resuming[$job . json_encode($argument)] = [$at, $argument];
+		});
+		$jobList->method('remove')->willReturnCallback(function ($job, $argument = null): void {
+			unset($this->resuming[$job . json_encode($argument)]);
+		});
+		$jobList->method('getJobsIterator')->willReturnCallback(
+			fn (): array => $this->another ? [$this->createStub(\OCP\BackgroundJob\IJob::class)] : []
+		);
 
 		return $jobList;
 	}
@@ -93,6 +108,7 @@ class RowBackfillTest extends TestCase {
 	}
 
 	public function advance(int $seconds): void {
+		$this->duringPage = array_values($this->resuming);
 		$this->now += $seconds;
 	}
 
@@ -179,6 +195,57 @@ class RowBackfillTest extends TestCase {
 		$this->runJob($job, ['after' => '2', 'failures' => 1]);
 
 		$this->assertSame([[get_class($job), ['after' => '4', 'failures' => 1]]], $this->queued);
+	}
+
+	/**
+	 * The list has let go of a queued job when it runs, so what a killed
+	 * process leaves behind is what was queued before the first page.
+	 */
+	public function testARunIsQueuedToBeResumedBeforeItReadsAPage(): void {
+		$started = $this->now;
+		$job = $this->job(100, 60, new ArrayObject());
+
+		$this->runJob($job, ['after' => '7', 'failures' => 1]);
+
+		$this->assertSame(
+			[[$started + RowBackfill::RESUME_AFTER, ['after' => '7', 'failures' => 2, 'resume' => true]]],
+			$this->duringPage
+		);
+		$this->assertSame([], $this->resuming, 'a run that ends leaves only its next step');
+		$this->assertSame([[get_class($job), ['after' => '8']]], $this->queued);
+	}
+
+	public function testAFinishedOrFailedPassLeavesNothingToResume(): void {
+		$this->runJob($this->job(1, 1, new ArrayObject()), ['after' => '0']);
+		$this->assertCount(1, $this->duringPage);
+		$this->assertSame([], $this->resuming);
+
+		$this->runJob($this->job(100, 1, new ArrayObject(), 1), ['after' => '0']);
+		$this->assertCount(1, $this->duringPage);
+		$this->assertSame([], $this->resuming);
+	}
+
+	public function testAKilledRunIsResumedFromItsCursor(): void {
+		$pages = new ArrayObject();
+		$job = $this->job(100, 60, $pages);
+
+		$this->runJob($job, ['after' => '7', 'failures' => 1, 'resume' => true]);
+
+		$this->assertSame(['7'], $pages->getArrayCopy());
+		$this->assertSame([[get_class($job), ['after' => '8']]], $this->queued);
+		$this->assertSame([], $this->resuming);
+	}
+
+	/** Killed between queueing the next step and removing its own row. */
+	public function testAResumedRunStopsWhereThePassWentOnWithoutIt(): void {
+		$this->another = true;
+		$pages = new ArrayObject();
+
+		$this->runJob($this->job(100, 60, $pages), ['after' => '7', 'failures' => 1, 'resume' => true]);
+
+		$this->assertSame([], $pages->getArrayCopy());
+		$this->assertSame([], $this->queued);
+		$this->assertSame([], $this->resuming);
 	}
 
 	public function testItIsQueuedFromTheStartOnce(): void {

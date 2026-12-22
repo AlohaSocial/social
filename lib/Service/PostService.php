@@ -164,6 +164,9 @@ class PostService {
 		}
 		$actor = $post->getActor();
 		$this->streamService->assignItem($note, $actor, $post->getType());
+		if ($post->getId() !== '') {
+			$note->setId($post->getId());
+		}
 
 		$note->setAttributedTo($actor->getId());
 		// The warning is the object's `summary`, which is plain text wherever
@@ -277,6 +280,25 @@ class PostService {
 		$this->eventDispatcher->dispatchTyped(new PostPublishedEvent($note));
 
 		return $activity;
+	}
+
+	/**
+	 * Does for a stored post what `createPost()` does after storing it, for
+	 * one whose process ended in between: its deliveries are queued if they
+	 * were not, and the listeners hear of it. They may have heard before;
+	 * each of them passes over a post it has dealt with. A reply waiting for
+	 * its parent's author goes nowhere, here as there.
+	 */
+	public function completePost(Person $actor, Stream $post): void {
+		if (!$post->awaitsReplyApproval()) {
+			$holdUntil = $this->videoDeliveryHold->holdUntil($post);
+			$this->activityService->deliverCreateOnce($actor, $post, $holdUntil);
+			if ($holdUntil > 0) {
+				$this->videoDeliveryHold->convertSoon($post);
+			}
+		}
+
+		$this->eventDispatcher->dispatchTyped(new PostPublishedEvent($post));
 	}
 
 	/**

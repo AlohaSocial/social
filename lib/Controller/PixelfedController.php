@@ -676,6 +676,8 @@ class PixelfedController extends ClientApiController {
 
 	#[NoCSRFRequired]
 	#[PublicPage]
+	#[AnonymousRateLimit(limit: 30, period: 60)]
+	#[UserRateLimit(limit: 120, period: 60)]
 	#[FrontpageRoute(verb: 'GET', url: '/api/v1/tags/{hashtag}/related')]
 	public function tagRelated(string $hashtag, int $limit = self::LIMIT): DataResponse {
 		try {

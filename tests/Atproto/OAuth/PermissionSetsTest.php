@@ -13,20 +13,22 @@ use OCA\Social\Atproto\Identity\DnsLookup;
 use OCA\Social\Atproto\Identity\PlcClient;
 use OCA\Social\Atproto\Move\PdsClient;
 use OCA\Social\Atproto\OAuth\PermissionSets;
+use OCA\Social\Tests\Helper\BuildsDurableCache;
+use OCA\Social\Tests\Helper\InMemoryDurableCacheRequest;
 use OCP\AppFramework\Utility\ITimeFactory;
-use OCP\ICache;
-use OCP\ICacheFactory;
 use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
 
 #[AllowMockObjectsWithoutExpectations]
 class PermissionSetsTest extends TestCase {
+	use BuildsDurableCache;
+
 	private const SET = 'app.example.feed.authOnlyPost';
 	private const AUTHORITY = 'did:plc:lexiconauthority0000000';
 
 	private array $lookedUp = [];
-	private array $cached = [];
+	private ?InMemoryDurableCacheRequest $cached = null;
 	private int $fetched = 0;
 	private int $now = 1000;
 	/** how long each DNS lookup takes */
@@ -61,20 +63,10 @@ class PermissionSetsTest extends TestCase {
 				],
 			]]]]];
 		});
-		$cache = $this->createMock(ICache::class);
-		$cache->method('get')->willReturnCallback(fn (string $key) => $this->cached[$key] ?? null);
-		$cache->method('set')->willReturnCallback(function (string $key, $value): bool {
-			$this->cached[$key] = $value;
-
-			return true;
-		});
-		$factory = $this->createMock(ICacheFactory::class);
-		$factory->method('createDistributed')->willReturn($cache);
-
 		$time = $this->createMock(ITimeFactory::class);
 		$time->method('getTime')->willReturnCallback(fn (): int => $this->now);
 
-		return new PermissionSets($dns, $plc, $pds, $factory, new NullLogger(), $time);
+		return new PermissionSets($dns, $plc, $pds, $this->durableCacheWithoutMemcache($this->cached ??= new InMemoryDurableCacheRequest(), $time), new NullLogger(), $time);
 	}
 
 	public function testASetIsResolvedFromItsAuthoritysRepositoryAndKeptToItsNamespace(): void {
@@ -106,7 +98,7 @@ class PermissionSetsTest extends TestCase {
 		$this->assertNull($sets->resolve('app.slow.two.set'));
 		$this->assertNull($sets->resolve('app.slow.three.set'));
 		$this->assertSame(['_lexicon.one.slow.app', '_lexicon.two.slow.app'], $this->lookedUp, 'the third is not looked up');
-		$this->assertArrayNotHasKey(md5('app.slow.three.set'), $this->cached, 'a set not looked for is not a failure to remember');
+		$this->assertCount(2, $this->cached->rows, 'a set not looked for is not a failure to remember');
 
 		$this->assertNotNull($this->sets()->resolve(self::SET), 'the next request has its own time');
 	}

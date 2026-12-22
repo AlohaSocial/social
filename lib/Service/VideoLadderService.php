@@ -147,7 +147,7 @@ class VideoLadderService {
 		$ran = $this->run([
 			$ffprobe,
 			'-v', 'error',
-			'-protocol_whitelist', 'file',
+			...VideoTranscodeService::READ_LIMITS,
 			'-select_streams', 'v:0',
 			'-show_entries', 'stream=height',
 			'-of', 'csv=p=0',
@@ -188,9 +188,9 @@ class VideoLadderService {
 		$ran = $this->run([
 			$ffmpeg,
 			'-nostdin',
-			// a file somebody uploaded is not a playlist, a device or a URL
-			'-protocol_whitelist', 'file',
+			...VideoTranscodeService::READ_LIMITS,
 			'-i', $path,
+			...VideoTranscodeService::ENCODE_LIMITS,
 			// -2 keeps the width even, which H.264 requires, and takes it from
 			// the source's aspect ratio rather than assuming 16:9
 			'-vf', 'scale=-2:' . $height,

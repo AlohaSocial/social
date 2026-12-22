@@ -240,7 +240,8 @@ export default {
 	gap: 6px;
 	align-items: center;
 	align-self: flex-start;
-	padding: 2px 4px 2px 10px;
+	padding-block: 2px;
+	padding-inline: 10px 4px;
 	border-radius: var(--border-radius-pill, 100px);
 	background: var(--color-background-hover);
 	color: var(--color-main-text);

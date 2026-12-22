@@ -11,11 +11,12 @@ namespace OCA\Social\Tests\Service;
 
 use OCA\Social\Service\ConfigService;
 use OCA\Social\Service\CurlService;
+use OCA\Social\Service\NetworkFigures;
 use OCA\Social\Service\NetworkGrowthService;
 use OCA\Social\Service\NetworkStatsService;
-use OCP\ICache;
-use OCP\ICacheFactory;
-use PHPUnit\Framework\MockObject\MockObject;
+use OCA\Social\Tests\Helper\BuildsDurableCache;
+use OCA\Social\Tests\Helper\FrozenClock;
+use OCP\BackgroundJob\IJobList;
 use PHPUnit\Framework\MockObject\Stub;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
@@ -32,9 +33,12 @@ use RuntimeException;
  * over eight months.
  */
 class NetworkGrowthServiceTest extends TestCase {
+	use BuildsDurableCache;
+
 	private CurlService|Stub $curlService;
 	private ConfigService|Stub $configService;
 	private NetworkGrowthService $service;
+	private FrozenClock $clock;
 
 	/** what the survey answers with, or a Throwable it raises */
 	private mixed $answer = null;
@@ -65,16 +69,26 @@ class NetworkGrowthServiceTest extends TestCase {
 			->willReturnCallback(fn (string $key): string
 				=> ($key === NetworkStatsService::CONFIG_KEY) ? $this->configured : '');
 
-		$this->service = $this->build($this->createStub(ICache::class));
+		$this->clock = new FrozenClock(1_800_000_000);
+		$this->service = $this->build();
 	}
 
-	private function build(ICache|MockObject $cache): NetworkGrowthService {
-		$factory = $this->createStub(ICacheFactory::class);
-		$factory->method('createDistributed')->willReturn($cache);
+	private function build(): NetworkGrowthService {
+		$figures = new NetworkFigures(
+			$this->durableCacheWithoutMemcache(clock: $this->clock), $this->configService,
+			$this->createStub(IJobList::class), $this->clock
+		);
 
 		return new NetworkGrowthService(
-			$this->curlService, $this->configService, new NullLogger(), $factory
+			$this->curlService, new NullLogger(), $figures
 		);
+	}
+
+	/** The service once the background job has asked. */
+	private function answered(): NetworkGrowthService {
+		$this->service->refresh();
+
+		return $this->service;
 	}
 
 	/**
@@ -102,7 +116,7 @@ class NetworkGrowthServiceTest extends TestCase {
 	public function testTheSeriesComesBackOldestFirstBecauseThatIsHowAChartIsDrawn(): void {
 		$this->answer = $this->series(3);
 
-		$months = $this->service->growth()['months'];
+		$months = $this->answered()->growth()['months'];
 
 		$this->assertSame(['2026-10', '2026-11', '2026-12'], array_column($months, 'month'));
 		$this->assertLessThan($months[2]['accounts'], $months[0]['accounts']);
@@ -111,7 +125,7 @@ class NetworkGrowthServiceTest extends TestCase {
 	public function testWhatChangedOverTheLastMonthAndTheLastYear(): void {
 		$this->answer = $this->series(13, 1.1);
 
-		$change = $this->service->growth()['change'];
+		$change = $this->answered()->growth()['change'];
 
 		// a tenth more each month, so a tenth over the month and rather more
 		// over the year
@@ -123,7 +137,7 @@ class NetworkGrowthServiceTest extends TestCase {
 	public function testAYearIsAbsentWhereTheSeriesDoesNotReachBackThatFar(): void {
 		$this->answer = $this->series(4);
 
-		$change = $this->service->growth()['change'];
+		$change = $this->answered()->growth()['change'];
 
 		$this->assertNotSame([], $change['month']);
 		$this->assertSame([], $change['year']);
@@ -133,13 +147,13 @@ class NetworkGrowthServiceTest extends TestCase {
 	public function testOneMonthIsNotGrowth(): void {
 		$this->answer = $this->series(1);
 
-		$this->assertNull($this->service->growth());
+		$this->assertNull($this->answered()->growth());
 	}
 
 	public function testTheSourceIsNamedBecauseItIsNotTheOneAbove(): void {
 		$this->answer = $this->series(3);
 
-		$growth = $this->service->growth();
+		$growth = $this->answered()->growth();
 
 		$this->assertSame('Fediverse Observer', $growth['source']);
 		$this->assertSame('https://fediverse.observer', $growth['source_url']);
@@ -149,20 +163,20 @@ class NetworkGrowthServiceTest extends TestCase {
 		$this->configured = '0';
 		$this->answer = $this->series(3);
 
-		$this->assertNull($this->service->growth());
+		$this->assertNull($this->answered()->growth());
 		$this->assertSame(0, $this->asked, 'the request was made anyway');
 	}
 
 	public function testASourceThatDoesNotAnswerLeavesTheSectionOut(): void {
 		$this->answer = new RuntimeException('down');
 
-		$this->assertNull($this->service->growth());
+		$this->assertNull($this->answered()->growth());
 	}
 
 	public function testAnAnswerThatIsNotASeriesIsRefused(): void {
 		$this->answer = ['data' => ['monthlystats' => []]];
 
-		$this->assertNull($this->service->growth());
+		$this->assertNull($this->answered()->growth());
 	}
 
 	/**
@@ -174,7 +188,7 @@ class NetworkGrowthServiceTest extends TestCase {
 		$series['data']['monthlystats'][1]['total_servers'] = 0;
 		$this->answer = $series;
 
-		$months = $this->service->growth()['months'];
+		$months = $this->answered()->growth()['months'];
 
 		$this->assertSame(['2026-10', '2026-12'], array_column($months, 'month'));
 	}
@@ -182,7 +196,7 @@ class NetworkGrowthServiceTest extends TestCase {
 	public function testItAsksTheGraphqlEndpointForWhatItReadsAndNothingElse(): void {
 		$this->answer = $this->series(3);
 
-		$this->service->growth();
+		$this->answered()->growth();
 
 		$this->assertSame('post', $this->sent['method']);
 		$this->assertSame('https://api.fediverse.observer/', $this->sent['url']);
@@ -191,24 +205,19 @@ class NetworkGrowthServiceTest extends TestCase {
 		$this->assertStringNotContainsString('nodes', $this->sent['options']['body']);
 	}
 
-	public function testTheSeriesIsKeptRatherThanFetchedForEveryReader(): void {
+	public function testReadingTheSeriesAsksNobody(): void {
 		$this->answer = $this->series(3);
-		$kept = [];
-		$cache = $this->createStub(ICache::class);
-		$cache->method('set')->willReturnCallback(function (string $key, $value) use (&$kept): bool {
-			$kept[$key] = $value;
 
-			return true;
-		});
-		// by reference: an arrow function captures `$kept` as it was when the
-		// closure was made, which is empty
-		$cache->method('get')->willReturnCallback(function (string $key) use (&$kept) {
-			return is_string($kept[$key] ?? null) ? $kept[$key] : null;
-		});
-		$this->service = $this->build($cache);
+		$this->assertNull($this->service->growth());
+		$this->assertSame(0, $this->asked, 'a page waited for the source');
+	}
 
-		$first = $this->service->growth();
-		$second = $this->service->growth();
+	public function testTheSeriesIsKeptRatherThanFetchedOnEveryRun(): void {
+		$this->answer = $this->series(3);
+
+		$first = $this->answered()->growth();
+		$this->clock->advance(3600);
+		$second = $this->answered()->growth();
 
 		$this->assertSame($first, $second);
 		$this->assertSame(1, $this->asked);
@@ -227,7 +236,7 @@ class NetworkGrowthServiceTest extends TestCase {
 			range(0, 59)
 		)]];
 
-		$months = $this->service->growth()['months'];
+		$months = $this->answered()->growth()['months'];
 
 		$this->assertCount(NetworkGrowthService::MONTHS, $months);
 	}
@@ -246,7 +255,7 @@ class NetworkGrowthServiceTest extends TestCase {
 		$series['data']['monthlystats'][6]['total_users'] *= 2;
 		$this->answer = $series;
 
-		$growth = $this->service->growth();
+		$growth = $this->answered()->growth();
 
 		$this->assertSame([], $growth['change']['year']);
 		$this->assertTrue($growth['coverage_changed'], 'the page has nothing to explain the gap with');
@@ -255,7 +264,7 @@ class NetworkGrowthServiceTest extends TestCase {
 	public function testASteadySeriesStillGetsItsYear(): void {
 		$this->answer = $this->series(13, 1.02);
 
-		$growth = $this->service->growth();
+		$growth = $this->answered()->growth();
 
 		$this->assertNotSame([], $growth['change']['year']);
 		$this->assertFalse($growth['coverage_changed']);
@@ -272,6 +281,6 @@ class NetworkGrowthServiceTest extends TestCase {
 		$series['data']['monthlystats'][6]['total_posts'] *= 3;
 		$this->answer = $series;
 
-		$this->assertFalse($this->service->growth()['coverage_changed']);
+		$this->assertFalse($this->answered()->growth()['coverage_changed']);
 	}
 }

@@ -4,7 +4,8 @@
  */
 
 import { describe, expect, it, vi } from 'vitest'
-import { configureSocialProfileApp, registerProfileSection } from '../../../src/services/profileSections.js'
+import { configureSocialProfileApp } from '../../../src/services/profileSectionApp.js'
+import { registerProfileSection } from '../../../src/services/profileSections.js'
 
 describe('registerProfileSection', () => {
 	it('installs Nextcloud translation and API globals in the custom-element app', () => {

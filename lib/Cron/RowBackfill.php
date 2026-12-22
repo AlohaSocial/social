@@ -26,6 +26,11 @@ use Psr\Log\LoggerInterface;
  * filled in, so a page that is read twice is written the same way; a run
  * that fails is logged and queued again from the last page it finished.
  *
+ * Nextcloud takes a queued job off the list before it runs, so each run first
+ * queues a row that repeats it, due after `RESUME_AFTER`, and removes it once
+ * the next step is queued: a run whose process is killed is resumed from that
+ * row, one that ends any other way leaves none.
+ *
  * The failures at one cursor travel in the argument too. After
  * `FAILURES_BEFORE_ISOLATING` of them the next run goes one row a page, and a
  * row that fails alone is logged and passed over (`keyAfter()`), so one row
@@ -35,6 +40,12 @@ use Psr\Log\LoggerInterface;
 abstract class RowBackfill extends QueuedJob {
 	/** How long one run may keep going, in seconds: a cron slot is shared. */
 	public const SECONDS_PER_RUN = 60;
+
+	/**
+	 * How long after its start a run is taken to have been killed, in seconds:
+	 * well past `SECONDS_PER_RUN` and one slow page.
+	 */
+	public const RESUME_AFTER = 3600;
 
 	/** The cursor a pass starts from: below every key of its table. */
 	public const START = '0';
@@ -71,31 +82,70 @@ abstract class RowBackfill extends QueuedJob {
 	#[\Override]
 	protected function run($argument): void {
 		$argument = is_array($argument) ? $argument : [];
+		if (($argument['resume'] ?? false) === true && $this->anotherWaits()) {
+			return;
+		}
+
 		$started = isset($argument['after']) ? (string)$argument['after'] : static::START;
 		$failures = (int)($argument['failures'] ?? 0);
 		$limit = ($failures >= self::FAILURES_BEFORE_ISOLATING) ? 1 : static::BATCH;
-		$after = $started;
 		$deadline = $this->time->getTime() + self::SECONDS_PER_RUN;
 
+		// being killed counts as a failure at this cursor
+		$resume = ['after' => $started, 'failures' => $failures + 1, 'resume' => true];
+		$this->jobList->scheduleAfter(static::class, $this->time->getTime() + self::RESUME_AFTER, $resume);
+
+		$next = $this->walk($started, $failures, $limit, $deadline);
+		if ($next !== null) {
+			$this->jobList->add(static::class, $next);
+		}
+		$this->jobList->remove(static::class, $resume);
+	}
+
+	/**
+	 * Fills in pages after the cursor until the deadline.
+	 *
+	 * @return ?array{after: string, failures?: int} the argument of the next
+	 *                                               run, null once every row is filled in
+	 */
+	private function walk(string $started, int $failures, int $limit, int $deadline): ?array {
+		$after = $started;
 		try {
 			do {
 				$next = $this->page($after, $limit);
 				if ($next === null) {
 					$this->finish();
 
-					return;
+					return null;
 				}
 				$after = $next;
 			} while ($this->time->getTime() < $deadline);
 		} catch (\Throwable $e) {
-			$this->jobList->add(
-				static::class, $this->failed($after, ($after === $started) ? $failures + 1 : 1, $limit, $e)
-			);
-
-			return;
+			return $this->failed($after, ($after === $started) ? $failures + 1 : 1, $limit, $e);
 		}
 
-		$this->jobList->add(static::class, ['after' => $after]);
+		return ['after' => $after];
+	}
+
+	/**
+	 * Whether a row of this pass is in the job list: the run a resuming row
+	 * stands for got as far as queueing the next step, and going on from here
+	 * too would walk the table twice.
+	 */
+	private function anotherWaits(): bool {
+		// the list may hand out this very object for the row it reads
+		$id = $this->getId();
+		$argument = $this->getArgument();
+		try {
+			foreach ($this->jobList->getJobsIterator(static::class, 1, 0) as $_) {
+				return true;
+			}
+
+			return false;
+		} finally {
+			$this->setId($id);
+			$this->setArgument($argument);
+		}
 	}
 
 	/**

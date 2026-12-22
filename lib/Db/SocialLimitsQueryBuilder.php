@@ -67,6 +67,34 @@ class SocialLimitsQueryBuilder extends SocialCrossQueryBuilder {
 	}
 
 	/**
+	 * Leaves out every reply. Asked of `in_reply_to`, which has no index: with
+	 * the indexed `in_reply_to_prim` a planner could start from the index
+	 * range of all the posts that answer nothing, which is most of the table.
+	 */
+	public function filterReplies(): self {
+		$expr = $this->expr();
+		$field = $this->getDefaultSelectAlias() . '.in_reply_to';
+		$this->andWhere($expr->orX($expr->isNull($field), $expr->eq($field, $this->createNamedParameter(''))));
+
+		return $this;
+	}
+
+	/**
+	 * Leaves out what these accounts posted or boosted.
+	 *
+	 * @param list<string> $actorIds
+	 */
+	public function filterAuthors(array $actorIds): self {
+		$field = $this->getDefaultSelectAlias() . '.attributed_to_prim';
+		foreach (array_chunk($actorIds, 1000) as $chunk) {
+			$prims = array_map(fn (string $id): string => $this->prim($id), $chunk);
+			$this->andWhere($this->expr()->notIn($field, $this->createNamedParameter($prims, IQueryBuilder::PARAM_STR_ARRAY)));
+		}
+
+		return $this;
+	}
+
+	/**
 	 * Limit the request to the ActivityId
 	 *
 	 * @param string $activityId

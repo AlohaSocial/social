@@ -3,8 +3,14 @@
   - SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 <template>
-	<div :class="{'icon-loading': !accountLoaded && !awaitingLookUp}" class="social__wrapper">
-		<ProfileInfo v-if="accountLoaded && accountInfo" :uid="uid" />
+	<div :class="{ 'icon-loading': !accountLoaded && !awaitingLookUp && !lookupFinished }" class="social__wrapper">
+		<!-- one instance per account: a half-written note or an open dialog
+		     belongs to the account it was opened on -->
+		<ProfileInfo
+			v-if="accountLoaded && accountInfo"
+			:key="accountInfo.id || accountInfo.url"
+			:uid="uid"
+			:compact="compactHeader" />
 
 		<div class="profile-sections">
 			<router-view v-if="accountLoaded && accountInfo" name="details" />
@@ -24,15 +30,43 @@
 		</NcEmptyContent>
 		<!-- the lookup is what says an account is missing: `accountLoaded` only
 		     says the store has it (see useAccount), so it cannot say it has not -->
-		<NcEmptyContent
-			v-if="lookupFinished && !accountInfo"
-			class="profile-missing"
-			:name="t('social', 'User not found')"
-			:description="t('social', 'Sorry, we could not find the account of {userId}', { userId: uid })">
-			<template #icon>
-				<AlohaScene scene="tracks" class="profile-missing__scene" />
-			</template>
-		</NcEmptyContent>
+		<template v-if="lookupFinished && !accountInfo">
+			<h1 class="hidden-visually">
+				{{ uid }}
+			</h1>
+			<!-- a server that did not answer has not said there is no such account -->
+			<NcEmptyContent
+				v-if="lookupFailed"
+				class="profile-missing"
+				:name="t('social', 'Could not load this profile')"
+				:description="t('social', 'Your connection or this server may be having trouble.')">
+				<template #icon>
+					<AccountAlertOutline :size="64" />
+				</template>
+				<template #action>
+					<NcButton variant="tertiary" @click="retry">
+						<template #icon>
+							<Refresh :size="20" />
+						</template>
+						{{ t('social', 'Try again') }}
+					</NcButton>
+				</template>
+			</NcEmptyContent>
+			<NcEmptyContent
+				v-else
+				class="profile-missing"
+				:name="t('social', 'User not found')"
+				:description="t('social', 'Sorry, we could not find the account of {userId}', { userId: uid })">
+				<template #icon>
+					<AlohaScene scene="tracks" class="profile-missing__scene" />
+				</template>
+				<template v-if="!serverData.public" #action>
+					<NcButton variant="tertiary" :to="{ name: 'discover' }">
+						{{ t('social', 'Discover accounts') }}
+					</NcButton>
+				</template>
+			</NcEmptyContent>
+		</template>
 	</div>
 </template>
 
@@ -40,6 +74,8 @@
 import axios from '@nextcloud/axios'
 import NcButton from '@nextcloud/vue/components/NcButton'
 import NcEmptyContent from '@nextcloud/vue/components/NcEmptyContent'
+import AccountAlertOutline from 'vue-material-design-icons/AccountAlertOutline.vue'
+import Refresh from 'vue-material-design-icons/Refresh.vue'
 import { generateUrl } from '@nextcloud/router'
 import AlohaScene from '../components/illustrations/AlohaScene.vue'
 import ProfileInfo from './../components/ProfileInfo.vue'
@@ -52,15 +88,25 @@ import { useTimelineStore } from '../store/timeline.js'
 import { useAccount } from '../composables/useAccount.js'
 import { useServerData } from '../composables/useServerData.js'
 import { isBlueskyHandle } from '../utils/accountLocality.js'
+import { latestLoad } from '../utils/latestLoad.js'
 import { recordRecommendationProfileVisit } from '../services/interests.js'
+
+/**
+ * The pages of a profile that are about something else than the person, which
+ * open under one row of it. The counters of the full header are what leads
+ * between posts, following and followers, so those keep it.
+ */
+const COMPACT_ROUTES = ['profile.tagged', 'profile.collections', 'profile.saved', 'profile.drafts', 'profile.statistics']
 
 export default {
 	name: 'Profile',
 	components: {
+		AccountAlertOutline,
 		AlohaScene,
 		NcButton,
 		NcEmptyContent,
 		ProfileInfo,
+		Refresh,
 	},
 
 	setup() {
@@ -69,7 +115,7 @@ export default {
 		const uid = ref(null)
 		const { profileAccount, accountInfo, accountLoaded } = useAccount(uid)
 
-		return { serverData, uid, profileAccount, accountInfo, accountLoaded }
+		return { serverData, uid, profileAccount, accountInfo, accountLoaded, loads: latestLoad() }
 	},
 
 	data() {
@@ -77,6 +123,8 @@ export default {
 			state: [],
 			/** whether a lookup for the handle on screen has come back, either way */
 			lookupFinished: false,
+			/** whether that lookup ended without the server saying either way */
+			lookupFailed: false,
 			/** the account the server found for `serverData.resolve`, once asked */
 			resolvedAccount: '',
 			lookingUp: false,
@@ -110,6 +158,11 @@ export default {
 				&& !this.lookupFinished
 		},
 
+		/** @return {boolean} whether the page opens under one row of the profile */
+		compactHeader() {
+			return COMPACT_ROUTES.includes(String(this.$route.name ?? ''))
+		},
+
 		/** @return {string} what the tab calls this page */
 		pageTitle() {
 			const handle = String(this.uid ?? this.$route.params.account ?? '')
@@ -138,8 +191,10 @@ export default {
 	methods: {
 
 		async fetchProfileData() {
+			const isCurrent = this.loads.begin()
 			this.uid = this.$route.params.account || this.serverData.account || this.resolvedAccount
 			this.lookupFinished = false
+			this.lookupFailed = false
 
 			if (!this.uid) {
 				return
@@ -155,6 +210,11 @@ export default {
 				: this.profileAccount
 
 			const response = await this.accountStore[fetchMethod](account)
+			// the reader went on to another profile while this one was asked for
+			if (!isCurrent()) {
+				return
+			}
+			this.lookupFailed = response === null
 			this.lookupFinished = true
 			if (response) {
 				this.uid = response.acct
@@ -181,22 +241,40 @@ export default {
 		 * to that account's own server, and then shows it.
 		 */
 		async lookUp() {
+			const isCurrent = this.loads.begin()
+			let failed = false
 			this.lookingUp = true
 			try {
 				const { data } = await axios.post(generateUrl('apps/social/api/v1/ostatus/resolve'), { uri: this.serverData.resolve })
-				this.resolvedAccount = String(data?.result?.account ?? '')
+				if (isCurrent()) {
+					this.resolvedAccount = String(data?.result?.account ?? '')
+				}
 			} catch (error) {
 				logger.error('Could not look up the account to follow', { error })
+				// a refusal is an answer; no answer, or a broken one, is not
+				const status = error?.response?.status ?? 0
+				failed = status < 400 || status >= 500
 			} finally {
 				this.lookingUp = false
 			}
 
+			if (!isCurrent()) {
+				return
+			}
 			if (this.resolvedAccount !== '') {
 				await this.fetchProfileData()
 				return
 			}
 			this.uid = this.serverData.resolve
+			this.lookupFailed = failed
 			this.lookupFinished = true
+		},
+
+		/** Asks again after a lookup the server did not answer. */
+		retry() {
+			return this.resolvedAccount === '' && !this.$route.params.account && !this.serverData.account
+				? this.lookUp()
+				: this.fetchProfileData()
 		},
 	},
 }

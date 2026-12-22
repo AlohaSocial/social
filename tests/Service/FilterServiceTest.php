@@ -784,4 +784,11 @@ class FilterServiceTest extends TestCase {
 		$this->assertSame([], $kept[1]['filtered']);
 		$this->assertCount(4, $service->apply([$warned, $hidden, $boosted, $plain], 'home', null), 'nobody signed in, nobody\'s choices');
 	}
+
+	public function testForgettingDropsTheLabelersToo(): void {
+		$labelers = $this->createMock(LabelerService::class);
+		$labelers->expects(self::once())->method('forget');
+
+		(new FilterService($this->filtersRequest, new AiContentService($this->createStub(ConfigService::class)), $labelers))->forget();
+	}
 }

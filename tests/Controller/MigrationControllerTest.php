@@ -16,6 +16,7 @@ use OCA\Social\Exceptions\MoveErrorException;
 use OCA\Social\Model\ActivityPub\Actor\Person;
 use OCA\Social\Model\ImportJob;
 use OCA\Social\Service\AccountService;
+use OCA\Social\Service\BackupService;
 use OCA\Social\Service\ImportQueueService;
 use OCA\Social\Service\MigrationArchiveService;
 use OCA\Social\Service\MigrationService;
@@ -59,6 +60,7 @@ class MigrationControllerTest extends TestCase {
 	private MoveFinishService|MockObject $moveFinishService;
 	private IURLGenerator|Stub $urlGenerator;
 	private SwitchService|Stub $switchService;
+	private BackupService|MockObject $backupService;
 
 	protected function setUp(): void {
 		parent::setUp();
@@ -74,6 +76,7 @@ class MigrationControllerTest extends TestCase {
 		$this->urlGenerator = $this->createStub(IURLGenerator::class);
 		$this->urlGenerator->method('linkToRoute')->willReturnCallback(static fn (string $route): string => '/' . $route);
 		$this->switchService = $this->createStub(SwitchService::class);
+		$this->backupService = $this->createMock(BackupService::class);
 	}
 
 	/** @var string[] the temporary uploads to clean up */
@@ -116,6 +119,7 @@ class MigrationControllerTest extends TestCase {
 			$this->moveFinishService,
 			$this->urlGenerator,
 			$this->switchService,
+			$this->backupService,
 		);
 	}
 
@@ -258,6 +262,31 @@ class MigrationControllerTest extends TestCase {
 		}
 
 		return implode('', $pieces);
+	}
+
+	public function testASmallAccountIsToldToDownloadItsArchive(): void {
+		$this->archiveService->method('isSmall')->with('alice')->willReturn(true);
+		$this->backupService->expects($this->never())->method('startArchive');
+
+		$response = $this->controller()->startArchive();
+
+		$this->assertSame(Http::STATUS_OK, $response->getStatus());
+		$this->assertSame(['direct' => true], $response->getData());
+	}
+
+	/** Writing it would outlive the request, so it is written into the person's Files. */
+	public function testALargeAccountGetsItsArchiveInTheBackground(): void {
+		$state = ['running' => true, 'error' => null, 'folder' => 'Aloha Social Backup', 'file' => null];
+		$this->archiveService->method('isSmall')->willReturn(false);
+		$this->archiveService->expects($this->never())->method('export');
+		$this->backupService->expects($this->once())->method('startArchive')->with('alice')->willReturn($state);
+		$this->backupService->method('archive')->with('alice')->willReturn($state);
+
+		$response = $this->controller()->startArchive();
+
+		$this->assertSame(Http::STATUS_ACCEPTED, $response->getStatus());
+		$this->assertSame(['direct' => false] + $state, $response->getData());
+		$this->assertSame($state, $this->controller()->archive()->getData());
 	}
 
 	public function testExportWithoutAnAccountIsUnauthorized(): void {
@@ -809,6 +838,8 @@ class MigrationControllerTest extends TestCase {
 	public static function tokenRoutes(): array {
 		$routes = [
 			'the archive' => [static fn (MigrationController $c): Response => $c->export(), ['read'], ['read:statuses', 'read:accounts', 'read:follows'], Http::STATUS_OK],
+			'starting the archive' => [static fn (MigrationController $c): Response => $c->startArchive(), ['write'], ['read', 'write:accounts'], Http::STATUS_ACCEPTED],
+			'where the archive stands' => [static fn (MigrationController $c): Response => $c->archive(), ['read'], ['read:accounts'], Http::STATUS_OK],
 			'restoring the archive' => [static fn (MigrationController $c): Response => $c->import(), ['write'], ['write:accounts', 'read'], Http::STATUS_BAD_REQUEST],
 			'importing follows' => [static fn (MigrationController $c): Response => $c->importFollows(), ['write'], ['write:follows', 'follow'], Http::STATUS_BAD_REQUEST],
 			'importing blocks' => [static fn (MigrationController $c): Response => $c->importBlocks(), ['write'], ['write:blocks'], Http::STATUS_BAD_REQUEST],
@@ -911,7 +942,7 @@ class MigrationControllerTest extends TestCase {
 			$this->request, $this->userSession, new NullLogger(), $this->accountService, $this->clientService,
 			'alice', $this->archiveService, $this->migrationService, $this->postImportService,
 			$this->importQueueService, $this->moveInService, $this->moveFinishService, $this->urlGenerator,
-			$this->switchService,
+			$this->switchService, $this->backupService,
 		));
 
 		$this->assertSame(Http::STATUS_UNAUTHORIZED, $response->getStatus());

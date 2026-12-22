@@ -207,15 +207,21 @@
 
 	<!-- Closing on an outside click loses nothing: the draft is saved on every
 	     keystroke. Labelled by its own heading rather than `name`, which NcModal
-	     draws into the page header over Nextcloud's search box. -->
+	     draws into the page header over Nextcloud's search box. The focus is
+	     given back by the showComposer watcher, not by the dialog's trap. -->
 	<NcModal
 		v-if="showComposer"
 		class="composer-modal"
 		closeOnClickOutside
 		labelId="social-new-post-title"
+		:setReturnFocus="false"
 		:show="showComposer"
 		@update:show="onComposerVisibility">
-		<div class="modal-composer" @keydown.esc="onComposerEscape">
+		<div
+			ref="composerDialog"
+			class="modal-composer"
+			tabindex="-1"
+			@keydown.esc="onComposerEscape">
 			<div class="modal-composer__header">
 				<h2 id="social-new-post-title" class="modal-composer__title">
 					<NcAvatar
@@ -904,6 +910,13 @@ export default {
 			this.composerFiles = intent.files || []
 			this.composerPaths = intent.paths || []
 			this.showComposer = true
+			await this.$nextTick()
+			// until the composer has loaded and takes the caret; the dialog's
+			// focus trap would otherwise pick the first button in the header
+			const dialog = /** @type {HTMLElement|undefined} */ (this.$refs.composerDialog)
+			if (dialog && !dialog.contains(document.activeElement)) {
+				dialog.focus()
+			}
 		},
 
 		onComposerEscape(event) {
@@ -1782,7 +1795,7 @@ export default {
 	}
 
 	&__message {
-		color: var(--color-text-lighter);
+		color: var(--color-text-maxcontrast);
 		margin-bottom: 8px;
 		overflow-wrap: break-word;
 	}

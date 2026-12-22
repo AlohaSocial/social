@@ -20,6 +20,7 @@ use OCA\Social\Exceptions\FollowNotFoundException;
 use OCA\Social\Exceptions\FollowSameAccountException;
 use OCA\Social\Exceptions\InvalidResourceException;
 use OCA\Social\Exceptions\MoveErrorException;
+use OCA\Social\Exceptions\UnauthorizedFediverseException;
 use OCA\Social\Model\ActivityPub\ACore;
 use OCA\Social\Model\ActivityPub\Activity\Move;
 use OCA\Social\Model\ActivityPub\Actor\Person;
@@ -30,10 +31,13 @@ use OCA\Social\Model\Client\MastodonList;
 use OCA\Social\Model\InstancePath;
 use OCA\Social\Service\AccountService;
 use OCA\Social\Service\ActivityService;
+use OCA\Social\Service\BlockedBy\BlockSeparation;
 use OCA\Social\Service\CacheActorService;
 use OCA\Social\Service\DomainBlockService;
+use OCA\Social\Service\FediverseService;
 use OCA\Social\Service\FollowService;
 use OCA\Social\Service\MigrationService;
+use OCA\Social\Service\ModerationService;
 use OCA\Social\Service\RelationshipService;
 use OCA\Social\Service\SearchService;
 use OCA\Social\Service\SignatureService;
@@ -72,6 +76,9 @@ class MigrationServiceTest extends TestCase {
 	private DomainBlockService|MockObject $domainBlockService;
 	private IConfig|MockObject $config;
 	private BlueskyAfterMoveOut|MockObject $blueskyAfterMove;
+	private BlockSeparation|Stub $blockSeparation;
+	private ModerationService|Stub $moderationService;
+	private FediverseService|Stub $fediverseService;
 	private MigrationService $service;
 	/** @var array<string, string> the user values written, by key */
 	private array $userValues = [];
@@ -100,6 +107,9 @@ class MigrationServiceTest extends TestCase {
 		});
 
 		$this->blueskyAfterMove = $this->createMock(BlueskyAfterMoveOut::class);
+		$this->blockSeparation = $this->createStub(BlockSeparation::class);
+		$this->moderationService = $this->createStub(ModerationService::class);
+		$this->fediverseService = $this->createStub(FediverseService::class);
 		$this->service = new MigrationService(
 			$this->accountService,
 			$this->actorsRequest,
@@ -118,6 +128,9 @@ class MigrationServiceTest extends TestCase {
 			$this->config,
 			new NullLogger(),
 			$this->blueskyAfterMove,
+			$this->blockSeparation,
+			$this->moderationService,
+			$this->fediverseService,
 		);
 	}
 
@@ -503,6 +516,36 @@ class MigrationServiceTest extends TestCase {
 		$this->assertSame(self::NEW_ALICE, $this->service->move('alice', self::NEW_ALICE, true, 'deactivate', 'NEW.example')->getId());
 	}
 
+	public function testMoveRefusesATargetSuspendedHere(): void {
+		$this->moderationService->method('isSuspended')
+			->willReturnCallback(static fn (string $id): bool => $id === self::NEW_ALICE);
+
+		$this->assertTargetRefused();
+	}
+
+	/** A handle can name an account cached from before its instance was blocked. */
+	public function testMoveRefusesATargetOnAnInstanceThisOneDoesNotFederateWith(): void {
+		$this->fediverseService->method('authorized')->willReturnCallback(
+			static fn (string $host): bool => $host === 'new.example' ? throw new UnauthorizedFediverseException() : true
+		);
+
+		$this->assertTargetRefused();
+	}
+
+	private function assertTargetRefused(): void {
+		$this->accountService->method('getActorFromUserId')->willReturn($this->alice());
+		$this->cacheActorService->method('getFromAccount')->willReturn($this->newAlice());
+		$this->activityService->expects($this->never())->method('request');
+		$this->accountService->expects($this->never())->method('setMovedTo');
+
+		try {
+			$this->service->move('alice', '@alice@new.example');
+			$this->fail('the target was taken');
+		} catch (MoveErrorException $e) {
+			$this->assertSame('move-target-refused', $e->errorCode);
+		}
+	}
+
 	public function testMoveRefusesToMoveAnAccountOntoItself(): void {
 		$alice = $this->alice();
 		$alice->setAlsoKnownAs([self::ALICE]);
@@ -545,6 +588,22 @@ class MigrationServiceTest extends TestCase {
 		});
 		$this->followService->expects($this->once())->method('followAccount')
 			->with($this->identicalTo($bob), 'alice@new.example');
+
+		$this->service->move('alice', self::NEW_ALICE);
+	}
+
+	public function testMoveFollowsTheNewAccountForNobodyABlockKeepsApartFromIt(): void {
+		$this->accountService->method('getActorFromUserId')->willReturn($this->alice());
+		$this->cacheActorService->method('getFromId')->willReturn($this->newAlice());
+		$this->followsRequest->method('getFollowersByActorId')->willReturn([$this->follow(self::BOB)]);
+		$this->actorsRequest->method('getFromId')->willReturn($this->person(self::BOB, 'bob@cloud.example', true));
+		$this->blockSeparation->method('separatedFrom')->willReturnCallback(
+			static fn (string $actorId, array $others): array => ($actorId === self::NEW_ALICE && $others === [self::BOB])
+				? [self::BOB => true]
+				: []
+		);
+
+		$this->followService->expects($this->never())->method('followAccount');
 
 		$this->service->move('alice', self::NEW_ALICE);
 	}

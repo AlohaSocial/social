@@ -27,11 +27,9 @@ use OCA\Social\Service\ConfigService;
 use OCA\Social\Service\CountsService;
 use OCA\Social\Service\DocumentService;
 use OCA\Social\Service\ExternalMediaQuota;
-use OCA\Social\Service\FeedDisplayService;
-use OCA\Social\Service\FilterService;
-use OCA\Social\Service\FollowService;
 use OCA\Social\Service\InterestService;
 use OCA\Social\Service\ModeratorService;
+use OCA\Social\Service\ReaderFeedService;
 use OCA\Social\Service\SectionsService;
 use OCA\Social\Service\SensitiveMediaService;
 use OCA\Social\Service\SetupNotificationService;
@@ -86,14 +84,12 @@ class NavigationController extends Controller {
 		private CheckService $checkService,
 		private SensitiveMediaService $sensitiveMediaService,
 		private CountsService $countsService,
-		private FeedDisplayService $feedDisplayService,
 		private SectionsService $sectionsService,
 		private InterestService $interestService,
 		private StreamService $streamService,
-		private FilterService $filterService,
+		private ReaderFeedService $readerFeedService,
 		private ExternalMediaQuota $externalMediaQuota,
 		private LoggerInterface $logger,
-		private FollowService $followService,
 		private ?ModeratorService $moderatorService = null,
 		private ?SetupNotificationService $setupNotifications = null,
 		private ?StartupHintsService $startupHints = null,
@@ -358,10 +354,9 @@ class NavigationController extends Controller {
 	 * The first page of the home timeline, handed to the page so the first
 	 * screenful needs no second round trip after the JavaScript loads.
 	 *
-	 * Only when the home timeline itself was asked for, without a cursor. The
-	 * reader's keyword filters are applied by `FilterService::apply()`, which
-	 * also exports the posts, so this is what `/api/v1/timelines/home` answers.
-	 * On failure the page asks itself.
+	 * Only when the home timeline itself was asked for, without a cursor. Read
+	 * through `ReaderFeedService`, as `/api/v1/timelines/home` is, so it is
+	 * what that route answers. On failure the page asks itself.
 	 */
 	private function provideFirstPage(string $path): void {
 		if ($this->userId === null || !$this->isHomeTimeline($path)) {
@@ -377,13 +372,8 @@ class NavigationController extends Controller {
 				->setProbe(ProbeOptions::HOME)
 				->setLimit(self::FIRST_PAGE);
 
-			$posts = $this->streamService->getTimeline($options);
-			$posts = $this->feedDisplayService->filterBlueskyHomePosts($posts, $this->userId, $viewer, $this->followService);
-			if ($this->feedDisplayService->hidesReplies($this->userId)) {
-				$posts = array_values(array_filter($posts, static fn ($post): bool => $post->getInReplyTo() === ''));
-			}
 			$this->initialState->provideInitialState(
-				'firstPage', $this->filterService->apply($posts, Filter::CONTEXT_HOME, $viewer)
+				'firstPage', $this->readerFeedService->read($options, Filter::CONTEXT_HOME, $viewer)->statuses
 			);
 		} catch (Exception $e) {
 			$this->logger->debug('[NavigationController] no first page to hand the page', [

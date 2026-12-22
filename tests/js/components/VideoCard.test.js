@@ -127,8 +127,13 @@ describe('a video card', () => {
 			expect(mountCard(status({ title: '' })).find('.video-card__title').text()).toBe('Video by Films')
 		})
 
-		it('tells a screen reader all of it in one name', () => {
-			expect(mountCard().find('a').attributes('aria-label')).toBe('Building a boat, Films, 13 minutes, 1.2K views · 3 days ago')
+		it('is called by the words on it, with the length in words', () => {
+			const link = mountCard().find('a')
+
+			// a label of its own would hide the visible words from voice control
+			expect(link.attributes('aria-label')).toBeUndefined()
+			expect(link.findAll('.video-card__text > span').map((span) => span.text())).toEqual(['Building a boat', 'Films', '1.2K views · 3 days ago', '13 minutes'])
+			expect(link.find('.video-card__badge').attributes('aria-hidden')).toBe('true')
 		})
 
 		it('draws a boost as the video that was boosted', () => {

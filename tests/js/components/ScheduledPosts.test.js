@@ -11,7 +11,7 @@ import eventBus from '../../../src/services/eventBus.js'
 import { showError, showSuccess } from '../../../src/services/toast.js'
 
 vi.mock('@nextcloud/axios', () => ({
-	default: { get: vi.fn(), put: vi.fn(), delete: vi.fn() },
+	default: { get: vi.fn(), post: vi.fn(), put: vi.fn(), delete: vi.fn() },
 }))
 vi.mock('../../../src/services/toast.js', () => ({ showError: vi.fn(), showSuccess: vi.fn() }))
 vi.mock('../../../src/services/logger.js', () => ({
@@ -243,6 +243,47 @@ describe('ScheduledPosts', () => {
 		await flushPromises()
 
 		expect(axios.get).not.toHaveBeenCalled()
+	})
+
+	describe('a post the server could not publish', () => {
+		const failed = { ...scheduled, failed: true }
+
+		it('says so and offers to try again, which no waiting post does', async () => {
+			const wrapper = mountList([failed, { ...scheduled, id: '18' }])
+			await flushPromises()
+
+			const [first, second] = wrapper.findAll('.scheduled-posts__item')
+			expect(first.find('.scheduled-posts__failed').text()).toContain('Could not be posted')
+			expect(first.find('.scheduled-posts__retry').text()).toBe('Try again')
+			expect(first.find('.scheduled-posts__cancel').attributes('aria-label')).toBe('Delete this scheduled post')
+			expect(second.find('.scheduled-posts__failed').exists()).toBe(false)
+			expect(second.find('.scheduled-posts__cancel').attributes('aria-label')).toBe('Cancel this scheduled post')
+		})
+
+		it('leaves the list once it is published', async () => {
+			const wrapper = mountList([failed])
+			await flushPromises()
+			axios.post.mockResolvedValue({ data: {} })
+
+			await wrapper.find('.scheduled-posts__retry').trigger('click')
+			await flushPromises()
+
+			expect(axios.post).toHaveBeenCalledWith(`${LIST}/17/retry`)
+			expect(wrapper.find('.scheduled-posts__item').exists()).toBe(false)
+			expect(showSuccess).toHaveBeenCalledWith('The post is published')
+		})
+
+		it('stays, with the reason shown, when it fails again', async () => {
+			const wrapper = mountList([failed])
+			await flushPromises()
+			axios.post.mockRejectedValue({ response: { status: 422, data: { error: 'this account is suspended' } } })
+
+			await wrapper.find('.scheduled-posts__retry').trigger('click')
+			await flushPromises()
+
+			expect(showError).toHaveBeenCalledWith({ text: 'The scheduled post could not be posted', details: 'this account is suspended' })
+			expect(wrapper.find('.scheduled-posts__retry').attributes('disabled')).toBeUndefined()
+		})
 	})
 
 	describe('changing the time', () => {

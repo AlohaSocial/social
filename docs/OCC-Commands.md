@@ -194,8 +194,9 @@ What happens, in order:
    `moved` on the account entity, so clients show the "has moved" banner.
 4. Followers **on this server** never receive the Move (deliveries to ourselves
    are dropped), so the command follows the new account on their behalf through
-   the ordinary follow path. One follower that cannot be re-followed is logged
-   and does not stop the others.
+   the ordinary follow path. A follower who blocked the new account or its
+   server, or was blocked by it, is left out. One follower that cannot be
+   re-followed is logged and does not stop the others.
 
 The command asks for confirmation first; under `--no-interaction` it refuses
 unless `--force` is given, rather than moving an account because nobody was
@@ -325,7 +326,7 @@ about 160 when every batch runs into a dead peer's 30-second timeout — and Nex
 An instance whose accounts are followed across tens of thousands of servers
 reaches it with one popular post.
 
-This is the same delivery in a loop that does not stop, one row at a time. A healthy peer answers in
+This is the same delivery in a loop that does not stop, in the same waves of twenty servers. A healthy peer answers in
 a fraction of a second, so one worker moves thousands of rows an hour rather than
 a thousand a day — and because claiming a row is already atomic (an
 `UPDATE … WHERE status = standby` that throws when it loses the race),
@@ -354,7 +355,19 @@ and hands rows back to standby when an attempt fails outside the delivery
 service's own error handling — without that a killed worker leaves a row
 `running`, which nothing retries until the stale reaper an hour later.
 
-**The cron job is unchanged.** An instance that will not run a daemon keeps
+Each pass starts with the Web Push notifications of Mastodon apps that are due.
+Without a worker they wait for the next cron run, up to five minutes for a
+direct message; with one they leave within seconds, fifteen at most when it was
+idle.
+
+Between two batches of deliveries it works on what has arrived — parents of
+replies, link previews, media — for about five seconds at a time, so a pile of
+slow downloads does not hold back a post on its way out. It starts nothing new
+after `--max-seconds`; a download already running may take up to two minutes
+longer.
+
+**The cron jobs are unchanged** and may run beside it: a push notification, like
+a delivery, is sent by whichever claims it first. An instance that will not run a daemon keeps
 exactly the behaviour it has; one that will gets the throughput.
 
 ---
@@ -1885,6 +1898,7 @@ the last four are queued on demand instead:
 | Bluesky maintenance | `OCA\Social\Cron\AtprotoMaintenance` | Every 5 minutes, only while Bluesky is on. Requests the initial relay crawl and recrawls after a firehose outage exceeds the 72-hour replay window. It also retries every six hours when relay/AppView checks still cannot find an active repository after an hour; failed initial requests retry after 15 minutes. Reconciles the last day's public posts with their Bluesky records — a post the listener missed is published, an edit within the grace period replaced, a deleted post's record removed; each run looks at the newest 100 and the next 100 of the rest of the day, so a busy day is covered over a few runs — resends directory operations the PLC refused, prunes the firehose past its replay window, drops retired instance keys, checks a page of 25 Bluesky posts read here in the last week against the AppView, deleting the ones it no longer has, checks custom handles once a day (dropping one that failed a week in a row), and picks up account moves whose job stopped (queued again once after an hour without progress, then failed with `move-interrupted`). |
 | Bluesky video | `OCA\Social\Cron\AtprotoVideo` | Every minute, only while Bluesky is on and `atproto_video_service` is set. Sends up to three queued videos of posts published here to Bluesky's video service, asks after the jobs it is making, and publishes each post whose video has ended: with the video when the service stored it here, otherwise as text and a link to the post here. |
 | Domain purge | `OCA\Social\Cron\DomainPurge` | Queued with a domain when one is added to the deny list — not registered in `appinfo/info.xml`, because a job listed there is added once at install time with no argument. Does 10 batches of 50 accounts per run and re-queues itself while anything of the domain is left. |
+| Hidden servers | `OCA\Social\Cron\HiddenServerFollows` | Queued with an account and a domain when somebody hides a server they have follows with — not in `appinfo/info.xml`, for the same reason as the domain purge. Ends those follows in both directions and tells the other server, 100 accounts per run, and re-queues itself while there may be more. |
 | External promotion | `OCA\Social\Cron\ExternalPromoted` | Queued with a user id when an external user is promoted to a local one — not in `appinfo/info.xml`, for the same reason as the domain purge. Writes the user's system address book card, which external users do not have, in a request that sees them on their new backend. |
 | Bluesky publish | `OCA\Social\Cron\AtprotoPublish` | Queued by the post listener with a post id and an action (publish, edit, delete) or by the account service for a profile — not in `appinfo/info.xml`, for the same reason. Does the work off the request that made the post. A failure that may pass is tried again later, up to eight attempts over about 80 minutes, and the last is logged as given up; the maintenance job catches the posts a job that failed or was never queued left behind. |
 | Bluesky move | `OCA\Social\Cron\AtprotoMove` | Queued when a person starts moving their Bluesky account away — not in `appinfo/info.xml`, for the same reason. Copies the repository, the blobs and the preferences to the other PDS, points the DID there, activates the account there and switches it off here; stops at a step that fails, which the person can start again. |

@@ -12,6 +12,7 @@ namespace OCA\Social\Middleware;
 use OCA\Social\Controller\AtprotoXrpcController;
 use OCA\Social\Service\RateLimitService;
 use OCP\AppFramework\Controller;
+use OCP\AppFramework\Http;
 use OCP\AppFramework\Http\Attribute\UserRateLimit;
 use OCP\AppFramework\Http\Response;
 use OCP\AppFramework\Middleware;
@@ -50,7 +51,12 @@ class RateLimitHeadersMiddleware extends Middleware {
 			}
 
 			[$bucket, $limit, $period] = $route;
-			$response->addHeader('X-RateLimit-Limit', (string)$limit);
+			// a 304 is counted too, but carries no headers of its own: in debug
+			// mode Nextcloud logs an error for each
+			$unchanged = $response->getStatus() === Http::STATUS_NOT_MODIFIED;
+			if (!$unchanged) {
+				$response->addHeader('X-RateLimit-Limit', (string)$limit);
+			}
 			$xrpc = $controller instanceof AtprotoXrpcController;
 
 			// A bucket the app enforces reads the enforcing middleware's own
@@ -61,6 +67,9 @@ class RateLimitHeadersMiddleware extends Middleware {
 				|| $this->rateLimitService->tokenRouteBudget($controller, $methodName) !== null)
 				? $this->rateLimitService->used($bucket, $period)
 				: $this->rateLimitService->countInMemory($bucket, $period);
+			if ($unchanged) {
+				return $response;
+			}
 			$resetAt = $this->rateLimitService->windowEnd($period);
 			if ($xrpc) {
 				foreach (AtprotoXrpcController::rateLimitHeaders($limit, $used === null ? null : $limit - $used, $resetAt, $period) as $name => $value) {

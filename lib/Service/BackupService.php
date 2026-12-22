@@ -25,6 +25,7 @@ use OCP\IL10N;
 use OCP\IUser;
 use OCP\IUserManager;
 use OCP\L10N\IFactory;
+use OCP\Notification\IManager as INotificationManager;
 use OCP\UserMigration\UserMigrationException;
 use OCP\Util;
 use Psr\Log\LoggerInterface;
@@ -38,6 +39,9 @@ use Throwable;
  * The setting and the bookkeeping are user values. `backup_enabled` is `1`
  * while backups are on, so the `Backups` job can find those users; a failure
  * is kept in the person's words (`backup_last_error`) until a backup works.
+ *
+ * An export too large for one request is a backup the person asked for:
+ * `backup_asked` is set while they wait, and they are notified at its end.
  */
 class BackupService {
 	public const FOLDER = 'Aloha Social Backup';
@@ -67,6 +71,15 @@ class BackupService {
 	public const KEY_ATTEMPT_AT = 'backup_attempt_at';
 	public const KEY_LAST_ERROR = 'backup_last_error';
 	public const KEY_RUNNING_SINCE = 'backup_running_since';
+	/** `1` while somebody waits for the backup under way and is to be told. */
+	public const KEY_ASKED = 'backup_asked';
+	/** The file id of the last backup written. */
+	public const KEY_LAST_FILE = 'backup_last_file';
+
+	/** The notifications at the end of a backup that was asked for. */
+	public const SUBJECT_READY = 'archive_ready';
+	public const SUBJECT_FAILED = 'archive_failed';
+	private const NOTIFICATION_OBJECT = 'archive';
 
 	public function __construct(
 		private MigrationArchiveService $archiveService,
@@ -77,6 +90,7 @@ class BackupService {
 		private ITimeFactory $time,
 		private IFactory $l10nFactory,
 		private LoggerInterface $logger,
+		private INotificationManager $notifications,
 	) {
 	}
 
@@ -162,6 +176,37 @@ class BackupService {
 		return $this->of($userId);
 	}
 
+	/**
+	 * Queues the export of an account whose owner waits for it, or joins the
+	 * backup already under way. They are notified when it is done.
+	 *
+	 * @return array<string, mixed> the state, as `archive()`
+	 */
+	public function startArchive(string $userId): array {
+		$this->userConfig->setValueString($userId, Application::APP_ID, self::KEY_ASKED, '1');
+		$this->start($userId);
+
+		return $this->archive($userId);
+	}
+
+	/**
+	 * How the export the person asked for is getting on, and the last archive
+	 * in their Files while it is still there.
+	 *
+	 * @return array{running: bool, error: ?string, folder: string, file: ?array{id: int, name: string, created_at: string}}
+	 */
+	public function archive(string $userId): array {
+		$running = $this->isRunning($userId, $this->time->getTime());
+		$error = $this->value($userId, self::KEY_LAST_ERROR);
+
+		return [
+			'running' => $running && $this->value($userId, self::KEY_ASKED) === '1',
+			'error' => ($running || $error === '') ? null : $error,
+			'folder' => self::FOLDER,
+			'file' => $running ? null : $this->lastFile($userId),
+		];
+	}
+
 	/** Whether the scheduled backup of an account is due and not yet under way. */
 	public function isDue(string $userId): bool {
 		$now = $this->time->getTime();
@@ -211,8 +256,12 @@ class BackupService {
 				throw new BackupFailedException($l->t('Your account could not be exported.'), 0, $e);
 			}
 
-			$this->write($folder, $userId, $archive, $l);
+			$file = $this->write($folder, $userId, $archive, $l);
 			$this->prune($folder, $userId);
+
+			$this->userConfig->setValueString(
+				$userId, Application::APP_ID, self::KEY_LAST_FILE, (string)$file->getId()
+			);
 
 			$this->userConfig->setValueString(
 				$userId, Application::APP_ID, self::KEY_LAST_AT, (string)$this->time->getTime()
@@ -231,9 +280,70 @@ class BackupService {
 			if ($archive !== null && is_file($archive)) {
 				unlink($archive);
 			}
+			$this->tellWhoAsked($userId);
 		}
 
 		return $written;
+	}
+
+	/**
+	 * Notifies the person when they asked for the backup that just ended. The
+	 * request that asked may have come while it ran, so the values are read
+	 * again from the database.
+	 */
+	private function tellWhoAsked(string $userId): void {
+		try {
+			$this->userConfig->clearCache($userId);
+			if ($this->value($userId, self::KEY_ASKED) !== '1') {
+				return;
+			}
+			$this->userConfig->deleteUserConfig($userId, Application::APP_ID, self::KEY_ASKED);
+
+			$error = $this->value($userId, self::KEY_LAST_ERROR);
+			$notification = $this->notifications->createNotification();
+			$notification->setApp(Application::APP_ID)
+				->setUser($userId)
+				->setObject(self::NOTIFICATION_OBJECT, $userId);
+			// one at a time: an older archive may have been removed since
+			$this->notifications->markProcessed($notification);
+
+			$notification->setDateTime($this->time->getDateTime());
+			if ($error === '') {
+				$notification->setSubject(self::SUBJECT_READY, [
+					'file' => $this->int($userId, self::KEY_LAST_FILE), 'folder' => self::FOLDER,
+				]);
+			} else {
+				$notification->setSubject(self::SUBJECT_FAILED, ['reason' => $error]);
+			}
+			$this->notifications->notify($notification);
+		} catch (Throwable $e) {
+			$this->logger->warning('could not say that a Social export has ended', ['userId' => $userId, 'exception' => $e]);
+		}
+	}
+
+	/**
+	 * The last backup written, unless it has been deleted or moved out of the
+	 * folder.
+	 *
+	 * @return ?array{id: int, name: string, created_at: string}
+	 */
+	private function lastFile(string $userId): ?array {
+		$fileId = $this->int($userId, self::KEY_LAST_FILE);
+		if ($fileId < 1) {
+			return null;
+		}
+
+		try {
+			$folder = $this->rootFolder->getUserFolder($userId)->get(self::FOLDER);
+			$file = ($folder instanceof Folder) ? $folder->getFirstNodeById($fileId) : null;
+			if (!$file instanceof File || $file->getParent()->getId() !== $folder->getId()) {
+				return null;
+			}
+
+			return ['id' => $fileId, 'name' => $file->getName(), 'created_at' => self::date($file->getMTime())];
+		} catch (Throwable) {
+			return null;
+		}
 	}
 
 	/**
@@ -302,7 +412,7 @@ class BackupService {
 	 *
 	 * @throws BackupFailedException
 	 */
-	private function write(Folder $folder, string $userId, string $archive, IL10N $l): void {
+	private function write(Folder $folder, string $userId, string $archive, IL10N $l): File {
 		$size = (int)filesize($archive);
 		$free = $folder->getFreeSpace();
 		// a negative answer is "unknown" or "unlimited"
@@ -317,7 +427,7 @@ class BackupService {
 		}
 
 		try {
-			$folder->newFile($name, $stream);
+			return $folder->newFile($name, $stream);
 		} catch (NotEnoughSpaceException $e) {
 			throw new BackupFailedException($this->noSpace($l, $size), 0, $e);
 		} catch (Throwable $e) {

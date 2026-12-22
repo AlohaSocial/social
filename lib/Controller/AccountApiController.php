@@ -506,13 +506,15 @@ class AccountApiController extends MastodonApiController {
 	 * Mastodon route, but Mastodon's values, so it agrees with
 	 * `/api/v1/preferences`. `''` means follow the instance default.
 	 * `PublicPage` without CSRF like every route of this controller:
-	 * `currentSession()` authenticates, and checks CSRF for a session caller.
+	 * `initViewer()` authenticates, checks CSRF for a session caller and
+	 * refuses a suspended account.
 	 */
 	#[PublicPage]
 	#[NoCSRFRequired]
 	#[FrontpageRoute(verb: 'PUT', url: '/api/v1/preferences')]
 	public function preferencesUpdate(string $expand_media = ''): DataResponse {
 		try {
+			$this->initViewer(true);
 			$userId = $this->currentSession();
 			if (!$this->sensitiveMediaService->choose($userId, $expand_media)) {
 				return new DataResponse(

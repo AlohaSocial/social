@@ -81,6 +81,34 @@ class OpaqueRecordQuotaTest extends TestCase {
 		}
 	}
 
+	/** Lists, starter packs, gates and the like have limits of their own. */
+	public function testTheCollectionsKeptAsWrittenAreCappedApart(): void {
+		$config = $this->createMock(ConfigService::class);
+		$config->method('getAppValueInt')->willReturnCallback(static fn (string $key): int => match ($key) {
+			ConfigService::ATPROTO_KEPT_RECORDS => 100000,
+			ConfigService::ATPROTO_KEPT_MB => 100,
+			default => 1,
+		});
+		$repositories = $this->createMock(AtprotoRepoRequest::class);
+		$repositories->expects($this->never())->method('usageOutside');
+		$repositories->method('usageWithin')->with(self::DID, WriteService::KEPT_AS_WRITTEN)
+			->willReturn(['records' => 99999, 'bytes' => 50 * self::MB]);
+		$quota = new OpaqueRecordQuota($config, $repositories);
+
+		$quota->assertRoomForKept(self::DID, 1, 100);
+		foreach ([[2, 100], [1, 51 * self::MB]] as [$records, $bytes]) {
+			try {
+				$quota->assertRoomForKept(self::DID, $records, $bytes);
+				$this->fail('the write went past the cap');
+			} catch (XrpcException $e) {
+				$this->assertSame(400, $e->status);
+				$this->assertSame('InvalidRequest', $e->error);
+				$this->assertStringContainsString('lists, starter packs', $e->getMessage());
+				$this->assertStringContainsString('100,000 records and 100 MB', $e->getMessage());
+			}
+		}
+	}
+
 	public function testAWriteThatFreesRoomOrHasNoLimitDoesNotReadTheUsage(): void {
 		$this->quota(10000, 50, 20000, 100 * self::MB, $reads)->assertRoom(self::DID, -1, -500);
 		$this->quota(0, 0, 20000, 100 * self::MB, $unlimited)->assertRoom(self::DID, 1, 500);

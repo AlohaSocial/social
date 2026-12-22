@@ -16,9 +16,13 @@ use OCA\Social\Model\ActivityPub\ACore;
 use OCA\Social\Model\ActivityPub\Actor\Person;
 use OCA\Social\Model\ActivityPub\Object\Announce;
 use OCA\Social\Model\ActivityPub\Object\Note;
+use OCA\Social\Model\ActivityPub\Stream;
+use OCA\Social\Model\Client\FeedPage;
+use OCA\Social\Model\Client\Filter;
 use OCA\Social\Model\Client\Options\ProbeOptions;
 use OCA\Social\Service\AccountService;
 use OCA\Social\Service\CacheActorService;
+use OCA\Social\Service\ReaderFeedService;
 use OCA\Social\Service\StreamService;
 use OCP\Dashboard\IAPIWidgetV2;
 use OCP\Dashboard\IButtonWidget;
@@ -46,6 +50,8 @@ class SocialTimelineWidgetTest extends TestCase {
 	private $cacheActorService;
 	/** @var StreamService&MockObject */
 	private $streamService;
+	/** @var ReaderFeedService&MockObject */
+	private $readerFeedService;
 	private SocialTimelineWidget $widget;
 
 	protected function setUp(): void {
@@ -57,6 +63,7 @@ class SocialTimelineWidgetTest extends TestCase {
 		$this->accountService = $this->createMock(AccountService::class);
 		$this->cacheActorService = $this->createMock(CacheActorService::class);
 		$this->streamService = $this->createMock(StreamService::class);
+		$this->readerFeedService = $this->createMock(ReaderFeedService::class);
 
 		$this->widget = new SocialTimelineWidget(
 			$this->l10n,
@@ -64,7 +71,8 @@ class SocialTimelineWidgetTest extends TestCase {
 			$this->accountService,
 			$this->cacheActorService,
 			$this->streamService,
-			new NullLogger()
+			new NullLogger(),
+			$this->readerFeedService
 		);
 	}
 
@@ -77,6 +85,22 @@ class SocialTimelineWidgetTest extends TestCase {
 		$this->cacheActorService->method('getFromLocalAccount')->with($uid)->willReturn($viewer);
 
 		return $viewer;
+	}
+
+	/**
+	 * @param Stream[] $posts
+	 * @param array<int, array> $statuses what the filters made of them by nid, null for one they dropped
+	 */
+	private static function page(array $posts, array $statuses = []): FeedPage {
+		$shown = [];
+		foreach ($posts as $post) {
+			$status = array_key_exists($post->getNid(), $statuses) ? $statuses[$post->getNid()] : [];
+			if ($status !== null) {
+				$shown[] = ['id' => (string)$post->getNid()] + $status;
+			}
+		}
+
+		return new FeedPage($shown, $posts, '0', false);
 	}
 
 	/** @return Note&MockObject */
@@ -153,14 +177,14 @@ class SocialTimelineWidgetTest extends TestCase {
 		$viewer->expects($this->once())->method('setExportFormat')->with(ACore::FORMAT_LOCAL);
 		$this->streamService->expects($this->once())->method('setViewer')->with($viewer);
 		$options = null;
-		$this->streamService->method('getTimeline')->willReturnCallback(function (ProbeOptions $o) use (&$options): array {
+		$this->readerFeedService->method('read')->willReturnCallback(function (ProbeOptions $o) use (&$options): FeedPage {
 			$options = $o;
 
-			return [
+			return self::page([
 				$this->note('<p>Hello <b>world</b>, this is a fairly long post that should be truncated at one hundred and twenty characters for the dashboard tile.</p>', 'https://remote.example/users/bob', 4001),
 				$this->createMock(Announce::class),
 				$this->note('', 'https://remote.example/users/carol', 4002),
-			];
+			]);
 		});
 		$this->cacheActorService->method('getFromId')->willReturnMap([
 			['https://remote.example/users/bob', false, $this->author('Bob B.', 'bob', 'https://cloud.example/apps/social/media/bob-thumb')],
@@ -205,7 +229,7 @@ class SocialTimelineWidgetTest extends TestCase {
 		$announce->method('getObject')->willReturn($boosted);
 		$announce->method('getAttributedTo')->willReturn('https://remote.example/users/carol');
 		$announce->method('getNid')->willReturn(4100);
-		$this->streamService->method('getTimeline')->willReturn([$announce]);
+		$this->readerFeedService->method('read')->willReturn(self::page([$announce]));
 		$this->cacheActorService->method('getFromId')->willReturnMap([
 			['https://remote.example/users/bob', false, $this->author('Bob B.', 'bob', 'https://cloud.example/apps/social/media/bob-thumb')],
 			['https://remote.example/users/carol', false, $this->author('Carol C.', 'carol', '')],
@@ -223,13 +247,28 @@ class SocialTimelineWidgetTest extends TestCase {
 		$this->assertSame('4100', $list[0]->getSinceId(), 'paging follows the boost, not the post it repeats');
 	}
 
+	public function testWhatTheReaderHidesFromTheirFeedHasNoRow(): void {
+		$viewer = $this->viewer();
+		$this->readerFeedService->expects($this->once())->method('read')
+			->with($this->isInstanceOf(ProbeOptions::class), Filter::CONTEXT_HOME, $viewer)
+			->willReturn(self::page([
+				$this->note('kept', 'https://remote.example/users/bob', 3),
+				$this->note('hidden by a filter', 'https://remote.example/users/bob', 2),
+				$this->note('behind a warning', 'https://remote.example/users/bob', 1),
+			], [2 => null, 1 => ['filtered' => [['filter' => ['title' => 'spoilers']]]]]));
+
+		$items = $this->widget->getItemsV2('alice')->getItems();
+
+		$this->assertSame(['kept'], array_map(static fn ($item): string => $item->getTitle(), $items));
+	}
+
 	public function testSinceAsksOnlyForNewerRowsWithoutInvertingTheOrder(): void {
 		$this->viewer();
 		$options = null;
-		$this->streamService->method('getTimeline')->willReturnCallback(function (ProbeOptions $o) use (&$options): array {
+		$this->readerFeedService->method('read')->willReturnCallback(function (ProbeOptions $o) use (&$options): FeedPage {
 			$options = $o;
 
-			return [];
+			return self::page([]);
 		});
 
 		$this->widget->getItemsV2('alice', '4001');
@@ -245,10 +284,10 @@ class SocialTimelineWidgetTest extends TestCase {
 	public function testAWideSinceIsAskedForExactly(): void {
 		$this->viewer();
 		$options = null;
-		$this->streamService->method('getTimeline')->willReturnCallback(function (ProbeOptions $o) use (&$options): array {
+		$this->readerFeedService->method('read')->willReturnCallback(function (ProbeOptions $o) use (&$options): FeedPage {
 			$options = $o;
 
-			return [];
+			return self::page([]);
 		});
 
 		$this->widget->getItemsV2('alice', '92233720368547758070');
@@ -259,10 +298,10 @@ class SocialTimelineWidgetTest extends TestCase {
 	public function testAnUnusableSinceIsIgnored(): void {
 		$this->viewer();
 		$options = null;
-		$this->streamService->method('getTimeline')->willReturnCallback(function (ProbeOptions $o) use (&$options): array {
+		$this->readerFeedService->method('read')->willReturnCallback(function (ProbeOptions $o) use (&$options): FeedPage {
 			$options = $o;
 
-			return [];
+			return self::page([]);
 		});
 
 		$this->widget->getItemsV2('alice', 'not-a-number');
@@ -273,10 +312,10 @@ class SocialTimelineWidgetTest extends TestCase {
 	public function testLimitIsCappedAtTwenty(): void {
 		$this->viewer();
 		$options = null;
-		$this->streamService->method('getTimeline')->willReturnCallback(function (ProbeOptions $o) use (&$options): array {
+		$this->readerFeedService->method('read')->willReturnCallback(function (ProbeOptions $o) use (&$options): FeedPage {
 			$options = $o;
 
-			return [];
+			return self::page([]);
 		});
 
 		$this->widget->getItemsV2('alice', null, 50);
@@ -286,7 +325,7 @@ class SocialTimelineWidgetTest extends TestCase {
 
 	public function testUnresolvableAuthorFallsBackToTheActorId(): void {
 		$this->viewer();
-		$this->streamService->method('getTimeline')->willReturn([$this->note('hi', 'https://remote.example/users/gone', 1)]);
+		$this->readerFeedService->method('read')->willReturn(self::page([$this->note('hi', 'https://remote.example/users/gone', 1)]));
 		$this->cacheActorService->method('getFromId')->willThrowException(new CacheActorDoesNotExistException());
 
 		$items = $this->widget->getItemsV2('alice')->getItems();
@@ -302,7 +341,7 @@ class SocialTimelineWidgetTest extends TestCase {
 	 */
 	public function testAnEmptyTimelineStillCarriesBothMessages(): void {
 		$this->viewer();
-		$this->streamService->method('getTimeline')->willReturn([]);
+		$this->readerFeedService->method('read')->willReturn(self::page([]));
 
 		$items = $this->widget->getItemsV2('alice', null, 5);
 
@@ -313,7 +352,7 @@ class SocialTimelineWidgetTest extends TestCase {
 
 	public function testFailuresYieldAnEmptyWidgetWithAnErrorMessage(): void {
 		$this->accountService->method('getActorFromUserId')->willThrowException(new AccountDoesNotExistException());
-		$this->streamService->expects($this->never())->method('getTimeline');
+		$this->readerFeedService->expects($this->never())->method('read');
 
 		$items = $this->widget->getItemsV2('nobody');
 

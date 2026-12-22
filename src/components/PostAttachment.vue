@@ -404,7 +404,7 @@ export default {
 			justify-content: center;
 			font-size: 42px;
 			line-height: 0px;
-			color: var(--color-text-lighter);
+			color: var(--color-text-maxcontrast);
 
 			&:hover {
 				background: var(--color-background-darker);

@@ -9,11 +9,6 @@
 			:viewBox="`0 0 ${MAP.width} ${MAP.height}`"
 			role="img"
 			:aria-label="summary">
-			<rect
-				class="islands__sea"
-				:width="MAP.width"
-				:height="MAP.height"
-				rx="18" />
 			<path
 				class="islands__swell"
 				:d="`M24 ${MAP.height - 26}q14-8 28 0t28 0t28 0M${MAP.width - 110} 30q14-8 28 0t28 0t28 0`" />
@@ -191,7 +186,7 @@ export default {
 
 			const count = this.grouped.islands.length + this.grouped.more
 			if (count === 0) {
-				return t('social', 'Nobody you follow lives on another island yet. Find somebody with the search below, and a canoe route opens to theirs.')
+				return t('social', 'Nobody you follow lives on another island yet. Find somebody with the search above, and a canoe route opens to theirs.')
 			}
 
 			const islands = n('social', 'You follow people on %n other island.', 'You follow people on %n other islands.', count)
@@ -290,10 +285,10 @@ export default {
 	display: block;
 	width: 100%;
 	height: auto;
-}
-
-.islands__sea {
-	fill: color-mix(in oklab, var(--aloha-teal) 22%, var(--aloha-ground));
+	/* wider than the map is, the sea goes on at both sides of it */
+	max-height: 260px;
+	border-radius: 18px;
+	background: color-mix(in oklab, var(--aloha-teal) 22%, var(--aloha-ground));
 }
 
 .islands__swell {

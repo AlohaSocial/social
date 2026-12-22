@@ -802,8 +802,33 @@ class FollowsRequest extends FollowsRequestBuilder {
 	}
 
 	/**
-	 * @param string $actorId
+	 * The accounts of one instance that one account follows or is followed by,
+	 * waiting requests included.
+	 *
+	 * @return string[] actor ids
+	 *
+	 * @throws InvalidResourceException the domain is not one
 	 */
+	public function getLinkedOnDomain(string $actorId, string $domain, int $limit): array {
+		$ids = [];
+		foreach (['actor_id' => 'object_id', 'object_id' => 'actor_id'] as $mine => $theirs) {
+			$qb = $this->getQueryBuilder();
+			$qb->select('f.' . $theirs)
+				->from(self::TABLE_FOLLOWS, 'f')
+				->where($qb->expr()->eq('f.' . $mine . '_prim', $qb->createNamedParameter($qb->prim($actorId))))
+				->andWhere(DomainBlocksRequestBuilder::onDomain($qb, 'f.' . $theirs, $domain))
+				->setMaxResults($limit);
+
+			$cursor = $qb->executeQuery();
+			while ($data = $cursor->fetch()) {
+				$ids[(string)$data[$theirs]] = true;
+			}
+			$cursor->closeCursor();
+		}
+
+		return array_slice(array_keys($ids), 0, $limit);
+	}
+
 	/**
 	 * The accounts of one instance a follow row still names, in either
 	 * direction: a purge removes both, or a blocked instance stays in the
@@ -858,7 +883,9 @@ class FollowsRequest extends FollowsRequestBuilder {
 	 *
 	 * A follower that already follows the new account keeps that row, and it
 	 * counts as accepted when either of the two was: the follower had been
-	 * let in by the old account, which is what this move carries over.
+	 * let in by the old account, which is what this move carries over. Follows
+	 * that need the new account's approval are marked pending before this
+	 * (see markPending()), so none of them counts as let in.
 	 */
 	public function moveAccountFollowers(string $actorId, Person $new): void {
 		$this->clearMoveConflicts('object_id_prim', 'actor_id_prim', $actorId, $new->getId(), true);
@@ -896,7 +923,7 @@ class FollowsRequest extends FollowsRequestBuilder {
 		$qb->executeStatement();
 	}
 
-	/** Rows per statement of clearMoveConflicts(): one bound parameter each. */
+	/** Rows per statement naming follows one by one: one bound parameter each. */
 	private const MOVE_CHUNK = 500;
 
 	/**
@@ -939,14 +966,53 @@ class FollowsRequest extends FollowsRequestBuilder {
 			}
 		}
 
-		foreach (array_chunk($accept, self::MOVE_CHUNK) as $chunk) {
+		$this->setAccepted($accept, true);
+		$this->deleteRows($drop);
+	}
+
+	/**
+	 * Deletes these follows, a chunk of them at a time.
+	 *
+	 * @param string[] $ids
+	 */
+	public function deleteByIds(array $ids): void {
+		$this->deleteRows($this->primsOf($ids));
+	}
+
+	/**
+	 * Takes the acceptance of these follows back: they wait for the followed
+	 * account again.
+	 *
+	 * @param string[] $ids
+	 */
+	public function markPending(array $ids): void {
+		$this->setAccepted($this->primsOf($ids), false);
+	}
+
+	/**
+	 * @param string[] $ids
+	 *
+	 * @return string[]
+	 */
+	private function primsOf(array $ids): array {
+		$qb = $this->getQueryBuilder();
+
+		return array_map(static fn (string $id): string => $qb->prim($id), $ids);
+	}
+
+	/** @param string[] $prims */
+	private function setAccepted(array $prims, bool $accepted): void {
+		foreach (array_chunk($prims, self::MOVE_CHUNK) as $chunk) {
 			$qb = $this->getFollowsUpdateSql();
-			$qb->set('accepted', $qb->createNamedParameter('1'))
+			$qb->set('accepted', $qb->createNamedParameter($accepted ? '1' : '0'))
 				->where($qb->expr()->in('id_prim', $qb->createNamedParameter($chunk, IQueryBuilder::PARAM_STR_ARRAY)));
 			$qb->executeStatement();
 		}
+	}
 
-		foreach (array_chunk($drop, self::MOVE_CHUNK) as $chunk) {
+	/** @param string[] $prims */
+	private function deleteRows(array $prims): void {
+		foreach (array_chunk($prims, self::MOVE_CHUNK) as $chunk) {
 			$qb = $this->getFollowsDeleteSql();
 			$qb->where($qb->expr()->in('id_prim', $qb->createNamedParameter($chunk, IQueryBuilder::PARAM_STR_ARRAY)));
 			$qb->executeStatement();

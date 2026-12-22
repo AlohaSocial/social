@@ -11,7 +11,7 @@
  */
 
 /** the map's size in SVG units; the home island sits in the middle */
-export const MAP = { width: 640, height: 300 }
+export const MAP = { width: 640, height: 260 }
 
 /** how many neighbouring islands the map has room for */
 export const MAX_ISLANDS = 8
@@ -82,7 +82,7 @@ export function placeIslands(islands) {
 	return islands.map((island, index) => {
 		const angle = start + index * step
 		const x = round(cx + Math.cos(angle) * 240)
-		const y = round(cy + Math.sin(angle) * 100)
+		const y = round(cy + Math.sin(angle) * 91)
 		const r = round(14 + 12 * Math.sqrt(island.count / busiest))
 
 		// a gentle bend, always to the same side, so the routes swirl
@@ -117,8 +117,11 @@ export function islandPath(x, y, r) {
 	return `M${round(x - r)} ${y}Q${round(x - r * 0.55)} ${round(y - h)} ${x} ${round(y - h)}T${round(x + r)} ${y}Z`
 }
 
-/** how far along its route, from the island, the canoe is: clear of the home island's palm */
-const CANOE_AT = 0.35
+/**
+ * How far along its route, from the island, the canoe is: past the words
+ * under the island and clear of the home island's palm.
+ */
+const CANOE_AT = 0.45
 
 /**
  * One coordinate of a point on a quadratic curve.

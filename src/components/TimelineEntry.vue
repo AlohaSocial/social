@@ -868,6 +868,12 @@ export default {
 			-webkit-line-clamp: 3;
 			line-clamp: 3;
 			color: var(--color-text-maxcontrast);
+
+			// told from the words around it by more than a shade of grey
+			a {
+				text-decoration: underline;
+				text-underline-offset: 2px;
+			}
 		}
 	}
 
@@ -896,7 +902,7 @@ export default {
 		}
 
 		.post-timestamp {
-			color: var(--color-text-lighter);
+			color: var(--color-text-maxcontrast);
 		}
 
 		a:hover {
@@ -952,7 +958,8 @@ export default {
 	gap: 6px;
 	max-width: 100%;
 	margin-bottom: 6px;
-	padding: 2px 10px 2px 6px;
+	padding-block: 2px;
+	padding-inline: 6px 10px;
 	border-radius: var(--border-radius-pill);
 	background-color: var(--color-background-hover);
 	color: var(--color-text-maxcontrast);
@@ -977,7 +984,7 @@ export default {
 }
 
 .boost {
-	color: var(--color-text-lighter);
+	color: var(--color-text-maxcontrast);
 	font-size: 13px;
 	display: flex;
 	align-items: center;

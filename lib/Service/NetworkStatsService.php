@@ -9,8 +9,6 @@ declare(strict_types=1);
 
 namespace OCA\Social\Service;
 
-use OCP\ICache;
-use OCP\ICacheFactory;
 use Psr\Log\LoggerInterface;
 use Throwable;
 
@@ -19,7 +17,8 @@ use Throwable;
  *
  * The totals come from fedidb.com, which counts servers by crawling NodeInfo;
  * they are quoted with source and date rather than adopted. The request
- * carries nothing about this instance, and the answer is kept for six hours.
+ * carries nothing about this instance, and is made in the background every six
+ * hours at most (`NetworkFigures`), never while a page waits.
  * One number is counted here: how many servers this instance federates with.
  *
  * Setting `network_stats` to `0` stops the outbound request and hides the
@@ -27,7 +26,7 @@ use Throwable;
  */
 class NetworkStatsService {
 	/** The app value that turns the whole thing off. */
-	public const CONFIG_KEY = 'network_stats';
+	public const CONFIG_KEY = NetworkFigures::CONFIG_KEY;
 
 	/** Where the figures come from, and what to call it on the page. */
 	public const SOURCE_NAME = 'FediDB';
@@ -42,22 +41,24 @@ class NetworkStatsService {
 	public const SOFTWARE_NAMED = 6;
 
 	/** Long, because the network does not change between two page loads. */
-	private const CACHE_TTL = 21600;
+	private const FRESH_FOR = 21600;
 	/** And this long after a failure, so a survey that is down is left alone. */
-	private const FAILURE_TTL = 1800;
+	private const RETRY_AFTER = 1800;
 
 	private const TIMEOUT = 4;
 
-	private ICache $cache;
-
 	public function __construct(
 		private CurlService $curlService,
-		private ConfigService $configService,
 		private InstanceService $instanceService,
 		private LoggerInterface $logger,
-		ICacheFactory $cacheFactory,
+		private NetworkFigures $figures,
 	) {
-		$this->cache = $cacheFactory->createDistributed('social.network');
+	}
+
+	/** Asks the survey for what is due; for the background job. */
+	public function refresh(): void {
+		$this->figures->refresh('stats', self::FRESH_FOR, self::RETRY_AFTER, $this->askCounted(...));
+		$this->figures->refresh('software', self::FRESH_FOR, self::RETRY_AFTER, $this->askPlatforms(...));
 	}
 
 	/**
@@ -67,14 +68,11 @@ class NetworkStatsService {
 	 * @return array{
 	 *     servers: int, accounts: int, active: int, posts: int,
 	 *     peers: int, measured: string, source: string, source_url: string
-	 * }|null null when it is switched off, or nobody answered
+	 * }|null null when it is switched off, or nobody has answered yet
 	 */
 	public function network(): ?array {
-		if (trim((string)$this->configService->getAppValue(self::CONFIG_KEY)) === '0') {
-			return null;
-		}
-
-		$counted = $this->counted();
+		$held = $this->figures->last('stats');
+		$counted = $held === null ? null : $this->shape($held);
 		if ($counted === null) {
 			return null;
 		}
@@ -99,11 +97,8 @@ class NetworkStatsService {
 	 * }|null
 	 */
 	public function software(): ?array {
-		if (trim((string)$this->configService->getAppValue(self::CONFIG_KEY)) === '0') {
-			return null;
-		}
-
-		$platforms = $this->platforms();
+		/** @var list<array{name: string, accounts: int, servers: int, active: int, posts: int}>|null $platforms */
+		$platforms = $this->figures->last('software');
 		if ($platforms === null || $platforms === []) {
 			return null;
 		}
@@ -146,14 +141,7 @@ class NetworkStatsService {
 	 *
 	 * @return list<array{name: string, accounts: int, servers: int, active: int, posts: int}>|null
 	 */
-	private function platforms(): ?array {
-		$cached = $this->cache->get('software');
-		if (is_string($cached)) {
-			$decoded = json_decode($cached, true);
-
-			return (is_array($decoded) && $decoded !== []) ? $decoded : null;
-		}
-
+	private function askPlatforms(): ?array {
 		try {
 			$answer = $this->curlService->retrieveJson(
 				'get',
@@ -162,7 +150,6 @@ class NetworkStatsService {
 			);
 		} catch (Throwable $e) {
 			$this->logger->debug('[NetworkStatsService] the platform list did not answer', ['exception' => $e]);
-			$this->cache->set('software', '[]', self::FAILURE_TTL);
 
 			return null;
 		}
@@ -189,29 +176,16 @@ class NetworkStatsService {
 		}
 
 		usort($platforms, static fn (array $a, array $b): int => $b['accounts'] <=> $a['accounts']);
-		$this->cache->set(
-			'software',
-			(string)json_encode($platforms),
-			($platforms === []) ? self::FAILURE_TTL : self::CACHE_TTL
-		);
 
 		return ($platforms === []) ? null : $platforms;
 	}
 
 	/**
-	 * The survey's four figures, cached. A failure is cached too, as an empty
-	 * answer, so the next reader does not wait for it again.
+	 * The survey's four figures.
 	 *
 	 * @return array{servers: int, accounts: int, active: int, posts: int, measured: string}|null
 	 */
-	private function counted(): ?array {
-		$cached = $this->cache->get('stats');
-		if (is_string($cached)) {
-			$decoded = json_decode($cached, true);
-
-			return is_array($decoded) && $decoded !== [] ? $this->shape($decoded) : null;
-		}
-
+	private function askCounted(): ?array {
 		try {
 			$answer = $this->curlService->retrieveJson(
 				'get',
@@ -220,15 +194,11 @@ class NetworkStatsService {
 			);
 		} catch (Throwable $e) {
 			$this->logger->debug('[NetworkStatsService] the survey did not answer', ['exception' => $e]);
-			$this->cache->set('stats', '[]', self::FAILURE_TTL);
 
 			return null;
 		}
 
-		$shaped = $this->shape($answer);
-		$this->cache->set('stats', json_encode($shaped ?? []), ($shaped === null) ? self::FAILURE_TTL : self::CACHE_TTL);
-
-		return $shaped;
+		return $this->shape($answer);
 	}
 
 	/**

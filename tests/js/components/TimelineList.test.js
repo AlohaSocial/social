@@ -291,6 +291,25 @@ describe('TimelineList', () => {
 			wrapper.unmount()
 		})
 
+		it('goes on watching the entries a like left where they were', async () => {
+			const { wrapper, store } = mountList({ timeline: [status('30'), status('20')], responses: [[]] })
+			await flushPromises()
+			const { observe, unobserve, disconnect } = wrapper.vm.countObserver
+			observe.mockClear()
+
+			store.likeStatus({ status: { id: '20' } })
+			await flushPromises()
+			expect(observe).not.toHaveBeenCalled()
+			expect(disconnect).not.toHaveBeenCalled()
+
+			const gone = wrapper.find('[data-id="20"]').element
+			store.addToTimeline([status('10')])
+			store.removeStatus({ id: '20' })
+			await flushPromises()
+			expect(observe.mock.calls).toEqual([[wrapper.find('[data-id="10"]').element]])
+			expect(unobserve.mock.calls).toEqual([[gone]])
+		})
+
 		it('stops observing when the list goes', async () => {
 			const { wrapper } = mountList({ timeline: [status('1')] })
 			await flushPromises()
@@ -502,6 +521,23 @@ describe('TimelineList', () => {
 				props: { type: 'interests' },
 				identity: '["interests","",{}]',
 			}).wrapper.findComponent(PullToRefresh).exists()).toBe(false)
+		})
+	})
+
+	describe('a list the reader comes back to', () => {
+		it('offers what was posted since they left, without moving the list', async () => {
+			const { wrapper, dispatch, store } = mountList({ timeline: [status('30'), status('20')], restored: true, responses: [] })
+			dispatch.mockImplementationOnce(async () => {
+				const posts = [status('400')]
+				store.addToTimeline(posts)
+
+				return posts
+			})
+			await flushPromises()
+
+			expect(entryIds(wrapper)).toEqual(['30', '20'])
+			await wrapper.find('.new-posts-pill').trigger('click')
+			expect(entryIds(wrapper)).toEqual(['400', '30', '20'])
 		})
 	})
 
@@ -835,6 +871,23 @@ describe('TimelineList', () => {
 			await wrapper.vm.$nextTick()
 
 			expect(heard).toHaveBeenCalledWith(expect.objectContaining({ id: '1' }))
+		})
+
+		it('stays on its post when new ones arrive above it', async () => {
+			const { wrapper, store } = mountList({ timeline: [status('30'), status('20')], responses: [[]] })
+			await flushPromises()
+			eventBus.emit('shortcut:next')
+			eventBus.emit('shortcut:next')
+			await nextTick()
+
+			store.addToTimeline([status('400')])
+			await nextTick()
+
+			expect(entryIds(wrapper)).toEqual(['400', '30', '20'])
+			expect(wrapper.find('.timeline-entry--focused').attributes('data-id')).toBe('20')
+			eventBus.emit('shortcut:previous')
+			await nextTick()
+			expect(wrapper.find('.timeline-entry--focused').attributes('data-id')).toBe('30')
 		})
 
 		it('does nothing on an empty timeline', async () => {
@@ -1232,14 +1285,14 @@ describe('TimelineList', () => {
 			expect(dispatch).toHaveBeenCalledWith({})
 		})
 
-		it('asks for nothing when the list came back with the reader', async () => {
+		it('asks for no page when the list came back with the reader, only for what is newer', async () => {
 			// Back out of a post: the store still holds every page they had
 			// read, and a request here would have appended the page after them
 			// while the browser was putting their scroll offset back
 			const { dispatch } = mountList({ timeline: [status('30'), status('20')], restored: true })
 			await flushPromises()
 
-			expect(dispatch).not.toHaveBeenCalled()
+			expect(dispatch.mock.calls).toEqual([[{ min_id: '30' }]])
 		})
 
 		it('says when the list is on the page, so a restored offset can be applied', async () => {
@@ -1314,7 +1367,7 @@ describe('TimelineList', () => {
 			let finish
 			const { wrapper } = mountList({
 				timeline: [status('1')],
-				responses: [[status('1')], new Promise((resolve) => { finish = resolve })],
+				responses: [[status('0')], new Promise((resolve) => { finish = resolve })],
 			})
 			await flushPromises()
 			await intersect()
@@ -1489,7 +1542,7 @@ describe('TimelineList', () => {
 		})
 
 		it('loads the next page when the sentinel comes into view', async () => {
-			const { dispatch } = mountList({ timeline: [status('30'), status('20')], responses: [[status('20')], [status('10')]] })
+			const { dispatch } = mountList({ timeline: [status('30'), status('20')], responses: [[status('15')], [status('10')]] })
 			await flushPromises()
 			expect(dispatch).toHaveBeenCalledTimes(1)
 
@@ -1526,6 +1579,89 @@ describe('TimelineList', () => {
 			await flushPromises()
 			await intersect()
 			expect(dispatch).toHaveBeenCalledTimes(1)
+		})
+
+		describe('pages a filter has emptied', () => {
+			/**
+			 * A list whose server answers the pages given and names the next one, as `Link` does.
+			 *
+			 * @param {Array<[object[], string]>} pages the posts of each page and the cursor after it
+			 * @return {object} what mountList() answers
+			 */
+			function pagedList(pages) {
+				const mounted = mountList({ timeline: [status('30')], restored: true })
+				const { store, dispatch } = mounted
+				const identity = store.getTimelineIdentity
+				store.nextCursors[identity] = '30'
+				dispatch.mockImplementation(async (params) => {
+					if (params.min_id !== undefined) {
+						return []
+					}
+					const [posts, next] = pages.shift()
+					store.nextCursors[identity] = next
+					store.addToTimeline(posts)
+
+					return posts
+				})
+
+				return mounted
+			}
+			const cursors = (dispatch) => dispatch.mock.calls.map(([params]) => params.max_id).filter(Boolean)
+
+			it('goes on past an empty page while the server names a next one', async () => {
+				const { wrapper, dispatch } = pagedList([[[], '25'], [[], '20'], [[status('15')], '10']])
+				await flushPromises()
+				await intersect()
+
+				expect(cursors(dispatch)).toEqual(['30', '25', '20'])
+				expect(entryIds(wrapper)).toEqual(['30', '15'])
+				expect(wrapper.vm.allLoaded).toBe(false)
+			})
+
+			it('ends at the empty page the server names nothing after', async () => {
+				const { wrapper, dispatch } = pagedList([[[], '25'], [[], '']])
+				await flushPromises()
+				await intersect()
+				await intersect()
+
+				expect(cursors(dispatch)).toEqual(['30', '25'])
+				expect(wrapper.vm.allLoaded).toBe(true)
+			})
+
+			it('stops after a few of them and leaves the rest to a button', async () => {
+				const { wrapper, dispatch } = pagedList(Array.from({ length: 12 }, (_, index) => [[], String(29 - index)]))
+				await flushPromises()
+				await intersect()
+				await intersect()
+
+				expect(cursors(dispatch)).toEqual(['30', '29', '28', '27', '26'])
+				const more = wrapper.find('.list-more')
+				expect(more.text()).toBe('Load more')
+
+				await more.trigger('click')
+				await flushPromises()
+				expect(cursors(dispatch)).toHaveLength(10)
+			})
+
+			it('does not follow a cursor that stays where it is', async () => {
+				const { wrapper, dispatch } = pagedList([[[], '30'], [[], '30']])
+				await flushPromises()
+				await intersect()
+
+				expect(cursors(dispatch)).toEqual(['30'])
+				expect(wrapper.vm.allLoaded).toBe(true)
+			})
+
+			it('asks whether the end is still in view after a page too short to push it out', async () => {
+				const { wrapper } = pagedList([[[status('15')], '10']])
+				await flushPromises()
+				const sentinel = observer()
+				sentinel.observe.mockClear()
+				await intersect()
+
+				expect(sentinel.unobserve).toHaveBeenCalledWith(wrapper.find('.list-sentinel').element)
+				expect(sentinel.observe).toHaveBeenCalledWith(wrapper.find('.list-sentinel').element)
+			})
 		})
 	})
 
@@ -1717,6 +1853,54 @@ describe('TimelineList', () => {
 			expect(dispatch.mock.calls.length).toBeGreaterThanOrEqual(4)
 			expect(showError).toHaveBeenCalledTimes(1)
 			expect(showError).toHaveBeenCalledWith('Could not load the newest posts')
+		})
+
+		it('says nothing about a poll cancelled by going to another list', async () => {
+			const { wrapper, dispatch, store } = mountList({ responses: [[status('1')]] })
+			await flushPromises()
+			let cancel
+			dispatch.mockReturnValueOnce(new Promise((resolve, reject) => {
+				cancel = reject
+			}))
+			vi.advanceTimersByTime(30 * 1000)
+
+			// the request is cancelled as the store switches, before the list hears of it
+			store.$patch(showing('["timeline","",{}]'))
+			cancel(Object.assign(new Error('canceled'), { code: 'ERR_CANCELED' }))
+			await flushPromises()
+
+			expect(showError).not.toHaveBeenCalled()
+			expect(wrapper.vm.pollSkip).toBe(0)
+		})
+
+		it('says nothing about a poll that fails after its list was left', async () => {
+			const { wrapper, dispatch, store } = mountList({ responses: [[status('1')]] })
+			await flushPromises()
+			let fail
+			dispatch.mockReturnValueOnce(new Promise((resolve, reject) => {
+				fail = reject
+			}))
+			vi.advanceTimersByTime(30 * 1000)
+			store.$patch(showing('["timeline","",{}]'))
+			await flushPromises()
+			fail(new Error('down'))
+			await flushPromises()
+
+			expect(showError).not.toHaveBeenCalled()
+			expect(wrapper.vm.pollSkip).toBe(0)
+		})
+
+		it('does not count or hold back a post that is on the list already', async () => {
+			// favourites are cut on the mark's id, so their newer page repeats posts
+			const { wrapper, dispatch } = mountList({ timeline: [status('30'), status('20')], responses: [[]] })
+			await flushPromises()
+			dispatch.mockResolvedValue([status('30')])
+			await wrapper.vm.fetchNewStatuses(0, true)
+			await flushPromises()
+
+			expect(entryIds(wrapper)).toEqual(['30', '20'])
+			expect(wrapper.find('.new-posts-pill').exists()).toBe(false)
+			expect(dispatch).toHaveBeenCalledTimes(2)
 		})
 
 		it('says it again once the server has answered in between', async () => {

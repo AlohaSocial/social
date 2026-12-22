@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace OCA\Social\Dashboard;
 
 use OCA\Social\AppInfo\Application;
+use OCA\Social\Service\LibraryTranslations;
 use OCP\Dashboard\IWidget;
 use OCP\IL10N;
 use OCP\IURLGenerator;
@@ -54,6 +55,7 @@ class SocialWidget implements IWidget {
 	public function load(): void {
 		// self-contained: the dashboard loads it for people who may never open
 		// Social, so it does not ask for the framework; see webpack.common.js
+		LibraryTranslations::load();
 		\OCP\Util::addScript(Application::APP_ID, 'social-dashboard');
 		\OCP\Util::addStyle(Application::APP_ID, 'dashboard');
 	}

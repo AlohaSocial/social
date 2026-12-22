@@ -153,7 +153,8 @@ export default {
 
 .held-posts__item {
 	position: relative;
-	padding: 8px 44px 8px 12px;
+	padding-block: 8px;
+	padding-inline: 12px 44px;
 	border: 1px solid var(--color-border);
 	border-radius: var(--border-radius-large);
 }

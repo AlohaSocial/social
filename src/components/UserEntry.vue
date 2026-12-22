@@ -197,14 +197,14 @@ export default {
 
 		.user-description {
 			font-size: 13px;
-			color: var(--color-text-lighter);
+			color: var(--color-text-maxcontrast);
 		}
 
 		p {
 			margin: 4px 0 0;
 			font-size: 13px;
 			line-height: 1.5;
-			color: var(--color-text-lighter);
+			color: var(--color-text-maxcontrast);
 			overflow-wrap: break-word;
 			overflow: hidden;
 			display: -webkit-box;

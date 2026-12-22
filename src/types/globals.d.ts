@@ -25,14 +25,21 @@ declare const OCA: any
 declare let __webpack_nonce__: string
 declare let __webpack_public_path__: string
 
+/** Raises a toast; what it returns can hide it again. */
+type ShowToast = (content: string | HTMLElement, options?: object) => { hideToast?: () => void } | undefined
+
 interface Window {
 	OC: any
 	OCA: any
-	/** the server's public API; `Accessibility` is the reader's accessibility settings */
+	/**
+	 * the server's public API; `Accessibility` is the reader's accessibility
+	 * settings, `Toast` the toasts the server's own script brings
+	 */
 	OCP?: {
 		Accessibility?: {
 			disableKeyboardShortcuts?: () => boolean
 		}
+		Toast?: Record<'error' | 'success' | 'warning' | 'info' | 'message', ShowToast>
 	}
 	_oc_webroot: string
 	/**

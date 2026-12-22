@@ -18,6 +18,7 @@ use OCA\Social\Middleware\AnonymousRateLimit;
 use OCA\Social\Model\ImportJob;
 use OCA\Social\Response\StreamedPiecesResponse;
 use OCA\Social\Service\AccountService;
+use OCA\Social\Service\BackupService;
 use OCA\Social\Service\ClientService;
 use OCA\Social\Service\ImportQueueService;
 use OCA\Social\Service\MigrationArchiveService;
@@ -82,6 +83,7 @@ class MigrationController extends ClientApiController {
 		private MoveFinishService $moveFinishService,
 		private IURLGenerator $urlGenerator,
 		private SwitchService $switchService,
+		private BackupService $backupService,
 	) {
 		parent::__construct($request, $userSession, $logger, $accountService, $clientService);
 	}
@@ -115,6 +117,48 @@ class MigrationController extends ClientApiController {
 			]);
 		} catch (Throwable $e) {
 			return $this->refused($e, Http::STATUS_INTERNAL_SERVER_ERROR, 'Social export failed', ['userId' => $userId]);
+		}
+	}
+
+	/**
+	 * The same archive for a page that does not want to wait: a small account
+	 * is told to download it (`direct`), a large one gets it written into its
+	 * Files in the background and a notification when it is there.
+	 */
+	#[NoCSRFRequired]
+	#[PublicPage]
+	#[AnonymousRateLimit(limit: 6, period: 3600)]
+	#[UserRateLimit(limit: 6, period: 3600)]
+	#[FrontpageRoute(verb: 'POST', url: '/api/v1/migration/archive')]
+	public function startArchive(): DataResponse {
+		try {
+			$userId = $this->caller(['write'], true);
+		} catch (Throwable $e) {
+			return $this->error($e);
+		}
+
+		try {
+			if ($this->archiveService->isSmall($userId)) {
+				return new DataResponse(['direct' => true], Http::STATUS_OK);
+			}
+
+			return new DataResponse(
+				['direct' => false] + $this->backupService->startArchive($userId), Http::STATUS_ACCEPTED
+			);
+		} catch (Throwable $e) {
+			return $this->refused($e, Http::STATUS_INTERNAL_SERVER_ERROR, 'Social export could not be started', ['userId' => $userId]);
+		}
+	}
+
+	/** How the archive being written into the person's Files is getting on. */
+	#[NoCSRFRequired]
+	#[PublicPage]
+	#[FrontpageRoute(verb: 'GET', url: '/api/v1/migration/archive')]
+	public function archive(): DataResponse {
+		try {
+			return new DataResponse($this->backupService->archive($this->caller(['read'], true)), Http::STATUS_OK);
+		} catch (Throwable $e) {
+			return $this->error($e);
 		}
 	}
 

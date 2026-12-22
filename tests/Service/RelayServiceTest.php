@@ -17,6 +17,7 @@ use OCA\Social\Model\ActivityPub\Activity\Reject;
 use OCA\Social\Model\ActivityPub\Activity\Undo;
 use OCA\Social\Model\ActivityPub\Actor\Person;
 use OCA\Social\Model\ActivityPub\Object\Announce;
+use OCA\Social\Model\ActivityPub\Object\Follow;
 use OCA\Social\Model\ActivityPub\Stream;
 use OCA\Social\Model\Relay;
 use OCA\Social\Service\CacheActorService;
@@ -256,6 +257,32 @@ class RelayServiceTest extends TestCase {
 		$this->assertTrue(
 			$this->service->handleIncoming($this->activity('Accept', self::RELAY, 'https://relay.example/something-else'))
 		);
+	}
+
+	/** What pub-relay, ActivityRelay and Activity-Relay answer with: the Follow itself, as they received it. */
+	public function testAnAcceptEmbeddingOurFollowMarksTheSubscriptionAccepted(): void {
+		$relay = $this->subscription(Relay::STATUS_PENDING);
+		$this->relayRequest->method('getByActorId')->willReturn($relay);
+		$this->relayRequest->expects($this->once())->method('setStatus')
+			->with(self::RELAY, Relay::STATUS_ACCEPTED);
+
+		$follow = new Follow();
+		$follow->setId($relay->getFollowId());
+		$accept = $this->activity('Accept', self::RELAY);
+		$accept->setObject($follow);
+
+		$this->assertTrue($this->service->handleIncoming($accept));
+	}
+
+	public function testAnAcceptThatDoesNotSayOfWhatIsNotTakenAsAnAnswer(): void {
+		$this->relayRequest->method('getByActorId')->willReturn($this->subscription(Relay::STATUS_PENDING));
+		$this->relayRequest->expects($this->never())->method('setStatus');
+
+		$unnamed = $this->activity('Accept', self::RELAY);
+		$unnamed->setObject(new Follow());
+
+		$this->assertTrue($this->service->handleIncoming($this->activity('Accept', self::RELAY)));
+		$this->assertTrue($this->service->handleIncoming($unnamed));
 	}
 
 	public function testARejectIsRecordedWithItsReason(): void {

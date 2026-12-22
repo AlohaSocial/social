@@ -51,6 +51,7 @@ class PostDecorationService {
 		$this->attachTaggedPeople($posts);
 		$this->videoViewService?->attach($posts);
 		$this->prefetchEmojis($posts);
+		Stream::prefetchReferences($posts);
 	}
 
 	/**

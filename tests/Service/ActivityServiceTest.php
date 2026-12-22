@@ -238,6 +238,17 @@ class ActivityServiceTest extends TestCase {
 
 	// createActivity()
 
+	/** A post completed after its process was killed is delivered once: not again when it was queued. */
+	public function testAPostWithDeliveriesOnRecordIsNotDeliveredAgain(): void {
+		$note = new Note();
+		$note->setId('https://social.example/@alice/1');
+		$this->requestQueueService->expects($this->once())->method('hasDeliveriesOf')
+			->with('https://social.example/@alice/1')->willReturn(true);
+		$this->requestQueueService->expects($this->never())->method('generateRequestQueue');
+
+		$this->service->deliverCreateOnce(new Person(), $note);
+	}
+
 	public function testCreateActivityWrapsItemSignsSavesAndQueuesIt(): void {
 		$alice = $this->alice();
 		$note = $this->note();

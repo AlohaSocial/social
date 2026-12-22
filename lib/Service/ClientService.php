@@ -206,7 +206,7 @@ class ClientService {
 
 	/**
 	 * Whether a URI may be registered as a redirect URI (RFC 6749 §3.1.2):
-	 * the out-of-band urn, an `http`/`https` address with a host, or a native
+	 * the out-of-band urn, an `http`/`https` address with a valid host, or a native
 	 * application's custom scheme — anything but a scheme a browser would run.
 	 */
 	public static function isAcceptableRedirectUri(string $uri): bool {
@@ -224,10 +224,36 @@ class ClientService {
 		}
 
 		if (in_array($scheme, ['http', 'https'], true)) {
-			return (string)parse_url($uri, PHP_URL_HOST) !== '';
+			return self::httpOrigin($uri) !== '';
 		}
 
 		return true;
+	}
+
+	/**
+	 * `scheme://host[:port]` of an `http`/`https` address, or '' for any other
+	 * address and for one whose host is not a host: letters of any script,
+	 * digits, dots and hyphens, or a bracketed IPv6 address. `parse_url()`
+	 * takes anything up to the next `/` for one, spaces and semicolons
+	 * included, and the origin is written into a page's Content-Security-Policy.
+	 */
+	public static function httpOrigin(string $uri): string {
+		$parts = parse_url($uri);
+		$scheme = is_array($parts) ? strtolower($parts['scheme'] ?? '') : '';
+		$host = is_array($parts) ? ($parts['host'] ?? '') : '';
+		if (!in_array($scheme, ['http', 'https'], true) || !self::isHost($host)) {
+			return '';
+		}
+
+		return $scheme . '://' . $host . (isset($parts['port']) ? ':' . $parts['port'] : '');
+	}
+
+	private static function isHost(string $host): bool {
+		if (preg_match('/^\[([0-9a-f:.]+)\]\z/i', $host, $matches) === 1) {
+			return filter_var($matches[1], FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) !== false;
+		}
+
+		return preg_match('/^[\p{L}\p{N}][\p{L}\p{M}\p{N}.\-]*\z/u', $host) === 1;
 	}
 
 	/**

@@ -22,7 +22,8 @@ use OCA\Social\Tools\Traits\TArrayTools;
  *
  * `params` is the client's own request, read only by `paramText()` and
  * friends. `actorId` is not shown to clients; ScheduledStatusesRequest checks
- * it as a SQL predicate.
+ * it as a SQL predicate. Nor is how far its publishing got, except that a post
+ * every attempt failed for says so.
  */
 class ScheduledStatus implements JsonSerializable, StatusParams {
 	use TArrayTools;
@@ -38,12 +39,22 @@ class ScheduledStatus implements JsonSerializable, StatusParams {
 		'application_id', 'idempotency', 'scheduled_at', 'with_rate_limit',
 	];
 
+	/** Waiting: for its time, or for the next attempt after one that failed. */
+	public const STATE_SCHEDULED = 0;
+	/** Claimed by a process that is publishing it, until `retryAt`. */
+	public const STATE_PUBLISHING = 1;
+	/** Not published and not tried again by itself; its author decides. */
+	public const STATE_FAILED = 2;
+
 	private int $id = 0;
 	private string $actorId = '';
 	private int $scheduledAt = 0;
 	/** @var MediaAttachment[] */
 	private array $mediaAttachments = [];
 	private int $creation = 0;
+	private int $state = self::STATE_SCHEDULED;
+	private int $attempts = 0;
+	private string $postId = '';
 
 	public function setId(int $id): self {
 		$this->id = $id;
@@ -115,6 +126,42 @@ class ScheduledStatus implements JsonSerializable, StatusParams {
 		return $this->creation;
 	}
 
+	public function setState(int $state): self {
+		$this->state = $state;
+
+		return $this;
+	}
+
+	public function getState(): int {
+		return $this->state;
+	}
+
+	public function isFailed(): bool {
+		return $this->state === self::STATE_FAILED;
+	}
+
+	/** How many attempts to publish it were started, a killed one included. */
+	public function setAttempts(int $attempts): self {
+		$this->attempts = $attempts;
+
+		return $this;
+	}
+
+	public function getAttempts(): int {
+		return $this->attempts;
+	}
+
+	/** The id the post is published under, the same for every attempt; '' before the first. */
+	public function setPostId(string $postId): self {
+		$this->postId = $postId;
+
+		return $this;
+	}
+
+	public function getPostId(): string {
+		return $this->postId;
+	}
+
 	/** @param array<string, mixed> $data a row of `social_scheduled` */
 	public function importFromDatabase(array $data): self {
 		$scheduledAt = $this->get('scheduled_at', $data);
@@ -125,15 +172,19 @@ class ScheduledStatus implements JsonSerializable, StatusParams {
 			->setActorId($this->get('actor_id', $data))
 			->setScheduledAt(DbTime::toTimestamp($scheduledAt))
 			->setParams(is_array($params) ? $params : [])
-			->setCreation(DbTime::toTimestamp($creation));
+			->setCreation(DbTime::toTimestamp($creation))
+			->setState($this->getInt('state', $data))
+			->setAttempts($this->getInt('attempts', $data))
+			->setPostId($this->get('post_id', $data));
 
 		return $this;
 	}
 
 	/**
-	 * Exactly Mastodon's four keys. `media_attachments` holds the
-	 * `MediaAttachment` entities, so clients can draw thumbnails without fetching
-	 * each of `params.media_ids`.
+	 * Exactly Mastodon's four keys, and `failed` beside them on a post that
+	 * could not be published. `media_attachments` holds the `MediaAttachment`
+	 * entities, so clients can draw thumbnails without fetching each of
+	 * `params.media_ids`.
 	 */
 	#[\Override]
 	public function jsonSerialize(): array {
@@ -149,6 +200,6 @@ class ScheduledStatus implements JsonSerializable, StatusParams {
 			'scheduled_at' => gmdate('Y-m-d\TH:i:s', $this->getScheduledAt()) . '.000Z',
 			'params' => $params,
 			'media_attachments' => $this->getMediaAttachments(),
-		];
+		] + ($this->isFailed() ? ['failed' => true] : []);
 	}
 }

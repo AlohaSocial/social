@@ -16,6 +16,7 @@ use OCA\Social\Exceptions\UnknownProbeException;
 use OCA\Social\Middleware\AnonymousRateLimit;
 use OCA\Social\Model\ActivityPub\ACore;
 use OCA\Social\Model\ActivityPub\Stream;
+use OCA\Social\Model\Client\FeedPage;
 use OCA\Social\Model\Client\Filter;
 use OCA\Social\Model\Client\Options\ProbeOptions;
 use OCA\Social\Model\StreamAction;
@@ -30,6 +31,7 @@ use OCA\Social\Service\MarkerService;
 use OCA\Social\Service\NotificationInboxService;
 use OCA\Social\Service\NotificationPolicyService;
 use OCA\Social\Service\PostDecorationService;
+use OCA\Social\Service\ReaderFeedService;
 use OCA\Social\Service\RemoteFetchQueue;
 use OCA\Social\Service\StreamService;
 use OCA\Social\Service\TimelineRevisionService;
@@ -74,6 +76,7 @@ class TimelineApiController extends MastodonApiController {
 		private NotificationInboxService $notificationInboxService,
 		private RemoteFetchQueue $remoteFetchQueue,
 		private ActiveHomeFeedRefresh $activeHomeFeedRefresh,
+		private ReaderFeedService $readerFeedService,
 	) {
 		parent::__construct($request, $urlGenerator, $userSession, $logger, $clientService, $accountService, $cacheActorService, $streamService, $followService);
 	}
@@ -172,31 +175,13 @@ class TimelineApiController extends MastodonApiController {
 				->setOnlyShort($only_short)
 				->setOnlyNews($only_news);
 
-			$posts = $this->streamService->getTimeline($options);
-			$pagePosts = $posts;
-			if (strtolower($timeline) === ProbeOptions::HOME && $this->viewer !== null) {
-				$pagePosts = $this->feedDisplayService->filterBlueskyHomePosts(
-					$pagePosts, $this->viewer->getUserId(), $this->viewer, $this->followService
-				);
-				$pagePosts = $this->feedDisplayService->withoutExclusiveListMembers($pagePosts, $this->viewer);
-			}
-			if ($this->feedDisplayService->hidesReplies($this->viewer?->getUserId() ?? '')
-				&& in_array(strtolower($timeline), [ProbeOptions::HOME, ProbeOptions::PUBLIC], true)) {
-				$pagePosts = array_values(array_filter($pagePosts, static fn ($post): bool => $post->getInReplyTo() === ''));
-			}
+			$page = $this->readerFeedService->read($options, $this->filterContext($timeline), $this->viewer);
 			$this->logger->debug('[' . static::class . '] Timeline retrieved', [
 				'timeline' => $timeline,
-				'postsCount' => count($posts)
+				'postsCount' => count($page->posts)
 			]);
 
-			// the unfiltered page is what says whether a further page exists: a
-			// page shortened by a `hide` filter says nothing about what is older
-			$response = $this->paged(
-				$this->filterService->apply($pagePosts, $this->filterContext($timeline), $this->viewer),
-				$options->getLimit(),
-				$posts,
-				$this->streamService->lastTimelineRowCount()
-			);
+			$response = $this->pagedFeed($page, $options);
 			if ($this->streamService->lastTimelineCountsFilling()) {
 				$response->addHeader('X-Social-Filling', '1');
 			}
@@ -207,6 +192,24 @@ class TimelineApiController extends MastodonApiController {
 			// logs what answers 500, with its trace
 			return $this->error($e);
 		}
+	}
+
+	/**
+	 * A page of a feed with its `Link` header. The cursors span everything the
+	 * page read, not only what it shows: a page shortened by a `hide` filter
+	 * says nothing about what is older, and posts passed over as hidden are not
+	 * read again by the next page. A page left empty while there is more still
+	 * names the next one.
+	 */
+	private function pagedFeed(FeedPage $page, ProbeOptions $options): DataResponse {
+		$rows = $page->posts;
+		if ($page->reach !== '0') {
+			$rows[] = ['id' => $page->reach];
+		}
+		// a page read forwards knows nothing older than its own posts
+		$older = $page->hasMore && (!$options->isInverted() || $page->posts !== []);
+
+		return $this->paged($page->statuses, $options->getLimit(), $rows, $older ? $options->getLimit() : 0);
 	}
 
 	/**
@@ -245,16 +248,8 @@ class TimelineApiController extends MastodonApiController {
 				->setOnlyNews($only_news)
 				->setArgument($hashtag);
 
-			$posts = $this->streamService->getTimeline($options);
-			$pagePosts = $posts;
-			if ($this->feedDisplayService->hidesReplies($this->viewer->getUserId())) {
-				$pagePosts = array_values(array_filter($posts, static fn ($post): bool => $post->getInReplyTo() === ''));
-			}
-
-			$response = $this->paged(
-				$this->filterService->apply($pagePosts, Filter::CONTEXT_PUBLIC, $this->viewer),
-				$options->getLimit(),
-				$posts
+			$response = $this->pagedFeed(
+				$this->readerFeedService->read($options, Filter::CONTEXT_PUBLIC, $this->viewer), $options
 			);
 			// the hashtag's posts beyond this server, read in the background:
 			// the next look at the timeline has them

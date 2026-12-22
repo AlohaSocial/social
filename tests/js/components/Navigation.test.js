@@ -1599,6 +1599,21 @@ describe('Navigation', () => {
 			expect(post.content).toBe('<p>Before</p>')
 		})
 
+		it('takes the focus itself until the composer has loaded', async () => {
+			// a composer closed just before gives the focus back a frame later
+			await flushPromises()
+			await new Promise((resolve) => window.requestAnimationFrame(resolve))
+			const wrapper = mountNavigation({ attachTo: document.body })
+			await wrapper.find('.navigation__compose').trigger('click')
+			await flushPromises()
+
+			// not the first button of the header, which a space would press
+			const dialog = wrapper.find('.modal-composer').element
+			expect(document.activeElement).toBe(dialog)
+			expect(dialog.getAttribute('tabindex')).toBe('-1')
+			wrapper.unmount()
+		})
+
 		it('returns keyboard focus to the opening control after closing', async () => {
 			const opener = document.createElement('button')
 			document.body.append(opener)
