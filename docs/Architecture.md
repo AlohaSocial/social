@@ -3971,8 +3971,8 @@ page, for the same reason.
 - **The composer says Aloha.** A post of its own is asked for as "Aloha, {name}.
   What’s new?", with the first word of the display name (or the user id). A
   reply, a quote, a caption, or a user with no name keep their plain prompts.
-- **Federation is islands.** Discover's People tab opens with
-  `FederationIslands`. It reads the reader's following list (pages of 50, at
+- **Federation is islands.** Discover's People tab ends with
+  `FederationIslands`, below the search and the people to follow. It reads the reader's following list (pages of 50, at
   most six). `services/islands.js` groups it by server, keeps the eight
   busiest, and places them around the home island, sized by the square root of
   each count. A dashed route runs from each island home, its dashes moving
