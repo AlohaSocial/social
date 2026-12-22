@@ -22,6 +22,7 @@ test('editing uses the shared dialog and retains changes after a failed save', a
 		const dialog = page.locator('.modal-composer')
 		const text = dialog.locator('.message')
 		await expect(text).toHaveText(original)
+		await expect(text).toBeFocused()
 		await text.fill(`${original} updated`)
 		const endpoint = `**/api/v1/statuses/${status.id}`
 		await page.route(endpoint, (route) => route.request().method() === 'PUT'
@@ -66,5 +67,57 @@ test('mobile composer traps focus, keeps the draft on Escape and does not overfl
 	await page.locator('.phone-bar__compose').click()
 	await expect(dialog.locator('.message')).toHaveText('Draft on mobile')
 	await dialog.locator('.message').fill('')
+	await page.keyboard.press('Escape')
+})
+
+test('the dialog opens with the caret in the text and gives the focus back', async ({ page }) => {
+	await login(page)
+	await openApp(page)
+	const opener = page.locator('.navigation__compose')
+	const dialog = page.locator('.modal-composer')
+	const text = dialog.locator('.message')
+	const openedWith = async (open, typed, expected) => {
+		await open()
+		await expect(page.getByRole('dialog').filter({ has: dialog })).not.toHaveClass(/fade-enter-active/)
+		await expect(text).toBeFocused()
+		// a space pressed on a button would press the button
+		await page.keyboard.type(typed)
+		await expect(text).toHaveText(expected)
+		await page.keyboard.press('Escape')
+		await expect(dialog).toBeHidden()
+		await expect(opener).toBeFocused()
+	}
+
+	await openedWith(() => opener.click(), 'typed at once', 'typed at once')
+	await openedWith(() => page.keyboard.press('Enter'), ' and more', 'typed at once and more')
+	await openedWith(() => page.keyboard.press('n'), ' again', 'typed at once and more again')
+
+	await opener.click()
+	await text.fill('')
+	await page.keyboard.press('Escape')
+	await expect(dialog).toBeHidden()
+})
+
+test('the caret goes to the text when the composer loads slowly', async ({ page }) => {
+	await login(page)
+	let release
+	const held = new Promise((resolve) => {
+		release = resolve
+	})
+	await page.route(/social-composer\.js/, async (route) => {
+		await held
+		await route.continue()
+	})
+	// a page without a composer of its own, which would have loaded it already
+	await openApp(page, '/discover')
+	await page.locator('.navigation__compose').click()
+	const dialog = page.getByRole('dialog').filter({ has: page.locator('.modal-composer') })
+	await expect(dialog).toBeVisible()
+	await expect(dialog).not.toHaveClass(/fade-enter-active/)
+	await expect(dialog.locator('.modal-composer')).toBeFocused()
+	await page.keyboard.press('Space')
+	release()
+	await expect(dialog.locator('.message')).toBeFocused()
+	await expect(page.locator('.modal-mask')).toHaveCount(1)
 	await page.keyboard.press('Escape')
 })

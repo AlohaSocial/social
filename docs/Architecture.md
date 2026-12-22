@@ -3698,7 +3698,10 @@ of the animation.
 
 The inline composer's close control remains available when its secondary
 controls are grouped under More options. Its avatar stays hidden in that
-layout; a dialog uses its own header and close control.
+layout; a dialog uses its own header and close control. A composer opened in a
+dialog (`startExpanded`) puts the caret at the end of its text; until its chunk
+has loaded the dialog itself holds the focus, and `Navigation.vue`, not the
+dialog's focus trap, gives it back to the opener.
 
 **The Settings page, and what is on it.** `src/views/Settings.vue` describes
 every section once (`{ id, group, icon, component, props, title, lede }`, `props`

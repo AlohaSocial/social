@@ -1025,6 +1025,46 @@ describe('Composer', () => {
 		})
 	})
 
+	describe('opened in a dialog', () => {
+		it.each([
+			['a new post', {}, ''],
+			['a reply', { inReplyTo: replyTo(bob), showReplyContext: true }, '@bob@remote.example\u00a0'],
+			['a quote', { initialQuote: quoteOf(bob) }, ''],
+			['an edit', { editItem: { id: '9', content: '<p>As it was</p>', media_attachments: [] } }, 'As it was'],
+		])('puts the caret at the end of the text for %s', async (_name, props, text) => {
+			const { wrapper } = mountComposer({ startExpanded: true, listenForIntents: false, ...props }, { attachTo: document.body })
+			await flushPromises()
+
+			const box = input(wrapper).element
+			expect(typed(wrapper)).toBe(text)
+			expect(document.activeElement).toBe(box)
+			const range = window.getSelection().getRangeAt(0)
+			expect(range.collapsed).toBe(true)
+			expect([range.startContainer, range.startOffset]).toEqual([box, box.childNodes.length])
+		})
+
+		it('puts the caret after a draft it resumes', async () => {
+			const before = mountComposer().wrapper
+			await setContent(before, 'half a thought')
+			before.unmount()
+
+			const { wrapper } = mountComposer({ startExpanded: true, listenForIntents: false }, { attachTo: document.body })
+			await flushPromises()
+
+			// jsdom keeps innerText apart from the nodes, so the words are read there
+			expect(input(wrapper).element.innerText).toBe('half a thought')
+			expect(document.activeElement).toBe(input(wrapper).element)
+			expect(window.getSelection().getRangeAt(0).startOffset).toBe(input(wrapper).element.childNodes.length)
+		})
+
+		it('leaves the caret alone on a page that has other things on it', async () => {
+			const { wrapper } = mountComposer({}, { attachTo: document.body })
+			await flushPromises()
+
+			expect(document.activeElement).not.toBe(input(wrapper).element)
+		})
+	})
+
 	describe('the panels the toolbar opens', () => {
 		const toolbarButton = (wrapper, label) => wrapper.findAll('button')
 			.find((button) => button.attributes('aria-label') === label)

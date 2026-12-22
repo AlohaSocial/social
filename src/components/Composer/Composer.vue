@@ -1573,6 +1573,11 @@ export default {
 			this.attachFiles(this.initialFiles)
 		}
 
+		// opened in a dialog, whose focus trap leaves the caret where it finds it
+		if (this.startExpanded) {
+			this.$nextTick(() => this.focusInput({ atEnd: true }))
+		}
+
 		// focusout alone cannot do this: the emoji picker is rendered outside
 		// this element, so using it looks like leaving
 		this.onOutsideInteraction = (event) => this.collapseIfIdle(event)
@@ -1638,7 +1643,6 @@ export default {
 				this.eventLocation = post.event.location || ''
 			}
 			this.originalEditSignature = JSON.stringify(this.editPayload)
-			this.focusInput()
 		},
 
 		onLinePaste(event) {
