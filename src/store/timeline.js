@@ -116,7 +116,7 @@ function rememberCelebrated() {
  * @property {Array|null} seededPage the first screenful the server rendered with the page
  * @property {{tag?: string, id?: string, account?: string, scope?: string, media?: string, filter?: string, url?: string, singlePost?: string}} params what the current list was asked for
  * @property {string} account whose timeline, where it is somebody's
- * @property {{identity: string, timeline: string[], parentsTimeline: string[], removedFrom: object, fetchedAt?: number}[]} remembered the lists lately visited
+ * @property {{identity: string, timeline: string[], parentsTimeline: string[], removedFrom: object, removedBoosts?: object, fetchedAt?: number}[]} remembered the lists lately visited
  * @property {boolean} restored whether the list was put back rather than loaded
  * @property {Object<string, true>} filled the lists that have shown a post this session, by identity
  * @property {Record<string, Record<string, object|null>>} recommendationReasons explanation snapshots by feed and status
@@ -528,7 +528,7 @@ export const useTimelineStore = defineStore('timeline', {
 		 * one list shows in all. A list fetched ahead is held here too, with
 		 * `fetchedAt`, and only put back while fresh.
 		 *
-		 * @type {{identity: string, timeline: string[], parentsTimeline: string[], removedFrom: object, fetchedAt?: number}[]}
+		 * @type {{identity: string, timeline: string[], parentsTimeline: string[], removedFrom: object, removedBoosts?: object, fetchedAt?: number}[]}
 		 */
 		remembered: [],
 		/** Opaque ranked-feed cursors keyed by the same identity as the timeline lists. */
@@ -862,38 +862,57 @@ export const useTimelineStore = defineStore('timeline', {
 		 * @param {import('../types/Mastodon.js').Status} status the status that could not be deleted
 		 * @param {number} [index] where in the list it was, for a list whose
 		 *                         order is not its dates (For you)
+		 * @param {string} [identity] the list it was taken off, which may be a
+		 *                         held one by now; the one on screen by default
 		 */
-		restoreStatus(status, index = -1) {
+		restoreStatus(status, index = -1, identity = this.getTimelineIdentity) {
 			indexStatus(this, status)
-			const list = this.removedFrom?.[status.id] === 'parents' ? 'parentsTimeline' : 'timeline'
-			if (this.removedFrom?.[status.id] !== 'boosts' && this[list].indexOf(status.id) === -1) {
-				if (index >= 0 && index <= this[list].length) {
-					this[list].splice(index, 0, status.id)
+			const lists = this.listsOf(identity)
+			// held no longer: the server's answer has the post when the reader goes back
+			if (lists === undefined) {
+				return
+			}
+			const from = lists.removedFrom?.[status.id]
+			const list = from === 'parents' ? 'parentsTimeline' : 'timeline'
+			if (from !== 'boosts' && lists[list].indexOf(status.id) === -1) {
+				if (index >= 0 && index <= lists[list].length) {
+					lists[list].splice(index, 0, status.id)
 				} else {
-					this[list].push(status.id)
+					lists[list].push(status.id)
 				}
 			}
-			const removedFrom = { ...this.removedFrom }
+			const removedFrom = { ...lists.removedFrom }
 			delete removedFrom[status.id]
-			this.removedFrom = removedFrom
-			for (const boost of this.removedBoosts[status.id] ?? []) {
+			lists.removedFrom = removedFrom
+			for (const boost of lists.removedBoosts?.[status.id] ?? []) {
 				indexStatus(this, boost.status)
-				if (this[boost.list].indexOf(boost.status.id) === -1) {
-					this[boost.list].splice(Math.min(boost.index, this[boost.list].length), 0, boost.status.id)
+				if (lists[boost.list].indexOf(boost.status.id) === -1) {
+					lists[boost.list].splice(Math.min(boost.index, lists[boost.list].length), 0, boost.status.id)
 				}
 			}
-			this.forgetBoosts(status)
+			this.forgetBoosts(status, identity)
+		},
+		/**
+		 * @param {string} identity a list, as `getTimelineIdentity` names it
+		 * @return {object|undefined} what holds its ids: this store for the one on screen, else its remembered entry
+		 */
+		listsOf(identity) {
+			return identity === this.getTimelineIdentity
+				? this
+				: this.remembered.find((held) => held.identity === identity)
 		},
 		/**
 		 * @param {import('../types/Mastodon.js').Status} status the status whose boosts are not coming back
+		 * @param {string} [identity] the list they were taken off; the one on screen by default
 		 */
-		forgetBoosts(status) {
-			if (this.removedBoosts[status.id] === undefined) {
+		forgetBoosts(status, identity = this.getTimelineIdentity) {
+			const lists = this.listsOf(identity)
+			if (lists?.removedBoosts?.[status.id] === undefined) {
 				return
 			}
-			const removedBoosts = { ...this.removedBoosts }
+			const removedBoosts = { ...lists.removedBoosts }
 			delete removedBoosts[status.id]
-			this.removedBoosts = removedBoosts
+			lists.removedBoosts = removedBoosts
 		},
 		/**
 		 * Drops the "where it came from" hint for a removal that is final, so a later
@@ -1184,6 +1203,7 @@ export const useTimelineStore = defineStore('timeline', {
 				timeline: this.timeline,
 				parentsTimeline: this.parentsTimeline,
 				removedFrom: this.removedFrom,
+				removedBoosts: this.removedBoosts,
 			}
 
 			this.setTimelineType(type)
@@ -1222,6 +1242,7 @@ export const useTimelineStore = defineStore('timeline', {
 			this.timeline = returning.timeline.filter(stillKnown)
 			this.parentsTimeline = returning.parentsTimeline.filter(stillKnown)
 			this.removedFrom = returning.removedFrom
+			this.removedBoosts = returning.removedBoosts ?? {}
 			pruneIndex(this)
 		},
 		/**
@@ -1526,15 +1547,16 @@ export const useTimelineStore = defineStore('timeline', {
 			}
 		},
 		async postDelete(status) {
+			const identity = this.getTimelineIdentity
 			try {
 				this.removeStatus(status)
 				const response = await axios.delete(generateUrl(`apps/social/api/v1/post?id=${status.uri}`))
 				logger.info('Post deleted with token ' + response.data.result.token)
-				this.forgetBoosts(status)
+				this.forgetBoosts(status, identity)
 				return true
 			} catch (error) {
-				// back into the list it came from
-				this.restoreStatus(status)
+				// back into the list it came from, wherever the reader is by now
+				this.restoreStatus(status, -1, identity)
 				showError(t('social', 'Could not delete the post'))
 				logger.error('Failed to delete the status', { error })
 				return false
@@ -1690,8 +1712,10 @@ export const useTimelineStore = defineStore('timeline', {
 			if (!this.startActing(status.id, 'like')) {
 				return null
 			}
+			const identity = this.getTimelineIdentity
+			const fromLiked = this.type === 'favourites'
 			try {
-				if (this.type === 'favourites') {
+				if (fromLiked) {
 					// off this list, not gone: other lists still show the post
 					this.removeStatus(status, false)
 				}
@@ -1702,9 +1726,9 @@ export const useTimelineStore = defineStore('timeline', {
 				this.forgetRemoval(status)
 				return response
 			} catch (error) {
-				if (this.type === 'favourites') {
+				if (fromLiked) {
 					// restores the caller's pre-unlike copy, so no likeStatus on top of it
-					this.restoreStatus(status)
+					this.restoreStatus(status, -1, identity)
 				} else {
 					this.likeStatus({ status })
 				}

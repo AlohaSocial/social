@@ -1287,6 +1287,28 @@ describe('timeline store actions', () => {
 			expect(showError).toHaveBeenCalledWith('Could not delete the post')
 			expect(deleted).toBe(false)
 		})
+
+		it('puts a post back into the list it was deleted from when the reader is in another by then', async () => {
+			const status = makeStatus('1')
+			const boost = makeStatus('5', { reblog: status })
+			store.changeTimelineType({ type: 'home', params: {} })
+			store.addToTimeline([boost, status, makeStatus('2')])
+			let refuse
+			axios.delete.mockReturnValue(new Promise((resolve, reject) => {
+				refuse = reject
+			}))
+			const deleted = store.postDelete(status)
+
+			store.changeTimelineType({ type: 'federated', params: {} })
+			store.addToTimeline([makeStatus('3')])
+			refuse(new Error('boom'))
+			await deleted
+
+			expect(store.timeline).toEqual(['3'])
+			store.changeTimelineType({ type: 'home', params: {} })
+			expect([...store.timeline].sort()).toEqual(['1', '2', '5'])
+			expect(store.getStatus('1')).toEqual(status)
+		})
 	})
 
 	describe.each([
@@ -1573,6 +1595,25 @@ describe('timeline store actions', () => {
 			// it used to leave favourites_count one too high
 			expect(tl().statuses['1']).toMatchObject({ favourited: true, favourites_count: 3 })
 			expect(showError).toHaveBeenCalledWith('Could not remove the like')
+		})
+
+		it('puts it back on the liked posts, not into the list the reader has gone on to', async () => {
+			store.changeTimelineType({ type: 'favourites', params: {} })
+			store.addToTimeline([liked()])
+			let refuse
+			axios.post.mockReturnValue(new Promise((resolve, reject) => {
+				refuse = reject
+			}))
+			const unliked = store.postUnlike({ status: liked() })
+
+			store.changeTimelineType({ type: 'home', params: {} })
+			refuse(new Error('boom'))
+			await unliked
+
+			expect(store.timeline).toEqual([])
+			store.changeTimelineType({ type: 'favourites', params: {} })
+			expect(store.timeline).toEqual(['1'])
+			expect(store.getStatus('1')).toMatchObject({ favourited: true, favourites_count: 3 })
 		})
 	})
 
