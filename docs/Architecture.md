@@ -595,8 +595,10 @@ collection, read once per pass) and are skipped while it has not moved. Every
 delay of a row stored below a newest id already seen (a second post in the same
 second can sort below the first). Deletions and edits are read only when the
 newest deletion-event or revision id is past the subscriber's cursor. A probe
-reads the same timelines used by the REST API, applies the viewer's filters,
-reply visibility and notification policy, and emits Mastodon's event payloads.
+reads the same timelines used by the REST API, home, public and hashtag pages
+through the same `ReaderFeedService`, and emits Mastodon's event payloads. A
+stream's cursor moves to where that read got (`FeedPage::$reach`), past the
+posts it hid, so a run of hidden replies is read once.
 The filters and the AI switch, which `FilterService` and `AiContentService`
 keep for a request, are dropped at the start of every pass
 (`FilterService::forget()`, which also clears `IUserConfig`'s copy of those
