@@ -213,7 +213,7 @@ jobs:
               'OCA\Social\Cron\BackfillNewsKinds' 'OCA\Social\Cron\BackfillHashtags' \
               'OCA\Social\Cron\BackfillCounters' 'OCA\Social\Cron\BackfillQuotePrims' \
               'OCA\Social\Cron\BackfillQuoteCounts' 'OCA\Social\Cron\BackfillMarkNids' \
-              'OCA\Social\Cron\BackfillPollVotes'
+              'OCA\Social\Cron\BackfillPollVotes' 'OCA\Social\Cron\BackfillCardUrls'
           done
           echo 'the backfills are still queued after 200 runs'
           exit 1
