@@ -6,6 +6,7 @@
 	<div
 		class="switcher"
 		:class="[`switcher--${fit}`, { 'switcher--more-left': overflowLeft, 'switcher--more-right': overflowRight, 'switcher--compact': compact, 'switcher--beside-toggle': besideToggle }]"
+		:style="namedStyle"
 		role="radiogroup"
 		:aria-label="label"
 		@keydown="onKeydown"
@@ -27,7 +28,7 @@
 				type="button"
 				:aria-checked="option.value === value"
 				:tabindex="option.value === value ? 0 : -1"
-				:title="compact || fit === 'icons' ? option.label : undefined"
+				:title="compact || fit === 'icons' || fit === 'named' ? option.label : undefined"
 				@click="show(index)"
 				@pointerenter="$emit('intent', option.value)"
 				@focus="$emit('intent', option.value)"
@@ -59,8 +60,15 @@
 /** an option's inline padding with room to spare, and with less; see the styles */
 const ROOMY_PADDING = 18
 const TIGHT_PADDING = 12
-/** the icon and the gap after it, which an option gives up before its label */
-const ICON_ROOM = 18 + 8
+/** the icon, and with the gap after it what an option gives up before its label */
+const ICON_SIZE = 18
+const ICON_ROOM = ICON_SIZE + 8
+/** the least inline padding around an icon that still leaves something to tap */
+const NARROW_PADDING = 7
+/** the track's own padding, both sides together */
+const TRACK_PADDING = 6
+/** a label cut shorter than this says nothing */
+const SHORTEST_LABEL = 40
 /** how far the fade at either end reaches; see the styles */
 const FADE = 28
 
@@ -129,11 +137,15 @@ export default {
 			overflowRight: false,
 			/**
 			 * How much of each option there is room for: its icon and label,
-			 * its label alone, or its icon alone.
+			 * its label alone, its icon alone with the label of the chosen
+			 * one, or icons alone.
 			 *
-			 * @type {'roomy'|'tight'|'icons'}
+			 * @type {'roomy'|'tight'|'named'|'icons'}
 			 */
 			fit: 'roomy',
+			/** the padding of an option and the width of the label, in pixels, while `named` */
+			namedPadding: TIGHT_PADDING,
+			namedLabel: 0,
 			/** how wide the track is with every label and the full padding */
 			roomyWidth: 0,
 		}
@@ -143,6 +155,13 @@ export default {
 		/** @return {number} which option is on screen, 0 when none is */
 		activeIndex() {
 			return Math.max(0, this.options.findIndex((option) => option.value === this.value))
+		},
+
+		/** @return {object|undefined} what the styles need to fit the chosen label in */
+		namedStyle() {
+			return this.fit === 'named'
+				? { '--switcher-padding': `${this.namedPadding}px`, '--switcher-label': `${this.namedLabel}px` }
+				: undefined
 		},
 
 		/**
@@ -171,7 +190,10 @@ export default {
 
 	watch: {
 		value() {
-			this.$nextTick(() => {
+			this.$nextTick(async () => {
+				// one label is longer than another
+				this.updateFit()
+				await this.$nextTick()
 				this.measure()
 				this.bringIntoView(this.activeIndex)
 			})
@@ -310,8 +332,40 @@ export default {
 			if (room >= this.roomyWidth) {
 				this.fit = 'roomy'
 			} else {
-				this.fit = room >= tightWidth ? 'tight' : 'icons'
+				this.fit = room >= tightWidth ? 'tight' : this.fitChosenLabel(room)
 			}
+		},
+
+		/**
+		 * Whether the chosen option can say its name in a row of icons, which
+		 * otherwise leaves a phone without a word for what is on screen. The
+		 * others give up padding for it, and a long label is cut short.
+		 *
+		 * @param {number} room how wide the control is
+		 * @return {'named'|'icons'} the presentation that fits
+		 */
+		fitChosenLabel(room) {
+			// options with short words of their own all show those
+			const label = this.optionElements()[this.activeIndex]?.querySelector('.switcher__label')
+			const words = label?.scrollWidth ?? 0
+			if (words === 0 || this.options.some((option) => option.short)) {
+				return 'icons'
+			}
+
+			// a rounded number; short by a fraction, the last letter becomes a dot
+			const width = words + 1
+			const count = this.options.length
+			const free = room - TRACK_PADDING - (count - 1) * (ICON_SIZE + 2 * NARROW_PADDING) - 2 * NARROW_PADDING
+			if (free < Math.min(width, SHORTEST_LABEL)) {
+				return 'icons'
+			}
+
+			// what the label leaves goes back to the padding of all
+			const spare = Math.max(0, free - width)
+			this.namedPadding = Math.min(TIGHT_PADDING, NARROW_PADDING + Math.floor(spare / (2 * count)))
+			this.namedLabel = Math.min(width, free)
+
+			return 'named'
 		},
 
 		/**
@@ -590,7 +644,7 @@ export default {
  * the options' names.
  */
 .switcher--icons,
-.switcher--compact:not(:hover, :focus-within) {
+.switcher--compact:not(.switcher--named, :hover, :focus-within) {
 	.switcher__option {
 		padding: 0 12px;
 	}
@@ -611,6 +665,27 @@ export default {
 	// a word is wider than its icon, so these get less padding
 	.switcher__option--short {
 		padding: 0 10px;
+	}
+}
+
+/* a row of icons in which the chosen one says its name instead */
+.switcher--named {
+	.switcher__option {
+		padding: 0 var(--switcher-padding);
+	}
+
+	.switcher__option:not(.switcher__option--active) .switcher__label {
+		@include layout.visually-hidden;
+	}
+
+	.switcher__option--active .switcher__icon {
+		display: none;
+	}
+
+	.switcher__option--active .switcher__label {
+		max-width: var(--switcher-label);
+		overflow: hidden;
+		text-overflow: ellipsis;
 	}
 }
 
