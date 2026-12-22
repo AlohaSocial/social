@@ -11,6 +11,7 @@ namespace OCA\Social\Listeners;
 
 use Exception;
 use OCA\Social\Db\ActorsRequest;
+use OCA\Social\Service\LibraryTranslations;
 use OCP\AppFramework\Services\IInitialState;
 use OCP\EventDispatcher\Event;
 use OCP\EventDispatcher\IEventListener;
@@ -54,6 +55,7 @@ class ProfileSectionListener implements IEventListener {
 		// self-contained: every profile page loads it, whether or not the
 		// visitor uses Social, so it does not ask for the framework; see
 		// webpack.common.js
+		LibraryTranslations::load();
 		\OCP\Util::addScript('social', 'social-profilePage');
 	}
 }

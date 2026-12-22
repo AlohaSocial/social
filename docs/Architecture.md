@@ -3181,6 +3181,8 @@ The entries of the app's own pages are not self-contained. Vue, `@nextcloud/vue`
 
 `social-profile-section.js` is fetched for every user, whether or not they have posted, so it carries the section, the timeline switcher and `ProfileStatusCard` but not the post renderer: the card loads `TimelineEntry` with `defineAsyncComponent`, which fetches the same chunk the app uses for it once there is a post to draw.
 
+**Library translations.** `@nextcloud/vue` and `@nextcloud/dialogs` carry the strings of their own components in every language, inside their code. `tools/webpack/LibraryTranslationsPlugin.js` takes the tables out during the build and writes them as one classic script per language, `social-l10n-<language>.js`, spelled as Nextcloud spells languages (`de`, `de_DE`, `pt_BR`). `LibraryTranslations::load()` adds the reader's before the first bundle at every `addScript()` site, because the libraries read their strings as they start; the match is exact, as it is in the libraries, and without a file they show English. The build fails when a library module registers translations in a shape the plugin does not know, or when either package had no table at all, so an update cannot lose them or bring every language back unnoticed.
+
 **Styles.** The stylesheets travel in the scripts as strings: minified by Sass (`tools/webpack/minifyCssLoader.js` for what is not SCSS) and, in a production build, without css-loader's source maps, which would hold each of them once more.
 
 `optimization.concatenateModules` stays `false`. Scope hoisting is worth about a kilobyte and makes the build irreproducible: two runs over identical source emit alternating Terser manglings, and CI compares the committed bundle against a fresh build.

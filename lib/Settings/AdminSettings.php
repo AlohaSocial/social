@@ -20,6 +20,7 @@ use OCA\Social\Service\ExternalAdminState;
 use OCA\Social\Service\FederationHealthService;
 use OCA\Social\Service\FediverseService;
 use OCA\Social\Service\InterestService;
+use OCA\Social\Service\LibraryTranslations;
 use OCA\Social\Service\MediaPurgeService;
 use OCA\Social\Service\MediaUsageService;
 use OCA\Social\Service\ModerationService;
@@ -89,6 +90,7 @@ class AdminSettings implements IDelegatedSettings {
 	public function getForm(): TemplateResponse {
 		// the framework chunk first, then the page's own entry, which is not
 		// self-contained
+		LibraryTranslations::load();
 		Util::addScript('social', 'social-framework');
 		Util::addScript('social', 'social-adminSettings');
 

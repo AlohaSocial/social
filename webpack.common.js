@@ -8,6 +8,7 @@ const webpack = require('webpack')
 const webpackConfig = require('@nextcloud/webpack-vue-config')
 const CopyPlugin = require('copy-webpack-plugin')
 const NodePolyfillPlugin = require('node-polyfill-webpack-plugin')
+const LibraryTranslationsPlugin = require('./tools/webpack/LibraryTranslationsPlugin.js')
 
 // The app uses the browser's WebCrypto API directly and has no Node `crypto`
 // imports. Do not expose the legacy crypto-browserify fallback to app bundles:
@@ -24,6 +25,10 @@ webpackConfig.plugins.push(new CopyPlugin({
 		{ from: 'node_modules/@discordapp/twemoji/dist/svg/', to: '../img/twemoji' },
 	],
 }))
+
+// the reader's language only of the strings @nextcloud/vue and
+// @nextcloud/dialogs bring for their own components
+webpackConfig.plugins.push(new LibraryTranslationsPlugin({ packages: ['vue', 'dialogs'] }))
 
 webpackConfig.entry = {
 	adminSettings: path.join(__dirname, 'src', 'adminSettings.js'),
@@ -162,14 +167,14 @@ webpackConfig.resolve.extensions = ['.*', '.ts', '.js', '.vue', '.json']
 // A size budget, sized to the bundle as it is so that growth is what warns:
 // the emoji picker chunk is the largest single file at some 935 KB, and the
 // administration entry with the framework chunk it loads first is the
-// largest entrypoint at some 1.35 MB. A warning, not an error -- the build
+// largest entrypoint at some 0.9 MB. A warning, not an error -- the build
 // still goes through -- but one that shows up in the build log and in CI.
 // `tests/js/bundles.test.js` pins that the budget stays within reach of what
 // is committed in js/, so it cannot drift into a limit nothing would hit.
 webpackConfig.performance = {
 	hints: 'warning',
 	maxAssetSize: 1024 * 1024,
-	maxEntrypointSize: 1.4 * 1024 * 1024,
+	maxEntrypointSize: 1024 * 1024,
 	// the source maps are not served; the licence files are a few hundred bytes
 	assetFilter: (name) => name.endsWith('.js'),
 }

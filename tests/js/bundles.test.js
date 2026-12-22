@@ -314,20 +314,17 @@ describe('the entries drawn outside the app', () => {
 describe('the compressed size of what a page downloads', () => {
 	const KB = 1024
 	const CEILINGS = [
-		// 218 KB when this was written; every page of the app loads it first
-		['social-framework.js', 240 * KB],
-		// The core entry has grown to 105 KB as profile and feed features were
-		// added. Keep 3 KB of headroom so a small feature does not turn a
-		// healthy build into a CI failure; larger growth calls for splitting.
-		['social-social.js', 108 * KB],
+		// 150 KB when this was written; every page of the app loads it first
+		['social-framework.js', 165 * KB],
+		// 82 KB; keep a little headroom so a small feature does not turn a
+		// healthy build into a CI failure; larger growth calls for splitting
+		['social-social.js', 88 * KB],
 		// 175 KB, loaded when a video is played
 		['social-hls.js', 193 * KB],
-		// 104 KB, the administration page, since the GIF library, server-block
-		// reasons and the signup proof-of-work settings were added; keep 3 KB
-		// of headroom so a small section does not turn the build red
-		['social-adminSettings.js', 107 * KB],
-		// 74 KB, the personal settings page
-		['social-settings.js', 82 * KB],
+		// 89 KB, the administration page
+		['social-adminSettings.js', 95 * KB],
+		// 47 KB, the personal settings page
+		['social-settings.js', 53 * KB],
 		// 130 KB, loaded when the composer's emoji button is pressed
 		['social-emoji-picker.js', 144 * KB],
 		// 3 KB on every Dashboard, and 128 KB more where the widget is on it
@@ -351,14 +348,15 @@ describe('the compressed size of what a page downloads', () => {
 	})
 
 	it('all of js/ together stays under its ceiling', () => {
-		// 2,498 KB across every entry and lazy chunk, including the signup
-		// proof-of-work worker and the copies of Vue and @nextcloud/vue the
-		// Dashboard widget and the profile section carry
+		// 2,355 KB across every entry and lazy chunk, including the signup
+		// proof-of-work worker, the copies of Vue and @nextcloud/vue the
+		// Dashboard widget and the profile section carry, and 231 KB of library
+		// translations, of which a reader gets one language
 		const total = readdirSync(JS)
 			.filter((entry) => entry.endsWith('.js'))
 			.reduce((sum, entry) => sum + gzipped(entry), 0)
 
-		expect(total, `js/ is ${Math.round(total / KB)} KB gzipped`).toBeLessThan(2560 * KB)
+		expect(total, `js/ is ${Math.round(total / KB)} KB gzipped`).toBeLessThan(2450 * KB)
 	})
 })
 
@@ -416,6 +414,18 @@ describe('the pages that load the bundles', () => {
 		['templates/signup.php', 'social-signup'],
 		['lib/Settings/AdminSettings.php', 'social-adminSettings'],
 	]
+
+	it.each([
+		...SITES,
+		['lib/Dashboard/SocialWidget.php', 'social-dashboard'],
+		['lib/Listeners/ProfileSectionListener.php', 'social-profilePage'],
+	])('%s loads the libraries\' translations before any script', (file) => {
+		const source = readFileSync(resolve(process.cwd(), file), 'utf8')
+		const translations = source.indexOf('LibraryTranslations::load()')
+
+		expect(translations, `${file} leaves the libraries in English`).toBeGreaterThan(-1)
+		expect(translations).toBeLessThan(source.indexOf('Util::addScript('))
+	})
 
 	it.each(SITES)('%s loads the framework before %s', (file, entry) => {
 		const source = readFileSync(resolve(process.cwd(), file), 'utf8')
@@ -520,6 +530,56 @@ describe('the recovery tool entry', () => {
 			return
 		}
 		expect(content.includes('noble-secp256k1')).toBe(false)
+	})
+})
+
+/**
+ * `@nextcloud/vue` and `@nextcloud/dialogs` bring the strings of their own
+ * components in every language; `tools/webpack/LibraryTranslationsPlugin.js`
+ * takes them out of the scripts and into one file per language.
+ */
+describe('the translations of the libraries', () => {
+	const files = () => readdirSync(JS).filter((name) => /^social-l10n-.+\.js$/.test(name))
+
+	/**
+	 * @param {string} name a language file
+	 * @return {object} what it leaves on the page
+	 */
+	function strings(name) {
+		return new Function('globalThis', `${bundle(name)}; return globalThis._social_library_l10n`)({})
+	}
+
+	it('are there for the languages Nextcloud tells apart', () => {
+		for (const language of ['de', 'de_DE', 'fr', 'ja', 'pt_BR', 'pt_PT', 'zh_CN', 'zh_TW', 'zh_HK']) {
+			expect(files()).toContain(`social-l10n-${language}.js`)
+		}
+	})
+
+	it('hold one language each, of both libraries', () => {
+		for (const [name, code] of [['social-l10n-de.js', 'de'], ['social-l10n-de_DE.js', 'de_DE'], ['social-l10n-zh_CN.js', 'zh_CN']]) {
+			const modules = strings(name)
+			expect(Object.keys(modules).map((key) => key.split('/')[0]).sort()).toEqual(['dialogs', 'vue'])
+
+			const languages = Object.values(modules).flat(2).map((entry) => entry.l ?? entry.language)
+			expect(new Set(languages.map((language) => language.replaceAll('-', '_')))).toEqual(new Set([code]))
+		}
+	})
+
+	it('are in no other script', () => {
+		const scripts = readdirSync(JS).filter((name) => name.endsWith('.js') && !name.startsWith('social-l10n-'))
+		// the longest string of each module, which nothing else will say by chance
+		const samples = Object.values(strings('social-l10n-ja.js')).map((tables) => {
+			const texts = [...JSON.stringify(tables).matchAll(/"((?:[^"\\]|\\.)*)"/g)].map(([, text]) => text)
+			return texts.filter((text) => /[\u3040-\u30ff]/.test(text) && !text.includes('\\')).sort((a, b) => b.length - a.length)[0]
+		})
+
+		expect(samples).toHaveLength(2)
+		for (const name of scripts) {
+			const content = bundle(name)
+			for (const sample of samples) {
+				expect(content.includes(sample), `${name} carries the libraries' translations`).toBe(false)
+			}
+		}
 	})
 })
 
