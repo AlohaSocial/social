@@ -2798,10 +2798,10 @@ describe('Composer', () => {
 			const { wrapper, store } = mountComposer()
 			await setContent(wrapper, 'Hello')
 
-			await input(wrapper).trigger('keyup', { key: 'Enter' })
+			await input(wrapper).trigger('keydown', { key: 'Enter' })
 			expect(postedStatus(store)).toBeUndefined()
 
-			await input(wrapper).trigger('keyup', { key: 'Enter', ctrlKey: true })
+			await input(wrapper).trigger('keydown', { key: 'Enter', ctrlKey: true })
 			await flushPromises()
 			expect(postedStatus(store)).toMatchObject({ status: 'Hello' })
 		})
@@ -2811,9 +2811,50 @@ describe('Composer', () => {
 			const { wrapper, store } = mountComposer()
 			await setContent(wrapper, 'Aloha')
 
-			await input(wrapper).trigger('keyup', { key: 'Enter', metaKey: true })
+			await input(wrapper).trigger('keydown', { key: 'Enter', metaKey: true })
 			await flushPromises()
 			expect(postedStatus(store)).toMatchObject({ status: 'Aloha' })
+		})
+
+		it('sends once while the key is held, adds no line, and leaves an input method alone', async () => {
+			const { wrapper, store } = mountComposer()
+			await setContent(wrapper, 'Hello')
+			const press = (init) => {
+				const event = new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true, cancelable: true, ...init })
+				input(wrapper).element.dispatchEvent(event)
+
+				return event.defaultPrevented
+			}
+
+			expect(press({ isComposing: true })).toBe(false)
+			expect(press({ keyCode: 229 })).toBe(false)
+			expect(press({ ctrlKey: false })).toBe(false)
+			expect(store.post).not.toHaveBeenCalled()
+
+			expect(press()).toBe(true)
+			expect(press({ repeat: true })).toBe(true)
+			await flushPromises()
+			await setContent(wrapper, 'The next one')
+			expect(press({ repeat: true })).toBe(true)
+			await flushPromises()
+			expect(store.post).toHaveBeenCalledTimes(1)
+		})
+
+		it('lets the open mention menu put its choice in before it sends', async () => {
+			const { wrapper, store } = mountComposer()
+			await setContent(wrapper, 'Hello @bo')
+			wrapper.vm.tribute.current = { mentionText: 'bo', filteredItems: [{}], collection: {} }
+			wrapper.vm.tribute.isActive = true
+			const choose = vi.spyOn(wrapper.vm.tribute, 'selectItemAtIndex').mockImplementation(() => {
+				input(wrapper).element.innerHTML = 'Hello @bob@remote.example'
+				input(wrapper).element.dispatchEvent(new CustomEvent('tribute-replaced'))
+			})
+
+			input(wrapper).element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', keyCode: 13, ctrlKey: true, bubbles: true, cancelable: true }))
+			await vi.waitFor(() => expect(store.post).toHaveBeenCalled())
+
+			expect(choose).toHaveBeenCalled()
+			expect(postedStatus(store).status).toBe('Hello @bob@remote.example')
 		})
 
 		it('tells the rest of the app what went out', async () => {

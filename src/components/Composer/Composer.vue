@@ -42,7 +42,7 @@
 				:aria-label="prompt"
 				:placeholder="prompt"
 				@input="updateStatusContent"
-				@keyup.prevent.enter="keyup"
+				@keydown.enter="onEnter"
 				@paste="onLinePaste"
 				@tribute-replaced="updatePostFromTribute" />
 			<NcButton
@@ -171,7 +171,7 @@
 					:aria-describedby="statusIsTooLong ? 'composer-length' : undefined"
 					:placeholder="prompt"
 					:class="{'icon-loading': loading, 'too-long': statusIsTooLong, 'message--caption': hasAttachments}"
-					@keyup.prevent.enter="keyup"
+					@keydown.enter="onEnter"
 					@input="updateStatusContent"
 					@paste="handlePaste"
 					@tribute-replaced="updatePostFromTribute" />
@@ -2206,14 +2206,26 @@ export default {
 		},
 
 		/**
-		 * Enter is a new line; with Ctrl, or Cmd on a Mac, it sends.
+		 * Enter is a new line; with Ctrl, or Cmd on a Mac, it sends. On the
+		 * key's way down, as macOS reports no keyup while Cmd is held.
 		 *
 		 * @param {KeyboardEvent} event the key press
 		 */
-		keyup(event) {
-			if (event.ctrlKey || event.metaKey) {
-				this.createPost()
+		onEnter(event) {
+			// 229 is Safari's Enter that ends an input method's composition
+			if (!(event.ctrlKey || event.metaKey) || event.isComposing || event.keyCode === 229) {
+				return
 			}
+			event.preventDefault()
+			if (event.repeat) {
+				return
+			}
+			if (this.tribute?.isActive && this.tribute.current.filteredItems?.length > 0) {
+				// the open mention menu puts its choice in a tick from now
+				window.setTimeout(() => window.setTimeout(() => this.createPost()))
+				return
+			}
+			this.createPost()
 		},
 
 		updatePostFromTribute() {
