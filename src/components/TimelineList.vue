@@ -159,6 +159,7 @@ import eventBus, { NOTIFICATIONS_READ } from '../services/eventBus.js'
 import { dayHeadingLabel, dayHeadings, groupNotifications, newestIdOf } from '../services/notifications.js'
 import { isNewerId, newerId, newestId, oldestId } from '../utils/snowflake.js'
 import { scrollOffset, scroller } from '../utils/scroller.js'
+import { markRaw } from 'vue'
 import { mapStores } from 'pinia'
 import { useAccountStore } from '../store/account.js'
 import { useNotificationsStore } from '../store/notifications.js'
@@ -366,6 +367,8 @@ export default {
 			countRefreshLastAsked: new Map(),
 			/** the entries on screen, by `data-status-id`, as the counts observer last said */
 			countVisible: new Set(),
+			/** the elements that observer is watching, each with its entry's id */
+			countTargets: markRaw(new Map()),
 			pollEvery: 30000,
 			/** how long the poll is waiting after failures, 0 while the server answers */
 			pollWait: 0,
@@ -1328,15 +1331,28 @@ export default {
 			this.tracker.sync(pairs)
 		},
 
-		/** Hands the counts observer the entries on the page. */
+		/**
+		 * Hands the counts observer the entries that joined the page and takes
+		 * back the ones that left it. The rest stay watched: observing an
+		 * element again reports it again, and every like draws the list anew.
+		 */
 		observeCountTargets() {
 			if (!this.countObserver || !this.$el?.querySelectorAll) {
 				return
 			}
-			this.countObserver.disconnect()
-			this.countVisible.clear()
-			for (const element of this.$el.querySelectorAll('[data-status-id]')) {
-				this.countObserver.observe(element)
+			const present = new Set(this.$el.querySelectorAll('[data-status-id]'))
+			for (const [element, id] of this.countTargets) {
+				if (!present.has(element)) {
+					this.countObserver.unobserve(element)
+					this.countTargets.delete(element)
+					this.countVisible.delete(id)
+				}
+			}
+			for (const element of present) {
+				if (!this.countTargets.has(element)) {
+					this.countTargets.set(element, element.dataset.statusId)
+					this.countObserver.observe(element)
+				}
 			}
 		},
 

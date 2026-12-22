@@ -291,6 +291,25 @@ describe('TimelineList', () => {
 			wrapper.unmount()
 		})
 
+		it('goes on watching the entries a like left where they were', async () => {
+			const { wrapper, store } = mountList({ timeline: [status('30'), status('20')], responses: [[]] })
+			await flushPromises()
+			const { observe, unobserve, disconnect } = wrapper.vm.countObserver
+			observe.mockClear()
+
+			store.likeStatus({ status: { id: '20' } })
+			await flushPromises()
+			expect(observe).not.toHaveBeenCalled()
+			expect(disconnect).not.toHaveBeenCalled()
+
+			const gone = wrapper.find('[data-id="20"]').element
+			store.addToTimeline([status('10')])
+			store.removeStatus({ id: '20' })
+			await flushPromises()
+			expect(observe.mock.calls).toEqual([[wrapper.find('[data-id="10"]').element]])
+			expect(unobserve.mock.calls).toEqual([[gone]])
+		})
+
 		it('stops observing when the list goes', async () => {
 			const { wrapper } = mountList({ timeline: [status('1')] })
 			await flushPromises()
