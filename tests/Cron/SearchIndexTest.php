@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace OCA\Social\Tests\Cron;
 
+use OCA\Social\Cron\RowBackfill;
 use OCA\Social\Cron\SearchIndex;
 use OCA\Social\Db\SearchTermsRequest;
 use OCA\Social\Service\ConfigService;
@@ -91,6 +92,27 @@ class SearchIndexTest extends TestCase {
 
 		$this->assertSame('500', $this->settings[SearchTermsRequest::CURSOR]);
 		$this->assertArrayNotHasKey(SearchTermsRequest::READY, $this->settings);
+	}
+
+	/** A queued job is off the list while it runs; killed, it would not come back. */
+	public function testItIsBackInTheJobListBeforeItStarts(): void {
+		$job = $this->job();
+		$queued = null;
+		$this->jobList->expects($this->once())->method('scheduleAfter')->willReturnCallback(
+			static function (string $class, int $at) use (&$queued): void {
+				$queued = [$class, $at];
+			}
+		);
+		$this->terms->expects($this->once())->method('backfill')->willReturnCallback(
+			function () use (&$queued): array {
+				$this->assertSame([SearchIndex::class, $this->now + RowBackfill::RESUME_AFTER], $queued);
+
+				return ['last' => '5', 'read' => 5];
+			}
+		);
+		$this->jobList->expects($this->once())->method('remove')->with(SearchIndex::class);
+
+		$this->runJob($job);
 	}
 
 	public function testAFailedRunKeepsTheLastFinishedChunkAndComesBack(): void {

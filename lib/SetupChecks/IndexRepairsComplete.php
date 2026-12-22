@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace OCA\Social\SetupChecks;
 
+use OCA\Social\Cron\BackfillWatch;
 use OCA\Social\Db\SearchTermsRequest;
 use OCA\Social\Service\ConfigService;
 use OCA\Social\Service\IndexService;
@@ -20,7 +21,8 @@ use OCP\SetupCheck\SetupResult;
  * Whether the two index repairs got past every stored post: `Cron\Index`
  * (timeline and hashtag side rows of older posts) and `Cron\SearchIndex`
  * (content search). Both skip a post that keeps failing, which no timeline
- * or search will then find, so their skip counts are shown here.
+ * or search will then find, so their skip counts are shown here;
+ * and a backfill still under way is mentioned.
  */
 class IndexRepairsComplete implements ISetupCheck {
 	public const DOC = Docs::ADMIN_GUIDE . '#posts-the-index-repairs-skipped';
@@ -47,6 +49,13 @@ class IndexRepairsComplete implements ISetupCheck {
 		$search = $this->configService->getAppValueInt(SearchTermsRequest::SKIPPED);
 
 		if ($timelines <= 0 && $search <= 0) {
+			if (BackfillWatch::pending($this->configService) !== []) {
+				return SetupResult::info(
+					$this->l10n->t('Posts stored before an update are still being prepared in the background, some with every cron run. Until that is done, a search may miss older posts.'),
+					self::DOC
+				);
+			}
+
 			return SetupResult::success(
 				$this->l10n->t('The index repairs have not had to skip any post.')
 			);

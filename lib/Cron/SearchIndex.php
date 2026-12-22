@@ -23,7 +23,8 @@ use Psr\Log\LoggerInterface;
  * walks `social_stream` in nid order from a cursor in the app settings, a
  * chunk at a time for a bounded time per run, and requeues itself until a
  * chunk comes back short; then it marks the index ready and the search stops
- * scanning.
+ * scanning. Its row is back in the job list before it starts, due after
+ * `RowBackfill::RESUME_AFTER`, so a run whose process is killed is resumed.
  *
  * A failed run keeps the cursor of the last finished chunk; the unique
  * (term, nid) index makes a repeat harmless. After FAILURES_BEFORE_ISOLATING
@@ -60,6 +61,7 @@ class SearchIndex extends QueuedJob {
 			return;
 		}
 
+		$this->jobList->scheduleAfter(self::class, $this->time->getTime() + RowBackfill::RESUME_AFTER);
 		$deadline = $this->time->getTime() + self::SECONDS_PER_RUN;
 		$cursor = $this->configService->getAppValue(SearchTermsRequest::CURSOR);
 		$cursor = ctype_digit($cursor) ? $cursor : '0';
@@ -75,6 +77,7 @@ class SearchIndex extends QueuedJob {
 					$this->configService->setAppValue(SearchTermsRequest::READY, '1');
 					$this->configService->deleteAppValue(SearchTermsRequest::FAILING);
 					$this->logger->info('[Cron\\SearchIndex] every stored post is in the search index');
+					$this->jobList->remove(self::class);
 
 					return;
 				}
@@ -83,6 +86,7 @@ class SearchIndex extends QueuedJob {
 			$this->failed($cursor, $chunk, $e);
 		}
 
+		// brings the waiting row forward: the list holds one per argument
 		$this->jobList->add(self::class);
 	}
 
