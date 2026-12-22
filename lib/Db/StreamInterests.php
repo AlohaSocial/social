@@ -28,6 +28,8 @@ trait StreamInterests {
 	private const RECOMMENDATION_FALLBACK_SCAN = 500;
 	/** Maximum word-index results examined for one topic lookup. */
 	private const RECOMMENDATION_INDEX_CANDIDATES = 300;
+	/** How many posts one statement names by their key. */
+	private const IDS_IN_A_QUERY = 500;
 	/** Maximum alias lookups for a multi-topic For You page request. */
 	private const RECOMMENDATION_MAX_TERMS = 20;
 
@@ -44,20 +46,89 @@ trait StreamInterests {
 			return [];
 		}
 
-		$qb = $this->getStreamSelectSql(ACore::FORMAT_LOCAL);
+		$streams = [];
+		foreach ($this->visibleStreams('nid', $nids, ACore::FORMAT_LOCAL) as $stream) {
+			$streams[(string)$stream->getNid()] = $stream;
+		}
+
+		return $streams;
+	}
+
+	/**
+	 * `getStreamById()` as the viewer, for several posts in one query: what
+	 * the viewer may not see is left out.
+	 *
+	 * @param string[] $ids
+	 *
+	 * @return array<string, Stream> by id
+	 */
+	public function getVisibleByIds(array $ids, int $format = ACore::FORMAT_ACTIVITYPUB): array {
+		$streams = [];
+		foreach (array_chunk($this->primsOf($ids), self::IDS_IN_A_QUERY) as $prims) {
+			foreach ($this->visibleStreams('id_prim', $prims, $format) as $stream) {
+				$streams[$stream->getId()] = $stream;
+			}
+		}
+
+		return $streams;
+	}
+
+	/**
+	 * The nid of each of these posts and of its author, whoever may see them:
+	 * the two ids a reply names its parent by. A post not held here, archived
+	 * or by an author not cached is left out.
+	 *
+	 * @param string[] $ids
+	 *
+	 * @return array<string, array{string, string}> id => [nid, author nid]
+	 */
+	public function getNidsOf(array $ids): array {
+		$nids = [];
+		foreach (array_chunk($this->primsOf($ids), self::IDS_IN_A_QUERY) as $prims) {
+			$qb = $this->getStreamNidsSelectSql(false);
+			$qb->addSelect('s.id');
+			$qb->joinCacheActors('ca', 's.attributed_to_prim');
+			$qb->selectAlias('ca.nid', 'author_nid');
+			$qb->andWhere(
+				$qb->expr()->in('s.id_prim', $qb->createNamedParameter($prims, IQueryBuilder::PARAM_STR_ARRAY))
+			);
+
+			$cursor = $qb->executeQuery();
+			while ($row = $cursor->fetch()) {
+				$nids[(string)$row['id']] = [(string)$row['nid'], (string)$row['author_nid']];
+			}
+			$cursor->closeCursor();
+		}
+
+		return $nids;
+	}
+
+	/**
+	 * @param string[] $ids
+	 *
+	 * @return string[] the key of each, without what is no address and so has none
+	 */
+	private function primsOf(array $ids): array {
+		return array_values(array_unique(array_map(
+			'md5', array_filter($ids, static fn (string $id): bool => str_starts_with($id, 'http'))
+		)));
+	}
+
+	/**
+	 * @param string[] $values
+	 *
+	 * @return Stream[]
+	 */
+	private function visibleStreams(string $column, array $values, int $format): array {
+		$qb = $this->getStreamSelectSql($format);
 		$qb->andWhere(
-			$qb->expr()->in('s.nid', $qb->createNamedParameter($nids, IQueryBuilder::PARAM_STR_ARRAY))
+			$qb->expr()->in('s.' . $column, $qb->createNamedParameter($values, IQueryBuilder::PARAM_STR_ARRAY))
 		);
 		$qb->linkToCacheActors('ca', 's.attributed_to_prim');
 		$qb->limitToViewer('sd', 'f', true, true, SocialCoreQueryBuilder::HIDDEN_DIRECT);
 		$qb->leftJoinStreamAction('sa');
 
-		$streams = [];
-		foreach ($this->getStreamsFromRequest($qb) as $stream) {
-			$streams[(string)$stream->getNid()] = $stream;
-		}
-
-		return $streams;
+		return $this->getStreamsFromRequest($qb);
 	}
 
 	/**
