@@ -9,6 +9,7 @@ const webpackConfig = require('@nextcloud/webpack-vue-config')
 const CopyPlugin = require('copy-webpack-plugin')
 const NodePolyfillPlugin = require('node-polyfill-webpack-plugin')
 const LibraryTranslationsPlugin = require('./tools/webpack/LibraryTranslationsPlugin.js')
+const ViewChunksPlugin = require('./tools/webpack/ViewChunksPlugin.js')
 
 // The app uses the browser's WebCrypto API directly and has no Node `crypto`
 // imports. Do not expose the legacy crypto-browserify fallback to app bundles:
@@ -29,6 +30,12 @@ webpackConfig.plugins.push(new CopyPlugin({
 // the reader's language only of the strings @nextcloud/vue and
 // @nextcloud/dialogs bring for their own components
 webpackConfig.plugins.push(new LibraryTranslationsPlugin({ packages: ['vue', 'dialogs'] }))
+
+// which files a page can have fetched along with the entry
+webpackConfig.plugins.push(new ViewChunksPlugin({
+	entry: 'social',
+	router: path.join(__dirname, 'src', 'router.js'),
+}))
 
 webpackConfig.entry = {
 	adminSettings: path.join(__dirname, 'src', 'adminSettings.js'),

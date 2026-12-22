@@ -583,6 +583,36 @@ describe('the translations of the libraries', () => {
 	})
 })
 
+/**
+ * What `ViewPreloadService` has the browser fetch along with the entry. An
+ * address that differs from the one webpack asks for would be downloaded for
+ * nothing, and the file a second time.
+ */
+describe('the files of each view', () => {
+	const views = () => JSON.parse(bundle('social-views.json'))
+
+	it('are files in js/, asked for by the address the entry uses', () => {
+		const entry = bundle('social-social.js')
+
+		for (const [view, files] of Object.entries(views())) {
+			expect(files.length, `${view} has no chunk`).toBeGreaterThan(0)
+			for (const file of files) {
+				const [, name, hash] = file.match(/^social-(.+)\.js\?v=([0-9a-f]+)$/)
+				expect(existsSync(join(JS, `social-${name}.js`)), `${file} of ${view} is missing`).toBe(true)
+				expect(entry.includes(`"${name}":"${hash}"`) || entry.includes(`${name}:"${hash}"`), `the entry does not ask for ${file}`).toBe(true)
+			}
+		}
+	})
+
+	it('are known for every view the server preloads', () => {
+		const source = readFileSync(resolve(process.cwd(), 'lib/Service/ViewPreloadService.php'), 'utf8')
+		const preloaded = [...source.matchAll(/^\t\t'(\w+)' => '~/gm)].map(([, view]) => view)
+
+		expect(preloaded).toContain('Timeline')
+		expect(Object.keys(views())).toEqual(expect.arrayContaining(preloaded))
+	})
+})
+
 describe('the stylesheets inside the scripts', () => {
 	it('come without a source map, which would hold each of them again', () => {
 		const withMaps = readdirSync(JS)
