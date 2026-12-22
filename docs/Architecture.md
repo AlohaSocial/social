@@ -1717,7 +1717,11 @@ run at once and will not collide, which is what makes this scale by adding
 processes rather than by rewriting anything. On `SIGTERM` it finishes the wave
 in hand and starts no other (`manageRequests()` asks its `$stop` callback before
 each wave), because a delivery abandoned halfway is one the peer may already
-have taken; the rest of the batch is still on standby.
+have taken; the rest of the batch is still on standby. Between two batches it
+resolves inbound items (`cacheBatch()`) for `CACHE_SLICE` (five seconds), at
+least one a pass, and starts none past `--max-seconds`: an item may be a media
+download with a two-minute timeout, and 200 of them stood between a post and
+its delivery.
 
 The circuit breaker used to be per-pass: `manageInit()` emptied it at the start
 of every run, so a dead peer was rediscovered every twelve minutes, one

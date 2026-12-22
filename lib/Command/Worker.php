@@ -47,6 +47,12 @@ class Worker extends SocialCommand {
 	private const IDLE_START = 1;
 	private const IDLE_MAX = 15;
 
+	/**
+	 * How long one pass resolves inbound items before it looks for deliveries
+	 * again, in seconds: an item may be a media download that takes minutes.
+	 */
+	protected const CACHE_SLICE = 5;
+
 	/** How often the stale-row reaper runs, in seconds of wall clock. */
 	private const REAP_EVERY = 300;
 
@@ -116,7 +122,7 @@ class Worker extends SocialCommand {
 			// per-request memo, so it is emptied between batches
 			$this->cacheActorService->forgetMemoised();
 
-			$did = $this->deliverBatch($deadline) + $this->cacheBatch();
+			$did = $this->deliverBatch($deadline) + $this->cacheBatch($deadline);
 			$delivered += $did;
 
 			if ($did > 0) {
@@ -172,17 +178,29 @@ class Worker extends SocialCommand {
 
 	/**
 	 * One batch of thread-resolution work: the parents, authors and previews of
-	 * what has arrived.
+	 * what has arrived. Starts no further item after `CACHE_SLICE`; what is
+	 * left stays on standby for the next pass.
 	 *
+	 * @param int $deadline when to start no more items, or 0 for none
 	 * @return int how many rows were attempted
 	 */
-	private function cacheBatch(): int {
+	private function cacheBatch(int $deadline): int {
+		if ($deadline > 0 && time() >= $deadline) {
+			return 0;
+		}
+
+		$until = time() + static::CACHE_SLICE;
+		if ($deadline > 0) {
+			$until = min($until, $deadline);
+		}
+
 		$total = 0;
 		$items = $this->streamQueueService->getRequestStandby($total);
 		$done = 0;
 
 		foreach ($items as $item) {
-			if ($this->stopping) {
+			// the first item always runs, so a pass that found work does some
+			if ($this->stopping || ($done > 0 && time() >= $until)) {
 				break;
 			}
 

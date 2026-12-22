@@ -11,6 +11,7 @@ namespace OCA\Social\Tests\Command;
 
 use OCA\Social\Command\Worker;
 use OCA\Social\Model\RequestQueue;
+use OCA\Social\Model\StreamQueue;
 use OCA\Social\Service\ActivityService;
 use OCA\Social\Service\CacheActorService;
 use OCA\Social\Service\ConfigService;
@@ -138,6 +139,63 @@ class WorkerTest extends TestCase {
 
 		$this->assertStringContainsString('(stopped)', $this->drain());
 		$this->assertSame([false, true], $stops);
+	}
+
+	/**
+	 * Ten inbound items on standby; each is gone from the queue once it ran.
+	 *
+	 * @param float $seconds how long an item takes
+	 * @param list<string> $events what the worker did, in order
+	 * @param int $slice the worker's slice for inbound items, in seconds
+	 */
+	private function workerWithInboundItems(float $seconds, array &$events, int $slice): CommandTester {
+		$items = array_fill(0, 10, new StreamQueue());
+		$streamQueue = $this->createStub(StreamQueueService::class);
+		$streamQueue->method('getRequestStandby')->willReturnCallback(static function () use (&$items): array {
+			return $items;
+		});
+		$streamQueue->method('manageStreamQueue')->willReturnCallback(static function () use (&$items, &$events, $seconds): void {
+			array_pop($items);
+			$events[] = 'item';
+			usleep((int)($seconds * 1e6));
+		});
+		$this->requestQueueService->method('getRequestStandby')->willReturnCallback(static function () use (&$events): array {
+			$events[] = 'deliveries';
+
+			return [];
+		});
+		$arguments = [
+			$this->requestQueueService, $streamQueue, $this->activityService, $this->createStub(ConfigService::class),
+			$this->createStub(CacheActorService::class), $this->createStub(IDBConnection::class), new NullLogger(),
+		];
+
+		return new CommandTester(($slice === 0)
+			? new class(...$arguments) extends Worker {
+				protected const CACHE_SLICE = 0;
+			}
+			: new Worker(...$arguments));
+	}
+
+	/** Two hundred slow downloads must not stand between a post and its delivery. */
+	public function testDeliveriesAreLookedForAgainAfterASliceOfInboundItems(): void {
+		$events = [];
+		$tester = $this->workerWithInboundItems(0, $events, 0);
+
+		$tester->execute(['--once' => true, '--quiet-log' => true]);
+
+		$this->assertSame(array_merge(...array_fill(0, 10, ['deliveries', 'item'])), array_slice($events, 0, 20));
+		$this->assertStringContainsString('10 item(s) handled', $tester->getDisplay(), 'none is left behind');
+	}
+
+	public function testInboundItemsStopAtMaxSeconds(): void {
+		$events = [];
+		$tester = $this->workerWithInboundItems(0.4, $events, 5);
+
+		$tester->execute(['--max-seconds' => '2', '--quiet-log' => true]);
+
+		$done = count(array_keys($events, 'item', true));
+		$this->assertGreaterThan(0, $done);
+		$this->assertLessThan(8, $done);
 	}
 
 	/** The breaker rows of hosts that recovered are forgotten, as the cron forgets them. */
