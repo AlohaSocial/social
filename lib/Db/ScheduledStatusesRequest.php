@@ -20,8 +20,9 @@ use OCP\DB\QueryBuilder\IQueryBuilder;
  * The posts an account has asked to have published later.
  *
  * Every read a client can reach compares the owner's actor id in SQL, which
- * is the whole access control on unpublished text. Only the cron's
- * `getDue()` and `claim()` are unscoped, as the job runs for every account.
+ * is the whole access control on unpublished text. Only what the publishing
+ * uses is unscoped (`getDue()`, `claim()` and what follows a claim), as the
+ * job runs for every account.
  */
 class ScheduledStatusesRequest extends ScheduledStatusesRequestBuilder {
 	/**
@@ -50,8 +51,12 @@ class ScheduledStatusesRequest extends ScheduledStatusesRequestBuilder {
 	}
 
 	/**
-	 * Moves a waiting post to another time. The owner is in the statement, so
+	 * Moves a waiting post to another time; a failed one waits again, with
+	 * its attempts counted from the start. The owner is in the statement, so
 	 * a request naming somebody else's post changes no row.
+	 *
+	 * @throws ItemNotFoundException no row changed: it is not this account's,
+	 *                               or it is being published
 	 */
 	public function reschedule(int $id, string $actorId, int $scheduledAt): void {
 		$qb = $this->getScheduledUpdateSql();
@@ -59,12 +64,18 @@ class ScheduledStatusesRequest extends ScheduledStatusesRequestBuilder {
 			'scheduled_at',
 			$qb->createNamedParameter($this->dateTime($scheduledAt), IQueryBuilder::PARAM_DATE)
 		);
+		$qb->set('state', $qb->createNamedParameter(ScheduledStatus::STATE_SCHEDULED, IQueryBuilder::PARAM_INT));
+		$qb->set('attempts', $qb->createNamedParameter(0, IQueryBuilder::PARAM_INT));
+		$qb->set('retry_at', $qb->createNamedParameter(0, IQueryBuilder::PARAM_INT));
 		$qb->where(
 			$qb->expr()->eq('id', $qb->createNamedParameter($id, IQueryBuilder::PARAM_INT)),
-			$qb->expr()->eq('actor_id_prim', $qb->createNamedParameter($qb->prim($actorId)))
+			$qb->expr()->eq('actor_id_prim', $qb->createNamedParameter($qb->prim($actorId))),
+			$qb->expr()->neq('state', $qb->createNamedParameter(ScheduledStatus::STATE_PUBLISHING, IQueryBuilder::PARAM_INT))
 		);
 
-		$qb->executeStatement();
+		if ($qb->executeStatement() < 1) {
+			throw new ItemNotFoundException('Record not found');
+		}
 	}
 
 	/**
@@ -210,8 +221,10 @@ class ScheduledStatusesRequest extends ScheduledStatusesRequestBuilder {
 	}
 
 	/**
-	 * The posts whose time has come, across every account, soonest first.
-	 * Bounded, so a cron that was down for a week catches up over several runs.
+	 * The posts whose time has come, across every account, soonest first: not
+	 * the failed ones, nor one that is waiting for its next attempt or that a
+	 * process is publishing. One whose claim lapsed is due again. Bounded, so
+	 * a cron that was down for a week catches up over several runs.
 	 *
 	 * @param string[] $exceptActors the actor ids whose posts are held back
 	 *                               and left out, so they do not fill the
@@ -227,6 +240,10 @@ class ScheduledStatusesRequest extends ScheduledStatusesRequestBuilder {
 				$qb->createNamedParameter($this->dateTime($now), IQueryBuilder::PARAM_DATE)
 			)
 		);
+		$qb->andWhere($qb->expr()->neq(
+			'ss.state', $qb->createNamedParameter(ScheduledStatus::STATE_FAILED, IQueryBuilder::PARAM_INT)
+		));
+		$qb->andWhere($qb->expr()->lte('ss.retry_at', $qb->createNamedParameter($now, IQueryBuilder::PARAM_INT)));
 		if ($exceptActors !== []) {
 			$qb->andWhere($qb->expr()->notIn(
 				'ss.actor_id_prim',
@@ -267,26 +284,105 @@ class ScheduledStatusesRequest extends ScheduledStatusesRequestBuilder {
 	}
 
 	/**
-	 * Takes a row out of the table for a publisher, and says whether this
-	 * caller got it. The delete is the claim: of two cron workers only one
-	 * affects the row, and nothing is left to clear if a worker dies.
+	 * Takes a due row for one publisher, and says whether this caller got it.
+	 * The statement asks again for what `getDue()` read, so of two workers
+	 * that read the same row only one changes it, and a row moved to another
+	 * time meanwhile is left alone. The claim holds until `$until`; past it
+	 * the row is due again, which is how one of a killed process comes back.
+	 *
+	 * @param string $postId the id the post is published under
+	 * @param int $attempts the attempts the caller read; this one is added
 	 */
-	public function claim(int $id): bool {
-		$qb = $this->getScheduledDeleteSql();
-		$qb->where($qb->expr()->eq('id', $qb->createNamedParameter($id, IQueryBuilder::PARAM_INT)));
+	public function claim(int $id, string $postId, int $attempts, int $now, int $until): bool {
+		$qb = $this->publishing($postId, $attempts + 1, $until);
+		$qb->where(
+			$qb->expr()->eq('id', $qb->createNamedParameter($id, IQueryBuilder::PARAM_INT)),
+			$qb->expr()->neq('state', $qb->createNamedParameter(ScheduledStatus::STATE_FAILED, IQueryBuilder::PARAM_INT)),
+			$qb->expr()->eq('attempts', $qb->createNamedParameter($attempts, IQueryBuilder::PARAM_INT)),
+			$qb->expr()->lte('retry_at', $qb->createNamedParameter($now, IQueryBuilder::PARAM_INT)),
+			$qb->expr()->lte('scheduled_at', $qb->createNamedParameter($this->dateTime($now), IQueryBuilder::PARAM_DATE))
+		);
 
 		return $qb->executeStatement() === 1;
 	}
 
 	/**
-	 * @return bool whether a row of this account's was deleted; false is both
-	 *              "no such post" and "not yours", which are one answer
+	 * Takes a failed row for the one attempt its author asked for, and says
+	 * whether this caller got it.
+	 */
+	public function claimFailed(int $id, string $postId, int $until): bool {
+		$qb = $this->publishing($postId, 1, $until);
+		$qb->where(
+			$qb->expr()->eq('id', $qb->createNamedParameter($id, IQueryBuilder::PARAM_INT)),
+			$qb->expr()->eq('state', $qb->createNamedParameter(ScheduledStatus::STATE_FAILED, IQueryBuilder::PARAM_INT))
+		);
+
+		return $qb->executeStatement() === 1;
+	}
+
+	private function publishing(string $postId, int $attempts, int $until): SocialQueryBuilder {
+		$qb = $this->getScheduledUpdateSql();
+		$qb->set('state', $qb->createNamedParameter(ScheduledStatus::STATE_PUBLISHING, IQueryBuilder::PARAM_INT));
+		$qb->set('attempts', $qb->createNamedParameter($attempts, IQueryBuilder::PARAM_INT));
+		$qb->set('retry_at', $qb->createNamedParameter($until, IQueryBuilder::PARAM_INT));
+		$qb->set('post_id', $qb->createNamedParameter($postId));
+
+		return $qb;
+	}
+
+	/**
+	 * Hands a claimed row back, for another attempt from `$retryAt` on.
+	 *
+	 * @param int $attempts the attempt the claim was for; one that lapsed and
+	 *                      was taken by another process is left to that one
+	 */
+	public function release(int $id, int $attempts, int $retryAt): void {
+		$this->endClaim($id, $attempts, ScheduledStatus::STATE_SCHEDULED, $retryAt);
+	}
+
+	/**
+	 * Gives a claimed row up: it stays until its author does something about it.
+	 *
+	 * @param int $attempts as in `release()`
+	 *
+	 * @return bool whether this call is what gave it up
+	 */
+	public function fail(int $id, int $attempts): bool {
+		return $this->endClaim($id, $attempts, ScheduledStatus::STATE_FAILED, 0);
+	}
+
+	private function endClaim(int $id, int $attempts, int $state, int $retryAt): bool {
+		$qb = $this->getScheduledUpdateSql();
+		$qb->set('state', $qb->createNamedParameter($state, IQueryBuilder::PARAM_INT));
+		$qb->set('retry_at', $qb->createNamedParameter($retryAt, IQueryBuilder::PARAM_INT));
+		$qb->where(
+			$qb->expr()->eq('id', $qb->createNamedParameter($id, IQueryBuilder::PARAM_INT)),
+			$qb->expr()->eq('state', $qb->createNamedParameter(ScheduledStatus::STATE_PUBLISHING, IQueryBuilder::PARAM_INT)),
+			$qb->expr()->eq('attempts', $qb->createNamedParameter($attempts, IQueryBuilder::PARAM_INT))
+		);
+
+		return $qb->executeStatement() === 1;
+	}
+
+	/** Removes the row of a post that is published. */
+	public function finish(int $id): void {
+		$qb = $this->getScheduledDeleteSql();
+		$qb->where($qb->expr()->eq('id', $qb->createNamedParameter($id, IQueryBuilder::PARAM_INT)));
+
+		$qb->executeStatement();
+	}
+
+	/**
+	 * @return bool whether a row of this account's was deleted; false is "no
+	 *              such post", "not yours" and "being published right now",
+	 *              which are one answer
 	 */
 	public function delete(int $id, string $actorId): bool {
 		$qb = $this->getScheduledDeleteSql();
 		$qb->where(
 			$qb->expr()->eq('id', $qb->createNamedParameter($id, IQueryBuilder::PARAM_INT)),
-			$qb->expr()->eq('actor_id_prim', $qb->createNamedParameter($qb->prim($actorId)))
+			$qb->expr()->eq('actor_id_prim', $qb->createNamedParameter($qb->prim($actorId))),
+			$qb->expr()->neq('state', $qb->createNamedParameter(ScheduledStatus::STATE_PUBLISHING, IQueryBuilder::PARAM_INT))
 		);
 
 		return $qb->executeStatement() > 0;

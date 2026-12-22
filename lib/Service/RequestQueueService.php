@@ -333,6 +333,11 @@ class RequestQueueService {
 		return $this->requestQueueRequest->getHeldByObject(md5($objectId), time());
 	}
 
+	/** Whether any delivery of an object is on record, in whatever state. */
+	public function hasDeliveriesOf(string $objectId): bool {
+		return $this->requestQueueRequest->hasObject(md5($objectId));
+	}
+
 	/**
 	 * Hands a held request the body it goes out with and makes it due now.
 	 *

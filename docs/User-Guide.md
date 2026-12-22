@@ -296,7 +296,10 @@ discarding. **Escape** closes the popup subject to that protection.
   picker at the time it has, and **Save** sends the new one. The five-minute
   rule applies again, and so does the limit of 25 posts a day; a time the
   server refuses leaves the post where it was, and the reason is shown.
-  What a waiting post says cannot be changed there.
+  What a waiting post says cannot be changed there. A post that could not go
+  out is tried a few more times; if it still fails, you get a notification and
+  the post stays in that list, where you can **Try again**, give it another
+  time or delete it.
 - **A card.** While a post is short (up to 120 characters) and has nothing
   attached, the card button draws it big on one of six backgrounds. It goes
   out as a picture of the words, described with those words, and the words

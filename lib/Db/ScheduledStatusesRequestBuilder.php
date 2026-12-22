@@ -31,7 +31,10 @@ class ScheduledStatusesRequestBuilder extends CoreRequestBuilder {
 
 	protected function getScheduledSelectSql(): SocialQueryBuilder {
 		$qb = $this->getQueryBuilder();
-		$qb->select('ss.id', 'ss.actor_id', 'ss.actor_id_prim', 'ss.scheduled_at', 'ss.params', 'ss.creation')
+		$qb->select(
+			'ss.id', 'ss.actor_id', 'ss.actor_id_prim', 'ss.scheduled_at', 'ss.params', 'ss.creation',
+			'ss.state', 'ss.attempts', 'ss.retry_at', 'ss.post_id'
+		)
 			->from(self::TABLE_SCHEDULED, 'ss');
 
 		$this->defaultSelectAlias = 'ss';

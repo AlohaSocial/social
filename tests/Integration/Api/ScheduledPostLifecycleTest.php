@@ -13,8 +13,15 @@ use OCA\Social\Controller\AccountApiController;
 use OCA\Social\Controller\ReviewController;
 use OCA\Social\Controller\ScheduledStatusApiController;
 use OCA\Social\Controller\StatusApiController;
+use OCA\Social\Db\ScheduledStatusesRequest;
+use OCA\Social\Model\ActivityPub\Stream;
+use OCA\Social\Model\Post;
+use OCA\Social\Service\AccountService;
+use OCA\Social\Service\ConfigService;
+use OCA\Social\Service\PostService;
 use OCA\Social\Service\ScheduledStatusService;
 use OCA\Social\Tests\Helper\FrozenClock;
+use OCP\Server;
 use PHPUnit\Framework\Attributes\DataProvider;
 
 /**
@@ -54,6 +61,36 @@ class ScheduledPostLifecycleTest extends ApiTestCase {
 		$clock->advance(300);
 		$this->runCron();
 		$this->assertSame(1, $this->copiesOf($text, $this->postsOf('bob')), 'the next run');
+	}
+
+	/**
+	 * A cron killed after it stored the post and before it removed the row:
+	 * the row is taken over once the claim lapses, and there is still one post.
+	 */
+	public function testAPostStoredByAKilledRunIsNotPublishedAgain(): void {
+		$clock = $this->freezeClock(new FrozenClock(time() - 30 * 86400));
+		$text = 'killed probe ' . bin2hex(random_bytes(4));
+		$due = $clock->getTime() + self::LEAD;
+		$scheduled = $this->schedule('bob', $text, gmdate('Y-m-d\TH:i:s\Z', $due));
+		$bob = Server::get(AccountService::class)->getFromId($this->account('bob')->getId());
+		$postId = Server::get(ConfigService::class)->generateId('@' . $bob->getPreferredUsername());
+
+		// what the killed run got done
+		$lapses = $due + ScheduledStatusService::CLAIM_SECONDS;
+		$this->assertTrue(Server::get(ScheduledStatusesRequest::class)->claim((int)$scheduled->id, $postId, 0, $due, $lapses));
+		$post = (new Post($bob))->setId($postId);
+		$post->setContent($text);
+		$post->setType(Stream::TYPE_PUBLIC);
+		Server::get(PostService::class)->createPost($post);
+
+		$clock->set($lapses - 1);
+		$this->runCron();
+		$this->assertSame([$scheduled->id], $this->waiting('bob'), 'the claim still holds');
+		$clock->set($lapses);
+		$this->runCron();
+
+		$this->assertSame([], $this->waiting('bob'));
+		$this->assertSame(1, $this->copiesOf($text, $this->postsOf('bob')));
 	}
 
 	/**

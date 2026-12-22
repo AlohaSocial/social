@@ -11,6 +11,7 @@ namespace OCA\Social\Tests\Service;
 
 use OCA\Social\Db\CacheDocumentsRequest;
 use OCA\Social\Db\ScheduledStatusesRequest;
+use OCA\Social\Db\StreamRequest;
 use OCA\Social\Exceptions\InvalidActionException;
 use OCA\Social\Exceptions\ItemNotFoundException;
 use OCA\Social\Exceptions\PostHeldException;
@@ -25,6 +26,7 @@ use OCA\Social\Model\Client\Status;
 use OCA\Social\Model\HeldPost;
 use OCA\Social\Model\Post;
 use OCA\Social\Service\AccountService;
+use OCA\Social\Service\ConfigService;
 use OCA\Social\Service\DocumentService;
 use OCA\Social\Service\InstanceService;
 use OCA\Social\Service\PostService;
@@ -35,6 +37,8 @@ use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\IURLGenerator;
 use OCP\IUser;
 use OCP\IUserManager;
+use OCP\Notification\IManager as INotificationManager;
+use OCP\Notification\INotification;
 use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\MockObject\Stub;
@@ -65,6 +69,13 @@ class ScheduledStatusServiceTest extends TestCase {
 	private ?ScheduledStatus $saved = null;
 	/** @var Post[] the posts createPost() was handed */
 	private array $posts = [];
+	/** @var array<string, Note> the posts there are, by id */
+	private array $stored = [];
+	/** @var list<array{user: string, object: string, subject: string, link: string}> what reached the bell */
+	private array $told = [];
+	/** @var list<string> the objects whose bell entry was withdrawn */
+	private array $withdrawn = [];
+	private int $now = self::NOW;
 
 	protected function setUp(): void {
 		$this->scheduledRequest = $this->createMock(ScheduledStatusesRequest::class);
@@ -75,7 +86,7 @@ class ScheduledStatusServiceTest extends TestCase {
 		$this->cacheDocumentsRequest = $this->createStub(CacheDocumentsRequest::class);
 
 		$time = $this->createStub(ITimeFactory::class);
-		$time->method('getTime')->willReturn(self::NOW);
+		$time->method('getTime')->willReturnCallback(fn (): int => $this->now);
 
 		$this->accountService->method('getDefaultPrivacy')->willReturn(Stream::TYPE_PUBLIC);
 
@@ -98,8 +109,71 @@ class ScheduledStatusServiceTest extends TestCase {
 			$this->createStub(IURLGenerator::class),
 			$time,
 			new NullLogger(),
-			$this->userManager = $this->createStub(IUserManager::class)
+			$this->userManager = $this->createStub(IUserManager::class),
+			$this->streams(),
+			$this->config(),
+			$this->notifications()
 		);
+	}
+
+	private function streams(): StreamRequest {
+		$streams = $this->createStub(StreamRequest::class);
+		$streams->method('getStreamById')->willReturnCallback(
+			fn (string $id): Stream => $this->stored[$id] ?? throw new StreamNotFoundException('Stream not found')
+		);
+
+		return $streams;
+	}
+
+	private function config(): ConfigService {
+		$config = $this->createStub(ConfigService::class);
+		$config->method('getSocialUrl')->willReturn('https://social.example/');
+		$minted = 0;
+		$config->method('generateId')->willReturnCallback(static function (string $path) use (&$minted): string {
+			return 'https://social.example/' . $path . '/' . ++$minted;
+		});
+
+		return $config;
+	}
+
+	private function notifications(): INotificationManager {
+		$manager = $this->createStub(INotificationManager::class);
+		$manager->method('createNotification')->willReturnCallback(function (): INotification {
+			$notification = $this->createStub(INotification::class);
+			$said = ['user' => '', 'object' => '', 'subject' => '', 'link' => ''];
+			foreach (['setApp', 'setDateTime'] as $method) {
+				$notification->method($method)->willReturn($notification);
+			}
+			$notification->method('setUser')->willReturnCallback(function (string $user) use ($notification, &$said): INotification {
+				$said['user'] = $user;
+
+				return $notification;
+			});
+			$notification->method('setObject')->willReturnCallback(function (string $type, string $id) use ($notification, &$said): INotification {
+				$said['object'] = $type . ' ' . $id;
+
+				return $notification;
+			});
+			$notification->method('setSubject')->willReturnCallback(function (string $subject, array $params) use ($notification, &$said): INotification {
+				$said['subject'] = $subject;
+				$said['link'] = $params['link'];
+
+				return $notification;
+			});
+			$notification->method('getSubjectParameters')->willReturnCallback(static function () use (&$said): array {
+				return $said;
+			});
+
+			return $notification;
+		});
+		$manager->method('notify')->willReturnCallback(function (INotification $notification): void {
+			$this->told[] = $notification->getSubjectParameters();
+		});
+		$manager->method('markProcessed')->willReturnCallback(function (INotification $notification): void {
+			$this->withdrawn[] = $notification->getSubjectParameters()['object'];
+		});
+
+		return $manager;
 	}
 
 	private function alice(): Person {
@@ -735,8 +809,8 @@ class ScheduledStatusServiceTest extends TestCase {
 	}
 
 	/**
-	 * Two cron workers can read the same due row. Only the one whose DELETE
-	 * affected a row may publish it, or the post is federated twice — and a
+	 * Two cron workers can read the same due row. Only the one whose claim
+	 * changed the row may publish it, or the post is federated twice — and a
 	 * duplicate post cannot be taken back.
 	 */
 	public function testARowAnotherWorkerClaimedIsNotPublishedAgain(): void {
@@ -850,5 +924,256 @@ class ScheduledStatusServiceTest extends TestCase {
 			[self::ALICE, self::BOB],
 			array_map(static fn (Post $p): string => $p->getActor()->getId(), $this->posts)
 		);
+	}
+
+	// ---------------------------------------------------- attempts that fail
+
+	/**
+	 * One row as the table keeps it, behind the statements the service sends:
+	 * what is due, whether a claim takes it, and where a failure leaves it.
+	 */
+	private function table(ScheduledStatus $row, int $retryAt = 0): \ArrayObject {
+		$table = new \ArrayObject(['row' => $row, 'retry_at' => $retryAt]);
+		$this->scheduledRequest->method('getDue')->willReturnCallback(
+			static fn (int $now): array => ($table['row'] !== null && !$table['row']->isFailed() && $table['retry_at'] <= $now)
+				? [clone $table['row']] : []
+		);
+		$this->scheduledRequest->method('getById')->willReturnCallback(
+			static fn (): ScheduledStatus => clone $table['row']
+		);
+		$this->scheduledRequest->method('claim')->willReturnCallback(
+			static function (int $id, string $postId, int $attempts, int $now, int $until) use ($table): bool {
+				if ($table['row']->isFailed() || $table['row']->getAttempts() !== $attempts || $table['retry_at'] > $now) {
+					return false;
+				}
+				$table['row']->setState(ScheduledStatus::STATE_PUBLISHING)->setAttempts($attempts + 1)->setPostId($postId);
+				$table['retry_at'] = $until;
+
+				return true;
+			}
+		);
+		$this->scheduledRequest->method('claimFailed')->willReturnCallback(
+			static function (int $id, string $postId, int $until) use ($table): bool {
+				if (!$table['row']->isFailed()) {
+					return false;
+				}
+				$table['row']->setState(ScheduledStatus::STATE_PUBLISHING)->setAttempts(1)->setPostId($postId);
+				$table['retry_at'] = $until;
+
+				return true;
+			}
+		);
+		$this->scheduledRequest->method('release')->willReturnCallback(
+			static function (int $id, int $attempts, int $retryAt) use ($table): void {
+				$table['row']->setState(ScheduledStatus::STATE_SCHEDULED);
+				$table['retry_at'] = $retryAt;
+			}
+		);
+		$this->scheduledRequest->method('fail')->willReturnCallback(
+			static function () use ($table): bool {
+				$table['row']->setState(ScheduledStatus::STATE_FAILED);
+				$table['retry_at'] = 0;
+
+				return true;
+			}
+		);
+		$this->scheduledRequest->method('finish')->willReturnCallback(static function () use ($table): void {
+			$table['row'] = null;
+		});
+
+		return $table;
+	}
+
+	/** Alice as the actors table has her, with the Nextcloud user the bell needs. */
+	private function expectAlice(): void {
+		$this->accountService->method('getFromId')->willReturn($this->alice());
+	}
+
+	/** @param callable(Post): void $does what createPost() does instead of publishing */
+	private function createPost(callable $does): void {
+		$this->postService->method('createPost')->willReturnCallback(static function (Post $post) use ($does): ?ACore {
+			$does($post);
+
+			return null;
+		});
+	}
+
+	public function testAPostThatFailedOnceIsPublishedByALaterRun(): void {
+		$this->expectAlice();
+		$table = $this->table($this->waiting(1, ['text' => 'hello']));
+		$ids = [];
+		$this->createPost(static function (Post $post) use (&$ids): void {
+			$ids[] = $post->getId();
+			if (count($ids) === 1) {
+				throw new \RuntimeException('the database went away');
+			}
+		});
+
+		$this->assertSame(0, $this->service->publishDue());
+		$this->assertNotNull($table['row'], 'the post is still there');
+		$this->assertSame(0, $this->service->publishDue(), 'and not tried again at once');
+
+		$this->now += ScheduledStatusService::RETRY_AFTER[0];
+		$this->assertSame(1, $this->service->publishDue());
+
+		$this->assertNull($table['row']);
+		$this->assertSame(['https://social.example/@alice/1', 'https://social.example/@alice/1'], $ids, 'both attempts are for the same post');
+		$this->assertSame([], $this->told);
+	}
+
+	public function testAPostThatNeverGoesOutIsKeptAsFailedAndItsAuthorToldOnce(): void {
+		$this->expectAlice();
+		$table = $this->table($this->waiting(7, ['text' => 'hello']));
+		$tries = 0;
+		$this->createPost(static function () use (&$tries): void {
+			$tries++;
+			throw new \RuntimeException('still broken');
+		});
+
+		for ($run = 0; $run < 40; $run++) {
+			$this->service->publishDue();
+			$this->now += 300;
+		}
+
+		$this->assertSame(ScheduledStatusService::MAX_ATTEMPTS, $tries);
+		$this->assertTrue($table['row']->isFailed());
+		$this->assertSame([[
+			'user' => 'alice',
+			'object' => 'scheduled_status 7',
+			'subject' => ScheduledStatusService::FAILED_SUBJECT,
+			'link' => 'https://social.example/@alice/drafts',
+		]], $this->told);
+	}
+
+	/** A suspended account, a parent that is gone: the next attempt gets the same answer. */
+	public function testARefusedPostFailsAtOnce(): void {
+		$this->expectAlice();
+		$table = $this->table($this->waiting(7, ['text' => 'hello']));
+		$this->createPost(static function (): void {
+			throw new InvalidActionException('this account is suspended');
+		});
+
+		$this->service->publishDue();
+
+		$this->assertTrue($table['row']->isFailed());
+		$this->assertCount(1, $this->told);
+	}
+
+	/**
+	 * A process killed after the post was stored: the claim lapses, and the
+	 * run that takes the row over finds the post instead of making another.
+	 */
+	public function testAPostStoredByAKilledProcessIsCompletedNotPublishedAgain(): void {
+		$this->expectAlice();
+		$post = new Note();
+		$this->stored['https://social.example/@alice/9'] = $post;
+		$claimed = $this->waiting(1, ['text' => 'hello'])->setState(ScheduledStatus::STATE_PUBLISHING)
+			->setAttempts(1)->setPostId('https://social.example/@alice/9');
+		$table = $this->table($claimed, self::NOW + ScheduledStatusService::CLAIM_SECONDS);
+		$this->capturePosts();
+		$completed = [];
+		$this->postService->method('completePost')->willReturnCallback(
+			static function (Person $actor, Stream $stored) use (&$completed): void {
+				$completed[] = $stored;
+			}
+		);
+
+		$this->assertSame(0, $this->service->publishDue(), 'the claim still holds');
+		$this->now += ScheduledStatusService::CLAIM_SECONDS;
+		$this->assertSame(1, $this->service->publishDue());
+
+		$this->assertSame([], $this->posts, 'no second post');
+		$this->assertSame([$post], $completed);
+		$this->assertNull($table['row']);
+	}
+
+	public function testAPostWhoseProcessWasKilledBeforeItWasStoredIsPublished(): void {
+		$this->expectAlice();
+		$claimed = $this->waiting(1, ['text' => 'hello'])->setState(ScheduledStatus::STATE_PUBLISHING)
+			->setAttempts(1)->setPostId('https://social.example/@alice/9');
+		$this->table($claimed, self::NOW);
+		$this->capturePosts();
+
+		$this->assertSame(1, $this->service->publishDue());
+
+		$this->assertSame('https://social.example/@alice/9', $this->posts[0]->getId());
+	}
+
+	/** A post that ends every process it meets is given up like any other. */
+	public function testAPostWhoseLastAttemptWasKilledFails(): void {
+		$this->expectAlice();
+		$claimed = $this->waiting(1, ['text' => 'hello'])->setState(ScheduledStatus::STATE_PUBLISHING)
+			->setAttempts(ScheduledStatusService::MAX_ATTEMPTS)->setPostId('https://social.example/@alice/9');
+		$table = $this->table($claimed, self::NOW);
+		$this->capturePosts();
+
+		$this->service->publishDue();
+
+		$this->assertSame([], $this->posts);
+		$this->assertTrue($table['row']->isFailed());
+	}
+
+	/** Failing after the post is out is not a post that failed. */
+	public function testAPostThatWasStoredBeforeTheAttemptFailedIsNeverCalledFailed(): void {
+		$this->expectAlice();
+		$table = $this->table($this->waiting(1, ['text' => 'hello']));
+		$tries = 0;
+		$this->createPost(function (Post $post) use (&$tries): void {
+			$tries++;
+			$this->stored[$post->getId()] = new Note();
+			throw new InvalidActionException('a listener refused');
+		});
+		$this->postService->method('completePost')->willThrowException(new \RuntimeException('the queue is broken'));
+
+		for ($run = 0; $run < 40; $run++) {
+			$this->service->publishDue();
+			$this->now += 300;
+		}
+
+		$this->assertSame(1, $tries);
+		$this->assertNull($table['row']);
+		$this->assertSame([], $this->told);
+	}
+
+	public function testTheAuthorCanTryAFailedPostAgain(): void {
+		$table = $this->table($this->waiting(7, ['text' => 'hello'])->setState(ScheduledStatus::STATE_FAILED)->setAttempts(4));
+		$this->capturePosts();
+
+		$this->service->retry($this->alice(), 7);
+
+		$this->assertSame('hello', $this->posts[0]->getContent());
+		$this->assertNull($table['row']);
+		$this->assertSame(['scheduled_status 7'], $this->withdrawn);
+	}
+
+	public function testATryThatFailsAgainSaysWhyAndLeavesThePostFailed(): void {
+		$table = $this->table($this->waiting(7, ['text' => 'hello'])->setState(ScheduledStatus::STATE_FAILED)->setAttempts(4));
+		$this->createPost(static function (): void {
+			throw new InvalidActionException('this account is suspended');
+		});
+
+		try {
+			$this->service->retry($this->alice(), 7);
+			$this->fail('the caller was told it went out');
+		} catch (InvalidActionException $e) {
+			$this->assertSame('this account is suspended', $e->getMessage());
+		}
+
+		$this->assertTrue($table['row']->isFailed());
+		$this->assertSame([], $this->told, 'the caller has been told already');
+		$this->assertSame([], $this->withdrawn);
+	}
+
+	/** It would go out before its time, or twice. */
+	public function testAPostThatHasNotFailedCannotBeTriedAgain(): void {
+		$this->table($this->waiting(7, ['text' => 'hello']));
+		$this->capturePosts();
+
+		try {
+			$this->service->retry($this->alice(), 7);
+			$this->fail('a waiting post was published');
+		} catch (ItemNotFoundException) {
+			$this->assertSame([], $this->posts);
+		}
 	}
 }
