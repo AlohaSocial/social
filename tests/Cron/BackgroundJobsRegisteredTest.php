@@ -51,6 +51,7 @@ class BackgroundJobsRegisteredTest extends TestCase {
 		'OCA\\Social\\Cron\\FillThread',
 		'OCA\\Social\\Cron\\MastodonPushNotification',
 		'OCA\\Social\\Cron\\RefreshCounts',
+		'OCA\\Social\\Cron\\RefreshNetworkFigures',
 		'OCA\\Social\\Cron\\RepublishAvatars',
 		'OCA\\Social\\Cron\\ResolveActor',
 		'OCA\\Social\\Cron\\RunBackup',
