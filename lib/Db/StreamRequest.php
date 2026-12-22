@@ -75,6 +75,9 @@ class StreamRequest extends StreamRequestBuilder {
 	 */
 	public const NID_LIMIT = 1000000000;
 
+	/** The largest nid the BIGINT column holds: a bound every row is below. */
+	private const NID_MAX = '9223372036854775807';
+
 	/**
 	 * How much wider than the page the fast home query reads: blocks, mutes
 	 * and hidden boosts are filtered afterwards, and a page that still comes

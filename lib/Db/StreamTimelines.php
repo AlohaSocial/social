@@ -383,13 +383,17 @@ trait StreamTimelines {
 			$this->selectHomeRecipients($qb, $followed, $options, $wanted);
 
 			if ($ascending) {
-				$anchor = Nid::publishedTimeOf($options->getMinId(), self::NID_LIMIT);
+				// read forward from whichever lower bound is the nearer one
+				$from = Nid::compare($options->getMinId(), $options->getSince()) > 0 ? $options->getMinId() : $options->getSince();
+				$anchor = Nid::publishedTimeOf($from, self::NID_LIMIT);
 			} elseif ($options->getMaxId() > 0) {
 				$anchor = Nid::publishedTimeOf($options->getMaxId(), self::NID_LIMIT);
 			} else {
 				$anchor = time();
 			}
-			$nids = $this->homeRecipientNids($qb, $wanted, $ascending, $anchor, $options->getSince());
+			$nids = $this->homeRecipientNids(
+				$qb, $wanted, $ascending, $anchor, $ascending ? $options->getMaxId() : $options->getSince()
+			);
 		}
 
 		// An account's own posts reach its timeline through its own follower
@@ -542,24 +546,28 @@ trait StreamTimelines {
 	 * until the page is full. A nid is `published_time * NID_LIMIT + random`,
 	 * so the window is a range on the order column, and exact: every row
 	 * outside it is further from the cursor than every row inside. The last
-	 * attempt has no bound; each attempt rebinds the one parameter.
+	 * attempt has no bound; each attempt rebinds the one parameter. A window
+	 * that reaches past the present, or past the far bound the query already
+	 * carries, holds all there is to read and is the last one.
 	 *
 	 * @param SocialQueryBuilder $qb ordered on `sd.nid` and limited to `$wanted`
 	 * @param bool $ascending whether the page reads forward from its cursor
 	 * @param int $anchor the publication time the window is measured from
-	 * @param int|string $since a lower bound the query already carries, if any
+	 * @param int|string $far the bound the query already carries at the far end
+	 *                        of the reading direction, 0 for none
 	 *
 	 * @return string[]
 	 */
 	private function homeRecipientNids(
-		SocialQueryBuilder $qb, int $wanted, bool $ascending, int $anchor, int|string $since,
+		SocialQueryBuilder $qb, int $wanted, bool $ascending, int $anchor, int|string $far,
 	): array {
 		$qb->andWhere(
 			$ascending
-				? $qb->expr()->lt('sd.nid', $qb->createNamedParameter((string)PHP_INT_MAX, IQueryBuilder::PARAM_STR, ':home_window'))
+				? $qb->expr()->lt('sd.nid', $qb->createNamedParameter(self::NID_MAX, IQueryBuilder::PARAM_STR, ':home_window'))
 				: $qb->expr()->gt('sd.nid', $qb->createNamedParameter('0', IQueryBuilder::PARAM_STR, ':home_window'))
 		);
 
+		$widest = $ascending ? self::NID_MAX : '0';
 		$windows = self::HOME_WINDOWS;
 		$windows[] = 0;
 		$nids = [];
@@ -574,10 +582,9 @@ trait StreamTimelines {
 			}
 			$cursor->closeCursor();
 
-			// a full page is the page; so is one whose window already reaches
-			// past the lower bound the query carries anyway
-			if (count($nids) >= $wanted || $seconds === 0
-				|| (!$ascending && Nid::compare($since, '0') > 0 && Nid::compare($bound, $since) <= 0)) {
+			$reach = Nid::compare($bound, $far);
+			if (count($nids) >= $wanted || $bound === $widest
+				|| (Nid::compare($far, '0') > 0 && ($ascending ? $reach >= 0 : $reach <= 0))) {
 				break;
 			}
 		}
@@ -588,12 +595,12 @@ trait StreamTimelines {
 	/**
 	 * The nid `$seconds` of publication time away from `$anchor`: below it
 	 * for a page read backwards, above it for one read forwards. No window —
-	 * `$seconds` of 0, or one reaching before 1970 — is the widest bound the
-	 * column allows.
+	 * `$seconds` of 0, or one reaching before 1970 or past the present — is
+	 * the widest bound the column allows.
 	 */
 	private function homeWindowBound(int $anchor, int $seconds, bool $ascending): string {
-		if ($seconds === 0 || $anchor <= 0 || (!$ascending && $anchor - $seconds < 0)) {
-			return $ascending ? (string)PHP_INT_MAX : '0';
+		if ($seconds === 0 || $anchor <= 0 || ($ascending ? $anchor + $seconds >= time() : $anchor - $seconds < 0)) {
+			return $ascending ? self::NID_MAX : '0';
 		}
 
 		$time = $ascending ? $anchor + $seconds : $anchor - $seconds;

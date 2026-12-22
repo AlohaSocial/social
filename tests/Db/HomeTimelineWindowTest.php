@@ -327,6 +327,52 @@ class HomeTimelineWindowTest extends TestCase {
 		);
 	}
 
+	/** How the daemon reads: forwards from `since`, with no `min_id`. */
+	public function testAPageReadForwardsFromSinceIsWindowedAboveIt(): void {
+		$this->busyInstance();
+		$since = $this->unbounded(2000)[1500];
+
+		$page = $this->page($this->options(20)->setSince($since)->setInverted(true));
+
+		$this->assertSame($this->unbounded(60, '0', $since), $page);
+		$this->assertSame(
+			[Nid::fromPublishedTime(Nid::publishedTimeOf($since, StreamRequest::NID_LIMIT) + self::DAY, 0, StreamRequest::NID_LIMIT)],
+			array_column($this->windowedRuns(), 'window')
+		);
+	}
+
+	/**
+	 * A cursor of an hour ago leaves less than the first window to read, so
+	 * one query answers it however little it finds.
+	 */
+	#[DataProvider('provideForwardCursors')]
+	public function testAForwardReadThatReachesThePresentIsOneQuery(string $cursor): void {
+		$this->busyInstance();
+		$recent = $this->unbounded(4)[3];
+
+		$options = $this->options(20)->setInverted(true);
+		$cursor === 'min_id' ? $options->setMinId($recent) : $options->setSince($recent);
+
+		$this->assertSame($this->unbounded(60, '0', $recent), $this->page($options));
+		$this->assertCount(1, $this->windowedRuns());
+	}
+
+	/** @return array<string, array{string}> */
+	public static function provideForwardCursors(): array {
+		return ['min_id, a client catching up' => ['min_id'], 'since, the streaming daemon' => ['since']];
+	}
+
+	/** Between two cursors nothing past the upper one is looked for. */
+	public function testAForwardReadStopsAtItsUpperBound(): void {
+		$this->busyInstance();
+		[$upper, $lower] = [$this->unbounded(2000)[1500], $this->unbounded(2000)[1505]];
+
+		$page = $this->page($this->options(20)->setMinId($lower)->setMaxId($upper));
+
+		$this->assertCount(4, $page);
+		$this->assertCount(1, $this->windowedRuns());
+	}
+
 	/**
 	 * The reader's own posts come from their own follower collection, read as
 	 * a query of its own and merged in order.

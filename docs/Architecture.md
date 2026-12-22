@@ -1484,7 +1484,9 @@ the predicate, twice over:
   so "published in the last day before the cursor" is a range on the same
   column (`StreamTimelines::homeRecipientNids()`). The page is read within one
   day first and only a page that comes back short is read again, over a week,
-  a month, a year and finally without a bound. It is exact, not a sample: every
+  a month, a year and finally without a bound. A page read forwards (`min_id`,
+  or the `since` of the streaming daemon) is measured from that cursor, and a
+  window that reaches the present is the last. It is exact, not a sample: every
   row outside a window is further from the cursor than every row inside it, so
   a window that fills the page holds the same rows the unbounded query would
   have returned, and the merge with the followed-hashtag half below keeps its
