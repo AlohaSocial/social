@@ -616,22 +616,8 @@ class StreamService {
 		// the service boundary before it reaches the query builder, whose
 		// integer predicate cannot accept even an in-range numeric string.
 		$nid = Nid::fromStorage($nid);
-		$curr = $post = $this->streamRequest->getStreamByNid($nid);
-
-		$ancestors = [];
-		for ($i = 0; $i < self::ANCESTOR_LIMIT; $i++) {
-			if ($curr->getInReplyTo() === '') {
-				break;
-			}
-
-			try {
-				$curr = $this->streamRequest->getStreamById($curr->getInReplyTo(), true);
-				$curr->setExportFormat(ACore::FORMAT_LOCAL);
-				$ancestors[] = $curr;
-			} catch (StreamNotFoundException $e) {
-				break; // ancestor might be out of range for viewer
-			}
-		}
+		$post = $this->streamRequest->getStreamByNid($nid);
+		$ancestors = $this->ancestorsOf($post);
 
 		$root = ($ancestors === []) ? $post : end($ancestors);
 		// Reading the rest of the thread from other servers is done for a
@@ -675,6 +661,35 @@ class StreamService {
 		}
 
 		return $context;
+	}
+
+	/**
+	 * The posts above this one, nearest first, up to the first the viewer may
+	 * not read. The one it answers is read by itself, as most threads go no
+	 * further up; the chain above that one is read at once.
+	 *
+	 * @return Stream[]
+	 */
+	private function ancestorsOf(Stream $post): array {
+		if ($post->getInReplyTo() === '') {
+			return [];
+		}
+
+		try {
+			$parent = $this->streamRequest->getStreamById($post->getInReplyTo(), true);
+		} catch (StreamNotFoundException $e) {
+			return []; // it might be out of range for the viewer
+		}
+
+		$ancestors = [$parent];
+		if ($parent->getInReplyTo() !== '') {
+			array_push($ancestors, ...$this->streamRequest->getAncestors($parent->getInReplyTo(), self::ANCESTOR_LIMIT - 1));
+		}
+		foreach ($ancestors as $ancestor) {
+			$ancestor->setExportFormat(ACore::FORMAT_LOCAL);
+		}
+
+		return $ancestors;
 	}
 
 	/**
@@ -895,6 +910,20 @@ class StreamService {
 	 */
 	public function lastTimelineRowCount(): int {
 		return $this->lastTimelineRows;
+	}
+
+	/**
+	 * How far the last home, public or hashtag page read, the posts it passed
+	 * over included: the id the next page goes on from. '0' for any other
+	 * timeline and where nothing was read.
+	 */
+	public function lastTimelineReach(): string {
+		return $this->streamRequest->lastTimelineReach();
+	}
+
+	/** Whether there may be posts past `lastTimelineReach()`. */
+	public function lastTimelineHasMore(): bool {
+		return $this->streamRequest->lastTimelineHasMore();
 	}
 
 	/** Whether the last timeline page has count refreshes still due. */

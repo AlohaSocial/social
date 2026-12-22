@@ -122,6 +122,11 @@ class LabelerService {
 		unset($this->memo[$userId]);
 	}
 
+	/** Forgets the settings read so far, for a process that serves many requests. */
+	public function forget(): void {
+		$this->memo = [];
+	}
+
 	/**
 	 * The filter results a post's labels give for this person: one per label
 	 * of a subscribed labeler whose setting is warn or hide.

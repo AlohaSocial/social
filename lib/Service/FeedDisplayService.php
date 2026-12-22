@@ -13,6 +13,8 @@ use OCA\Social\Db\ListsRequest;
 use OCA\Social\Model\ActivityPub\Actor\Person;
 use OCA\Social\Model\ActivityPub\Object\Announce;
 use OCA\Social\Model\ActivityPub\Stream;
+use OCA\Social\Model\Client\Options\FeedRules;
+use OCA\Social\Model\Client\Options\ProbeOptions;
 use OCA\Social\Model\Details;
 
 /** Which posts appear as cards in a reader's feeds. */
@@ -24,24 +26,42 @@ class FeedDisplayService {
 	}
 
 	/**
+	 * What `$viewer`'s feed of this kind leaves out, or null for nothing.
+	 * Replies stay out of the home, public and hashtag feeds; the exclusive
+	 * lists and the Bluesky view preference are the home feed's.
+	 *
+	 * @param string $probe one of `ProbeOptions`' timelines
+	 */
+	public function rulesFor(string $probe, ?Person $viewer, FollowService $follows): ?FeedRules {
+		if ($viewer === null || !in_array($probe, [ProbeOptions::HOME, ProbeOptions::PUBLIC, ProbeOptions::HASHTAG], true)) {
+			return null;
+		}
+
+		$userId = $viewer->getUserId();
+		$hidesReplies = $this->hidesReplies($userId);
+		$hiddenAuthors = [];
+		$preferences = null;
+		if ($probe === ProbeOptions::HOME) {
+			$hiddenAuthors = $this->exclusiveListMembers($viewer);
+			if ($this->blueskyHomePreferences($userId) !== null) {
+				$preferences = fn (array $posts): array => $this->filterBlueskyHomePosts($posts, $userId, $viewer, $follows);
+			}
+		}
+
+		return ($hidesReplies || $hiddenAuthors !== [] || $preferences !== null)
+			? new FeedRules($hidesReplies, $hiddenAuthors, $preferences)
+			: null;
+	}
+
+	/**
 	 * Mastodon's exclusive lists: what an account in one of the reader's
 	 * exclusive lists posts or boosts is read in that list and left off the
 	 * home timeline. The reader's own posts stay.
 	 *
-	 * @param Stream[] $posts
-	 * @return Stream[]
+	 * @return list<string> actor ids
 	 */
-	public function withoutExclusiveListMembers(array $posts, Person $viewer): array {
-		$members = array_flip($this->listsRequest->getExclusiveMemberIds($viewer->getId()));
-		unset($members[$viewer->getId()]);
-		if ($members === []) {
-			return $posts;
-		}
-
-		return array_values(array_filter(
-			$posts,
-			static fn (Stream $post): bool => !isset($members[$post->getAttributedTo()])
-		));
+	private function exclusiveListMembers(Person $viewer): array {
+		return array_values(array_diff($this->listsRequest->getExclusiveMemberIds($viewer->getId()), [$viewer->getId()]));
 	}
 
 	/**

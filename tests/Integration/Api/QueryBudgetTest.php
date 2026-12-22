@@ -18,8 +18,10 @@ use OCA\Social\Db\CacheDocumentsRequest;
 use OCA\Social\Db\StreamRequest;
 use OCA\Social\Model\ActivityPub\Object\Document;
 use OCA\Social\Model\ActivityPub\Object\Note;
+use OCA\Social\Model\Details;
 use OCA\Social\Service\CacheDocumentService;
 use OCA\Social\Service\ConfigService;
+use OCA\Social\Service\ProcessMemos;
 use OCA\Social\Tests\Integration\QueryCounter;
 use OCP\AppFramework\Http;
 use OCP\AppFramework\Http\Response;
@@ -269,6 +271,64 @@ class QueryBudgetTest extends ReaderTestCase {
 			// the thread is not paged: all forty replies, of which twenty is the
 			// part the comparison needs
 			static fn (array $context): int => min(self::PAGE, count($context['descendants'] ?? [])),
+		);
+	}
+
+	/**
+	 * What a post is served with besides itself — the post it answers, the
+	 * post it quotes and whether the reader follows its author — is read once
+	 * for the thread, and so is the chain above it.
+	 */
+	public function testAThreadOfNestedAndQuotingRepliesCostsTheSameWithFiveRepliesAndWithForty(): void {
+		$root = $this->post($this->remoteActor('top'), 'the first post');
+		$above = $root;
+		for ($i = 0; $i < 12; $i++) {
+			$above = $this->post($this->remoteActor('above' . $i), 'above ' . $i, static function (Note $note) use ($above): void {
+				$note->setInReplyTo($above->getId());
+			});
+		}
+		$nid = (string)Server::get(StreamRequest::class)->getStreamById($above->getId())->getNid();
+		$quoted = $this->remoteActor('quoted');
+		$replies = 0;
+		$parent = $above;
+
+		$this->assertFlatCostWithin(
+			'nested thread', 29,
+			function (int $count) use (&$replies, &$parent, $above, $quoted): void {
+				for ($i = 0; $i < $count; $i++, $replies++) {
+					// two levels: every other reply answers the one before it
+					$answered = ($replies % 2 === 0) ? $above : $parent;
+					$quote = $this->post($quoted, 'quoted ' . $replies, static function (Note $note): void {
+						$note->setInReplyTo(self::REMOTE . '/notes/elsewhere/' . bin2hex(random_bytes(4)));
+					});
+					$author = $this->remoteActor('nested' . $replies);
+					$parent = $this->post(
+						$author, 'a reply ' . $replies,
+						static function (Note $note) use ($answered, $quote, $author): void {
+							$note->setInReplyTo($answered->getId());
+							$note->setQuote($quote->getId())->setQuoteState(Note::QUOTE_ACCEPTED);
+							// the author's followers may answer, so whether the reader is one is asked
+							$note->setDetailArray(Details::POLICIES, [Note::INTERACTION_REPLY => Note::QUOTE_POLICY_NOBODY]);
+							$note->setDetailArray(Details::POLICY_GRANTEES, [Note::INTERACTION_REPLY => [$author->getFollowers()]]);
+						}
+					);
+				}
+			},
+			function () use ($nid): Response {
+				// each request is a process of its own
+				ProcessMemos::reset();
+
+				return $this->controller(StatusApiController::class)->statusContext($nid);
+			},
+			static function (array $context): int {
+				self::assertCount(12, $context['ancestors']);
+				foreach ($context['descendants'] as $reply) {
+					self::assertNotNull($reply['quote']['quoted_status']);
+					self::assertNotNull($reply['in_reply_to_id']);
+				}
+
+				return min(self::PAGE, count($context['descendants']));
+			},
 		);
 	}
 

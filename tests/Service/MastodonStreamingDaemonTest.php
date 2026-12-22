@@ -25,6 +25,7 @@ use OCA\Social\Model\Client\Announcement;
 use OCA\Social\Model\Client\Conversation;
 use OCA\Social\Model\Client\Filter;
 use OCA\Social\Model\Client\MastodonList;
+use OCA\Social\Model\Client\Options\FeedRules;
 use OCA\Social\Model\Client\Options\ProbeOptions;
 use OCA\Social\Model\Client\SocialClient;
 use OCA\Social\Service\AccountService;
@@ -33,11 +34,13 @@ use OCA\Social\Service\ClientService;
 use OCA\Social\Service\ConversationService;
 use OCA\Social\Service\FeedDisplayService;
 use OCA\Social\Service\FilterService;
+use OCA\Social\Service\FollowService;
 use OCA\Social\Service\MastodonStreamingDaemon;
 use OCA\Social\Service\MastodonStreamingStatus;
 use OCA\Social\Service\ModerationService;
 use OCA\Social\Service\NotificationPolicyService;
 use OCA\Social\Service\PostDecorationService;
+use OCA\Social\Service\ReaderFeedService;
 use OCA\Social\Service\StreamService;
 use OCA\Social\Service\TimelineRevisionService;
 use OCP\AppFramework\Utility\ITimeFactory;
@@ -122,7 +125,12 @@ class MastodonStreamingDaemonTest extends TestCase {
 			$this->time,
 			new NullLogger(),
 			$this->status,
+			$this->readerFeeds(),
 		);
+	}
+
+	private function readerFeeds(): ReaderFeedService {
+		return new ReaderFeedService($this->streams, $this->feedDisplay, $this->filters, $this->createStub(FollowService::class));
 	}
 
 	/**
@@ -140,6 +148,7 @@ class MastodonStreamingDaemonTest extends TestCase {
 			$this->streams, $this->conversations, $this->lists, $this->postDecoration,
 			$this->filters, $this->feedDisplay, $this->createMock(NotificationPolicyService::class),
 			$this->timelineRevisions, $this->moderation, $clock, new NullLogger(), $this->status,
+			$this->readerFeeds(),
 		);
 		$beats = [];
 		$this->status->method('beat')->willReturnCallback(function (int $now) use (&$beats): void {
@@ -1108,6 +1117,48 @@ class MastodonStreamingDaemonTest extends TestCase {
 		$server->expects(self::once())->method('send');
 
 		$this->invoke('sendEditedPublicStatuses', $server, $subscriber, new Person());
+	}
+
+	/**
+	 * The live home stream is read with the rules of the home page, and its
+	 * cursor moves past the posts they hide: a batch of nothing but replies is
+	 * read once, not on every pass.
+	 */
+	public function testTheHomeStreamKeepsTheReadersRulesAndMovesPastWhatTheyHide(): void {
+		$rules = new FeedRules(true, ['https://remote.example/users/listed']);
+		$this->feedDisplay->expects(self::once())->method('rulesFor')->with(ProbeOptions::HOME)->willReturn($rules);
+		$this->streams->expects(self::once())->method('getTimeline')
+			->with(self::callback(static fn (ProbeOptions $options): bool => $options->getFeedRules() === $rules && (string)$options->getSince() === '10'))
+			->willReturn([]);
+		$this->streams->method('lastTimelineReach')->willReturn('90');
+		$this->filters->method('apply')->willReturnArgument(0);
+		$subscriber = $this->subscriber();
+		$subscriber->context = ['homeSince' => '10', 'subscriptions' => ['user' => true]];
+		$server = $this->createMock(WebSocketServer::class);
+		$server->expects(self::never())->method('send');
+
+		$this->invoke('sendStatuses', $server, $subscriber, $this->alice());
+
+		self::assertSame('90', $subscriber->context['homeSince']);
+	}
+
+	/** An edit of a post the home page leaves out, here by a member of an exclusive list, is not streamed. */
+	public function testAnEditTheHomeRulesHideIsNotStreamed(): void {
+		$statusId = 'https://remote.example/users/listed/statuses/75';
+		$status = (new Stream())->setId($statusId)->setNid('75')->setVisibility(Stream::TYPE_PUBLIC);
+		$status->setAttributedTo('https://remote.example/users/listed');
+		$this->feedDisplay->method('rulesFor')->willReturn(new FeedRules(false, ['https://remote.example/users/listed']));
+		$this->statusRevisions->method('getAfterId')->willReturn([['id' => 51, 'stream_id_prim' => md5($statusId)]]);
+		$this->streams->method('getStreamByIdPrim')->willReturn($status);
+		$this->requests->method('homeNidsAmong')->willReturn(['75']);
+		$subscriber = $this->subscriber();
+		$subscriber->context = ['revisionSince' => 50, 'subscriptions' => ['user' => true]];
+		$server = $this->createMock(WebSocketServer::class);
+		$server->expects(self::never())->method('send');
+
+		$this->invoke('sendEditedPublicStatuses', $server, $subscriber, $this->alice());
+
+		self::assertSame(51, $subscriber->context['revisionSince']);
 	}
 
 	/** The token is checked again only once a minute has passed. */

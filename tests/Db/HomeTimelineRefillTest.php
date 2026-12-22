@@ -41,8 +41,11 @@ class HomeTimelineRefillTest extends TestCase {
 	/** @var ProbeOptions[] what each page query was asked for */
 	private array $asked = [];
 
-	/** @var array<int, Stream[]> what hydrating each window came back with */
-	private array $hydrated = [];
+	/** @var int[] how many ids each page query was asked for; null for the first window */
+	private array $wanted = [];
+
+	/** @var array<int, int[]> what the filters left of each window */
+	private array $kept = [];
 
 	/** @var int[][] the windows the page query answers with, in order */
 	private array $windows = [];
@@ -52,18 +55,22 @@ class HomeTimelineRefillTest extends TestCase {
 
 		$this->request = $this->getMockBuilder(StreamRequest::class)
 			->disableOriginalConstructor()
-			->onlyMethods(['homeTimelineNidsFromRecipients', 'streamsByNids'])
+			->onlyMethods(['homeTimelineNidsFromRecipients', 'homeNidsOf', 'streamsByNids'])
 			->getMock();
 
 		$this->request->method('homeTimelineNidsFromRecipients')->willReturnCallback(
-			function (ProbeOptions $options): ?array {
+			function (ProbeOptions $options, ?int $wanted = null): ?array {
 				$this->asked[] = clone $options;
+				$this->wanted[] = $wanted;
 
 				return array_shift($this->windows);
 			}
 		);
+		$this->request->method('homeNidsOf')->willReturnCallback(
+			fn (array $window): array => array_shift($this->kept) ?? []
+		);
 		$this->request->method('streamsByNids')->willReturnCallback(
-			fn (array $nids): array => array_shift($this->hydrated) ?? []
+			static fn (array $nids): array => array_map(static fn (): Stream => new Stream(), $nids)
 		);
 
 		$viewer = new Person();
@@ -86,14 +93,9 @@ class HomeTimelineRefillTest extends TestCase {
 			->invoke($this->request, $options);
 	}
 
-	/** @return Stream[] */
-	private function posts(int $count): array {
-		return array_map(fn (): Stream => new Stream(), range(1, $count));
-	}
-
 	public function testAWindowThatFilteringEmptiedIsFollowedByTheNextOne(): void {
 		$this->windows = [[100, 99, 98], [97, 96, 95], []];
-		$this->hydrated = [[], $this->posts(3)];
+		$this->kept = [[], [97, 96, 95]];
 
 		$this->assertCount(3, $this->page(), 'the page is filled from further down');
 		$this->assertCount(2, $this->asked);
@@ -105,7 +107,7 @@ class HomeTimelineRefillTest extends TestCase {
 	 */
 	public function testTheNextWindowStartsBelowEverythingAlreadyLookedAt(): void {
 		$this->windows = [[100, 99, 98], [97, 96, 95]];
-		$this->hydrated = [[], $this->posts(3)];
+		$this->kept = [[], [97, 96, 95]];
 
 		$this->page();
 
@@ -116,7 +118,7 @@ class HomeTimelineRefillTest extends TestCase {
 	/** A full page asks for nothing more, which is every ordinary request. */
 	public function testAFullPageIsNotReadTwice(): void {
 		$this->windows = [[100, 99, 98]];
-		$this->hydrated = [$this->posts(3)];
+		$this->kept = [[100, 99, 98]];
 
 		$this->assertCount(3, $this->page());
 		$this->assertCount(1, $this->asked, 'nothing to refill');
@@ -125,10 +127,12 @@ class HomeTimelineRefillTest extends TestCase {
 	/** A page that is merely short still counts as the end when it is. */
 	public function testAnExhaustedTimelineStopsAtTheEnd(): void {
 		$this->windows = [[100, 99], []];
-		$this->hydrated = [$this->posts(1)];
+		$this->kept = [[100]];
 
 		$this->assertCount(1, $this->page());
 		$this->assertCount(2, $this->asked, 'it looked, and there was nothing');
+		$this->assertFalse($this->request->lastTimelineHasMore());
+		$this->assertSame('99', $this->request->lastTimelineReach(), 'a cursor moves past what was hidden as well');
 	}
 
 	/**
@@ -137,16 +141,19 @@ class HomeTimelineRefillTest extends TestCase {
 	 */
 	public function testTheReadingOnIsBounded(): void {
 		$this->windows = array_fill(0, 20, [100, 99, 98]);
-		$this->hydrated = [];
+		$this->kept = [];
 
 		$this->assertSame([], $this->page());
 		$this->assertLessThanOrEqual(5, count($this->asked));
+		$this->assertSame([null, 36, 144, 576, 1000], $this->wanted, 'each window is wider than the last, to a ceiling');
+		$this->assertSame('98', $this->request->lastTimelineReach(), 'and the page says how far it got');
+		$this->assertTrue($this->request->lastTimelineHasMore(), 'which is not the end');
 	}
 
 	/** Paging backwards reads the other way: further up, not further down. */
 	public function testAnInvertedPageReadsOnAboveWhatItHasSeen(): void {
 		$this->windows = [[95, 96, 97], [98, 99, 100]];
-		$this->hydrated = [[], $this->posts(3)];
+		$this->kept = [[], [98, 99, 100]];
 
 		$options = new ProbeOptions();
 		$options->setProbe(ProbeOptions::HOME)->setLimit(3)->setMinId(90)->setInverted(true);

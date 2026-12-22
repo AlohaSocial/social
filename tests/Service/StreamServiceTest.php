@@ -1298,12 +1298,10 @@ class StreamServiceTest extends TestCase {
 		$reply = $this->note('https://social.example/@alice/4', self::ACTOR_ID, $post->getId());
 
 		$this->streamRequest->method('getStreamByNid')->with(3)->willReturn($post);
-		$this->streamRequest->expects($this->exactly(2))
-			->method('getStreamById')
-			->willReturnMap([
-				[$parent->getId(), true, ACore::FORMAT_ACTIVITYPUB, $parent],
-				[$root->getId(), true, ACore::FORMAT_ACTIVITYPUB, $root],
-			]);
+		$this->streamRequest->expects($this->once())
+			->method('getStreamById')->with($parent->getId(), true)->willReturn($parent);
+		$this->streamRequest->expects($this->once())
+			->method('getAncestors')->with($root->getId(), 39)->willReturn([$root]);
 		$this->streamRequest->method('getDescendants')->with($post->getId())->willReturn([$reply]);
 		// the opened post among them, in thread order
 		$this->linkPreviewService->expects($this->once())->method('attachCards')->with([$root, $parent, $post, $reply]);
@@ -1478,25 +1476,6 @@ class StreamServiceTest extends TestCase {
 		$context = $this->service->getContextByNid(3);
 
 		$this->assertSame(['ancestors' => [], 'descendants' => [], 'filling' => false, 'hidden' => 0], $context);
-	}
-
-	/** Ancestors are walked up as long as they are known, capped where Mastodon caps them. */
-	public function testGetContextByNidLimitsAncestorDepth(): void {
-		$chain = static fn (int $n): string => 'https://social.example/@alice/' . $n;
-		$post = $this->note($chain(50), self::ACTOR_ID, $chain(49));
-		$this->streamRequest->method('getStreamByNid')->willReturn($post);
-		$this->streamRequest->method('getStreamById')->willReturnCallback(function (string $id) use ($chain): Note {
-			$n = (int)basename($id);
-
-			return $this->note($id, self::ACTOR_ID, $n > 1 ? $chain($n - 1) : '');
-		});
-		$this->streamRequest->method('getDescendants')->willReturn([]);
-
-		$context = $this->service->getContextByNid(50);
-
-		$this->assertCount(40, $context['ancestors']);
-		$this->assertSame($chain(10), $context['ancestors'][0]->getId());
-		$this->assertSame($chain(49), $context['ancestors'][39]->getId());
 	}
 
 	// getAuthorFromPostId()
