@@ -1067,7 +1067,8 @@ hand, it is picked up as one.
   out, a chime when a direct message arrives, and on a phone a short tap in the
   hand (not when your system asks for less motion). Shorts start with their
   sound on where the browser allows it; muting one keeps the rest muted until
-  you close the tab.
+  you close the tab. When your system asks for less motion each short waits
+  for you to press Play.
 - **Profile.** **My profile** (behind your portrait at the bottom of the
   sidebar) → **Edit profile**: a banner (upload one or give the address of
   one), a bio, and up to four name/value fields shown under it — your website,

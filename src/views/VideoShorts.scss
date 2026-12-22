@@ -213,6 +213,24 @@
 		z-index: 2;
 	}
 
+	/* in the middle of the slide on screen, placed the way the player is */
+	&__start {
+		position: absolute;
+		inset-block-start: calc((var(--at, 0) + .5) * 100% - 32px);
+		inset-inline-start: calc(50% - 32px);
+		z-index: 2;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		inline-size: 64px;
+		block-size: 64px;
+		border: none;
+		border-radius: 50%;
+		background: var(--social-on-dark-scrim);
+		color: var(--social-on-dark-text);
+		cursor: pointer;
+	}
+
 	&__sound-hint {
 		position: absolute;
 		inset-block-end: 24px;
@@ -489,6 +507,7 @@
 	.shorts__create,
 	.short__sound,
 	.short__sound-hint,
+	.short__start,
 	.short__recommendation-menu,
 	.short__like {
 		border: 1px solid ButtonText;

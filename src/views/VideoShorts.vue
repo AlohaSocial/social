@@ -230,13 +230,24 @@
 				playsinline
 				:loop="!current.day"
 				preload="auto"
-				@play="playerPaused = false"
+				@play="onPlay"
 				@pause="playerPaused = true"
 				@error="onPlaybackError"
 				@loadedmetadata="onVideoMetadata"
 				@timeupdate="onVideoProgress"
 				@ended="onEnded"
 				@click="onVideoTap(playing, $event)" />
+
+			<!-- less motion asked for: a phone has no row of controls to start it from -->
+			<button
+				v-if="phone && waitsForPlay && !videoFailed"
+				type="button"
+				class="short__start"
+				:style="{ '--at': playing }"
+				:aria-label="t('social', 'Play')"
+				@click="togglePlay(playing)">
+				<IconPlay :size="32" />
+			</button>
 
 			<div v-if="current?.isVideo && videoFailed" class="short__playback-error" role="alert">
 				<p>{{ t('social', 'This video could not be played. You can retry or move to the next short.') }}</p>
@@ -434,6 +445,11 @@ import ShortComposerDialog from '../components/ShortComposerDialog.vue'
 /** How close to the end the reader gets before the next page is asked for. */
 const LOOK_AHEAD = 3
 
+/** @return {boolean} whether the reader's system asks for less motion */
+function asksForLessMotion() {
+	return window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches === true
+}
+
 /**
  * How long a second tap may take to count as a double tap; a single tap
  * waits this long before it pauses.
@@ -529,6 +545,8 @@ export default {
 			phone: isPhone(),
 			stopPhone: null,
 			playerPaused: true,
+			/** the video on screen was not started, for a reader who asked for less motion */
+			waitsForPlay: false,
 			videoFailed: false,
 			/** slide currently loaded by the single video player */
 			playerSlideKey: '',
@@ -790,6 +808,7 @@ export default {
 			this.expandedCaption = ''
 			this.videoFailed = false
 			this.playerPaused = true
+			this.waitsForPlay = false
 			const ratio = this.mediaAspectRatio(this.current?.video)
 			this.videoAspectRatio = ratio || 9 / 16
 			this.$nextTick(this.alignCurrentSlide)
@@ -1304,7 +1323,22 @@ export default {
 			if (player && this.isCurrentPlayerSource(player)) {
 				this.playerSlideKey = slide.key
 			}
+			if (asksForLessMotion()) {
+				// one the reader has started plays on
+				if (this.playerPaused) {
+					player?.pause?.()
+					this.waitsForPlay = true
+				}
+
+				return
+			}
 			await this.playWithSound(player)
+		},
+
+		/** The player has started, whoever asked it to. */
+		onPlay() {
+			this.playerPaused = false
+			this.waitsForPlay = false
 		},
 
 		/**
@@ -1333,7 +1367,7 @@ export default {
 		/** @param {number} index the slide to bring on screen */
 		scrollToSlide(index) {
 			this.slides[index]?.scrollIntoView?.({
-				behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches ? 'auto' : 'smooth',
+				behavior: asksForLessMotion() ? 'auto' : 'smooth',
 			})
 		},
 
@@ -1379,7 +1413,7 @@ export default {
 			}
 			if (on) {
 				video.pause?.()
-			} else if (video.paused && !video.ended) {
+			} else if (video.paused && !video.ended && !this.waitsForPlay) {
 				this.playWithSound(video)
 			}
 		},
@@ -1565,7 +1599,9 @@ export default {
 				return
 			}
 
-			if (video.paused) {
+			if (this.waitsForPlay) {
+				this.playWithSound(video)
+			} else if (video.paused) {
 				video.play?.().catch((error) => logger.debug('play refused', { error }))
 			} else {
 				video.pause?.()
