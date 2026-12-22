@@ -41,7 +41,7 @@ describe('the built bundles', () => {
 		expect(included).toEqual([])
 	})
 
-	it.each(['social-dashboard.js', 'social-profilePage.js', 'social-ostatus.js'])(
+	it.each(['social-dashboard-widget.js', 'social-profile-section.js', 'social-ostatus.js'])(
 		'%s does not carry the emoji picker',
 		(name) => {
 			const content = bundle(name)
@@ -200,19 +200,51 @@ describe('the shared framework chunk', () => {
 })
 
 /**
- * The Dashboard widget and the section on Nextcloud's profile pages are drawn
+ * The Dashboard widget and the section on Nextcloud's profile pages are loaded
  * for everybody who opens those pages, most of whom may never open Social, so
- * they do not ask for the framework: each carries the part of Vue and
- * @nextcloud/vue it draws with, and works served alone.
+ * they do not ask for the framework: a few KB register each, served alone, and
+ * the chunk that draws it, with the part of Vue and @nextcloud/vue it draws
+ * with, is fetched when there is something to draw.
  */
 describe('the entries drawn outside the app', () => {
-	it('registers the dashboard widget when served alone', async () => {
-		const registered = []
+	/** An app folder that is not `/apps`, which the chunk has to be fetched from. */
+	const ROOT = '/custom_apps/social'
+
+	/**
+	 * What the page offers the entries besides `OC`.
+	 *
+	 * @param {Window} w the page's window
+	 */
+	function offer(w) {
+		w._oc_webroot = ''
+		w._oc_appswebroots = { social: ROOT }
+		w.t = (app, text) => text
+		w.n = (app, one, many, count) => count === 1 ? one : many
+		w.IntersectionObserver = undefined
+	}
+
+	/**
+	 * Runs the chunk the entry asked for, as the browser would once it arrived.
+	 *
+	 * @param {Window} w the page's window
+	 * @param {string} name the file that must have been asked for
+	 */
+	async function arrive(w, name) {
+		const asked = [...w.document.querySelectorAll('script')].map((script) => script.getAttribute('src'))
+		expect(asked).toHaveLength(1)
+		expect(asked[0]).toMatch(new RegExp(`^${ROOT}/js/${name}\\?v=[0-9a-f]+$`))
+
+		w.eval(bundle(name))
+		await new Promise((resolve) => setTimeout(resolve, 50))
+	}
+
+	it('registers the dashboard widget when served alone, and fetches it to draw it', async () => {
+		const registered = new Map()
 		let page
 		const styles = await boot(['social-dashboard.js'], (w) => {
 			page = w
-			w.OC.linkTo = (app, file) => `/apps/${app}/${file}`
-			w.OCA.Dashboard = { register: (id) => registered.push(id) }
+			offer(w)
+			w.OCA.Dashboard = { register: (id, draw) => registered.set(id, draw) }
 		})
 		if (styles === null) {
 			return
@@ -221,24 +253,40 @@ describe('the entries drawn outside the app', () => {
 		// happened before the script ran
 		page.document.dispatchEvent(new page.Event('DOMContentLoaded'))
 
-		expect(styles).toBeGreaterThan(0)
-		expect(registered).toEqual(['social_notifications'])
+		expect([...registered.keys()]).toEqual(['social_notifications'])
+		expect(page.document.querySelectorAll('script')).toHaveLength(0)
+
+		const el = page.document.getElementById('content')
+		registered.get('social_notifications')(el, { widget: { title: 'Activities' } })
+		await arrive(page, 'social-dashboard-widget.js')
+
+		expect(page.document.querySelectorAll('style').length).toBeGreaterThan(0)
+		expect(el.childElementCount).toBeGreaterThan(0)
 	})
 
-	it('registers the profile section when served alone', async () => {
+	it('registers the profile section when served alone, and fetches it to draw it', async () => {
 		const sections = []
 		let page
 		const styles = await boot(['social-profilePage.js'], (w) => {
 			page = w
+			offer(w)
 			w.OCA.Profile = { ProfileSections: { registerSection: (section) => sections.push(section.id) } }
 		})
 		if (styles === null) {
 			return
 		}
 
-		expect(styles).toBeGreaterThan(0)
 		expect(sections).toEqual(['social-profile-section'])
 		expect(page.customElements.get('social-profile-section')).toBeDefined()
+		expect(page.document.querySelectorAll('script')).toHaveLength(0)
+
+		const el = page.document.createElement('social-profile-section')
+		el.user = 'alice'
+		page.document.body.append(el)
+		await arrive(page, 'social-profile-section.js')
+
+		expect(page.document.querySelectorAll('style').length).toBeGreaterThan(0)
+		expect(el.querySelector('.social-profile')).not.toBeNull()
 	})
 
 	it.each([
@@ -282,11 +330,13 @@ describe('the compressed size of what a page downloads', () => {
 		['social-settings.js', 82 * KB],
 		// 130 KB, loaded when the composer's emoji button is pressed
 		['social-emoji-picker.js', 144 * KB],
-		// 149 KB, everything the Dashboard widget loads
-		['social-dashboard.js', 164 * KB],
-		// 206 KB, everything the section on a profile page loads before it has
-		// a post to draw
-		['social-profilePage.js', 227 * KB],
+		// 3 KB on every Dashboard, and 128 KB more where the widget is on it
+		['social-dashboard.js', 5 * KB],
+		['social-dashboard-widget.js', 141 * KB],
+		// 4 KB on every profile page, and 168 KB more once the reader gets near
+		// the section, before it has a post to draw
+		['social-profilePage.js', 6 * KB],
+		['social-profile-section.js', 185 * KB],
 	]
 
 	function gzipped(name) {

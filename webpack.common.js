@@ -43,12 +43,17 @@ webpackConfig.entry = {
 // every Files page, most of which will never post anything: a few KB of
 // @nextcloud/files and l10n it can carry itself, the megabyte of framework it
 // must not ask for. The Dashboard widget and the section on Nextcloud's
-// profile pages are the same case: both are drawn for people who may never
-// open Social, so each carries the part of Vue and @nextcloud/vue it draws
-// with rather than the framework every page of the app shares. The offline
+// profile pages are the same case: both are loaded for people who may never
+// open Social, so each is a few KB that register it and fetch the chunk that
+// draws it, in DRAWN_OUTSIDE_THE_APP, when there is something to draw. The offline
 // recovery page is the last: `RecoveryToolPage` inlines it into one HTML file
 // that has to run with this server gone.
 const SELF_CONTAINED = ['filesAction', 'dashboard', 'profilePage', 'recovery']
+
+// What the dashboard and profilePage entries fetch: each carries the part of
+// Vue and @nextcloud/vue it draws with, rather than the framework every page
+// of the app shares, and is one file rather than one and its vendor chunks.
+const DRAWN_OUTSIDE_THE_APP = ['dashboard-widget', 'profile-section']
 
 // Vue's build-time flags. Without them the bundle carries the devtools
 // bridge into production — `@vue/devtools-api` pulls in `@vue/devtools-kit`,
@@ -88,6 +93,7 @@ vueRule.options = {
 // chunk of its own and it arrives when somebody opens the picker.
 webpackConfig.optimization.splitChunks = {
 	...(webpackConfig.optimization.splitChunks ?? {}),
+	chunks: (chunk) => !chunk.canBeInitial() && !DRAWN_OUTSIDE_THE_APP.includes(chunk.name),
 	cacheGroups: {
 		...(webpackConfig.optimization.splitChunks?.cacheGroups ?? {}),
 		// Vue, @nextcloud/vue, pinia and the rest of the framework were built
