@@ -145,7 +145,7 @@ export default {
 		font-size: 11px;
 		text-transform: uppercase;
 		letter-spacing: .04em;
-		color: var(--color-text-lighter);
+		color: var(--color-text-maxcontrast);
 	}
 
 	&__title {
@@ -155,7 +155,7 @@ export default {
 
 	&__description {
 		font-size: 13px;
-		color: var(--color-text-lighter);
+		color: var(--color-text-maxcontrast);
 		overflow: hidden;
 		display: -webkit-box;
 		-webkit-line-clamp: 2;

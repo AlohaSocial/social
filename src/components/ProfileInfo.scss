@@ -220,7 +220,7 @@
 		padding: 2px 10px;
 		border-radius: var(--border-radius-pill, 12px);
 		background: var(--color-background-dark);
-		color: var(--color-text-lighter);
+		color: var(--color-text-maxcontrast);
 		font-size: 13px;
 		font-weight: 600;
 	}
@@ -230,14 +230,14 @@
 		display: flex;
 		gap: 20px;
 		justify-content: center;
-		color: var(--color-text-lighter);
+		color: var(--color-text-maxcontrast);
 
 		a {
 			display: flex;
 			align-items: center;
 			gap: 4px;
 			font-size: 13px;
-			color: var(--color-text-lighter);
+			color: var(--color-text-maxcontrast);
 
 			&:hover {
 				color: var(--color-primary-element);
@@ -327,7 +327,7 @@
 		dt {
 			flex: 0 0 30%;
 			font-weight: 600;
-			color: var(--color-text-lighter);
+			color: var(--color-text-maxcontrast);
 			overflow-wrap: break-word;
 		}
 
@@ -402,7 +402,7 @@
 		}
 
 		p {
-			color: var(--color-text-lighter);
+			color: var(--color-text-maxcontrast);
 		}
 	}
 
@@ -550,7 +550,7 @@
 	&__bio-count {
 		align-self: flex-end;
 		font-size: 13px;
-		color: var(--color-text-lighter);
+		color: var(--color-text-maxcontrast);
 
 		&--over {
 			color: var(--color-error-text, var(--color-error));
@@ -560,7 +560,7 @@
 
 	&__fields-count {
 		font-size: 13px;
-		color: var(--color-text-lighter);
+		color: var(--color-text-maxcontrast);
 
 		&--over {
 			color: var(--color-error-text, var(--color-error));

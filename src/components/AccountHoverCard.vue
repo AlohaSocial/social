@@ -655,7 +655,7 @@ export default {
 	}
 
 	&__handle {
-		color: var(--color-text-lighter);
+		color: var(--color-text-maxcontrast);
 		white-space: nowrap;
 		overflow: hidden;
 		text-overflow: ellipsis;
@@ -679,7 +679,7 @@ export default {
 	}
 
 	&__joined {
-		color: var(--color-text-maxcontrast, var(--color-text-lighter));
+		color: var(--color-text-maxcontrast);
 		font-size: 12px;
 		white-space: nowrap;
 		overflow: hidden;
@@ -697,7 +697,7 @@ export default {
 		padding: 1px 8px;
 		border-radius: var(--border-radius-pill, 100px);
 		background: var(--color-background-dark);
-		color: var(--color-text-lighter);
+		color: var(--color-text-maxcontrast);
 		font-size: 12px;
 	}
 
@@ -727,7 +727,7 @@ export default {
 		dt {
 			flex: 0 0 34%;
 			font-weight: 600;
-			color: var(--color-text-lighter);
+			color: var(--color-text-maxcontrast);
 		}
 
 		dd {
@@ -765,7 +765,7 @@ export default {
 		display: flex;
 		gap: 16px;
 		margin-top: 10px;
-		color: var(--color-text-lighter);
+		color: var(--color-text-maxcontrast);
 
 		strong {
 			color: var(--color-main-text);

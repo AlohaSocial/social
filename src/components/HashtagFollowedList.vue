@@ -183,7 +183,7 @@ export default {
 }
 
 .followed-hashtags__hint {
-	color: var(--color-text-lighter);
+	color: var(--color-text-maxcontrast);
 	margin: var(--default-grid-baseline) 0;
 }
 </style>

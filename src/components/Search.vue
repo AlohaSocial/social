@@ -438,7 +438,7 @@ export default {
 		h2 {
 			font-size: 15px;
 			font-weight: 700;
-			color: var(--color-text-lighter);
+			color: var(--color-text-maxcontrast);
 			margin-bottom: calc(var(--default-grid-baseline) * 2);
 		}
 	}
@@ -450,7 +450,7 @@ export default {
 		align-items: center;
 		gap: 12px;
 		padding: 32px 20px;
-		color: var(--color-text-lighter);
+		color: var(--color-text-maxcontrast);
 		text-align: center;
 	}
 

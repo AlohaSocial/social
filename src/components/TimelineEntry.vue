@@ -896,7 +896,7 @@ export default {
 		}
 
 		.post-timestamp {
-			color: var(--color-text-lighter);
+			color: var(--color-text-maxcontrast);
 		}
 
 		a:hover {
@@ -978,7 +978,7 @@ export default {
 }
 
 .boost {
-	color: var(--color-text-lighter);
+	color: var(--color-text-maxcontrast);
 	font-size: 13px;
 	display: flex;
 	align-items: center;
