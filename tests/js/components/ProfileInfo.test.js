@@ -482,6 +482,29 @@ describe('ProfileInfo', () => {
 			expect(buttonByText(wrapper, 'Save note').attributes('disabled')).toBeDefined()
 		})
 
+		it('says a note is not saved yet while it differs from the stored one', async () => {
+			accountStore.addRelationship({ actorId: bob.id, data: relationship({ note: 'met at the conference' }) })
+			const wrapper = mountProfile('bob@remote.example')
+			expect(wrapper.find('.user-profile__private-note-state').exists()).toBe(false)
+
+			await noteBox(wrapper).setValue('met at the pub')
+			expect(wrapper.find('.user-profile__private-note-state').text()).toBe('Not saved')
+		})
+
+		it('leaves what was typed about one account out of the next one', async () => {
+			accountStore.addRelationship({ actorId: bob.id, data: relationship() })
+			accountStore.addRelationship({ actorId: carol.id, data: relationship({ id: '43' }) })
+			const post = vi.spyOn(axios, 'post').mockResolvedValue({ data: {} })
+			const wrapper = mountProfile('bob@remote.example')
+			await noteBox(wrapper).setValue('about Bob')
+
+			await wrapper.setProps({ uid: 'carol' })
+			expect(noteBox(wrapper).element.value).toBe('')
+			await wrapper.find('.user-profile__private-note').trigger('submit')
+			await flushPromises()
+			expect(post).not.toHaveBeenCalled()
+		})
+
 		it('says so when the note could not be saved', async () => {
 			accountStore.addRelationship({ actorId: bob.id, data: relationship() })
 			const wrapper = mountProfile('bob@remote.example')

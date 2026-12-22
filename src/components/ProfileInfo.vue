@@ -274,6 +274,9 @@
 						:placeholder="t('social', 'Only you ever see this.')"
 						@keydown.esc.prevent="discardNote" />
 					<div class="user-profile__private-note-actions">
+						<span v-if="noteChanged && !savingNote" class="user-profile__private-note-state">
+							{{ t('social', 'Not saved') }}
+						</span>
 						<NcButton
 							v-if="noteChanged"
 							variant="tertiary"
@@ -699,6 +702,8 @@ export default {
 			showReportDialog: false,
 			/** the private note as it is being edited */
 			noteDraft: '',
+			/** the relationship id of the account the draft is about, the only one it is saved to */
+			noteAccount: '',
 			/** who the reader follows that also follows this account */
 			familiar: [],
 			/** the note as the relationship last reported it */
@@ -1017,10 +1022,18 @@ export default {
 
 		// the note is part of the relationship, which arrives after the page
 		// does and again after every block, mute or follow
-		'relationship.note': {
+		relationship: {
 			immediate: true,
-			handler(note) {
-				const stored = note ?? ''
+			handler(relationship) {
+				const stored = relationship?.note ?? ''
+				const account = String(relationship?.id ?? '')
+				if (account !== this.noteAccount) {
+					// another account: what was typed about the last one stays with it
+					this.noteAccount = account
+					this.noteDraft = stored
+					this.noteStored = stored
+					return
+				}
 				// not over something half-written: an answer to a mute taken
 				// meanwhile would otherwise take back what was typed since
 				if (this.noteDraft === this.noteStored) {
@@ -1176,18 +1189,21 @@ export default {
 		 * route reads an empty `comment` as.
 		 */
 		async saveNote() {
-			if (this.savingNote || !this.noteChanged) {
+			if (this.savingNote || !this.noteChanged || this.noteAccount === '') {
 				return
 			}
+			const account = this.noteAccount
 			this.savingNote = true
 			const comment = this.noteDraft.trim()
 			try {
 				const { data } = await axios.post(
-					generateUrl(`apps/social/api/v1/accounts/${this.relationship.id}/note`),
+					generateUrl(`apps/social/api/v1/accounts/${account}/note`),
 					{ comment },
 				)
-				this.noteStored = data?.note ?? comment
-				this.noteDraft = this.noteStored
+				if (account === this.noteAccount) {
+					this.noteStored = data?.note ?? comment
+					this.noteDraft = this.noteStored
+				}
 				await this.showSuccess(comment === ''
 					? t('social', 'Your note has been cleared')
 					: t('social', 'Your note has been saved'))

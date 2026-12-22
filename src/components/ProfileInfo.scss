@@ -506,8 +506,15 @@
 
 	&__private-note-actions {
 		display: flex;
+		align-items: center;
 		justify-content: flex-end;
 		gap: 4px;
+	}
+
+	&__private-note-state {
+		margin-inline-end: 4px;
+		color: var(--color-text-maxcontrast);
+		font-size: 13px;
 	}
 
 	&__bio {
