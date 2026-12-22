@@ -522,3 +522,13 @@ describe('the recovery tool entry', () => {
 		expect(content.includes('noble-secp256k1')).toBe(false)
 	})
 })
+
+describe('the stylesheets inside the scripts', () => {
+	it('come without a source map, which would hold each of them again', () => {
+		const withMaps = readdirSync(JS)
+			.filter((name) => name.endsWith('.js'))
+			.filter((name) => /sourcesContent:\[/.test(bundle(name)))
+
+		expect(withMaps).toEqual([])
+	})
+})

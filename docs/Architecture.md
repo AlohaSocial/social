@@ -3181,6 +3181,8 @@ The entries of the app's own pages are not self-contained. Vue, `@nextcloud/vue`
 
 `social-profile-section.js` is fetched for every user, whether or not they have posted, so it carries the section, the timeline switcher and `ProfileStatusCard` but not the post renderer: the card loads `TimelineEntry` with `defineAsyncComponent`, which fetches the same chunk the app uses for it once there is a post to draw.
 
+**Styles.** The stylesheets travel in the scripts as strings: minified by Sass (`tools/webpack/minifyCssLoader.js` for what is not SCSS) and, in a production build, without css-loader's source maps, which would hold each of them once more.
+
 `optimization.concatenateModules` stays `false`. Scope hoisting is worth about a kilobyte and makes the build irreproducible: two runs over identical source emit alternating Terser manglings, and CI compares the committed bundle against a fresh build.
 
 ### Store

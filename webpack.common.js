@@ -87,6 +87,20 @@ vueRule.options = {
 	compiler: { ...require('@vue/compiler-dom') },
 }
 
+// Stylesheets travel inside the scripts as strings. Without this css-loader
+// adds a source map to each, the whole original stylesheet once more, which
+// the page downloads and nothing but a debugger reads.
+for (const rule of webpackConfig.module.rules) {
+	if (Array.isArray(rule.use) && rule.use.includes('css-loader')) {
+		rule.use = rule.use.map((loader) => loader === 'css-loader'
+			? { loader, options: { sourceMap: process.env.NODE_ENV === 'development' } }
+			: loader)
+	}
+}
+// sass-loader compresses SCSS by itself in a production build
+const cssRule = webpackConfig.module.rules.find((rule) => String(rule.test) === String(/\.css$/))
+cssRule.use.push(path.join(__dirname, 'tools', 'webpack', 'minifyCssLoader.js'))
+
 // The emoji picker is most of a megabyte, and it was landing in the same
 // vendor chunk as NcActionButton — which every post's overflow menu needs — so
 // everybody downloaded the whole emoji set to see a "..." button. Give it a

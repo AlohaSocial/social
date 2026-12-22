@@ -68,10 +68,11 @@ export default [
 		},
 	},
 	{
-		// The build and tooling configuration at the repository root: CommonJS
+		// The build and tooling configuration at the repository root and in
+		// tools/webpack: CommonJS
 		// modules Node runs directly, not browser code webpack bundles.
 		// vitest.config.js and this file are ESM and are covered below.
-		files: ['babel.config.js', 'stylelint.config.js', 'webpack.common.js'],
+		files: ['babel.config.js', 'stylelint.config.js', 'webpack.common.js', 'tools/webpack/*.js'],
 		languageOptions: {
 			sourceType: 'commonjs',
 			globals: {
