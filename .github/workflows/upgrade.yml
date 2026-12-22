@@ -207,7 +207,8 @@ jobs:
           set -euo pipefail
           for _ in $(seq 1 200); do
             queued=$(./occ background-job:list --output=json)
-            grep -q 'Social\\\\Cron\\\\Backfill' <<< "$queued" || exit 0
+            # BackfillWatch is not one of them: it stays, to queue again what stopped
+            grep -qP 'Social\\\\Cron\\\\Backfill(?!Watch)' <<< "$queued" || exit 0
             ./occ background-job:worker --once \
               'OCA\Social\Cron\BackfillNewsKinds' 'OCA\Social\Cron\BackfillHashtags' \
               'OCA\Social\Cron\BackfillCounters' 'OCA\Social\Cron\BackfillQuotePrims' \
