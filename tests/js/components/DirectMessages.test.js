@@ -1323,6 +1323,45 @@ describe('DirectMessages', () => {
 			expect(post).toHaveBeenCalledWith('/index.php/apps/social/api/v1/conversations/11/read')
 		})
 
+		it('stops when it is left before the inbox has loaded, and marks nothing read', async () => {
+			const listen = vi.spyOn(document, 'addEventListener')
+			const unlisten = vi.spyOn(document, 'removeEventListener')
+			let answer
+			get.mockImplementationOnce(() => new Promise((resolve) => {
+				answer = resolve
+			}))
+			const wrapper = mountMessages('10')
+			await flushPromises()
+			wrapper.unmount()
+			answer({ data: [structuredClone(conversation)] })
+			await flushPromises()
+			get.mockClear()
+			vi.advanceTimersByTime(10 * 60 * 1000)
+			await flushPromises()
+
+			expect(get).not.toHaveBeenCalled()
+			expect(post).not.toHaveBeenCalled()
+			const listeners = (spy) => spy.mock.calls.filter(([type]) => type === 'visibilitychange').length
+			expect(listeners(listen)).toBe(listeners(unlisten))
+			expect(offTimelinePush.mock.invocationCallOrder[0]).toBeGreaterThan(onTimelinePush.mock.invocationCallOrder[0])
+		})
+
+		it('marks nothing read when the chat arrives after the reader has left', async () => {
+			let answer
+			get.mockImplementation((url) => (url.endsWith('/conversations')
+				? Promise.resolve({ data: [structuredClone(conversation)] })
+				: new Promise((resolve) => {
+						answer = resolve
+					})))
+			const wrapper = mountMessages('10')
+			await flushPromises()
+			wrapper.unmount()
+			answer({ data: context })
+			await flushPromises()
+
+			expect(post).not.toHaveBeenCalled()
+		})
+
 		it('does not pull a reader who scrolled up back to the bottom when nothing arrived', async () => {
 			const wrapper = mountMessages('10')
 			await flushPromises()

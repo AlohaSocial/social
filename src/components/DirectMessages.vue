@@ -537,6 +537,8 @@ export default {
 			loadingMore: false,
 			listRequest: 0,
 			intervalId: -1,
+			/** whether the pane is gone while a request of its own still runs */
+			left: false,
 			pollEvery: 30000,
 			/** when the tab was last hidden, so returning can catch up */
 			hiddenSince: 0,
@@ -935,19 +937,23 @@ export default {
 	},
 
 	async mounted() {
-		await this.loadConversations()
-		if (this.selectedConversationId !== '') {
-			await this.loadThread(this.selectedConversationId)
-		}
+		// before the first request, so that leaving while it runs ends these too;
 		// with notify_push the server says when a direct message arrives and
 		// polling is a slow safety net; without it, poll every 30 seconds
 		const hasPush = onTimelinePush(this.onPushed, [PUSH_DIRECT])
 		this.pollEvery = (hasPush ? 300 : 30) * 1000
 		this.intervalId = window.setInterval(() => this.pollIfVisible(), this.pollEvery)
 		document.addEventListener('visibilitychange', this.pollOnReturn)
+
+		await this.loadConversations()
+		if (this.selectedConversationId !== '') {
+			await this.loadThread(this.selectedConversationId)
+		}
 	},
 
 	unmounted() {
+		this.left = true
+		this.threadRequest++
 		offTimelinePush(this.onPushed)
 		document.removeEventListener('visibilitychange', this.pollOnReturn)
 		clearInterval(this.intervalId)
@@ -1334,6 +1340,10 @@ export default {
 		 *                        not an opening
 		 */
 		async loadThread(id, quiet = false) {
+			if (this.left) {
+				// nobody is looking at it, so it must not be marked as read
+				return
+			}
 			const threads = (this.chatOf(id)?.threads ?? [])
 				.filter((thread) => thread.last_status?.id)
 				.slice(0, THREADS_SHOWN)

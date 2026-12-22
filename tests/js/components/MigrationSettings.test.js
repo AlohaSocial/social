@@ -84,6 +84,24 @@ describe('Migration', () => {
 		expect(wrapper.text()).toContain('Bring your follows with you')
 	})
 
+	it('stops asking about a running import once it is left, an answer on its way included', async () => {
+		let answer
+		axios.get.mockImplementation((url) => (url.endsWith('/migration/imports')
+			? new Promise((resolve) => {
+					answer = resolve
+				})
+			: Promise.resolve({ data: {} })))
+		const wrapper = mountPage()
+		await flushPromises()
+		wrapper.unmount()
+		answer({ data: { imports: [job('follows', 'running')] } })
+		await flushPromises()
+		axios.get.mockClear()
+		vi.advanceTimersByTime(60 * 1000)
+
+		expect(axios.get).not.toHaveBeenCalled()
+	})
+
 	describe('the three choices', () => {
 		const choiceButtons = (wrapper) => wrapper.findAll('.migration__choice')
 		const section = (wrapper, id) => wrapper.find('#migration-' + id)
