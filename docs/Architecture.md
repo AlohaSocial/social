@@ -444,6 +444,7 @@ strictly later than the previous edit, so peers can order rapid successive
 - **For You explanations in the timeline store** — The timeline response carries a viewer-specific explanation for each recommended post; a normal status refresh can omit that field. `indexStatus()` keeps the existing explanation when it indexes such a response, so count and reaction refreshes do not make the “why this post” label disappear.
 - **StreamActionService** — Writes the per-viewer flags in `social_stream_act`
 - **PinService** — Pinned posts: the own posts an account keeps at the top of its profile. A pin is a row in `social_action` (type `Pin`), so there is no schema change, and it is never federated as an activity of its own — remote servers read pins from the actor's `featured` collection. Only a public or unlisted post can be pinned (`pin()` refuses the rest with `InvalidActionException`), and pins are read back through the visibility filter like any other status, so a post that stopped being readable stops being served: both readers of this collection — the `featured` route and `?pinned=true` on the account statuses route — are public pages, and reading these unfiltered served a pinned followers-only post in full to the anonymous internet
+- **ReaderFeedService** — A page of the home, public or hashtag timeline as its reader is shown it: the timeline, the feed rules of `FeedDisplayService` (`FeedRules`) and the keyword filters, with how far the read got (`FeedPage`). The client API, the first page in the HTML and `MastodonStreamingDaemon` all read through it.
 - **PostDecorationService** — What a client is shown on a post that is not part of the stored post: its link preview, its place, its reaction bar (with `me` for the reader) and the people named in its pictures. Every route that serves posts to a client goes through `decorate()` — the timelines and For you (`StreamService`), a single status and the statuses a status route answers with, a thread, a list, a place, a collection, memories, the trends and discover, a Bluesky feed, the photos somebody is in, the archive, the videos to continue and an annual report's top posts — so a post looks the same wherever it is opened. One query per kind for the whole list. It depends on nothing that depends on `StreamService` or `MediaTagService`, which both call it. `DELETE /api/v1/statuses/{nid}` alone answers an undressed status: a redraft takes the text and media.
 - **LinkPreviewService** — Builds the link-preview card of a post from what the linked page says about itself (OpenGraph, falling back to the HTML title/description), fetched once per post from the inbound queue through `CurlService`, and only for a public or unlisted post: a followers-only or direct post is neither queued (`NoteInterface::save()`) nor fetched (`generate()`). Cards are never federated, so every instance reads the page itself. The card's picture is served from here like any other remote media: `generate()` registers it as a public `Image` row of `social_cache_doc` hanging off the post (`registerImage()`; its id is the post's with a `#card-{md5 of the picture's address}` fragment, so it is found again by the indexed id; nothing fetched), and the media item queued after the card (`StreamQueue::TYPE_MEDIA`, `RemoteMediaPrefetcher::prefetchPost()`) or the `Cron\Cache` sweep fetches it through the usual guards and limits. `serveImages()` gives the cards of a page their picture in one query (`CacheDocumentsRequest::getByParentPrims()`): the cached copy through `/media/{uuid}`, its resized copy where there is one, and only a copy whose type is an image. `attachCards()`, `attachCard()` and the trending links (`TrendService::trendingLinks()`) go through it, and it registers a picture no row names yet, such as that of a card stored before pictures were cached or by a path that stores cards itself (a local post's card from a client, a Bluesky feed's). The card's `image` column keeps the address on the page's server, which is what is fetched; `StreamCard::jsonSerialize()` hands out only the served copy (`servedImage`), and null while there is none, never that address: the web interface's content policy will not load it, and a Mastodon client would hand that server the reader's IP address. The media cache purge treats the copy like any cached remote file, and the row goes with the post (`MediaPurgeService`'s sweep of documents whose parent is gone)
 - **MarkerService** — How far through a timeline someone has read (Mastodon's markers), stored as a per-user config value rather than a table; the unread badge is the only thing the app itself needs one for. `markUnread()` keeps positions behind the marker counting as unread (user value `markers_unread`) until the reader next sets that marker: what accepting a request releases sat behind a marker the reader moved while it was hidden
@@ -1511,17 +1512,36 @@ is worse than no guard. That one was found by measuring, which is what the
 seeding harness is for.
 
 The per-viewer filters — blocks, mutes, hidden boosts — are what forced the
-join, so they no longer ride in the page query. They are applied to the twenty
-rows it chose, where each is a lookup against twenty ids; the page is read three
-times wider than asked so that one which loses rows to a block still fills. When
+join, so they no longer ride in the page query. They are applied to the ids
+it chose (`homeNidsOf()`), where each is a lookup against a few dozen ids, and
+only the page itself is hydrated; the first window is three times wider than
+asked so that one which loses rows to a block still fills. When
 that is not enough — a muted account that has just posted sixty times in a row,
-a blocked instance that dominates the window — the page **reads on** from below
-the oldest id it has already considered, up to four more windows. Empty is how
-both clients read "there is nothing more" (the web app sets `allLoaded` on a
-page of zero, and no `Link: rel="next"` is sent), so without it the timeline
+a blocked instance that dominates the window, a feed that is mostly replies —
+the page **reads on** from below
+the oldest id it has already considered, up to four more windows, each four
+times the one before and none above 1,000 ids (`refilledPage()`). Clients read
+an empty page as "there is nothing more" (the web app sets `allLoaded` on a
+page of zero), so without it the timeline
 ended in the middle while older posts the reader can see sat further down. The
-bound is what keeps a reader who has muted everything they follow from turning
-one request into a walk of the table.
+bound — about 3,300 ids for a page of twenty — is what keeps a reader who has
+muted everything they follow from turning
+one request into a walk of the table. Where it is reached, the page may be short
+or empty, and its `Link: rel="next"` names the id the read got to rather than
+the last post shown (`StreamRequest::$timelineReach`), so following it goes on
+without a gap.
+
+What a reader's feed leaves out by their own settings is part of the same
+filters: `FeedDisplayService::rulesFor()` answers a `FeedRules` — no replies, no
+members of an exclusive list, the Bluesky preferences — which travels on the
+`ProbeOptions`, and `StreamTimelines::filterFeed()` puts the first two into every
+query that decides a page. The predicates are residual on purpose
+(`in_reply_to` has no index): they are asked of ids read by key, never used to
+find them. The Bluesky preferences need the post itself and are asked of hydrated
+posts, a hundred at a time. `ReaderFeedService::read()` is the one way to such a
+page; the REST routes, the first page in the HTML and the live streams all use
+it. `FeedRulesPagingTest` pages a feed that is four fifths replies in both
+directions and compares it with the full list.
 
 A **media or news narrowing is the exception**, and the reason is worth keeping:
 it is a question about the *post*, and the page query reads only the recipient
@@ -1553,7 +1573,7 @@ reads the page from `social_stream_dest` alone — the public collection, type
 `publicNidsOf()` applies the type, cached-author, hidden-actor and silenced
 filters to those few dozen ids by key, reading on (`refilledPage()`, the home
 timeline's rounds) when they empty the window. `local=` and `remote=` keep the
-join: the recipient row carries no origin, and a column on the largest table
+join, and ask the reader's feed rules of the ids it chose, in the same rounds: the recipient row carries no origin, and a column on the largest table
 for the two narrowings a client asks for least was not worth its backfill.
 
 A Photos, Videos, Shorts or News page, public or home, is a question about the
@@ -1886,8 +1906,8 @@ The page also carries **the first screenful of the home timeline** in its
 initial state. Without it the first screen is a staircase: fetch the bundle,
 mount, and only then ask the server — a second round trip and a full boot before
 anything a person came to read is on screen. It is consumed once, and only by
-the list it was rendered for. It goes through `FilterService::apply()` exactly
-as the API route's page does, which is both what keeps a muted word — and, for
+the list it was rendered for. It is read by `ReaderFeedService`, as
+the API route's page is, with the reader's feed rules and filters, which is both what keeps a muted word — and, for
 a reader who asked, a post made with AI (`AiContentService`) — out of the one
 screenful nobody asked the server for and what makes the seeded page byte for
 byte what `/api/v1/timelines/home` would have answered.

@@ -414,7 +414,7 @@ class ListController extends ClientApiController {
 
 	/**
 	 * The members of an exclusive list are read there and not at home
-	 * (`FeedDisplayService::withoutExclusiveListMembers()`), so a change to
+	 * (`FeedDisplayService::rulesFor()`), so a change to
 	 * one changes the home timeline a polling client holds.
 	 */
 	private function homeChanged(): void {

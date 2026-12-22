@@ -96,10 +96,16 @@ class StreamRequest extends StreamRequestBuilder {
 	private const HOME_WINDOWS = [86400, 7 * 86400, 30 * 86400, 365 * 86400];
 
 	/**
-	 * How many further windows a page that filtering emptied may read. See
-	 * `refilledHomePage()`.
+	 * How many further windows a page that filtering left short may read, how
+	 * much wider each is than the one before, and the widest. A page of twenty
+	 * considers at most about 3,300 ids. See `refilledPage()`.
 	 */
 	private const HOME_REFILL_ROUNDS = 4;
+	private const REFILL_GROWTH = 4;
+	private const REFILL_WINDOW_MAX = 1000;
+
+	/** How many posts are read at a time for the feed rules a query cannot apply. */
+	private const RULES_CHUNK = 100;
 
 	/**
 	 * How much wider than the page a content search reads, and the ceiling on
@@ -129,9 +135,16 @@ class StreamRequest extends StreamRequestBuilder {
 
 	/**
 	 * Whether the last home page was chosen by the fast query, which carries
-	 * none of the per-viewer filters — so the hydration has to apply them.
+	 * none of the per-viewer filters — so `homeNidsOf()` has to apply them.
 	 */
 	private bool $homeServedFromRecipients = false;
+
+	/** Whether the last read of the recipient rows for the home page reached their end. */
+	private bool $homeWindowIsLast = false;
+
+	/** See `lastTimelineReach()` and `lastTimelineHasMore()`. */
+	private string $timelineReach = '0';
+	private bool $timelineHasMore = false;
 
 	/** How many fresh nids to try before giving up on an insert. */
 	private const NID_ATTEMPTS = 4;

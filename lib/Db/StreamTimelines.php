@@ -43,6 +43,8 @@ trait StreamTimelines {
 	 * @return Stream[]
 	 */
 	public function getTimeline(ProbeOptions $options): array {
+		$this->timelineReach = '0';
+		$this->timelineHasMore = false;
 		switch (strtolower($options->getProbe())) {
 			case ProbeOptions::ACCOUNT:
 				$result = $this->getTimelineAccount($options);
@@ -82,6 +84,41 @@ trait StreamTimelines {
 	}
 
 	/**
+	 * How far the last `getTimeline()` read: the last id of a full page, else
+	 * the last id it considered, filtered out or not. The next page in the
+	 * same direction goes on from it. '0' for a timeline that keeps no record
+	 * (only home, public and hashtag do) and where nothing was read.
+	 */
+	public function lastTimelineReach(): string {
+		return $this->timelineReach;
+	}
+
+	/** Whether there may be posts past `lastTimelineReach()`. */
+	public function lastTimelineHasMore(): bool {
+		return $this->timelineHasMore;
+	}
+
+	/**
+	 * Cuts what was chosen to the page asked for and records where its reading
+	 * ended.
+	 *
+	 * @param string[] $nids
+	 * @param string $considered the last id looked at, where that is not the last chosen
+	 * @param bool $goesOn whether there is more past `$considered`
+	 *
+	 * @return string[]
+	 */
+	private function recordedPage(array $nids, ProbeOptions $options, string $considered = '', bool $goesOn = false): array {
+		$page = array_slice($nids, 0, $options->getLimit());
+		$full = count($page) >= $options->getLimit();
+		$last = ($page === []) ? '0' : (string)end($page);
+		$this->timelineReach = ($full || $considered === '') ? $last : $considered;
+		$this->timelineHasMore = $full || $goesOn;
+
+		return $page;
+	}
+
+	/**
 	 * Should return:
 	 *  * Own posts,
 	 *  * Followed accounts,
@@ -99,97 +136,214 @@ trait StreamTimelines {
 	private function getTimelineHome(ProbeOptions $options): array {
 		// which posts, decided over one column, then what they say
 		$this->homeServedFromRecipients = false;
-		$nids = $this->homeTimelineNids($options);
+		$this->homeWindowIsLast = false;
+		$window = $this->homeTimelineNids($options);
 		$fast = $this->homeServedFromRecipients;
+		$tagged = $this->followsAnyTag();
+		$rules = $options->getFeedRules();
 
-		if ($this->followsAnyTag()) {
-			$nids = $this->mergeNidPages($nids, $this->followedTagNids($options), $options);
-		}
-
-		if ($nids === []) {
-			return [];
+		if (!$fast) {
+			$withTags = fn (array $nids, ProbeOptions $next): array
+				=> $tagged ? $this->mergeNidPages($nids, $this->followedTagNids($next), $next) : $nids;
+			$window = $withTags($window, $options);
+			if ($window === []) {
+				return [];
+			}
+			// the join query carried every filter it can: this is the page
+			if ($rules === null || !$rules->needPosts()) {
+				return $this->streamsByNids($this->recordedPage($window, $options), $options);
+			}
+			$further = fn (ProbeOptions $next): array => $withTags($this->homeTimelineNids($next), $next);
+		} else {
+			$last = false;
+			$window = $this->homeWindow($window, $options, $this->pageWindow($options), $tagged, $last);
+			if ($window === []) {
+				return [];
+			}
+			$further = function (ProbeOptions $next, int $wanted) use ($tagged, &$last): array {
+				return $last ? [] : $this->homeWindow(
+					$this->homeTimelineNidsFromRecipients($next, $wanted) ?? [], $next, $wanted, $tagged, $last
+				);
+			};
 		}
 
 		// The fast page query narrows on one column and carries none of the
-		// per-viewer filters; they are applied here, to the rows it chose,
-		// where each is a lookup against twenty ids rather than a join across
-		// everything the viewer follows.
-		$posts = $this->streamsByNids($nids, $options, $fast);
-		if (!$fast) {
-			return $posts;
+		// per-viewer filters; they are asked of the rows it chose, each a
+		// lookup against a few dozen ids rather than a join across everything
+		// the viewer follows.
+		$read = [];
+		$choose = function (array $window, ProbeOptions $next) use ($fast, $rules, &$read): array {
+			$nids = $fast ? $this->homeNidsOf($window, $next) : $window;
+			if ($rules === null || !$rules->needPosts()) {
+				return $nids;
+			}
+
+			$kept = [];
+			foreach (array_chunk($nids, self::RULES_CHUNK) as $chunk) {
+				foreach ($rules->apply($this->streamsByNids($chunk, $next)) as $post) {
+					$nid = (string)$post->getNid();
+					$read[$nid] = $post;
+					$kept[] = $nid;
+				}
+				if (count($kept) >= $next->getLimit()) {
+					break;
+				}
+			}
+
+			return $kept;
+		};
+
+		$page = $this->refilledPage($choose($window, $options), $window, $options, $further, $choose);
+		if ($page === []) {
+			return [];
 		}
 
-		return array_slice(
-			$this->refilledHomePage($posts, $nids, $options), 0, $options->getLimit()
-		);
+		return ($read === [])
+			? $this->streamsByNids($page, $options)
+			: array_map(static fn (string $nid): Stream => $read[$nid], $page);
 	}
 
 	/**
-	 * Fetches further windows when filtering emptied the one that was read: a
-	 * muted account that posted sixty times would otherwise give an empty
-	 * page, which clients read as the end of the timeline. Reads on from below
-	 * the oldest id considered, not the oldest kept, for at most four more
-	 * windows (twelve times the limit).
+	 * One window of the fast home page: the ids read off the recipient rows
+	 * and, for a viewer who follows a hashtag, those the tags add.
 	 *
-	 * @param Stream[] $posts what the first window came back with
-	 * @param string[] $window the ids that window was chosen from
+	 * @param string[] $nids what `homeTimelineNidsFromRecipients()` just answered
+	 * @param bool $last set to whether there is nothing past this window
 	 *
-	 * @return Stream[]
+	 * @return string[]
 	 */
-	private function refilledHomePage(array $posts, array $window, ProbeOptions $options): array {
-		return $this->refilledPage(
-			$posts, $window, $options,
-			function (ProbeOptions $next): array {
-				$window = $this->homeTimelineNidsFromRecipients($next) ?? [];
-				if ($window !== [] && $this->followsAnyTag()) {
-					$window = $this->mergeNidPages($window, $this->followedTagNids($next), $next);
-				}
+	private function homeWindow(array $nids, ProbeOptions $options, int $wanted, bool $tagged, bool &$last): array {
+		$last = $this->homeWindowIsLast;
+		if (!$tagged) {
+			return $nids;
+		}
 
-				return $window;
-			},
-			fn (array $window, ProbeOptions $next): array => $this->streamsByNids($window, $next, true)
-		);
+		$tagOptions = (clone $options)->setLookback($wanted);
+		$tags = $this->followedTagNids($tagOptions);
+		$tagsGoOn = count($tags) >= $tagOptions->getLimit();
+		$window = $this->joinedWindows($nids, !$last, $tags, $tagsGoOn, $options);
+		$last = $last && !$tagsGoOn;
+
+		return $window;
 	}
 
 	/**
-	 * The rounds `refilledHomePage()` describes, for any page chosen off the
-	 * recipient rows and filtered afterwards: posts, or the ids of them.
+	 * Two halves of a window as one without a gap in it: a half that goes on
+	 * says nothing about the ids past its last one, so what the other holds
+	 * beyond there is left to the next window.
 	 *
-	 * @template T
+	 * @param string[] $first
+	 * @param string[] $second
 	 *
-	 * @param list<T> $posts what the first window came back with
-	 * @param string[] $window the ids that window was chosen from
-	 * @param callable(ProbeOptions): string[] $nextWindow the ids below (or
-	 *                                                     above) the cursor the options carry
-	 * @param callable(string[], ProbeOptions): list<T> $hydrate those ids filtered, and read if
-	 *                                                           that is what the page holds
+	 * @return string[]
+	 */
+	private function joinedWindows(array $first, bool $firstGoesOn, array $second, bool $secondGoesOn, ProbeOptions $options): array {
+		$direction = $options->isInverted() ? 1 : -1;
+		$within = static function (array $nids, array $other, bool $otherGoesOn) use ($direction): array {
+			if (!$otherGoesOn || $other === []) {
+				return $nids;
+			}
+			$edge = end($other);
+
+			return array_values(array_filter($nids, static fn (int|string $nid): bool => $direction * Nid::compare($nid, $edge) <= 0));
+		};
+
+		return $this->mergeNidPages(
+			$within($first, $second, $secondGoesOn), $within($second, $first, $firstGoesOn), $options, PHP_INT_MAX
+		);
+	}
+
+	/** How many ids the first window of a page holds: more than the page, as filters are asked of them afterwards. */
+	private function pageWindow(ProbeOptions $options): int {
+		return min(self::HOME_OVERREAD_MAX, $options->getLimit() * self::HOME_OVERREAD);
+	}
+
+	/**
+	 * The page chosen from windows of ids that are filtered after they are
+	 * read, with further windows while it is short: a muted account that
+	 * posted sixty times, or a feed that is mostly replies, would otherwise
+	 * give an empty page, which clients read as the end of the timeline. Reads
+	 * on from the last id considered, not the last kept, for at most
+	 * `HOME_REFILL_ROUNDS` more windows, each wider than the one before; where
+	 * those run out, `lastTimelineReach()` says how far they got.
 	 *
-	 * @return list<T>
+	 * @param string[] $nids what the first window came to after the filters
+	 * @param string[] $window the ids that window held
+	 * @param callable(ProbeOptions, int): string[] $nextWindow so many ids past the cursor
+	 *                                                          the options carry
+	 * @param callable(string[], ProbeOptions): string[] $filter the ids of a window that belong
+	 *                                                           on the page, in order
+	 *
+	 * @return string[]
 	 */
 	private function refilledPage(
-		array $posts, array $window, ProbeOptions $options, callable $nextWindow, callable $hydrate,
+		array $nids, array $window, ProbeOptions $options, callable $nextWindow, callable $filter,
 	): array {
-		for ($round = 0; $round < self::HOME_REFILL_ROUNDS; $round++) {
-			if (count($posts) >= $options->getLimit() || $window === []) {
+		$considered = '';
+		$wanted = $this->pageWindow($options);
+		for ($round = 0; $window !== []; $round++) {
+			$considered = (string)($options->isInverted() ? max($window) : min($window));
+			if (count($nids) >= $options->getLimit() || $round === self::HOME_REFILL_ROUNDS) {
 				break;
 			}
 
 			$next = clone $options;
 			if ($options->isInverted()) {
-				$next->setMinId(max($window));
+				$next->setMinId($considered);
 			} else {
-				$next->setMaxId(min($window));
+				$next->setMaxId($considered);
 			}
 
-			$window = $nextWindow($next);
-			if ($window === []) {
-				break;
+			$wanted = min(self::REFILL_WINDOW_MAX, $wanted * self::REFILL_GROWTH);
+			$window = $nextWindow($next, $wanted);
+			if ($window !== []) {
+				$nids = array_merge($nids, $filter($window, $next));
 			}
-
-			$posts = array_merge($posts, $hydrate($window, $next));
 		}
 
-		return $posts;
+		return $this->recordedPage($nids, $options, $considered, $window !== []);
+	}
+
+	/**
+	 * Applies what the reader's feed leaves out (`FeedRules`), as far as a
+	 * query can: the seam every query that decides a feed's page goes through.
+	 */
+	private function filterFeed(SocialQueryBuilder $qb, ProbeOptions $options): void {
+		$rules = $options->getFeedRules();
+		if ($rules === null) {
+			return;
+		}
+
+		if ($rules->hidesReplies()) {
+			$qb->filterReplies();
+		}
+		$qb->filterAuthors($rules->getHiddenAuthors());
+	}
+
+	/**
+	 * The ids of `$window` that belong on the viewer's home timeline, in its
+	 * order: the filters the recipient rows cannot answer, as one projection
+	 * over the window's posts read by key.
+	 *
+	 * @param string[] $window
+	 *
+	 * @return string[]
+	 */
+	protected function homeNidsOf(array $window, ProbeOptions $options): array {
+		$page = $this->getStreamNidsSelectSql(false);
+		$page->andWhere($page->expr()->in('s.nid', $page->createNamedParameter($window, IQueryBuilder::PARAM_STR_ARRAY)));
+		// a post without a cached author is left out here, where it does not
+		// take a place on the page
+		$page->joinCacheActors('ca', 's.attributed_to_prim');
+		$page->filterType(SocialAppNotification::TYPE);
+		$this->filterKind($page, $options);
+		$this->filterFeed($page, $options);
+		$page->filterHiddenBoosts();
+		$page->filterHiddenActors();
+		$page->filterDuplicate();
+		$page->orderBy('s.nid', $options->isInverted() ? 'asc' : 'desc');
+
+		return $this->getNidsFromRequest($page);
 	}
 
 	/**
@@ -312,6 +466,7 @@ trait StreamTimelines {
 		$own->filterType(SocialAppNotification::TYPE);
 		$own->paginate($options);
 		$this->filterKind($own, $options);
+		$this->filterFeed($own, $options);
 		$own->selectDestFollowing('sd', '');
 		$own->leftJoinFollowing('f');
 		$viewer = $own->getViewer();
@@ -341,15 +496,18 @@ trait StreamTimelines {
 	 * (`FollowsRequest::limitToHomeCollections()`), and by a window of
 	 * publication time, the last day before the cursor, widened when short
 	 * (`homeRecipientNids()`). The per-viewer filters (blocks, mutes, hidden
-	 * boosts) are applied to the page afterwards in `streamsByNids()`, so the
-	 * page is read slightly wider than the limit.
+	 * boosts, the feed's rules) are applied to the page afterwards in
+	 * `homeNidsOf()`, so the page is read wider than the limit. Records in
+	 * `$homeWindowIsLast` whether there is nothing past what it answers.
 	 *
 	 * Returns **null** where this path cannot be used (no viewer, nothing
 	 * followed, backfill unfinished) and the caller uses the join query.
 	 *
+	 * @param int|null $wanted how many ids to read, or null for the first window of a page
+	 *
 	 * @return string[]|null
 	 */
-	protected function homeTimelineNidsFromRecipients(ProbeOptions $options): ?array {
+	protected function homeTimelineNidsFromRecipients(ProbeOptions $options, ?int $wanted = null): ?array {
 		if ($this->viewer === null || !$this->recipientNidsAreFilled()) {
 			return null;
 		}
@@ -373,12 +531,10 @@ trait StreamTimelines {
 			$options->setInverted(true);
 		}
 		$ascending = $options->isInverted();
-		// read wider than the page: the filters are applied to the rows
-		// afterwards, and a page that lost three posts to a block should still
-		// come back full
-		$wanted = min(self::HOME_OVERREAD_MAX, $options->getLimit() * self::HOME_OVERREAD);
+		$wanted ??= $this->pageWindow($options);
 
 		$nids = [];
+		$goesOn = false;
 		if ($followed !== '') {
 			$this->selectHomeRecipients($qb, $followed, $options, $wanted);
 
@@ -392,7 +548,8 @@ trait StreamTimelines {
 				$anchor = time();
 			}
 			$nids = $this->homeRecipientNids(
-				$qb, $wanted, $ascending, $anchor, $ascending ? $options->getMaxId() : $options->getSince()
+				$qb, $wanted, $ascending, $anchor, $ascending ? $options->getMaxId() : $options->getSince(),
+				$goesOn
 			);
 		}
 
@@ -405,8 +562,13 @@ trait StreamTimelines {
 			$this->selectHomeRecipients(
 				$mine, $mine->expr()->eq('sd.actor_id', $mine->createNamedParameter(md5($own))), $options, $wanted
 			);
-			$nids = $this->mergeNidPages($nids, $this->getNidsFromRequest($mine), $options, $wanted);
+			$ownNids = $this->getNidsFromRequest($mine);
+			$ownGoOn = count($ownNids) >= $wanted;
+			$nids = $this->joinedWindows($nids, $goesOn, $ownNids, $ownGoOn, $options);
+			$goesOn = $goesOn || $ownGoOn || count($nids) > $wanted;
+			$nids = array_slice($nids, 0, $wanted);
 		}
+		$this->homeWindowIsLast = !$goesOn;
 
 		return $nids;
 	}
@@ -555,11 +717,14 @@ trait StreamTimelines {
 	 * @param int $anchor the publication time the window is measured from
 	 * @param int|string $far the bound the query already carries at the far end
 	 *                        of the reading direction, 0 for none
+	 * @param bool $goesOn set to whether the limit cut the rows off, which the
+	 *                     count returned does not tell: a post addressed to two
+	 *                     collections is two rows and one id
 	 *
 	 * @return string[]
 	 */
 	private function homeRecipientNids(
-		SocialQueryBuilder $qb, int $wanted, bool $ascending, int $anchor, int|string $far,
+		SocialQueryBuilder $qb, int $wanted, bool $ascending, int $anchor, int|string $far, bool &$goesOn = false,
 	): array {
 		$qb->andWhere(
 			$ascending
@@ -582,8 +747,9 @@ trait StreamTimelines {
 			}
 			$cursor->closeCursor();
 
+			$goesOn = count($nids) >= $wanted;
 			$reach = Nid::compare($bound, $far);
-			if (count($nids) >= $wanted || $bound === $widest
+			if ($goesOn || $bound === $widest
 				|| (Nid::compare($far, '0') > 0 && ($ascending ? $reach >= 0 : $reach <= 0))) {
 				break;
 			}
@@ -657,6 +823,7 @@ trait StreamTimelines {
 			$page->andWhere($page->expr()->in('s.nid', $page->createNamedParameter($within, IQueryBuilder::PARAM_STR_ARRAY)));
 		}
 		$this->filterKind($page, $options);
+		$this->filterFeed($page, $options);
 		$page->limitToFollowedTags('ft_st', 'ft');
 		$page->selectDestFollowing('ft_sd', '');
 		$page->innerJoinStreamDest('recipient', 'id_prim', 'ft_sd', 's');
@@ -714,7 +881,7 @@ trait StreamTimelines {
 	 *
 	 * @return Stream[]
 	 */
-	protected function streamsByNids(array $nids, ProbeOptions $options, bool $homeFilters = false): array {
+	protected function streamsByNids(array $nids, ProbeOptions $options): array {
 		$qb = $this->getStreamSelectSql($options->getFormat(), false, true);
 		$qb->andWhere(
 			$qb->expr()->in('s.nid', $qb->createNamedParameter($nids, IQueryBuilder::PARAM_STR_ARRAY))
@@ -726,16 +893,6 @@ trait StreamTimelines {
 		$qb->linkToCacheActors('ca', 's.attributed_to_prim');
 		$qb->leftJoinStreamAction('sa');
 		$qb->leftJoinObjectStatus();
-
-		if ($homeFilters) {
-			// the per-viewer filters the fast page query leaves out, applied to
-			// the page itself rather than joined across everything followed
-			$qb->filterType(SocialAppNotification::TYPE);
-			$this->filterKind($qb, $options);
-			$qb->filterHiddenBoosts();
-			$qb->filterHiddenActors();
-			$qb->filterDuplicate();
-		}
 
 		return $this->getStreamsFromRequest($qb);
 	}
@@ -759,6 +916,7 @@ trait StreamTimelines {
 		$qb->filterType(SocialAppNotification::TYPE);
 		$qb->paginate($options);
 		$this->filterKind($qb, $options);
+		$this->filterFeed($qb, $options);
 		$qb->limitToViewer('sd', 'f', false);
 		// "show me this account, not what they pass on"
 		$qb->filterHiddenBoosts();
@@ -1021,7 +1179,8 @@ trait StreamTimelines {
 	 * @return Stream[]
 	 */
 	private function getTimelineHashtag(ProbeOptions $options): array {
-		$nids = $this->hashtagNidsByWindow($options) ?? $this->hashtagTimelineNids($options);
+		$nids = $this->hashtagNidsByWindow($options)
+			?? $this->recordedPage($this->hashtagTimelineNids($options), $options);
 		if ($nids === []) {
 			return [];
 		}
@@ -1046,7 +1205,7 @@ trait StreamTimelines {
 		if ($options->getMinId() > 0) {
 			$options->setInverted(true);
 		}
-		$wanted = min(self::HOME_OVERREAD_MAX, $options->getLimit() * self::HOME_OVERREAD);
+		$wanted = $this->pageWindow($options);
 		$window = $this->hashtagWindowNids($options, $wanted);
 		$exhausted = count($window) < $wanted;
 		$filter = fn (array $window, ProbeOptions $next): array => $this->hashtagTimelineNids($next, $window);
@@ -1067,11 +1226,7 @@ trait StreamTimelines {
 			$filter
 		);
 
-		if (count($nids) < $options->getLimit() && !$exhausted) {
-			return null;
-		}
-
-		return array_slice($nids, 0, $options->getLimit());
+		return (count($nids) < $options->getLimit() && !$exhausted) ? null : $nids;
 	}
 
 	/**
@@ -1112,6 +1267,7 @@ trait StreamTimelines {
 		$page->limitToStatusTypes();
 		$page->paginate($options);
 		$this->filterKind($page, $options);
+		$this->filterFeed($page, $options);
 		if ($among !== null) {
 			$page->andWhere($page->expr()->in('s.nid', $page->createNamedParameter($among, IQueryBuilder::PARAM_STR_ARRAY)));
 		}
@@ -1501,22 +1657,29 @@ trait StreamTimelines {
 			return ($page === []) ? [] : $this->publicStreams($page, $options);
 		}
 
-		$nids = $this->publicTimelineNidsFromRecipients($options);
-		if ($nids === null) {
+		$window = $this->publicTimelineNidsFromRecipients($options);
+		if ($window === null) {
 			return $this->publicTimelineJoined($options);
 		}
-		if ($nids === []) {
+		if ($window === []) {
 			return [];
 		}
 
-		$page = array_slice(
-			$this->refilledPage(
-				$this->publicNidsOf($nids, $options), $nids, $options,
-				fn (ProbeOptions $next): array => $this->publicTimelineNidsFromRecipients($next) ?? [],
-				fn (array $window, ProbeOptions $next): array => $this->publicNidsOf($window, $next)
-			),
-			0,
-			$options->getLimit()
+		// one collection and one type is one row a post, so a window shorter
+		// than asked for held the rest of the timeline
+		$last = count($window) < $this->pageWindow($options);
+		$page = $this->refilledPage(
+			$this->publicNidsOf($window, $options), $window, $options,
+			function (ProbeOptions $next, int $wanted) use (&$last): array {
+				if ($last) {
+					return [];
+				}
+				$window = $this->publicTimelineNidsFromRecipients($next, $wanted) ?? [];
+				$last = count($window) < $wanted;
+
+				return $window;
+			},
+			fn (array $window, ProbeOptions $next): array => $this->publicNidsOf($window, $next)
 		);
 
 		return ($page === []) ? [] : $this->publicStreams($page, $options);
@@ -1543,7 +1706,7 @@ trait StreamTimelines {
 			return null;
 		}
 
-		$wanted = min(self::HOME_OVERREAD_MAX, $options->getLimit() * self::HOME_OVERREAD);
+		$wanted = $this->pageWindow($options);
 		$exhausted = count($window) < $wanted;
 		$nids = $this->refilledPage(
 			($window === []) ? [] : $filter($window, $options), $window, $options,
@@ -1556,11 +1719,7 @@ trait StreamTimelines {
 			$filter
 		);
 
-		if (count($nids) < $options->getLimit() && !$exhausted) {
-			return null;
-		}
-
-		return array_slice($nids, 0, $options->getLimit());
+		return (count($nids) < $options->getLimit() && !$exhausted) ? null : $nids;
 	}
 
 	/**
@@ -1600,7 +1759,7 @@ trait StreamTimelines {
 		if ($options->getMinId() > 0) {
 			$options->setInverted(true);
 		}
-		$wanted = min(self::HOME_OVERREAD_MAX, $options->getLimit() * self::HOME_OVERREAD);
+		$wanted = $this->pageWindow($options);
 
 		$nids = [];
 		foreach ($kinds as $column => $values) {
@@ -1632,6 +1791,7 @@ trait StreamTimelines {
 		$page = $this->getStreamNidsSelectSql(false);
 		$page->andWhere($page->expr()->in('s.nid', $page->createNamedParameter($window, IQueryBuilder::PARAM_STR_ARRAY)));
 		$page->limitToStatusTypes();
+		$this->filterFeed($page, $options);
 		if ($byKind) {
 			// the recipient row, by its unique key: addressed *to* the public
 			// collection, as the page off the recipient rows is
@@ -1703,9 +1863,11 @@ trait StreamTimelines {
 	 * finished, and for `local=` / `remote=`, which the recipient rows cannot
 	 * answer. Media and news narrowings use `narrowedNidsByKind()`.
 	 *
+	 * @param int|null $wanted how many ids to read, or null for the first window of a page
+	 *
 	 * @return string[]|null
 	 */
-	private function publicTimelineNidsFromRecipients(ProbeOptions $options): ?array {
+	private function publicTimelineNidsFromRecipients(ProbeOptions $options, ?int $wanted = null): ?array {
 		if (!$this->recipientNidsAreFilled() || $options->originLimit() !== null) {
 			return null;
 		}
@@ -1713,7 +1875,7 @@ trait StreamTimelines {
 		if ($options->getMinId() > 0) {
 			$options->setInverted(true);
 		}
-		$wanted = min(self::HOME_OVERREAD_MAX, $options->getLimit() * self::HOME_OVERREAD);
+		$wanted ??= $this->pageWindow($options);
 
 		$qb = $this->getQueryBuilder();
 		$this->selectHomeRecipients(
@@ -1727,17 +1889,63 @@ trait StreamTimelines {
 	}
 
 	/**
-	 * The public timeline as one joined page query: what answers a narrowed
+	 * The public timeline by the joined page query: what answers a narrowed
 	 * request, and an instance whose backfill has not finished.
+	 *
+	 * The feed's rules are asked of the joined page's ids afterwards, as on
+	 * the page off the recipient rows: another filter on the post would make
+	 * reading `social_stream` first look cheaper to MySQL than walking the
+	 * public collection. A narrowing to a kind starts from the post anyway, so
+	 * there the query carries them.
 	 *
 	 * @return Stream[]
 	 */
 	private function publicTimelineJoined(ProbeOptions $options): array {
+		if ($options->getFeedRules() === null || $this->narrowedToAKind($options)) {
+			$nids = $this->recordedPage($this->publicNidsJoined($options, true), $options);
+
+			return ($nids === []) ? [] : $this->publicStreams($nids, $options);
+		}
+
+		if ($options->getMinId() > 0) {
+			$options->setInverted(true);
+		}
+		$last = false;
+		$read = function (ProbeOptions $next, int $wanted) use (&$last): array {
+			if ($last) {
+				return [];
+			}
+			$next = (clone $next)->setLookback($wanted);
+			$window = $this->publicNidsJoined($next, false);
+			$last = count($window) < $next->getLimit();
+
+			return $window;
+		};
+		$filter = fn (array $window, ProbeOptions $next): array => $this->publicNidsOf($window, $next);
+		$window = $read($options, $this->pageWindow($options));
+		$page = $this->refilledPage(
+			($window === []) ? [] : $filter($window, $options), $window, $options, $read, $filter
+		);
+
+		return ($page === []) ? [] : $this->publicStreams($page, $options);
+	}
+
+	/**
+	 * A page of public ids by the joined query.
+	 *
+	 * @param bool $withRules whether the query applies the feed's rules
+	 *
+	 * @return string[]
+	 */
+	private function publicNidsJoined(ProbeOptions $options, bool $withRules): array {
 		// the recipient join fixes the actor (the public collection) and the
 		// type, which the unique index makes at most one row
 		$page = $this->getStreamNidsSelectSql(false);
 		$this->paginateOnRecipient($page, $options);
 		$this->filterKind($page, $options);
+		if ($withRules) {
+			$this->filterFeed($page, $options);
+		}
 
 		// `local=true` is this instance's own posts, `remote=true` every other
 		// instance's: Mastodon's two ways of narrowing the same timeline
@@ -1755,8 +1963,6 @@ trait StreamTimelines {
 		$page->filterHiddenActors();
 		$this->filterSilencedActors($page);
 
-		$nids = $this->getNidsFromRequest($page);
-
-		return ($nids === []) ? [] : $this->publicStreams($nids, $options);
+		return $this->getNidsFromRequest($page);
 	}
 }

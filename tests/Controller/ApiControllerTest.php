@@ -36,6 +36,7 @@ use OCA\Social\Model\ActivityPub\Stream;
 use OCA\Social\Model\ActorRelation;
 use OCA\Social\Model\Client\AdminDomainBlock;
 use OCA\Social\Model\Client\MediaAttachment;
+use OCA\Social\Model\Client\Options\FeedRules;
 use OCA\Social\Model\Client\Options\ProbeOptions;
 use OCA\Social\Model\Client\ScheduledStatus;
 use OCA\Social\Model\Client\SocialClient;
@@ -86,6 +87,7 @@ use OCA\Social\Service\PostService;
 use OCA\Social\Service\QuoteService;
 use OCA\Social\Service\ReactionService;
 use OCA\Social\Service\ReactionSummaryService;
+use OCA\Social\Service\ReaderFeedService;
 use OCA\Social\Service\RelationshipService;
 use OCA\Social\Service\ReportService;
 use OCA\Social\Service\ScheduledStatusService;
@@ -212,7 +214,6 @@ class ApiControllerTest extends TestCase {
 	private bool $hidesAi = false;
 	private bool $hidesCounts = true;
 	private bool $learns = false;
-	private bool $hidesRepliesInFeeds = false;
 	/** @var array<string, mixed> what the delivery service answers for the viewer */
 	private array $delivery = [];
 	private ViewCountService|Stub $viewCountService;
@@ -379,9 +380,6 @@ class ApiControllerTest extends TestCase {
 		$this->breakReminderService->method('minutes')->willReturnCallback(fn (string $userId): int => $this->breakMinutes);
 		$this->interestService->method('isLearning')->willReturnCallback(fn (string $userId): bool => $this->learns);
 		$this->feedDisplayService = $this->createStub(FeedDisplayService::class);
-		$this->feedDisplayService->method('hidesReplies')->willReturnCallback(fn (string $userId): bool => $this->hidesRepliesInFeeds);
-		$this->feedDisplayService->method('filterBlueskyHomePosts')->willReturnArgument(0);
-		$this->feedDisplayService->method('withoutExclusiveListMembers')->willReturnArgument(0);
 		$this->feedDisplayService->method('blueskyHomePreferences')->willReturn([]);
 		$this->sensitiveMediaService = $this->createStub(\OCA\Social\Service\SensitiveMediaService::class);
 		// the three states PeerTube's NSFW policies map onto; `default` is
@@ -520,6 +518,7 @@ class ApiControllerTest extends TestCase {
 			'interestService' => $this->interestService,
 			'breakReminderService' => $this->breakReminderService,
 			'feedDisplayService' => $this->feedDisplayService,
+			'readerFeedService' => new ReaderFeedService($this->streamService, $this->feedDisplayService, $this->filterService, $this->followService),
 			'remoteFetchQueue' => $this->remoteFetchQueue,
 			'followLists' => $this->followLists,
 			'blueskyFeeds' => $this->blueskyFeeds,
@@ -1680,44 +1679,63 @@ class ApiControllerTest extends TestCase {
 		$this->assertSame(ACore::FORMAT_LOCAL, $probe->getFormat());
 	}
 
-	public function testHomeTimelineCanHideReplyCardsAndStillPagesFromTheUnfilteredPage(): void {
+	/**
+	 * What a feed leaves out is decided where the page is chosen: the query is
+	 * told, and the page still moves on from everything it read.
+	 */
+	#[DataProvider('feedsWithRules')]
+	public function testAFeedReadsWithTheReadersRulesAndPagesPastWhatTheyHide(\Closure $request, string $probe): void {
 		$this->loggedInAs();
-		$this->hidesRepliesInFeeds = true;
-		$this->requestUri('/api/v1/timelines/home?limit=2');
-		$reply = $this->createStub(Stream::class);
-		$reply->method('getNid')->willReturn(42);
-		$reply->method('getInReplyTo')->willReturn('https://cloud.example/apps/social/@alice/41');
-		$standalone = $this->createStub(Stream::class);
-		$standalone->method('getNid')->willReturn(41);
-		$standalone->method('getInReplyTo')->willReturn('');
-		$this->timelineRows = 2;
-		$this->captureTimelineOptions([$reply, $standalone]);
+		$this->requestUri('/api/v1/timelines/any?limit=2');
+		$rules = new FeedRules(true, ['https://remote.example/users/news']);
+		$this->feedDisplayService = $this->createMock(FeedDisplayService::class);
+		$this->feedDisplayService->method('blueskyHomePreferences')->willReturn(null);
+		$this->feedDisplayService->expects($this->once())->method('rulesFor')
+			->with($probe, $this->isInstanceOf(Person::class), $this->anything())->willReturn($rules);
+		$shown = $this->createStub(Stream::class);
+		$shown->method('getNid')->willReturn(41);
+		$options = $this->captureTimelineOptions([$shown]);
+		$this->streamService->method('lastTimelineReach')->willReturn('30');
+		$this->streamService->method('lastTimelineHasMore')->willReturn(true);
 
-		$response = $this->controller()->timelines('home', false, 2);
+		$response = $request($this->controller());
 
-		$this->assertSame([$standalone], $response->getData());
-		$this->assertStringContainsString('max_id=41>; rel="next"', $response->getHeaders()['Link'] ?? '');
+		$this->assertSame($rules, $options()->getFeedRules());
+		$this->assertSame([$shown], $response->getData());
+		$link = $response->getHeaders()['Link'] ?? '';
+		$this->assertStringContainsString('max_id=30>; rel="next"', $link, 'eleven hidden posts are not read again');
+		$this->assertStringContainsString('min_id=41>; rel="prev"', $link);
 	}
 
-	/** What an exclusive list holds is left off home, and the page still moves on from it. */
-	public function testHomeTimelineLeavesOutExclusiveListMembersAndStillPagesFromTheUnfilteredPage(): void {
+	/** @return iterable<string, array{\Closure, string}> */
+	public static function feedsWithRules(): iterable {
+		yield 'home' => [static fn ($api) => $api->timelines('home', false, 2), 'home'];
+		yield 'public' => [static fn ($api) => $api->timelines('public', false, 2), 'public'];
+		yield 'hashtag' => [static fn ($api) => $api->tag('nextcloud', 2), 'hashtag'];
+	}
+
+	/** Hidden posts all the way as far as one request reads: not the end. */
+	public function testAPageLeftEmptyWithMoreToReadStillNamesTheNextOne(): void {
 		$this->loggedInAs();
 		$this->requestUri('/api/v1/timelines/home?limit=2');
-		$listed = $this->createStub(Stream::class);
-		$listed->method('getNid')->willReturn(42);
-		$followed = $this->createStub(Stream::class);
-		$followed->method('getNid')->willReturn(41);
-		$this->timelineRows = 2;
-		$this->captureTimelineOptions([$listed, $followed]);
-		$this->feedDisplayService = $this->createStub(FeedDisplayService::class);
-		$this->feedDisplayService->method('filterBlueskyHomePosts')->willReturnArgument(0);
-		$this->feedDisplayService->method('blueskyHomePreferences')->willReturn([]);
-		$this->feedDisplayService->method('withoutExclusiveListMembers')->willReturn([$followed]);
+		$this->captureTimelineOptions([]);
+		$this->streamService->method('lastTimelineReach')->willReturn('30');
+		$this->streamService->method('lastTimelineHasMore')->willReturn(true);
 
 		$response = $this->controller()->timelines('home', false, 2);
 
-		$this->assertSame([$followed], $response->getData());
-		$this->assertStringContainsString('max_id=41>; rel="next"', $response->getHeaders()['Link'] ?? '');
+		$this->assertSame([], $response->getData());
+		$this->assertStringContainsString('max_id=30>; rel="next"', $response->getHeaders()['Link'] ?? '');
+	}
+
+	public function testTheLastPageOfAFeedNamesNoNextOne(): void {
+		$this->loggedInAs();
+		$this->requestUri('/api/v1/timelines/home?limit=2');
+		$this->captureTimelineOptions([]);
+		$this->streamService->method('lastTimelineReach')->willReturn('30');
+		$this->streamService->method('lastTimelineHasMore')->willReturn(false);
+
+		$this->assertStringNotContainsString('rel="next"', $this->controller()->timelines('home', false, 2)->getHeaders()['Link'] ?? '');
 	}
 
 	public function testTimelineKeepsItsFillingHeaderWhileCountsArePending(): void {

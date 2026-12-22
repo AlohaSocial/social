@@ -897,6 +897,20 @@ class StreamService {
 		return $this->lastTimelineRows;
 	}
 
+	/**
+	 * How far the last home, public or hashtag page read, the posts it passed
+	 * over included: the id the next page goes on from. '0' for any other
+	 * timeline and where nothing was read.
+	 */
+	public function lastTimelineReach(): string {
+		return $this->streamRequest->lastTimelineReach();
+	}
+
+	/** Whether there may be posts past `lastTimelineReach()`. */
+	public function lastTimelineHasMore(): bool {
+		return $this->streamRequest->lastTimelineHasMore();
+	}
+
 	/** Whether the last timeline page has count refreshes still due. */
 	public function lastTimelineCountsFilling(): bool {
 		return $this->lastTimelineCountsFilling;
