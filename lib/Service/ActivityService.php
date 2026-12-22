@@ -143,6 +143,17 @@ class ActivityService {
 		return $this->request($this->buildCreate($actor, $post), $holdUntil);
 	}
 
+	/**
+	 * As `deliverCreate()`, unless deliveries of the post are on record. The
+	 * `Create` has the post's own activity id, so a server that has taken it
+	 * already drops this one.
+	 */
+	public function deliverCreateOnce(Person $actor, Stream $post, int $holdUntil = 0): void {
+		if (!$this->requestQueueService->hasDeliveriesOf($post->getId())) {
+			$this->deliverCreate($actor, $post, $holdUntil);
+		}
+	}
+
 	private function buildCreate(Person $actor, ACore $item): Create {
 		$activity = new Create();
 		$item->setParent($activity);

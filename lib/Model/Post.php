@@ -25,6 +25,8 @@ class Post implements JsonSerializable {
 	use TArrayTools;
 
 	private Person $actor;
+	/** the ActivityPub id it is published under; '' for one made when it is */
+	private string $id = '';
 	private array $to = [];
 	private string $replyTo = '';
 	/**
@@ -92,6 +94,20 @@ class Post implements JsonSerializable {
 
 	public function __construct(Person $actor) {
 		$this->actor = $actor;
+	}
+
+	public function getId(): string {
+		return $this->id;
+	}
+
+	/**
+	 * Names the post before it is published, so whoever publishes it can ask
+	 * afterwards whether it was.
+	 */
+	public function setId(string $id): self {
+		$this->id = $id;
+
+		return $this;
 	}
 
 	public function getReview(): string {

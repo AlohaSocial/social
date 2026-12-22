@@ -1,5 +1,5 @@
 {
-	"description": "ScheduledStatus (docs.joinmastodon.org/entities/ScheduledStatus). application_id is null here: no application is recorded against a post.",
+	"description": "ScheduledStatus (docs.joinmastodon.org/entities/ScheduledStatus). application_id is null here: no application is recorded against a post. failed is this app's own, on a post that could not be published only.",
 	"type": "object",
 	"required": [
 		"id",
@@ -15,6 +15,9 @@
 		"scheduled_at": {
 			"type": "string",
 			"format": "datetime"
+		},
+		"failed": {
+			"type": "boolean"
 		},
 		"params": {
 			"type": "object",

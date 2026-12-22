@@ -326,7 +326,7 @@ about 160 when every batch runs into a dead peer's 30-second timeout — and Nex
 An instance whose accounts are followed across tens of thousands of servers
 reaches it with one popular post.
 
-This is the same delivery in a loop that does not stop, one row at a time. A healthy peer answers in
+This is the same delivery in a loop that does not stop, in the same waves of twenty servers. A healthy peer answers in
 a fraction of a second, so one worker moves thousands of rows an hour rather than
 a thousand a day — and because claiming a row is already atomic (an
 `UPDATE … WHERE status = standby` that throws when it loses the race),
@@ -355,7 +355,19 @@ and hands rows back to standby when an attempt fails outside the delivery
 service's own error handling — without that a killed worker leaves a row
 `running`, which nothing retries until the stale reaper an hour later.
 
-**The cron job is unchanged.** An instance that will not run a daemon keeps
+Each pass starts with the Web Push notifications of Mastodon apps that are due.
+Without a worker they wait for the next cron run, up to five minutes for a
+direct message; with one they leave within seconds, fifteen at most when it was
+idle.
+
+Between two batches of deliveries it works on what has arrived — parents of
+replies, link previews, media — for about five seconds at a time, so a pile of
+slow downloads does not hold back a post on its way out. It starts nothing new
+after `--max-seconds`; a download already running may take up to two minutes
+longer.
+
+**The cron jobs are unchanged** and may run beside it: a push notification, like
+a delivery, is sent by whichever claims it first. An instance that will not run a daemon keeps
 exactly the behaviour it has; one that will gets the throughput.
 
 ---

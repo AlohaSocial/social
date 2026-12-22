@@ -140,6 +140,9 @@ gives each post its timeline and hashtag rows and `Cron\SearchIndex` puts its
 words into the content search; a post that keeps failing is passed over rather
 than holding every post after it back, and this check counts what was passed
 over. See [Posts the index repairs skipped](#posts-the-index-repairs-skipped).
+While a backfill an upgrade queued is still under way (`search_index_ready`,
+`stream_author_hosts_filled` or `thread_roots_filled` is not `1`) it says so,
+as information only: it goes on with every cron run.
 
 **Aloha Social: table growth.** A warning when retention is off and the post
 tables have grown past the size where that starts to cost: more than a million
@@ -471,7 +474,7 @@ delete the row the log names, then `occ social:check:install --index --force`
 rebuilds the side rows of everything, and `occ config:app:delete social
 search_index_ready` followed by `occ config:app:delete social
 search_index_cursor` has the search backfill start again from the first post
-on the next cron run. Reset the counters with `occ config:app:delete social
+within a day, when `Cron\BackfillWatch` next runs. Reset the counters with `occ config:app:delete social
 index_skipped` and `occ config:app:delete social search_index_skipped` once
 the posts are dealt with.
 
@@ -1496,6 +1499,7 @@ the moderation routes accept.
 | `directory_known` | *(written by the job)* | What `Cron\Cache` last found out about the servers the Discover page may ask: the `fediverse.info` server list and each federated peer's NodeInfo software, as JSON with when each was read. Bookkeeping, not a setting: the page reads this rather than asking those servers while somebody waits. |
 | `polls_swept` | `0` | How far the closed-poll sweep has got, as a timestamp. |
 | `stream_author_hosts_filled` | `0` | Set to `1` by `Cron\StreamAuthorHosts` once every post carries the host of its author in `social_stream.author_host`. Until then the domain-block and silenced-instance filters also match a post by its actor id, which is slower. Bookkeeping, not a setting. |
+| `thread_roots_filled` | *(unset)* | Set to `1` by `Cron\ThreadRoots` once every stored direct message has the root of its thread. Bookkeeping: `Cron\BackfillWatch` queues the job again while it is missing. |
 | `story_secret` | *(generated)* | The secret a 24-hour short's fetch capability (the bearcap Pixelfed fetches it with) is derived from, made the first time one is published. Changing it invalidates every outstanding capability at once, which is the only revocation it needs: a 24-hour short lives a day. Never set this by hand. |
 | `cache_cron_start` | `0` | Which of `Cron\Cache`'s steps the next pass begins with. Written by the job when it runs out of its five-minute budget, so the steps at the end of its list are not the ones that never run on a busy instance; a pass that finishes starts from the top again. Bookkeeping, not a setting. |
 | `poster_backfill_cursor` | `0` | The nid of the last stored video `Cron\VideoPosters` looked at for a poster frame. Written by the job, five videos every fifteen minutes; a video it could not take a frame from is behind it and is not tried again by the job — `occ social:media:posters` tries every video that still has none. Bookkeeping, not a setting: delete it to have the job go through every video again. |
@@ -1858,8 +1862,10 @@ across runs: a dead server costs one timeout per wait, not one per row. An
 instance whose accounts are followed across tens of thousands of servers still
 outgrows that with a popular post, and `occ social:worker` is the same delivery
 in a loop that does not stop; **several may run at once**, see
-[OCC-Commands.md](OCC-Commands.md) for a systemd unit. The worker still delivers
-one row at a time, so it is more processes, not wider ones, that add capacity.
+[OCC-Commands.md](OCC-Commands.md) for a systemd unit. Each delivers in the same
+waves of twenty servers, so it is more processes, not wider ones, that add
+capacity. It also sends the push notifications of Mastodon apps within seconds,
+which otherwise wait for the next cron run.
 
 **Watch the cron actually finish.** The steps are budgeted at 300 seconds a pass
 and resume where they stopped, so a pass that runs out of time is normal. A pass
@@ -1920,7 +1926,8 @@ The other row passes run after the upgrade, as background jobs
 (`Cron\Backfill*`): which posts are news, the one spelling of each hashtag,
 the counters, the quote counts, when favourites and bookmarks were set, and
 the poll of each vote. Each works for up to a minute per cron run and queues
-itself again until it is done. Until a job reaches a row the app shows it
+itself again until it is done; one whose process is killed goes on an hour
+later from where that run started. Until a job reaches a row the app shows it
 degraded rather than wrong: an older post is not in the News timeline yet,
 misses the timeline of a tag it spelled differently, shows zero likes,
 boosts and replies, an older favourite or bookmark sorts last in its list,

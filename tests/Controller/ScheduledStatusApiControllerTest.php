@@ -60,6 +60,7 @@ class ScheduledStatusApiControllerTest extends TestCase {
 			'list' => ['GET', 'scheduledStatuses', static fn (ScheduledStatusApiController $c): DataResponse => $c->scheduledStatuses()],
 			'read one' => ['GET', 'scheduledStatusGet', static fn (ScheduledStatusApiController $c): DataResponse => $c->scheduledStatusGet(7)],
 			'reschedule' => ['PUT', 'scheduledStatusUpdate', static fn (ScheduledStatusApiController $c): DataResponse => $c->scheduledStatusUpdate(7)],
+			'try again' => ['POST', 'scheduledStatusRetry', static fn (ScheduledStatusApiController $c): DataResponse => $c->scheduledStatusRetry(7)],
 			'cancel' => ['DELETE', 'scheduledStatusDelete', static fn (ScheduledStatusApiController $c): DataResponse => $c->scheduledStatusDelete(7)],
 		];
 	}
@@ -90,7 +91,7 @@ class ScheduledStatusApiControllerTest extends TestCase {
 	public static function changes(): array {
 		$routes = self::routes();
 
-		return ['reschedule' => $routes['reschedule'], 'cancel' => $routes['cancel']];
+		return ['reschedule' => $routes['reschedule'], 'try again' => $routes['try again'], 'cancel' => $routes['cancel']];
 	}
 
 	#[DataProvider('changes')]

@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace OCA\Social\Command;
 
+use OCA\Social\Cron\MastodonPushNotification;
 use OCA\Social\Exceptions\SocialAppConfigException;
 use OCA\Social\Model\RequestQueue;
 use OCA\Social\Security\AsyncRequestSigner;
@@ -17,6 +18,7 @@ use OCA\Social\Service\CacheActorService;
 use OCA\Social\Service\ConfigService;
 use OCA\Social\Service\RequestQueueService;
 use OCA\Social\Service\StreamQueueService;
+use OCP\BackgroundJob\IJobList;
 use OCP\IDBConnection;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\Console\Input\InputInterface;
@@ -36,7 +38,8 @@ use Throwable;
  * it loses the race), so several workers may run at once, e.g. under systemd.
  *
  * A row whose attempt ends outside `ActivityService`'s own error handling is
- * put back on standby, and the loop reaps stale rows and forgets the breaker
+ * put back on standby, and each pass starts with the Web Push jobs that are
+ * due, which otherwise wait for the next cron run. The loop also reaps stale rows and forgets the breaker
  * rows of recovered hosts. An empty pass sleeps,
  * growing up to `IDLE_MAX`. `--once` drains and returns, `--max-seconds` gives
  * systemd something to restart around, and SIGTERM finishes the wave in hand
@@ -46,6 +49,15 @@ class Worker extends SocialCommand {
 	/** How long an empty queue waits before asking again, and the ceiling on that. */
 	private const IDLE_START = 1;
 	private const IDLE_MAX = 15;
+
+	/**
+	 * How long one pass resolves inbound items before it looks for deliveries
+	 * again, in seconds: an item may be a media download that takes minutes.
+	 */
+	protected const CACHE_SLICE = 5;
+
+	/** How long one pass sends Web Push notifications before the deliveries' turn, in seconds. */
+	protected const PUSH_SLICE = 5;
 
 	/** How often the stale-row reaper runs, in seconds of wall clock. */
 	private const REAP_EVERY = 300;
@@ -61,6 +73,7 @@ class Worker extends SocialCommand {
 		private CacheActorService $cacheActorService,
 		private IDBConnection $connection,
 		private LoggerInterface $logger,
+		private IJobList $jobList,
 	) {
 		parent::__construct();
 	}
@@ -116,7 +129,7 @@ class Worker extends SocialCommand {
 			// per-request memo, so it is emptied between batches
 			$this->cacheActorService->forgetMemoised();
 
-			$did = $this->deliverBatch($deadline) + $this->cacheBatch();
+			$did = $this->pushBatch($deadline) + $this->deliverBatch($deadline) + $this->cacheBatch($deadline);
 			$delivered += $did;
 
 			if ($did > 0) {
@@ -140,6 +153,39 @@ class Worker extends SocialCommand {
 		$output->writeln($delivered . ' item(s) handled' . ($this->stopping ? ' (stopped)' : ''));
 
 		return 0;
+	}
+
+	/**
+	 * The Web Push notifications of Mastodon apps that are due, first in each
+	 * pass: somebody is waiting for a direct message. They are ordinary
+	 * background jobs; `getNext()` reserves one atomically and `start()` takes
+	 * it off the list before it sends, so neither the cron nor another worker
+	 * sends it too.
+	 *
+	 * @param int $deadline when to start no more jobs, or 0 for none
+	 * @return int how many jobs ran
+	 */
+	private function pushBatch(int $deadline): int {
+		$until = time() + static::PUSH_SLICE;
+		if ($deadline > 0) {
+			$until = min($until, $deadline);
+		}
+
+		$done = 0;
+		try {
+			do {
+				$job = $this->jobList->getNext(false, [MastodonPushNotification::class]);
+				if ($job === null) {
+					break;
+				}
+				$job->start($this->jobList);
+				$done++;
+			} while (!$this->stopping && time() < $until);
+		} catch (Throwable $e) {
+			$this->logger->warning('[social:worker] could not send the queued push notifications', ['exception' => $e]);
+		}
+
+		return $done;
 	}
 
 	/**
@@ -172,17 +218,29 @@ class Worker extends SocialCommand {
 
 	/**
 	 * One batch of thread-resolution work: the parents, authors and previews of
-	 * what has arrived.
+	 * what has arrived. Starts no further item after `CACHE_SLICE`; what is
+	 * left stays on standby for the next pass.
 	 *
+	 * @param int $deadline when to start no more items, or 0 for none
 	 * @return int how many rows were attempted
 	 */
-	private function cacheBatch(): int {
+	private function cacheBatch(int $deadline): int {
+		if ($deadline > 0 && time() >= $deadline) {
+			return 0;
+		}
+
+		$until = time() + static::CACHE_SLICE;
+		if ($deadline > 0) {
+			$until = min($until, $deadline);
+		}
+
 		$total = 0;
 		$items = $this->streamQueueService->getRequestStandby($total);
 		$done = 0;
 
 		foreach ($items as $item) {
-			if ($this->stopping) {
+			// the first item always runs, so a pass that found work does some
+			if ($this->stopping || ($done > 0 && time() >= $until)) {
 				break;
 			}
 

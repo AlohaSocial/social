@@ -803,7 +803,11 @@ class CoreRequestBuilder {
 			'actor_id_prim',
 			'scheduled_at',
 			'params',
-			'creation'
+			'creation',
+			'state',
+			'attempts',
+			'retry_at',
+			'post_id'
 		],
 		self::TABLE_DURABLE_CACHE => [
 			'cache_key',

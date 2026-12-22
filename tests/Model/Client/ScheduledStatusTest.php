@@ -49,6 +49,21 @@ class ScheduledStatusTest extends TestCase {
 		);
 	}
 
+	/** A client that knows Mastodon's entity reads past a key of ours; no waiting post has it. */
+	public function testOnlyAPostThatCouldNotBePublishedSaysSo(): void {
+		$scheduled = (new ScheduledStatus())->importFromDatabase([
+			'id' => 12, 'actor_id' => 'x', 'scheduled_at' => '2025-10-09 07:33:20', 'params' => '{}', 'creation' => '',
+			'state' => ScheduledStatus::STATE_FAILED, 'attempts' => 4, 'retry_at' => 0, 'post_id' => 'https://social.example/@alice/1',
+		]);
+
+		$entity = $scheduled->jsonSerialize();
+
+		$this->assertTrue($entity['failed']);
+		$this->assertCount(5, $entity);
+		$this->assertStringNotContainsString('https:', (string)json_encode($entity), 'the id it will have is not shown');
+		$this->assertArrayNotHasKey('failed', $scheduled->setState(ScheduledStatus::STATE_PUBLISHING)->jsonSerialize());
+	}
+
 	/** Every id Mastodon shows a client is a string, including this one. */
 	public function testTheIdIsAString(): void {
 		$this->assertSame('12', $this->scheduled()->jsonSerialize()['id']);

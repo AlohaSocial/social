@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace OCA\Social\Tests\Service;
 
 use OCA\Social\AP;
+use OCA\Social\Cron\PollCounts;
 use OCA\Social\Db\ActionsRequest;
 use OCA\Social\Db\StreamActionsRequest;
 use OCA\Social\Db\StreamRequest;
@@ -31,6 +32,7 @@ use OCA\Social\Service\NotificationService;
 use OCA\Social\Service\PollService;
 use OCA\Social\Service\SignatureService;
 use OCA\Social\Service\StreamActionService;
+use OCP\BackgroundJob\IJobList;
 use OCP\IURLGenerator;
 use OCP\Lock\ILockingProvider;
 use OCP\Lock\LockedException;
@@ -62,6 +64,8 @@ class PollServiceTest extends TestCase {
 	private ActionsRequest|Stub $actionsRequest;
 	private AccountService|MockObject $accountService;
 	private PollService $service;
+	/** @var array<string, array{int, array<string, mixed>}> the queued jobs: when and with what, by argument */
+	private array $jobs = [];
 
 	protected function setUp(): void {
 		$this->bootActivityPub();
@@ -106,8 +110,23 @@ class PollServiceTest extends TestCase {
 			$this->streamActionsRequest,
 			$this->notificationService,
 			$this->configService,
-			new NullLogger()
+			new NullLogger(),
+			jobs: $this->jobList(),
 		);
+	}
+
+	private function jobList(): IJobList {
+		$list = $this->createStub(IJobList::class);
+		$list->method('has')->willReturnCallback(
+			fn (string $class, array $argument): bool => isset($this->jobs[$class . json_encode($argument)])
+		);
+		$list->method('scheduleAfter')->willReturnCallback(
+			function (string $class, int $at, array $argument): void {
+				$this->jobs[$class . json_encode($argument)] = [$at, $argument];
+			}
+		);
+
+		return $list;
 	}
 
 	protected function tearDown(): void {
@@ -241,19 +260,16 @@ class PollServiceTest extends TestCase {
 		$this->service->vote($this->viewer(), 42, [0]);
 	}
 
-	public function testALocalPollCountsTheVoteHereAndFederatesTheNewCounts(): void {
+	public function testALocalPollCountsTheVoteHereAndQueuesTheNewCounts(): void {
 		$poll = $this->poll([], true);
-		$author = new Person();
-		$author->setId(self::AUTHOR);
-		$this->accountService->method('getFromId')->with(self::AUTHOR)->willReturn($author);
 
 		// nothing is sent to an origin server: this instance is the origin
 		$this->activityService->expects($this->never())->method('request');
 		$this->streamRequest->expects($this->once())->method('update')->with($this->identicalTo($poll));
-		$this->activityService->expects($this->once())
-			->method('updateActivity')
-			->with($this->identicalTo($author), $this->identicalTo($poll));
+		// and the request that votes does not write to the followers' servers
+		$this->activityService->expects($this->never())->method('updateActivity');
 
+		$before = time();
 		$result = $this->service->vote($this->viewer(), 42, [1]);
 
 		$this->assertSame(3, $result->getOptions()[1]['votes_count']);
@@ -263,6 +279,67 @@ class PollServiceTest extends TestCase {
 		$exported = $result->exportAsLocal()['poll'];
 		$this->assertTrue($exported['voted']);
 		$this->assertSame([1], $exported['own_votes']);
+
+		$this->assertCount(1, $this->jobs);
+		[$due, $argument] = array_values($this->jobs)[0];
+		$this->assertSame(['nid' => '42'], $argument);
+		$this->assertEqualsWithDelta($before + PollService::COUNTS_DELAY, $due, 5);
+	}
+
+	/** One job per poll, due when the first of its votes said. */
+	public function testAFurtherVoteLeavesTheWaitingJobAlone(): void {
+		$this->localPoll();
+		$waiting = [1234, ['nid' => '42']];
+		$this->jobs[PollCounts::class . json_encode(['nid' => '42'])] = $waiting;
+
+		$this->assertTrue($this->service->handleIncomingVote($this->voteNote()));
+
+		$this->assertSame([$waiting], array_values($this->jobs));
+	}
+
+	public function testCountsOfAPollAboutToCloseAreDueAsItCloses(): void {
+		$end = time() + 60;
+		$this->poll(['endTime' => gmdate('Y-m-d\TH:i:s\Z', $end)], true);
+
+		$this->service->vote($this->viewer(), 42, [1]);
+
+		$this->assertSame([$end + 1], array_column(array_values($this->jobs), 0));
+	}
+
+	/**
+	 * An edited poll keeps its edit time through every later vote, so an id
+	 * made of it would be the same for all of them and dropped by the peers.
+	 */
+	public function testTheQueuedCountsGoToTheFollowersUnderAnIdOfTheirOwn(): void {
+		$poll = $this->poll(['updated' => '2026-01-01T00:00:00Z'], true);
+		$author = new Person();
+		$author->setId(self::AUTHOR);
+		$this->accountService->method('getFromId')->with(self::AUTHOR)->willReturn($author);
+		$serials = [];
+		$this->activityService->expects($this->exactly(2))->method('updateActivity')->willReturnCallback(
+			function (Person $actor, ACore $item, int $holdUntil, string $serial) use ($author, $poll, &$serials): string {
+				$this->assertSame($author, $actor);
+				$this->assertSame($poll, $item);
+				$this->assertSame(self::AUTHOR, $item->getInstancePaths()[0]->getUri());
+				$serials[] = $serial;
+
+				return '';
+			}
+		);
+
+		$this->service->federateCounts('42');
+		usleep(2000);
+		$this->service->federateCounts('42');
+
+		$this->assertNotContains('', $serials);
+		$this->assertCount(2, array_unique($serials));
+	}
+
+	public function testTheCountsOfARemotePollAreNotOursToSend(): void {
+		$this->poll();
+		$this->activityService->expects($this->never())->method('updateActivity');
+
+		$this->service->federateCounts('42');
 	}
 
 	public function testVotingTwiceIsRefused(): void {
@@ -343,6 +420,7 @@ class PollServiceTest extends TestCase {
 	private function localPoll(): Question {
 		$question = new Question();
 		$question->setId(self::POLL_ID);
+		$question->setNid(42);
 		$question->setAttributedTo(self::AUTHOR);
 		$question->setLocal(true);
 		$question->setPollData(['Cats', 'Dogs'], false, 3600);
@@ -361,21 +439,15 @@ class PollServiceTest extends TestCase {
 		return $note;
 	}
 
-	public function testAnIncomingVoteIsCountedStoredAndFederated(): void {
+	public function testAnIncomingVoteIsCountedStoredAndQueued(): void {
 		$poll = $this->localPoll();
-		$author = new Person();
-		$author->setId(self::AUTHOR);
-		$this->accountService->method('getFromId')->with(self::AUTHOR)->willReturn($author);
-
 		$saved = [];
 		$this->actionsRequest->method('save')->willReturnCallback(function ($vote) use (&$saved): bool {
 			$saved[] = $vote;
 
 			return true;
 		});
-		$this->activityService->expects($this->once())
-			->method('updateActivity')
-			->with($this->identicalTo($author), $this->identicalTo($poll));
+		$this->activityService->expects($this->never())->method('updateActivity');
 		$this->streamRequest->expects($this->once())->method('update')->with($this->identicalTo($poll));
 
 		$this->assertTrue($this->service->handleIncomingVote($this->voteNote()));
@@ -385,6 +457,7 @@ class PollServiceTest extends TestCase {
 		$this->assertCount(1, $saved);
 		$this->assertSame('Vote', $saved[0]->getType());
 		$this->assertStringContainsString('"totalItems":1', $poll->getSource(), 'counts snapshot into the source');
+		$this->assertCount(1, $this->jobs, 'the counts wait for their job');
 	}
 
 	public function testADuplicateVoteIsConsumedButNotCounted(): void {

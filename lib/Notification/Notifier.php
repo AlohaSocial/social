@@ -40,6 +40,7 @@ class Notifier implements INotifier {
 		'poll' => 'poll.svg',
 		'status' => 'notifications.svg',
 		'update' => 'edit.svg',
+		'scheduled_failed' => 'edit.svg',
 		'report_new' => 'report.svg',
 		'report_resolved' => 'report.svg',
 		'moderation_warning' => 'moderation.svg',
@@ -149,6 +150,14 @@ class Notifier implements INotifier {
 			case 'update':
 				$notification->setParsedSubject(
 					$l10n->t('%s edited a post you boosted', [$this->account($params)])
+				);
+				$this->point($notification, $params);
+				break;
+
+			case 'scheduled_failed':
+				$notification->setParsedSubject($l10n->t('A scheduled post could not be posted'));
+				$notification->setParsedMessage(
+					$l10n->t('It is kept with your scheduled posts, where you can try again or delete it.')
 				);
 				$this->point($notification, $params);
 				break;
