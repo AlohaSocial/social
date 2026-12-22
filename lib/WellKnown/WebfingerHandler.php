@@ -197,17 +197,23 @@ class WebfingerHandler implements IHandler {
 	 * up for a `keyId` from here. Answered before any local account, so a
 	 * user named like the host cannot take it.
 	 *
+	 * Where the accounts live on another domain than Nextcloud, a peer first
+	 * asks for `acct:<account domain>@<cloud host>`, the actor's name at the
+	 * host of its id, and is sent on to the handle by the subject.
+	 *
 	 * @return IResponse|null null when the subject is somebody else's
 	 */
 	private function instanceActorResponse(string $subject): ?IResponse {
 		try {
 			$address = $this->configService->getSocialAddress();
+			$cloudHost = $this->configService->getCloudHost();
 			$id = $this->instanceActorService->getId();
 		} catch (SocialAppConfigException $e) {
 			return null;
 		}
 
-		if ($address === '' || strtolower($subject) !== strtolower($address . '@' . $address)) {
+		$handles = [strtolower($address . '@' . $address), strtolower($address . '@' . $cloudHost)];
+		if ($address === '' || !in_array(strtolower($subject), $handles, true)) {
 			return null;
 		}
 

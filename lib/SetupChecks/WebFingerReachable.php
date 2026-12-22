@@ -23,6 +23,7 @@ use Throwable;
  */
 class WebFingerReachable implements ISetupCheck {
 	public const DOC = Docs::ADMIN_GUIDE . '#webfinger-does-not-answer';
+	public const DOC_DOMAIN = Docs::ADMIN_GUIDE . '#accounts-on-another-domain-than-nextcloud';
 
 	public function __construct(
 		private IL10N $l10n,
@@ -57,6 +58,19 @@ class WebFingerReachable implements ISetupCheck {
 		}
 
 		if ($this->checkService->checkWellKnown($actor->getPreferredUsername())) {
+			if (!$this->checkService->checkAccountDomain($actor->getPreferredUsername())) {
+				// a warning: the domain may answer everybody but this server
+				$domain = $this->checkService->separateAccountDomain();
+
+				return SetupResult::warning(
+					$this->l10n->t(
+						'Accounts here are named like %1$s, but %2$s did not answer at /.well-known/webfinger, so other servers may not find them. Redirect that address on %2$s to this Nextcloud.',
+						['@' . $actor->getPreferredUsername() . '@' . $domain, $domain]
+					),
+					self::DOC_DOMAIN
+				);
+			}
+
 			return SetupResult::success(
 				$this->l10n->t('Other servers can look up the accounts of this instance.')
 			);
