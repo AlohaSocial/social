@@ -602,7 +602,13 @@ posts it hid, so a run of hidden replies is read once.
 The filters and the AI switch, which `FilterService` and `AiContentService`
 keep for a request, are dropped at the start of every pass
 (`FilterService::forget()`, which also clears `IUserConfig`'s copy of those
-accounts' settings), so a change applies to live streams within a pass.
+accounts' settings), so a change applies to live streams within a pass. So is
+everything the app keeps in static properties for the length of a request —
+blocked instances, muted conversations, resolved parents and quotes, follow
+checks: `ProcessMemos::reset()` empties them all, here, in every batch of
+`social:worker` and between the batches and steps of `Cron\Queue` and
+`Cron\Cache`. `ProcessMemosTest` fails for a new static property that is neither
+emptied there nor listed as one that may stay.
 A token is checked at the handshake and again every 60 seconds through
 `ClientService::getFromToken()`, the path REST requests take, so a revoked
 token, one past its idle or absolute lifetime, or an account that is suspended

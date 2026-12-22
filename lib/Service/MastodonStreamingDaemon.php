@@ -546,6 +546,7 @@ class MastodonStreamingDaemon {
 	 */
 	private function beginPass(): void {
 		$this->tick = [];
+		ProcessMemos::reset();
 		$this->filterService->forget();
 		$this->remoteEmojiService?->forget();
 	}

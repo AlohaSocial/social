@@ -23,6 +23,7 @@ use OCA\Social\Service\GroupListService;
 use OCA\Social\Service\HashtagService;
 use OCA\Social\Service\MediaUsageService;
 use OCA\Social\Service\PollService;
+use OCA\Social\Service\ProcessMemos;
 use OCA\Social\Service\ProfileLinkVerifier;
 use OCA\Social\Service\RemoteCountService;
 use OCA\Social\Service\RemoteMediaPrefetcher;
@@ -274,6 +275,7 @@ class Cache extends TimedJob {
 		// each step reads the actors it touches afresh: cron.php runs every job in
 		// one process, and an actor memoised earlier would hide what a step wrote
 		$this->cacheActorService->forgetMemoised();
+		ProcessMemos::reset();
 		try {
 			$work();
 		} catch (\Throwable $e) {

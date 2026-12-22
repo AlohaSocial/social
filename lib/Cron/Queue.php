@@ -14,6 +14,7 @@ use OCA\Social\Model\RequestQueue;
 use OCA\Social\Security\AsyncRequestSigner;
 use OCA\Social\Service\ActivityService;
 use OCA\Social\Service\CacheActorService;
+use OCA\Social\Service\ProcessMemos;
 use OCA\Social\Service\RequestQueueService;
 use OCA\Social\Service\StreamQueueService;
 use OCP\AppFramework\Utility\ITimeFactory;
@@ -94,6 +95,7 @@ class Queue extends TimedJob {
 			// cron.php runs every job in one process, so drop memoised actors (and keys)
 			// between batches.
 			$this->cacheActorService?->forgetMemoised();
+			ProcessMemos::reset();
 			$this->activityService->manageInit();
 			$this->activityService->manageRequests(
 				$requests,
@@ -157,6 +159,7 @@ class Queue extends TimedJob {
 		$seen = [];
 		for ($batch = 0; $batch < self::MAX_BATCHES && $this->time->getTime() < $deadline; $batch++) {
 			$this->cacheActorService?->forgetMemoised();
+			ProcessMemos::reset();
 			$fresh = 0;
 			foreach ($this->streamQueueService->getRequestStandby() as $item) {
 				if ($this->time->getTime() >= $deadline) {

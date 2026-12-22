@@ -15,6 +15,7 @@ use OCA\Social\Security\AsyncRequestSigner;
 use OCA\Social\Service\ActivityService;
 use OCA\Social\Service\CacheActorService;
 use OCA\Social\Service\ConfigService;
+use OCA\Social\Service\ProcessMemos;
 use OCA\Social\Service\RequestQueueService;
 use OCA\Social\Service\StreamQueueService;
 use OCP\IDBConnection;
@@ -113,8 +114,9 @@ class Worker extends SocialCommand {
 			}
 
 			// a long-running process has no "one request" to bound the
-			// per-request memo, so it is emptied between batches
+			// per-request memos, so they are emptied between batches
 			$this->cacheActorService->forgetMemoised();
+			ProcessMemos::reset();
 
 			$did = $this->deliverBatch($deadline) + $this->cacheBatch();
 			$delivered += $did;

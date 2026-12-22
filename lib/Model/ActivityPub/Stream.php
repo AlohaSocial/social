@@ -2839,7 +2839,7 @@ class Stream extends ACore implements IQueryRow, JsonSerializable {
 		}
 	}
 
-	/** Forgets the memoised parents; for tests, which share one process. */
+	/** Forgets the memoised parents; `ProcessMemos` calls it where one process serves many requests. */
 	public static function resetReplyParentCache(): void {
 		self::$replyParents = [];
 	}
@@ -2860,7 +2860,7 @@ class Stream extends ACore implements IQueryRow, JsonSerializable {
 		}
 	}
 
-	/** Forgets the memoised quoted statuses; for tests, which share one process. */
+	/** Forgets the memoised quoted statuses, follows and collections; see `resetReplyParentCache()`. */
 	public static function resetQuoteCache(): void {
 		self::$quotedStatuses = [];
 		self::$quotedAuthors = [];

@@ -64,7 +64,7 @@ class StreamRequest extends StreamRequestBuilder {
 	 *
 	 * @var string[]|null
 	 */
-	private ?array $forcedSensitive = null;
+	private static ?array $forcedSensitive = null;
 
 	/**
 	 * The width of the random half of a nid: `published_time * NID_LIMIT +
@@ -716,6 +716,11 @@ class StreamRequest extends StreamRequestBuilder {
 		return $this->getStreamFromRequest($qb);
 	}
 
+	/** Drops the accounts read by `applyForcedSensitive()`. */
+	public static function forgetForcedSensitive(): void {
+		self::$forcedSensitive = null;
+	}
+
 	/**
 	 * A moderator's decision that every post by an account is sensitive,
 	 * applied here where every post is written, whether local, inbound or
@@ -726,8 +731,8 @@ class StreamRequest extends StreamRequestBuilder {
 			return;
 		}
 
-		$this->forcedSensitive ??= $this->moderationRequest->forcedSensitive();
-		if (in_array($stream->getAttributedTo(), $this->forcedSensitive, true)) {
+		self::$forcedSensitive ??= $this->moderationRequest->forcedSensitive();
+		if (in_array($stream->getAttributedTo(), self::$forcedSensitive, true)) {
 			$stream->setSensitive(true);
 		}
 	}

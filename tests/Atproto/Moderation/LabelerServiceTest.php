@@ -89,6 +89,17 @@ class LabelerServiceTest extends TestCase {
 		$this->assertSame('Bluesky Moderation Service', $labelers[0]['name']);
 	}
 
+	/** Written by another process, as a web request's change is for the streaming daemon. */
+	public function testForgettingShowsWhatAnotherProcessWrote(): void {
+		$this->assertCount(1, $this->service->forUser('alice'));
+		$this->rows['alice'] = [self::XBLOCK => []];
+		$this->assertCount(1, $this->service->forUser('alice'));
+
+		$this->service->forget();
+
+		$this->assertCount(2, $this->service->forUser('alice'));
+	}
+
 	public function testALabelerIsSubscribedByHandleWithItsOwnDefaults(): void {
 		$this->assertSame(self::XBLOCK, $this->service->subscribe('alice', '@xblock.aendra.dev'));
 		$xblock = $this->service->forUser('alice')[1];
