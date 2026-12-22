@@ -3428,6 +3428,12 @@ OC.L10N.register(
     "Your Aloha Social archive could not be written" : "Dein Aloha-Social-Archiv konnte nicht geschrieben werden",
     "It is written into your Files in the background. You can leave this page: a notification tells you when it is ready." : "Es wird im Hintergrund in deine Dateien geschrieben. Du kannst diese Seite verlassen: Eine Benachrichtigung sagt dir, wenn es fertig ist.",
     "Download it directly" : "Direkt herunterladen",
-    "Your archive is in the folder \"{folder}\" of your Files." : "Dein Archiv liegt im Ordner „{folder}“ in deinen Dateien."
+    "Your archive is in the folder \"{folder}\" of your Files." : "Dein Archiv liegt im Ordner „{folder}“ in deinen Dateien.",
+    "Could not load this profile" : "Dieses Profil konnte nicht geladen werden",
+    "Not saved" : "Nicht gespeichert",
+    "Could not load the hidden replies." : "Die ausgeblendeten Antworten konnten nicht geladen werden.",
+    "Could not load the shorts." : "Die Shorts konnten nicht geladen werden.",
+    "Nobody you follow lives on another island yet. Find somebody with the search above, and a canoe route opens to theirs." : "Noch lebt niemand, dem du folgst, auf einer anderen Insel. Finde jemanden mit der Suche oben, und eine Kanu-Route zu dessen Insel öffnet sich.",
+    "_Post with %n photo_::_Post with %n photos_" : ["Beitrag mit %n Foto","Beitrag mit %n Fotos"]
 },
 "nplurals=2; plural=(n != 1);");
