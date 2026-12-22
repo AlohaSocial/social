@@ -3424,6 +3424,8 @@
     "New video" : "Neues Video",
     "Post hidden from For you" : "Beitrag aus ‚Für dich‘ ausgeblendet",
     "For you recommendations" : "Empfehlungen „Für dich“",
-    "Hide this post from For you" : "Diesen Beitrag aus ‚Für dich‘ ausblenden"
+    "Hide this post from For you" : "Diesen Beitrag aus ‚Für dich‘ ausblenden",
+    "Undo" : "Rückgängig",
+    "This server does not deal with that account or its server, so you cannot move there from here. Ask your administrator about it." : "Dieser Server lässt dieses Konto oder dessen Server nicht zu, deshalb können Sie von hier aus nicht dorthin umziehen. Wenden Sie sich an Ihre Administration."
 },"pluralForm" :"nplurals=2; plural=(n != 1);"
 }
