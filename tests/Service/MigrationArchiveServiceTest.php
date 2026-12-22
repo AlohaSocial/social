@@ -90,7 +90,7 @@ class MigrationArchiveServiceTest extends TestCase {
 
 	// export
 
-	public function testOnlyAnArchiveOfAFewMegabytesIsWrittenWhileAPageWaits(): void {
+	public function testOnlyASmallArchiveIsWrittenWhileAPageWaits(): void {
 		$user = $this->alice();
 		$this->migrator->method('getEstimatedExportSize')->willReturnOnConsecutiveCalls(
 			MigrationArchiveService::SMALL_AT_MOST, MigrationArchiveService::SMALL_AT_MOST + 1

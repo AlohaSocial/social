@@ -33,7 +33,7 @@ class MigrationArchiveService {
 	public const MANIFEST = ZipImportSource::MANIFEST;
 
 	/** The largest archive, in KiB as estimated, that is written while a page waits for it. */
-	public const SMALL_AT_MOST = 10 * 1024;
+	public const SMALL_AT_MOST = 50 * 1024;
 
 	public function __construct(
 		private SocialMigrator $migrator,
