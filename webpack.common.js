@@ -143,6 +143,9 @@ webpackConfig.optimization.splitChunks = {
 			// than it did before
 			minChunks: 2,
 			priority: 20,
+			// shared even where the entries use different parts of a library:
+			// otherwise each of them gets its own copy of Vue's core
+			usedExports: false,
 			reuseExistingChunk: true,
 			enforce: true,
 		},
