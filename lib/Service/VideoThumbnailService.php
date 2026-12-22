@@ -116,9 +116,7 @@ class VideoThumbnailService {
 		$ran = $this->run([
 			$ffprobe,
 			'-v', 'error',
-			// the same refusal the poster makes: a file somebody uploaded is
-			// not a playlist, a device or a URL
-			'-protocol_whitelist', 'file',
+			...VideoTranscodeService::READ_LIMITS,
 			'-show_entries', 'format=duration',
 			'-of', 'default=noprint_wrappers=1:nokey=1',
 			'-o', $target,
@@ -138,11 +136,10 @@ class VideoThumbnailService {
 		$ran = $this->run([
 			$ffmpeg,
 			'-nostdin',
-			// a file somebody uploaded is not a playlist, a device or a URL,
-			// and ffmpeg will happily read all three if a container asks it to
-			'-protocol_whitelist', 'file',
+			...VideoTranscodeService::READ_LIMITS,
 			'-ss', (string)$seek,
 			'-i', $source,
+			...VideoTranscodeService::ENCODE_LIMITS,
 			'-frames:v', '1',
 			'-vf', 'scale=\'min(' . self::MAX_WIDTH . ',iw)\':-2',
 			...VideoTranscodeService::WITHOUT_METADATA,
