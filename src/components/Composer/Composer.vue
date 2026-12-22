@@ -209,7 +209,7 @@
 				<div v-if="asCard && canBeCard" class="composer-card">
 					<div
 						class="composer-card__preview"
-						:style="{ background: cardBackground, color: cardGradient.ink, '--card-length': statusText.length }"
+						:style="{ background: gradientCss(cardGradient), color: cardGradient.ink, '--card-length': statusText.length }"
 						aria-hidden="true">
 						<p class="composer-card__text">
 							{{ statusText }}
@@ -225,7 +225,7 @@
 							:aria-checked="option.id === cardGradientId"
 							:aria-label="option.name"
 							:title="option.name"
-							:style="{ background: backgroundOf(option) }"
+							:style="{ background: gradientCss(option) }"
 							@click="cardGradientId = option.id" />
 					</div>
 					<p class="composer-card__hint">
@@ -640,12 +640,9 @@ import PlacePicker from './PlacePicker.vue'
 import SchedulePicker from './SchedulePicker.vue'
 import { computed, defineAsyncComponent, getCurrentInstance, ref } from 'vue'
 import { translate as t, translatePlural as n } from '@nextcloud/l10n'
-import { showError, showSuccess } from '../../services/toast.js'
 import FocusOnCreate from '../../directives/focusOnCreate.js'
-import axios from '@nextcloud/axios'
 import ActorAvatar from '../ActorAvatar.vue'
 import ConfirmDialog from '../admin/ConfirmDialog.vue'
-import { generateUrl } from '@nextcloud/router'
 import { ownAvatarUrl } from '../../services/avatar.js'
 import PollEditor from './PollEditor.vue'
 import EventEditor from './EventEditor.vue'
@@ -656,7 +653,6 @@ import ComposerPreview from './ComposerPreview.vue'
 import LanguageSelect from './LanguageSelect.vue'
 import VisibilitySelect from '../Visibility/VisibilitySelect.vue'
 import ReplyPolicySelect from './ReplyPolicySelect.vue'
-import { isKnownVisibility } from '../Visibility/VisibilitiesInfos.js'
 import SubmitStatusButton from './SubmitStatusButton.vue'
 import MessageContent from '../MessageContent.js'
 import Tribute from 'tributejs'
@@ -664,30 +660,24 @@ import { mentionTributeOptions } from '../../utils/mentionTribute.js'
 import eventBus, { SHORT_COMPOSE } from '../../services/eventBus.js'
 import { emojiPickerModule } from '../../services/emojiPicker.js'
 import logger from '../../services/logger.js'
-import { mayHave } from '../../services/startupHints.js'
-import { feel } from '../../services/senses.js'
-import { commandsIn, resolveCommands, tumble } from '../../utils/composerCommands.js'
-import { accountHue } from '../../services/accountColour.js'
-import { cardGradients, findGradient, gradientCss, renderTextCard } from '../../utils/textCard.js'
-import { clearDraft, loadDraft, saveDraft } from '../../services/draft.js'
 import { addAiMark, hasAiMark, removeAiMark } from '../../services/aiContent.js'
 import { mapStores } from 'pinia'
 import { useInstanceStore } from '../../store/instance.js'
 import { useAccountStore } from '../../store/account.js'
-import { isRanked, useTimelineStore } from '../../store/timeline.js'
+import { useTimelineStore } from '../../store/timeline.js'
 import { editableToPlainText, htmlToPlainText } from '../../utils/plainText.js'
 import { mentionPills, participantsOf } from '../../utils/replyMentions.js'
 import { countableLength } from '../../utils/linkify.js'
-import { idempotencyKeeper } from '../../utils/idempotency.js'
-import { pollIsComplete, statusPayload } from '../../utils/statusPayload.js'
-import { defaultLanguage, isLanguageCode, rememberedLanguage } from '../../utils/postLanguage.js'
-import { fullDateTime } from '../../utils/relativeTime.js'
-import { datePickerModule, isTooSoon, proposedSchedule } from '../../utils/schedule.js'
+import { defaultLanguage } from '../../utils/postLanguage.js'
 import { useComposerAttachments } from '../../composables/useComposerAttachments.js'
+import { useComposerCard } from '../../composables/useComposerCard.js'
 import { useComposerCaret } from '../../composables/useComposerCaret.js'
+import { useComposerDraft } from '../../composables/useComposerDraft.js'
+import { localTime, useComposerFields } from '../../composables/useComposerFields.js'
+import { useComposerSchedule } from '../../composables/useComposerSchedule.js'
+import { useComposerSending } from '../../composables/useComposerSending.js'
 import { useCurrentUser } from '../../composables/useCurrentUser.js'
 import { useServerData } from '../../composables/useServerData.js'
-import { userKey } from '../../utils/browserStore.js'
 
 /** Reserve room for the full-post link and details that Social adds on publish. */
 const BLUESKY_WARNING_GRAPHEMES = 160
@@ -729,9 +719,6 @@ function contentWarningPresets() {
  */
 let gifPicker = null
 const gifPickerModule = () => (gifPicker ??= import('./GifPicker.vue'))
-
-/** the longest a post may be and still be offered as a card */
-export const CARD_MAX = 120
 
 export default {
 	name: 'Composer',
@@ -888,6 +875,26 @@ export default {
 			openedByHand.value = true
 		}
 		const instance = getCurrentInstance()
+		const composer = () => /** @type {any} */ (instance?.proxy)
+		const input = () => /** @type {HTMLElement|undefined} */ (instance?.proxy?.$refs.composerInput)
+
+		/** what would actually be sent — the string the counter measures */
+		const statusText = ref('')
+		const replyTo = ref(props.inReplyTo)
+		/** the post this one quotes, as the timeline handed it over */
+		const quoteOf = ref(props.initialQuote)
+
+		const media = useComposerAttachments({ expand, root: () => instance?.proxy?.$el })
+		const fields = useComposerFields(props)
+		const post = {
+			statusText,
+			replyTo,
+			quoteOf,
+			...media,
+			...fields,
+			...useComposerSchedule(),
+			...useComposerCard({ statusText, hasAttachments: media.hasAttachments, showPoll: fields.showPoll, showEvent: fields.showEvent }),
+		}
 
 		return {
 			hostname,
@@ -898,13 +905,21 @@ export default {
 			openedByHand,
 			closedByHand,
 			expand,
-			...useComposerAttachments({ expand, root: () => instance?.proxy?.$el }),
-			...useComposerCaret(() => /** @type {HTMLElement|undefined} */ (instance?.proxy?.$refs.composerInput)),
+			...post,
+			...useComposerCaret(input),
+			...useComposerDraft(props, post, {
+				isReady: () => input() !== undefined,
+				replaceText: (text) => composer().replaceText(text),
+				update: () => composer().updateStatusContent(),
+				clear: () => composer().clearComposer(),
+				addressReply: () => composer().addressReply(),
+			}),
+
+			...useComposerSending(post),
 			// set in mounted(), not in data(), so the library's object is not
 			// wrapped in a reactive proxy
 			tribute: null,
 			tributeTarget: null,
-			idempotency: idempotencyKeeper(),
 		}
 	},
 
@@ -912,76 +927,10 @@ export default {
 		return {
 			/** whether the emoji picker has been asked for, and so downloaded */
 			emojiPickerLoaded: false,
-			/** whether secondary controls are visible in the post dialog */
-			moreOptionsOpen: false,
 			/** whether that download is in flight, so a second press is ignored */
 			emojiPickerLoading: false,
 			originalEditSignature: '',
 			editSensitive: this.editItem?.sensitive === true,
-			statusContent: '',
-			/** what would actually be sent — the string the counter measures */
-			statusText: '',
-			/** true for the moment after a post went out, for the flourish */
-			justPosted: false,
-			/** whether a short post goes out drawn as a card */
-			asCard: false,
-			cardGradientId: 'account',
-			/** the games in the post while they are being played, [] otherwise */
-			rolling: [],
-			/** whether the dice have come to rest */
-			rollLanded: false,
-			// whoever opened the composer, then the post being answered, the
-			// account default, the last one used, and otherwise the narrow choice
-			visibility: this.defaultVisibility
-				|| this.inReplyTo?.visibility
-				|| useAccountStore().defaultPostVisibility
-				|| rememberedVisibility()
-				|| 'followers',
-
-			/** Whether somebody chose the audience, so a late account default leaves it alone. */
-			visibilityChosen: Boolean(this.defaultVisibility || this.inReplyTo?.visibility),
-
-			// the last post's language, else Nextcloud's, so the poster can see
-			// and correct it
-			language: rememberedLanguage() || defaultLanguage(),
-			/**
-			 * The team accounts this account may post as, and which of them
-			 * this post is being written as ('' for themselves). Empty, and the
-			 * control absent, on instances without team accounts.
-			 */
-			teams: [],
-			postAs: '',
-			/**
-			 * The team a restored draft was being written as, until the teams
-			 * have been asked for and it can be checked against them.
-			 */
-			pendingPostAs: '',
-			/** who may reply to it, as `reply_policy` says it */
-			replyPolicy: 'everyone',
-			/** when the post is to go out, or null for now */
-			scheduledAt: null,
-			/** whether the clock is pressed: the picker is shown, Post reads Schedule */
-			scheduling: false,
-			/** whether the pin is pressed: the place picker is shown */
-			placing: false,
-			/** where the post was taken: `{id}` for a known place, `{name, country}` for a new one, or null */
-			place: null,
-			/** whether the date picker has been fetched */
-			schedulePickerLoaded: false,
-			/** whether that fetch is in flight */
-			schedulePickerLoading: false,
-			loading: false,
-			showPoll: false,
-			showEvent: false,
-			eventName: '',
-			eventStart: '',
-			eventEnd: '',
-			eventLocation: '',
-			showWarning: false,
-			/** what a video is called, and what it is; blank unless asked for */
-			videoTitle: '',
-			videoCategory: '',
-			videoLicence: '',
 			/** whether the "how this will read" pane is open */
 			showPreview: false,
 			/** whether Escape is being asked about, the box holding words */
@@ -992,16 +941,7 @@ export default {
 			resolveLeave: null,
 			/** whether the shared picture library is open */
 			showGifs: false,
-			spoilerText: '',
-			/** what Bluesky is to call sensitive media: `porn`, the label it hides most, unless the poster says otherwise */
-			blueskyLabel: 'porn',
-			pollOptions: ['', ''],
-			pollMultiple: false,
-			pollExpiresIn: 86400,
 			search: '',
-			replyTo: this.inReplyTo,
-			/** the post this one quotes, as the timeline handed it over */
-			quoteOf: this.initialQuote,
 			tributeOptions: mentionTributeOptions(),
 
 			// the eventBus and document handlers mounted() adds, kept so that
@@ -1010,17 +950,6 @@ export default {
 			onComposerQuote: null,
 			onComposerFocus: null,
 			onComposerPublished: null,
-			handedOffDraft: null,
-			/** whether the draft handed to the full composer reached browser storage */
-			handedOffStored: false,
-			/** the mentions this box put in by itself, which alone are no draft */
-			routingText: '',
-			/** the draft context whose saved audience was restored, '' for none */
-			resumedAudienceFor: '',
-			/** whether sending was tried while the event was incomplete */
-			eventAttempted: false,
-			/** whether sending was tried with the poll incomplete */
-			pollAttempted: false,
 			onOutsideInteraction: null,
 			onBeforeUnload: null,
 			stopLeaveGuard: null,
@@ -1116,28 +1045,6 @@ export default {
 		},
 
 		/**
-		 * Which draft this box is writing: a reply to one post, a quote of
-		 * one, or a post of its own, each kept separately.
-		 *
-		 * @return {string} '' for a post of its own
-		 */
-		draftContext() {
-			// a re-draft from Drafts keeps its own context when its reply or
-			// quote target is restored
-			if (this.initialDraftContext.startsWith('redraft.')) {
-				return this.initialDraftContext
-			}
-			if (this.replyTo !== null) {
-				return `reply.${this.replyTo.id}`
-			}
-			if (this.quoteOf !== null) {
-				return `quote.${this.quoteOf.id}`
-			}
-
-			return this.initialDraftContext
-		},
-
-		/**
 		 * Whether the reply target is the post this composer is anchored
 		 * under; the reply header would then repeat what is right above.
 		 *
@@ -1151,20 +1058,6 @@ export default {
 			return this.statusIsTooLong
 				? n('social', '%n character too many', '%n characters too many', -this.charsLeft)
 				: n('social', '%n character left', '%n characters left', this.charsLeft)
-		},
-
-		/**
-		 * Whether the time picked is one the server would refuse: less than
-		 * five minutes out, or not a time at all.
-		 *
-		 * @return {boolean}
-		 */
-		scheduleTooSoon() {
-			if (!this.scheduling) {
-				return false
-			}
-
-			return isTooSoon(this.scheduledAt)
 		},
 
 		oneLineNeedsDetails() {
@@ -1215,22 +1108,6 @@ export default {
 
 		statusIsEmpty() {
 			return this.statusText.trim().length === 0 && this.mediaIds.length === 0 && !this.showEvent
-		},
-
-		pollIsValid() {
-			return !this.showPoll || pollIsComplete(this.pollOptions)
-		},
-
-		eventIsValid() {
-			if (!this.showEvent) {
-				return true
-			}
-			if (this.eventName.trim() === '' || this.eventStart === '') {
-				return false
-			}
-			const start = new Date(this.eventStart).getTime()
-			const end = this.eventEnd === '' ? null : new Date(this.eventEnd).getTime()
-			return Number.isFinite(start) && (end === null || (Number.isFinite(end) && end > start))
 		},
 
 		/**
@@ -1293,38 +1170,6 @@ export default {
 			]
 		},
 
-		/**
-		 * Whether the post is a few plain words, short enough for a card: no
-		 * photos, no poll.
-		 *
-		 * @return {boolean}
-		 */
-		canBeCard() {
-			const length = this.statusText.trim().length
-
-			return length > 0 && length <= CARD_MAX && !this.hasAttachments && !this.showPoll && !this.showEvent
-		},
-
-		/** @return {object[]} the backgrounds a card can have, the writer's own first */
-		cardGradients() {
-			return cardGradients(accountHue(this.accountStore.currentAccount?.acct ?? ''))
-		},
-
-		/** @return {object} the one chosen */
-		cardGradient() {
-			return findGradient(this.cardGradientId, accountHue(this.accountStore.currentAccount?.acct ?? ''))
-		},
-
-		/** @return {string} it, as CSS */
-		cardBackground() {
-			return gradientCss(this.cardGradient)
-		},
-
-		/** @return {string[]} the games typed into the box, for the hint under it */
-		gamesInPost() {
-			return commandsIn(this.statusText)
-		},
-
 		/** Measured on the text sent, not the markup: a mention pill alone is ~200 characters of HTML. */
 		statusIsTooLong() {
 			return this.statusLength > this.maxLength
@@ -1381,38 +1226,6 @@ export default {
 		},
 
 		/**
-		 * Everything in the box, as the draft on disk keeps it.
-		 *
-		 * @return {Omit<import('../../services/draft.js').ComposerDraft, 'savedAt'>}
-		 */
-		draft() {
-			const scheduled = this.scheduling && this.scheduledAt instanceof Date && !Number.isNaN(this.scheduledAt.getTime())
-			const video = { title: this.videoTitle, category: this.videoCategory, licence: this.videoLicence }
-			const poll = { options: [...this.pollOptions], multiple: this.pollMultiple, expiresIn: this.pollExpiresIn }
-			const event = { name: this.eventName, start: this.eventStart, end: this.eventEnd, location: this.eventLocation }
-
-			return {
-				text: this.statusText,
-				spoilerText: this.showWarning ? this.spoilerText : '',
-				visibility: this.visibility,
-				// so a reload does not turn a team post back into a personal one
-				postAs: this.postAs || this.pendingPostAs,
-				media: this.draftMedia,
-				poll: this.showPoll ? poll : null,
-				event: this.showEvent ? event : null,
-				scheduledAt: scheduled ? this.scheduledAt.toISOString() : '',
-				language: this.language,
-				replyPolicy: this.replyPolicy,
-				place: this.placing ? this.place : null,
-				video: Object.values(video).some((value) => value !== '') ? video : null,
-				card: this.asCard ? this.cardGradientId : '',
-				// a re-draft's context does not say what it answers
-				inReplyToId: this.draftContext.startsWith('redraft.') ? String(this.replyTo?.id ?? '') : '',
-				quoteId: this.draftContext.startsWith('redraft.') ? String(this.quoteOf?.id ?? '') : '',
-			}
-		},
-
-		/**
 		 * Whether leaving now would lose something the draft cannot keep: an
 		 * upload that has not come back has no id to keep it by.
 		 *
@@ -1440,10 +1253,6 @@ export default {
 	},
 
 	watch: {
-		loading(loading) {
-			this.timelineStore.composerSubmitting = loading
-		},
-
 		/**
 		 * The router reuses this view for another post's page, so the reply
 		 * target follows it.
@@ -1452,50 +1261,6 @@ export default {
 		 */
 		inReplyTo(post) {
 			this.replyTo = post
-		},
-
-		// everything but the words, which updateStatusContent saves as typed
-		draft: 'rememberDraft',
-
-		/**
-		 * The words stay in the box when it is retargeted, so the stored
-		 * draft moves with them instead of coming back on the next visit.
-		 *
-		 * @param {string} _now the context being written now
-		 * @param {string} before the one just left
-		 */
-		draftContext(_now, before) {
-			if (this.editItem) {
-				return
-			}
-			clearDraft(before)
-			this.rememberDraft()
-		},
-
-		/**
-		 * The account's default audience arrives with `verify_credentials`,
-		 * possibly after the composer is up. It applies only if nobody chose
-		 * an audience and this is not a reply.
-		 *
-		 * @param {string} visibility the account's default, '' until it comes
-		 */
-		'accountStore.defaultPostVisibility': function(visibility) {
-			if (visibility !== '' && !this.visibilityChosen) {
-				this.visibility = visibility
-			}
-		},
-
-		/**
-		 * The full composer this box handed its draft to closed without
-		 * publishing; its words are newer than this box's, so they are
-		 * reloaded before anything here overwrites them.
-		 *
-		 * @param {boolean} open whether the full composer is open
-		 */
-		'timelineStore.composerDisplayStatus': function(open) {
-			if (!open && this.oneLine && this.handedOffDraft !== null) {
-				this.reloadDraft()
-			}
 		},
 	},
 
@@ -1524,8 +1289,7 @@ export default {
 			this.prefillMessageWithMentions(participantsOf(data, this.username, this.hostname))
 			// a resumed draft of this reply keeps the audience it was given
 			if (this.resumedAudienceFor !== `reply.${data.id}`) {
-				this.visibility = data.visibility
-				this.visibilityChosen = true
+				this.chooseVisibility(data.visibility)
 			}
 			// opens the box even when the target is unchanged (the anchor
 			// post); through expand(), so it also undoes a close by hand
@@ -1572,7 +1336,7 @@ export default {
 		}
 		if (this.inReplyTo !== null && !this.listenForIntents) {
 			if (this.oneLine) {
-				this.prefillMessageWithMentions(participantsOf(this.inReplyTo, this.username, this.hostname))
+				this.addressReply()
 			} else {
 				this.onComposerReply(this.inReplyTo)
 			}
@@ -1645,16 +1409,13 @@ export default {
 			this.updateStatusContent()
 			this.spoilerText = post.spoiler_text || ''
 			this.showWarning = this.spoilerText !== ''
-			this.visibility = post.visibility || 'public'
-			this.visibilityChosen = true
+			this.chooseVisibility(post.visibility || 'public')
 			this.language = post.language || defaultLanguage()
 			this.restoreMedia(post.media_attachments || [])
 			if (post.event) {
 				const local = (value) => {
 					const date = new Date(value)
-					return value && Number.isFinite(date.getTime())
-						? new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16)
-						: ''
+					return value && Number.isFinite(date.getTime()) ? localTime(date) : ''
 				}
 				this.showEvent = true
 				this.eventName = post.event.name || ''
@@ -1697,8 +1458,7 @@ export default {
 			if (this.loading) {
 				return
 			}
-			this.handedOffStored = this.rememberDraft()
-			this.handedOffDraft = JSON.stringify(this.draft)
+			this.handOffDraft()
 			eventBus.emit('composer-open', { reply: this.inReplyTo, files: Array.isArray(files) ? files : [], draft: this.draft })
 		},
 
@@ -1728,30 +1488,10 @@ export default {
 				this.replaceText('')
 			}
 			this.clearAttachments()
-			this.showPoll = false
-			this.showEvent = false
-			this.eventName = ''
-			this.eventStart = ''
-			this.eventEnd = ''
-			this.eventLocation = ''
-			this.pollOptions = ['', '']
-			this.pollMultiple = false
-			this.showWarning = false
-			this.spoilerText = ''
-			this.blueskyLabel = 'porn'
-			this.videoTitle = ''
-			this.videoCategory = ''
-			this.videoLicence = ''
-			this.scheduling = false
-			this.scheduledAt = null
-			this.placing = false
-			this.place = null
+			this.clearFields()
+			this.clearSchedule()
 			this.asCard = false
-			this.replyPolicy = 'everyone'
-			this.moreOptionsOpen = false
-			this.eventAttempted = false
-			this.pollAttempted = false
-			clearDraft(this.draftContext)
+			this.forgetDraft()
 			this.updateStatusContent()
 		},
 
@@ -1806,16 +1546,6 @@ export default {
 				// all the way, a written one stays reachable
 				this.timelineStore.setComposerDisplayStatus(false)
 			}
-		},
-
-		/**
-		 * Fills the warning box from a preset, or empties it when the chosen
-		 * one is pressed again.
-		 *
-		 * @param {string} preset the warning that was pressed
-		 */
-		chooseWarning(preset) {
-			this.spoilerText = this.spoilerText === preset ? '' : preset
 		},
 
 		/**
@@ -1899,6 +1629,13 @@ export default {
 			}
 		},
 
+		/** Starts a reply line with the handles of everybody in the conversation. */
+		addressReply() {
+			if (this.inReplyTo !== null) {
+				this.prefillMessageWithMentions(participantsOf(this.inReplyTo, this.username, this.hostname))
+			}
+		},
+
 		prefillMessageWithMention(account) {
 			this.prefillMessageWithMentions([account])
 		},
@@ -1927,7 +1664,6 @@ export default {
 		},
 
 		updateStatusContent() {
-			this.statusContent = this.inputElement().innerHTML
 			this.statusText = this.plainText()
 			this.rememberDraft()
 		},
@@ -1940,190 +1676,6 @@ export default {
 		 */
 		plainText() {
 			return editableToPlainText(this.inputElement())
-		},
-
-		/**
-		 * The team accounts this account may post as, asked fresh because
-		 * membership can change.
-		 *
-		 * @return {Promise<void>}
-		 */
-		async loadTeams() {
-			if (!mayHave('has_teams')) {
-				this.pendingPostAs = ''
-				return
-			}
-
-			try {
-				const { data } = await axios.get(generateUrl('apps/social/api/v1.1/teams'))
-				this.teams = data.teams ?? []
-				if (this.postAs === '' && this.teams.some((team) => team.acct === this.pendingPostAs)) {
-					this.postAs = this.pendingPostAs
-				}
-			} catch (error) {
-				// an instance with none answers this too; the control just stays absent
-				logger.debug('could not load the team accounts', { error })
-			} finally {
-				this.pendingPostAs = ''
-			}
-		},
-
-		/**
-		 * Keeps what is in the box, so a failed post or a reload cannot eat it.
-		 *
-		 * @return {boolean} whether browser storage took it
-		 */
-		rememberDraft() {
-			if (this.editItem) {
-				return false
-			}
-			// hidden behind the full composer it handed its draft to, this box
-			// holds the older copy of that draft
-			if (this.oneLine && this.handedOffDraft !== null && this.timelineStore.composerDisplayStatus) {
-				return false
-			}
-			return saveDraft(this.draft, this.draftContext, this.routingText)
-		},
-
-		/**
-		 * Shows the saved draft again after the full composer it was handed to
-		 * closed, in place of the copy handed over.
-		 */
-		reloadDraft() {
-			const stored = this.handedOffStored
-			this.handedOffDraft = null
-			const draft = loadDraft(this.draftContext)
-			// without browser storage, the words handed over are the only copy
-			if (draft === null && !stored) {
-				return
-			}
-			this.clearComposer()
-			if (draft !== null) {
-				this.restoreDraft(draft)
-			} else if (this.inReplyTo !== null) {
-				this.prefillMessageWithMentions(participantsOf(this.inReplyTo, this.username, this.hostname))
-			}
-		},
-
-		/**
-		 * Puts back whatever the last attempt or the last session left, unless
-		 * something else has already filled the composer (a reply mention).
-		 *
-		 * @param {import('../../services/draft.js').ComposerDraft|null} [draft] the draft, the
-		 *   one handed over or kept for this context when not given
-		 * @return {boolean} whether there was one
-		 */
-		restoreDraft(draft = this.initialDraft ?? loadDraft(this.draftContext)) {
-			if (draft === null || this.inputElement() === undefined) {
-				return false
-			}
-			this.moreOptionsOpen = draft.poll !== null
-				|| draft.event !== null
-				|| draft.scheduledAt !== ''
-				|| draft.place !== null
-				|| draft.card !== ''
-				|| draft.postAs !== ''
-				|| (draft.replyPolicy !== '' && draft.replyPolicy !== 'everyone')
-				|| (isLanguageCode(draft.language) && draft.language !== defaultLanguage())
-				|| hasAiMark(draft.text)
-
-			if (draft.text !== '') {
-				this.replaceText(draft.text)
-			}
-			if (draft.spoilerText !== '') {
-				this.showWarning = true
-				this.spoilerText = draft.spoilerText
-			}
-			// a draft from another version may name an unknown visibility,
-			// which VisibilitySelect cannot render
-			if (isKnownVisibility(draft.visibility) && this.defaultVisibility === undefined) {
-				this.visibility = draft.visibility
-				this.visibilityChosen = true
-				this.resumedAudienceFor = this.draftContext
-			}
-			// checked once the teams are known (loadTeams): the writer may have
-			// left the team since
-			this.pendingPostAs = draft.postAs
-			if (isLanguageCode(draft.language)) {
-				this.language = draft.language
-			}
-			if (draft.replyPolicy !== '') {
-				this.replyPolicy = draft.replyPolicy
-			}
-			if (draft.poll !== null) {
-				this.showPoll = true
-				this.pollOptions = draft.poll.options.length >= 2 ? draft.poll.options : ['', '']
-				this.pollMultiple = draft.poll.multiple
-				this.pollExpiresIn = draft.poll.expiresIn
-			}
-			if (draft.event !== null) {
-				this.showEvent = true
-				this.eventName = draft.event.name
-				this.eventStart = draft.event.start
-				this.eventEnd = draft.event.end
-				this.eventLocation = draft.event.location
-			}
-			if (draft.scheduledAt !== '') {
-				// a time that has come too close is flagged by the picker, and
-				// Post waits until it is moved
-				this.scheduling = true
-				this.scheduledAt = new Date(draft.scheduledAt)
-				this.loadSchedulePicker()
-			}
-			if (draft.place !== null) {
-				this.placing = true
-				this.place = draft.place
-			}
-			if (draft.video !== null) {
-				this.videoTitle = draft.video.title
-				this.videoCategory = draft.video.category
-				this.videoLicence = draft.video.licence
-			}
-			if (draft.card !== '') {
-				this.asCard = true
-				this.cardGradientId = draft.card
-			}
-			if (draft.media.length > 0) {
-				this.restoreDraftMedia(draft.media)
-			}
-			if (this.draftContext.startsWith('redraft.')) {
-				this.restoreRedraftTargets(draft.inReplyToId ?? '', draft.quoteId ?? '')
-			}
-			this.updateStatusContent()
-
-			return true
-		},
-
-		/**
-		 * Points a re-draft at the post it answered and the post it quoted,
-		 * fetching them if needed; one that is gone is dropped.
-		 *
-		 * @param {string} inReplyToId the post it answered, '' for none
-		 * @param {string} quoteId the post it quoted, '' for none
-		 * @param {?object} [quote] the quoted post, when it is already in hand
-		 * @return {Promise<void>}
-		 */
-		async restoreRedraftTargets(inReplyToId, quoteId, quote = null) {
-			if (quote !== null && this.quoteOf === null) {
-				this.quoteOf = quote
-			}
-			const wanted = [['replyTo', String(inReplyToId ?? '')], ['quoteOf', quote === null ? String(quoteId ?? '') : '']]
-			for (const [field, id] of wanted) {
-				if (id === '' || this[field] !== null) {
-					continue
-				}
-				let status = this.timelineStore.getStatus(id) ?? null
-				if (status === null) {
-					try {
-						status = await this.timelineStore.fetchStatus(id)
-					} catch (error) {
-						logger.debug('the post a re-draft answers or quotes could not be loaded', { error, id })
-					}
-				}
-				if (status && this[field] === null) {
-					this[field] = status
-				}
-			}
 		},
 
 		/**
@@ -2170,16 +1722,6 @@ export default {
 					resolve(false)
 				}
 			})
-		},
-
-		/**
-		 * The reader naming an audience for this post, which settles it.
-		 *
-		 * @param {string} visibility the id they picked
-		 */
-		chooseVisibility(visibility) {
-			this.visibility = visibility
-			this.visibilityChosen = true
 		},
 
 		clickImportInput() {
@@ -2272,91 +1814,15 @@ export default {
 				return
 			}
 
-			// filters are baked in once, and the filtered copies replace the
-			// uploads before their ids are read
-			this.loading = true
-			if (!(await this.bakeFilters())) {
-				this.loading = false
-				return
-			}
-
-			// games are played before sending, so every server shows the same result
-			const played = resolveCommands(this.plainText())
-			if (played.results.length > 0) {
-				this.loading = true
-				await this.roll(played.results)
-			}
-			const status = played.text
-			const warning = this.showWarning ? this.spoilerText.trim() : ''
-
-			const statusData = statusPayload({
-				text: status,
-				warning,
-				// only uploads the server took
-				mediaIds: this.mediaIds,
-				inReplyToId: this.replyTo?.id,
-				quoteId: this.quoteOf?.id,
-				visibility: this.visibility,
-				postAs: this.postAs,
-				replyPolicy: this.visibility === 'direct' ? 'everyone' : this.replyPolicy,
-				language: this.language,
+			const sent = await this.sendPost(() => ({
+				words: this.plainText(),
 				blueskyLabel: this.offerBlueskyLabel ? this.blueskyLabel : '',
-				video: this.isVideoPost
-					? { title: this.videoTitle, category: this.videoCategory, licence: this.videoLicence }
-					: null,
-				place: this.place,
-				scheduledAt: this.scheduling ? this.scheduledAt : null,
-				poll: this.showPoll
-					? { options: this.pollOptions, expiresIn: this.pollExpiresIn, multiple: this.pollMultiple }
-					: null,
-				event: this.showEvent
-					? {
-							name: this.eventName.trim(),
-							start_time: new Date(this.eventStart).toISOString(),
-							end_time: this.eventEnd === '' ? null : new Date(this.eventEnd).toISOString(),
-							location: this.eventLocation.trim(),
-						}
-					: null,
-			})
-
-			// a short post as a card: the words drawn on colour and attached
-			// as a picture, described with those same words
-			if (this.asCard && this.canBeCard) {
-				const card = await this.uploadCard(status)
-				if (card === null) {
-					this.loading = false
-					return
-				}
-				statusData.media_ids = [...statusData.media_ids, card]
-			}
-
-			logger.debug('Posting status', {
-				visibility: statusData.visibility,
-				attachments: statusData.media_ids.length,
-				scheduled: statusData.scheduled_at !== undefined,
-			})
-
-			let created
-			try {
-				this.loading = true
-				await this.saveDescriptions()
-				// `post` rejects when the server refuses; the text is cleared
-				// only after it resolves
-				created = await this.timelineStore.post(statusData, {
-					idempotencyKey: this.idempotency.keyFor(statusData),
-				})
-			} finally {
-				this.loading = false
-			}
-
-			if (created === undefined) {
-				// the store has reported the error; the draft is kept
+			}))
+			if (sent === null) {
 				this.rememberDraft()
 				return
 			}
-			this.idempotency.sent()
 
-			const wasScheduled = statusData.scheduled_at !== undefined
 			const publishedContext = this.draftContext
 
 			this.replyTo = this.inReplyTo
@@ -2372,147 +1838,7 @@ export default {
 			this.$emit('posted')
 			eventBus.emit('composer-published', { context: publishedContext })
 
-			if (wasScheduled) {
-				// a ScheduledStatus, not a Status: nothing to refresh or celebrate
-				showSuccess(t('social', 'Scheduled for {date}', {
-					date: fullDateTime(created.scheduled_at ?? statusData.scheduled_at),
-				}))
-				eventBus.emit('post-scheduled', created)
-
-				return
-			}
-
-			if (created.held_for_review === true) {
-				// in the review queue, which the store has already said
-				return
-			}
-
-			// sound, haptics, and an entrance at the top of the timeline
-			feel('post')
-			this.justPosted = true
-			window.setTimeout(() => {
-				this.justPosted = false
-			}, 700)
-			if (created?.id) {
-				this.timelineStore.markArrived(created.id)
-			}
-			// a ranked list has no top to arrive at, and reloading it would
-			// reset the reader's cursor
-			if (!isRanked({ type: this.timelineStore.type, params: this.timelineStore.params })) {
-				this.timelineStore.refreshTimeline()
-			}
-			eventBus.emit('post-published', created)
-		},
-
-		/** @param {object} option a background @return {string} it as CSS */
-		backgroundOf(option) {
-			return gradientCss(option)
-		},
-
-		/**
-		 * Draws the post as a card and uploads it.
-		 *
-		 * @param {string} words what the card says
-		 * @return {Promise<string|null>} the attachment's id, or null when it
-		 *         failed; the post then does not go out
-		 */
-		async uploadCard(words) {
-			this.loading = true
-			const file = await renderTextCard(words, this.cardGradient, { width: 1080, height: 1080 })
-			if (file === null) {
-				showError(t('social', 'This browser could not draw the card'))
-				return null
-			}
-
-			const media = await this.timelineStore.createMedia(file)
-			if (!media?.id) {
-				return null
-			}
-
-			await this.timelineStore.describeMedia({ id: media.id, description: words })
-
-			return media.id
-		},
-
-		/**
-		 * Shows the games tumbling for half a second before landing on the
-		 * results, which are already decided.
-		 *
-		 * @param {Array<{ kind: string, result: string }>} results what was played
-		 * @return {Promise<void>}
-		 */
-		async roll(results) {
-			const icons = { dice: '🎲', flip: '🪙', pick: '🎯' }
-			const wait = (ms) => new Promise((resolve) => window.setTimeout(resolve, ms))
-			const still = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true
-
-			this.rollLanded = false
-			this.rolling = results.map((played) => ({ icon: icons[played.kind], shown: tumble(played), played }))
-			feel('roll')
-
-			if (!still) {
-				for (let step = 0; step < 8; step++) {
-					await wait(65)
-					this.rolling = this.rolling.map((die) => ({ ...die, shown: tumble(die.played) }))
-				}
-			}
-
-			this.rolling = this.rolling.map((die) => ({ ...die, shown: die.played.result }))
-			this.rollLanded = true
-			await wait(still ? 250 : 500)
-			this.rolling = []
-		},
-
-		/** Presses or releases the pin; releasing it drops the place as well. */
-		togglePlace() {
-			this.placing = !this.placing
-			if (!this.placing) {
-				this.place = null
-			}
-		},
-
-		/**
-		 * Presses or releases the clock. Pressing it fetches the picker and
-		 * proposes an hour from now, rounded to the picker's step.
-		 */
-		async toggleSchedule() {
-			if (this.scheduling) {
-				this.scheduling = false
-				this.scheduledAt = null
-
-				return
-			}
-
-			this.scheduling = true
-			this.scheduledAt = proposedSchedule()
-			await this.loadSchedulePicker()
-		},
-
-		/** Fetches the date picker, which the clock and a restored draft both need. */
-		async loadSchedulePicker() {
-			if (this.schedulePickerLoaded || this.schedulePickerLoading) {
-				return
-			}
-
-			this.schedulePickerLoading = true
-			try {
-				await datePickerModule()
-				this.schedulePickerLoaded = true
-			} catch (error) {
-				// onError has logged it; without a picker the post goes out now
-				logger.debug('The date picker is not available', { error })
-				this.scheduling = false
-				this.scheduledAt = null
-			} finally {
-				this.schedulePickerLoading = false
-			}
-		},
-
-		toggleWarning() {
-			this.showWarning = !this.showWarning
-			if (!this.showWarning) {
-				this.spoilerText = ''
-			}
+			this.announcePost(sent)
 		},
 
 		/**
@@ -2523,35 +1849,6 @@ export default {
 			const text = this.plainText()
 			this.replaceText(this.madeWithAi ? removeAiMark(text) : addAiMark(text))
 			this.updateStatusContent()
-		},
-
-		togglePoll() {
-			this.showPoll = !this.showPoll
-			if (!this.showPoll) {
-				this.pollOptions = ['', '']
-				this.pollMultiple = false
-			}
-		},
-
-		toggleEvent() {
-			this.showEvent = !this.showEvent
-			if (this.showEvent) {
-				this.showPoll = false
-				this.pollOptions = ['', '']
-				this.pollMultiple = false
-				if (this.eventStart === '') {
-					const start = new Date()
-					start.setHours(start.getHours() + 1, 0, 0, 0)
-					this.eventStart = new Date(start.getTime() - start.getTimezoneOffset() * 60000).toISOString().slice(0, 16)
-					const end = new Date(start.getTime() + 60 * 60 * 1000)
-					this.eventEnd = new Date(end.getTime() - end.getTimezoneOffset() * 60000).toISOString().slice(0, 16)
-				}
-			} else {
-				this.eventName = ''
-				this.eventStart = ''
-				this.eventEnd = ''
-				this.eventLocation = ''
-			}
 		},
 
 		closeReply() {
@@ -2570,25 +1867,7 @@ export default {
 			// only the quote goes, unlike closeReply(): the message is kept
 			this.quoteOf = null
 		},
-
 	},
-}
-
-/**
- * The visibility the last post went out with; reading localStorage can throw
- * in a private window.
- *
- * @return {string} the remembered visibility, or '' when there is none
- */
-function rememberedVisibility() {
-	let remembered
-	try {
-		remembered = window.localStorage.getItem(userKey('social.lastPostType')) ?? ''
-	} catch {
-		return ''
-	}
-
-	return isKnownVisibility(remembered) ? remembered : ''
 }
 </script>
 

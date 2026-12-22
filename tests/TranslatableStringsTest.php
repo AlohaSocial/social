@@ -202,6 +202,8 @@ class TranslatableStringsTest extends TestCase {
 			'src/composables/useRecipientSearch.js',
 			'src/components/PostMenu.vue',
 			'src/components/Composer/Composer.vue',
+			'src/composables/useComposerCard.js',
+			'src/composables/useComposerSending.js',
 			'src/App.vue',
 			'src/views/SwitchWizard.vue',
 			'src/views/Statistics.vue',

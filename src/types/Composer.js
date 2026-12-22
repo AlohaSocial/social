@@ -22,4 +22,18 @@
  * @property {string} [objectUrl] - the object URL of a file fetched after it was attached, for the filter swatches
  */
 
+/**
+ * What the composer is writing: its words, what it answers and quotes, and the
+ * state of the composables that hold the rest.
+ *
+ * @typedef {{
+ *   statusText: import('vue').Ref<string>,
+ *   replyTo: import('vue').Ref<object|null>,
+ *   quoteOf: import('vue').Ref<object|null>,
+ * } & ReturnType<typeof import('../composables/useComposerAttachments.js').useComposerAttachments>
+ *   & ReturnType<typeof import('../composables/useComposerCard.js').useComposerCard>
+ *   & ReturnType<typeof import('../composables/useComposerFields.js').useComposerFields>
+ *   & ReturnType<typeof import('../composables/useComposerSchedule.js').useComposerSchedule>} ComposerPost
+ */
+
 export {}
