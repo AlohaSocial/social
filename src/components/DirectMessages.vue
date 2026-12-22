@@ -933,12 +933,14 @@ export default {
 			if (ids(now) === ids(before)) {
 				return
 			}
-			this.$nextTick(() => {
-				const thread = /** @type {HTMLElement|undefined} */ (this.$refs.threadContainer)
-				if (thread) {
-					thread.scrollTop = thread.scrollHeight
-				}
-			})
+			this.$nextTick(() => this.showNewestMessage())
+		},
+
+		// an unread chat is drawn only once it is marked read, after its messages came
+		loadingThread(loading) {
+			if (!loading) {
+				this.$nextTick(() => this.showNewestMessage())
+			}
 		},
 	},
 
@@ -1403,6 +1405,13 @@ export default {
 				if (request === this.threadRequest) {
 					this.loadingThread = false
 				}
+			}
+		},
+
+		showNewestMessage() {
+			const thread = /** @type {HTMLElement|undefined} */ (this.$refs.threadContainer)
+			if (thread) {
+				thread.scrollTop = thread.scrollHeight
 			}
 		},
 

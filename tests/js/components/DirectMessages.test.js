@@ -450,6 +450,15 @@ describe('DirectMessages', () => {
 	 * id, so theirs looked incoming and those of an account called `alice`
 	 * looked like theirs.
 	 */
+	it.each([true, false])('opens a chat at its newest message, unread: %s', async (unread) => {
+		vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(900)
+		get.mockResolvedValueOnce({ data: [{ ...structuredClone(conversation), unread }] })
+		const wrapper = mountMessages('10')
+		await flushPromises()
+
+		expect(wrapper.find('.direct-messages__thread').element.scrollTop).toBe(900)
+	})
+
 	it('knows the reader\'s messages by the account\'s username, not by the user id', async () => {
 		useSettingsStore().setServerData({ viewer: { username: 'aloha_al', address: `aloha_al@${window.location.hostname}` } })
 		const wrapper = mountMessages('10')
