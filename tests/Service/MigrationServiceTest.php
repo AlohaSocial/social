@@ -30,6 +30,7 @@ use OCA\Social\Model\Client\MastodonList;
 use OCA\Social\Model\InstancePath;
 use OCA\Social\Service\AccountService;
 use OCA\Social\Service\ActivityService;
+use OCA\Social\Service\BlockedBy\BlockSeparation;
 use OCA\Social\Service\CacheActorService;
 use OCA\Social\Service\DomainBlockService;
 use OCA\Social\Service\FollowService;
@@ -72,6 +73,7 @@ class MigrationServiceTest extends TestCase {
 	private DomainBlockService|MockObject $domainBlockService;
 	private IConfig|MockObject $config;
 	private BlueskyAfterMoveOut|MockObject $blueskyAfterMove;
+	private BlockSeparation|Stub $blockSeparation;
 	private MigrationService $service;
 	/** @var array<string, string> the user values written, by key */
 	private array $userValues = [];
@@ -100,6 +102,7 @@ class MigrationServiceTest extends TestCase {
 		});
 
 		$this->blueskyAfterMove = $this->createMock(BlueskyAfterMoveOut::class);
+		$this->blockSeparation = $this->createStub(BlockSeparation::class);
 		$this->service = new MigrationService(
 			$this->accountService,
 			$this->actorsRequest,
@@ -118,6 +121,7 @@ class MigrationServiceTest extends TestCase {
 			$this->config,
 			new NullLogger(),
 			$this->blueskyAfterMove,
+			$this->blockSeparation,
 		);
 	}
 
@@ -545,6 +549,22 @@ class MigrationServiceTest extends TestCase {
 		});
 		$this->followService->expects($this->once())->method('followAccount')
 			->with($this->identicalTo($bob), 'alice@new.example');
+
+		$this->service->move('alice', self::NEW_ALICE);
+	}
+
+	public function testMoveFollowsTheNewAccountForNobodyABlockKeepsApartFromIt(): void {
+		$this->accountService->method('getActorFromUserId')->willReturn($this->alice());
+		$this->cacheActorService->method('getFromId')->willReturn($this->newAlice());
+		$this->followsRequest->method('getFollowersByActorId')->willReturn([$this->follow(self::BOB)]);
+		$this->actorsRequest->method('getFromId')->willReturn($this->person(self::BOB, 'bob@cloud.example', true));
+		$this->blockSeparation->method('separatedFrom')->willReturnCallback(
+			static fn (string $actorId, array $others): array => ($actorId === self::NEW_ALICE && $others === [self::BOB])
+				? [self::BOB => true]
+				: []
+		);
+
+		$this->followService->expects($this->never())->method('followAccount');
 
 		$this->service->move('alice', self::NEW_ALICE);
 	}

@@ -29,6 +29,7 @@ use OCA\Social\Model\Client\MastodonList;
 use OCA\Social\Model\Client\Options\ProbeOptions;
 use OCA\Social\Model\InstancePath;
 use OCA\Social\Model\StreamAction;
+use OCA\Social\Service\BlockedBy\BlockSeparation;
 use OCA\Social\Tools\Csv;
 use OCA\Social\Tools\Exceptions\RequestContentException;
 use OCP\AppFramework\Http;
@@ -105,6 +106,7 @@ class MigrationService {
 		private IConfig $config,
 		private LoggerInterface $logger,
 		private BlueskyAfterMoveOut $blueskyAfterMove,
+		private BlockSeparation $blockSeparation,
 	) {
 	}
 
@@ -1132,7 +1134,8 @@ class MigrationService {
 	 * Follows the new account on behalf of everyone here who followed the old
 	 * one, since a delivery to ourselves is dropped and they never receive the
 	 * Move. Paged after the last follow of each page, so memory stays bounded
-	 * and every follower is read once.
+	 * and every follower is read once. A follower a block keeps apart from the
+	 * new account, whichever of the two made it, is left out.
 	 */
 	private function refollowLocalFollowers(Person $actor, Person $target): void {
 		$done = 0;
@@ -1166,7 +1169,15 @@ class MigrationService {
 	 * @param Follow[] $page
 	 */
 	private function refollowPage(array $page, Person $target): void {
+		$apart = $this->blockSeparation->separatedFrom(
+			$target->getId(), array_map(static fn (Follow $follow): string => $follow->getActorId(), $page)
+		);
+
 		foreach ($page as $follow) {
+			if (isset($apart[$follow->getActorId()])) {
+				continue;
+			}
+
 			try {
 				// only a local account has a row here
 				$follower = $this->actorsRequest->getFromId($follow->getActorId());

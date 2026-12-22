@@ -194,8 +194,9 @@ What happens, in order:
    `moved` on the account entity, so clients show the "has moved" banner.
 4. Followers **on this server** never receive the Move (deliveries to ourselves
    are dropped), so the command follows the new account on their behalf through
-   the ordinary follow path. One follower that cannot be re-followed is logged
-   and does not stop the others.
+   the ordinary follow path. A follower who blocked the new account or its
+   server, or was blocked by it, is left out. One follower that cannot be
+   re-followed is logged and does not stop the others.
 
 The command asks for confirmation first; under `--no-interaction` it refuses
 unless `--force` is given, rather than moving an account because nobody was
