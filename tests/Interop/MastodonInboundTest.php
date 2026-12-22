@@ -405,12 +405,14 @@ class MastodonInboundTest extends TestCase {
 		$quote = $this->here->publish($this->unique('quote'), ['visibility' => 'public', 'quote_id' => $ourCopy['id']]);
 		$this->drainQueue();
 
+		// a long wait: the post and the request reach Mastodon in the same
+		// second, and a job its queue has to try again waits 15 seconds or more
 		$this->assertNotNull(
 			$this->here->awaitStatusThat((string)$quote['id'], function (array $s): bool {
 				$this->drainQueue();
 
 				return ($s['quote']['state'] ?? '') === 'accepted';
-			}),
+			}, 120),
 			'the approval from Mastodon was not applied to our quote'
 		);
 		$theirs = $this->mastodon->await(function () use ($quote): ?array {

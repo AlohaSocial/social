@@ -266,6 +266,44 @@ class CheckService {
 	}
 
 	/**
+	 * The domain the accounts are named after when it is not the host of the
+	 * cloud address (`social_address`), or ''.
+	 */
+	public function separateAccountDomain(): string {
+		try {
+			$domain = parse_url($this->configuredSocialBase(), PHP_URL_HOST);
+			if (!is_string($domain) || strcasecmp($domain, $this->configService->getCloudHost()) === 0) {
+				return '';
+			}
+
+			return $domain;
+		} catch (SocialAppConfigException $e) {
+			return '';
+		}
+	}
+
+	/**
+	 * Whether the account domain itself answers WebFinger, which is where
+	 * other servers ask; `checkWellKnown()` is content with any address of
+	 * this instance. True without a separate one. A success is remembered for
+	 * an hour.
+	 */
+	public function checkAccountDomain(string $username): bool {
+		$domain = $this->separateAccountDomain();
+		if ($domain === '' || $this->cache->get(self::CACHE_PREFIX . 'accountdomain') === $domain) {
+			return true;
+		}
+
+		if (!$this->requestWellKnown($this->configuredSocialBase(), $username)) {
+			return false;
+		}
+
+		$this->cache->set(self::CACHE_PREFIX . 'accountdomain', $domain, 3600);
+
+		return true;
+	}
+
+	/**
 	 * The address other servers ask about this instance's accounts at, as a
 	 * base URL: `social_address` when the admin set one, otherwise the host
 	 * of the cloud URL.

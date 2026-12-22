@@ -11,6 +11,7 @@ namespace OCA\Social\Tests\Interfaces\Object;
 
 use OCA\Social\Db\ActorRelationRequest;
 use OCA\Social\Db\ActorsRequest;
+use OCA\Social\Db\DomainBlocksRequest;
 use OCA\Social\Db\FollowsRequest;
 use OCA\Social\Exceptions\CacheActorDoesNotExistException;
 use OCA\Social\Exceptions\FollowNotFoundException;
@@ -46,6 +47,8 @@ class FollowInterfaceTest extends ActivityPubTestCase {
 	private $followsRequest;
 	/** @var ActorRelationRequest&MockObject */
 	private $actorRelationRequest;
+	/** @var DomainBlocksRequest&MockObject */
+	private $domainBlocksRequest;
 	/** @var ActorsRequest&MockObject */
 	private $actorsRequest;
 	/** @var CacheActorService&Stub */
@@ -75,6 +78,7 @@ class FollowInterfaceTest extends ActivityPubTestCase {
 		$this->followsRequest->method('save')->willReturnCallback(fn (): bool => array_shift($this->written) ?? true);
 		$this->followsRequest->method('accepted')->willReturnCallback(fn (): bool => array_shift($this->marked) ?? true);
 		$this->actorRelationRequest = $this->createMock(ActorRelationRequest::class);
+		$this->domainBlocksRequest = $this->createMock(DomainBlocksRequest::class);
 		$this->actorsRequest = $this->createMock(ActorsRequest::class);
 		$this->cacheActorService = $this->createStub(CacheActorService::class);
 		$this->accountService = $this->createMock(AccountService::class);
@@ -91,6 +95,7 @@ class FollowInterfaceTest extends ActivityPubTestCase {
 			$this->activityService,
 			$this->timelineRevisionService,
 			$this->miscService,
+			$this->domainBlocksRequest,
 		);
 
 		$this->alice = $this->person(self::LOCAL_URL . '/users/alice', true);
@@ -202,12 +207,27 @@ class FollowInterfaceTest extends ActivityPubTestCase {
 		$this->assertTrue($notification->isLocal());
 	}
 
+	public function testFollowFromAServerTheTargetHasHiddenIsRejected(): void {
+		$this->noKnownFollow();
+		$this->domainBlocksRequest->method('isBlocked')
+			->with($this->alice->getId(), self::REMOTE_HOST)
+			->willReturn(true);
+
+		$this->assertFollowIsRejected();
+	}
+
 	public function testFollowFromAnActorBlockedByTheTargetIsRejected(): void {
 		$this->noKnownFollow();
-		$follow = $this->incomingFollow();
 		$this->actorRelationRequest->method('exists')
 			->with($this->alice->getId(), $this->bob->getId(), ActorRelation::TYPE_BLOCK)
 			->willReturn(true);
+
+		$this->assertFollowIsRejected();
+	}
+
+	/** Nothing is stored or announced, and bob's server gets a Reject of his follow. */
+	private function assertFollowIsRejected(): void {
+		$follow = $this->incomingFollow();
 
 		$this->followsRequest->expects($this->never())->method('save');
 		$this->followsRequest->expects($this->never())->method('accepted');

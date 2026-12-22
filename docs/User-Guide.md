@@ -1,6 +1,6 @@
 # User guide
 
-**Reviewed against:** Aloha Social **1.0.0** on **2026-10-27**.
+**Reviewed against:** Aloha Social **1.0.0-beta.1** on **2026-10-27**.
 
 How to use Aloha Social as a person with an account on this Nextcloud:
 getting onto the fediverse, following people, writing and reading posts, and
@@ -272,7 +272,9 @@ discarding. **Escape** closes the popup subject to that protection.
   one that is too large is refused before it is sent. A video has its own,
   larger ceiling, and one over it is refused before it is sent too — the
   message names the size your server takes. When the server itself refuses an
-  upload, its reason is what you are shown.
+  upload, its reason is what you are shown. A file that did not upload is not
+  part of the post: a note beside Post says how many there are, with a way to
+  try them again, or to take off one that is too large.
 - **The GIF button** opens a picker with 881 animated emoji in it, searchable by
   name — "party", "sad", "hedgehog" — plus whatever your administrator has added
   for this instance, which comes first. Nothing you type goes anywhere but your
@@ -951,9 +953,14 @@ or on a public page.
 
 **Settings → Blocked and muted** has a third list: the servers you
 have hidden. Hiding one hides every account on it and everything they post, and
-takes your follows in both directions with it. It is the answer to being
-bothered by a server rather than by one person — the alternative was blocking
-accounts one at a time as they appeared.
+takes your follows in both directions with it, within a few minutes. Somebody on
+that server who tries to follow you afterwards is refused. It is the answer to
+being bothered by a server rather than by one person — the alternative was
+blocking accounts one at a time as they appeared.
+
+The server gets no message saying you have hidden it, but it can work that out:
+it is told that the follows ended, and that new ones are refused. If you show the
+server again, its posts come back; the follows do not, so follow people again.
 
 ### Posts made with AI
 

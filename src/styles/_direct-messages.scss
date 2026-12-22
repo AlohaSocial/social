@@ -1,0 +1,167 @@
+// What the panes of the chat (`components/DirectMessages/`) have in common.
+//     @use '../../styles/direct-messages.scss' as messages;
+//     .direct-messages__pill { @include messages.pill; }
+
+/// The composer's shape: a rounded field on the hover grey, no frame.
+@mixin pill {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding-block: 0;
+	padding-inline: 14px 6px;
+	border: 1px solid transparent;
+	border-radius: 999px;
+	background: var(--color-background-hover);
+	color: var(--color-text-maxcontrast);
+	transition: border-color var(--social-motion-fast) var(--social-ease);
+
+	// the pill's own focus ring, round the whole field
+	&:focus-within {
+		border-color: var(--color-primary-element);
+	}
+
+	input,
+	textarea {
+		flex: 1;
+		min-width: 0;
+		min-height: 0;
+		margin: 0;
+		padding: 9px 0;
+		border: 0;
+		border-radius: 0;
+		background: transparent;
+		box-shadow: none;
+		color: var(--color-main-text);
+		font: inherit;
+		font-size: 14px;
+		line-height: 1.45;
+		outline: 0;
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		transition: none;
+	}
+}
+
+/// A conversation or a person, as a feed row: a hover tint with the feed's
+/// radius and a hairline between one row and the next.
+@mixin row {
+	position: relative;
+	display: flex;
+	align-items: center;
+	border-radius: var(--border-radius-large, 8px);
+	transition: background-color var(--social-motion-fast) var(--social-ease);
+
+	& + &::before {
+		content: '';
+		position: absolute;
+		inset-inline: 8px;
+		inset-block-start: 0;
+		block-size: 1px;
+		background: var(--color-border);
+		pointer-events: none;
+	}
+
+	&:hover,
+	&:focus-within {
+		background-color: var(--color-background-hover);
+	}
+
+	&:hover::before,
+	&:hover + &::before,
+	&--active::before,
+	&--active + &::before {
+		opacity: 0;
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		transition: none;
+	}
+}
+
+/// The button that fills a row.
+@mixin row-button {
+	display: flex;
+	flex: 1;
+	min-width: 0;
+	align-items: flex-start;
+	gap: 10px;
+	margin: 0;
+	padding: 10px 8px;
+	border: 0;
+	border-radius: inherit;
+	background: transparent;
+	color: var(--color-main-text);
+	font: inherit;
+	text-align: start;
+	cursor: pointer;
+
+	&:focus-visible {
+		outline: 2px solid var(--color-primary-element);
+		outline-offset: -2px;
+	}
+}
+
+/// The row carries the tint, so its button has none. Include it under the
+/// row's class: two classes outrank core's button background on hover, focus
+/// or press, which would draw a box inside the row.
+@mixin row-button-untinted {
+	&:hover,
+	&:focus,
+	&:active {
+		background: transparent;
+	}
+}
+
+/// The words of a row, beside the face.
+@mixin row-text {
+	display: flex;
+	flex: 1;
+	min-width: 0;
+	flex-direction: column;
+	gap: 2px;
+	padding-top: 1px;
+}
+
+/// The name in a row, on one line.
+@mixin name {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	font-weight: 600;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+/// The muted line under the name.
+@mixin preview {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	color: var(--color-text-maxcontrast);
+	font-size: 0.86rem;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+/// A muted sentence in place of a list or a thread.
+@mixin state {
+	margin: auto 0;
+	padding: 1.5rem;
+	color: var(--color-text-maxcontrast);
+	text-align: center;
+}
+
+/// The same with a button to try again below it.
+@mixin retry-state {
+	@include state;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: 0.5rem;
+
+	p {
+		margin: 0;
+	}
+}

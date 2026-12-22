@@ -96,6 +96,7 @@ class SetupChecksTest extends TestCase {
 		$checkService = $this->checkService();
 		$checkService->expects($this->once())->method('checkWellKnown')
 			->with('alice')->willReturn(true);
+		$checkService->method('checkAccountDomain')->willReturn(true);
 
 		$result = (new WebFingerReachable($this->l10n, $checkService, $actorsRequest))->run();
 
@@ -161,6 +162,23 @@ class SetupChecksTest extends TestCase {
 		$this->assertSame(SetupResult::ERROR, $result->getSeverity());
 		$this->assertStringContainsString('@alice', (string)$result->getDescription());
 		$this->assertSame(WebFingerReachable::DOC, $result->getLinkToDoc());
+	}
+
+	/** Nextcloud answers, but other servers ask the domain the accounts are named after. */
+	public function testAnAccountDomainThatDoesNotAnswerIsAWarningThatNamesIt(): void {
+		$actorsRequest = $this->createStub(ActorsRequest::class);
+		$actorsRequest->method('getAny')->willReturn($this->actor('alice'));
+
+		$checkService = $this->checkService();
+		$checkService->method('checkWellKnown')->willReturn(true);
+		$checkService->method('checkAccountDomain')->willReturn(false);
+		$checkService->method('separateAccountDomain')->willReturn('example.org');
+
+		$result = (new WebFingerReachable($this->l10n, $checkService, $actorsRequest))->run();
+
+		$this->assertSame(SetupResult::WARNING, $result->getSeverity());
+		$this->assertStringContainsString('@alice@example.org', (string)$result->getDescription());
+		$this->assertSame(WebFingerReachable::DOC_DOMAIN, $result->getLinkToDoc());
 	}
 
 	public function testAnAppNobodyHasOpenedYetIsNotProbedAtAll(): void {

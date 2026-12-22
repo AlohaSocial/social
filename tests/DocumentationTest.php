@@ -521,7 +521,7 @@ class DocumentationTest extends TestCase {
 
 	public function testArchitectureStatesTheAppVersion(): void {
 		$found = preg_match(
-			'/\*\*App version:\*\*\s*`?([0-9][0-9.]*)`?/',
+			'/\*\*App version:\*\*\s*`?([0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?)`?/',
 			$this->read('docs/Architecture.md'),
 			$match
 		);
@@ -607,8 +607,12 @@ class DocumentationTest extends TestCase {
 	 * first half only.
 	 */
 	public function testTheChangelogIsGeneratedForTheReleasedTree(): void {
-		$found = preg_match('/^## (\d+\.\d+\.\d+)\b/m', $this->read('CHANGELOG.md'), $match);
-		$this->assertSame(1, $found, 'CHANGELOG.md has no "## X.Y.Z" heading: run `make changelog`.');
+		$found = preg_match(
+			'/^## (\d+\.\d+\.\d+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?)\b/m',
+			$this->read('CHANGELOG.md'),
+			$match
+		);
+		$this->assertSame(1, $found, 'CHANGELOG.md has no "## X.Y.Z" or pre-release heading: run `make changelog`.');
 		$top = $match[1];
 
 		$this->assertTrue(
@@ -873,8 +877,9 @@ class DocumentationTest extends TestCase {
 	}
 
 	/**
-	 * The newest `vX.Y.Z` tag git knows of, without the `v`; null where git
-	 * or the tags are not there to be asked (a shallow checkout fetches none).
+	 * The newest `vX.Y.Z` or pre-release tag git knows of, without the `v`;
+	 * null where git or the tags are not there to be asked (a shallow checkout
+	 * fetches none).
 	 */
 	private function newestReleaseTag(): ?string {
 		$lines = [];
@@ -887,7 +892,7 @@ class DocumentationTest extends TestCase {
 
 		$versions = [];
 		foreach ($status === 0 ? $lines : [] as $line) {
-			if (preg_match('/^v(\d+\.\d+\.\d+)$/', trim($line), $match) === 1) {
+			if (preg_match('/^v(\d+\.\d+\.\d+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?)$/', trim($line), $match) === 1) {
 				$versions[] = $match[1];
 			}
 		}

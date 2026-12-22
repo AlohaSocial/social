@@ -162,8 +162,7 @@ describe('the shared framework chunk', () => {
 		// a chunk registers itself and waits; an entry carries a runtime and
 		// starts. The license banner webpack writes comes first either way.
 		const code = framework.replace(/^\/\*![^]*?\*\/\s*/, '')
-		expect(code.startsWith('(self.webpackChunksocial=self.webpackChunksocial||[]).push('))
-			.toBe(true)
+		expect(code).toMatch(/^\([^()]*(?:\(self\.webpackChunksocial\))?[^()]*self\.webpackChunksocial=[^()]*\)\.push\(/)
 	})
 
 	it.each(ENTRIES)('%s no longer carries its own copy of the framework', (name) => {

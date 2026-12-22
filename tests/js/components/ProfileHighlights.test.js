@@ -47,14 +47,14 @@ describe('ProfileHighlights', () => {
 	})
 
 	it('names the month in the reader\'s Nextcloud locale', async () => {
-		globalThis._nc_l10n_locale = 'de_DE'
+		document.documentElement.dataset.locale = 'de_DE'
 		try {
 			// 15 December 2023
 			const wrapper = await mountHighlights(available({ since: 1702641600 }))
 
 			expect(wrapper.find('.profile-highlights__since').text()).toContain('Dezember 2023')
 		} finally {
-			delete globalThis._nc_l10n_locale
+			delete document.documentElement.dataset.locale
 		}
 	})
 

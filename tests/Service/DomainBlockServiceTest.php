@@ -9,11 +9,15 @@ declare(strict_types=1);
 
 namespace OCA\Social\Tests\Service;
 
+use OCA\Social\Cron\HiddenServerFollows;
 use OCA\Social\Db\DomainBlocksRequest;
+use OCA\Social\Db\FollowsRequest;
 use OCA\Social\Exceptions\InvalidResourceException;
 use OCA\Social\Model\ActivityPub\Actor\Person;
 use OCA\Social\Service\ConfigService;
 use OCA\Social\Service\DomainBlockService;
+use OCA\Social\Service\TimelineRevisionService;
+use OCP\BackgroundJob\IJobList;
 use PHPUnit\Framework\MockObject\Stub;
 use PHPUnit\Framework\TestCase;
 
@@ -38,6 +42,12 @@ class DomainBlockServiceTest extends TestCase {
 	private array $writes = [];
 	/** @var int how often the store was read */
 	private int $reads = 0;
+	/** @var string[] the accounts of the instance alice has follows with */
+	private array $linked = [];
+	/** @var array<int, array{string, mixed}> the jobs queued */
+	private array $jobs = [];
+	/** @var string[] the accounts whose timelines were marked changed */
+	private array $bumped = [];
 
 	protected function setUp(): void {
 		$this->domainBlocksRequest = $this->createStub(DomainBlocksRequest::class);
@@ -69,7 +79,18 @@ class DomainBlockServiceTest extends TestCase {
 	}
 
 	private function service(): DomainBlockService {
-		return new DomainBlockService($this->domainBlocksRequest, $this->configService);
+		$follows = $this->createStub(FollowsRequest::class);
+		$follows->method('getLinkedOnDomain')->willReturnCallback(fn (): array => $this->linked);
+		$revisions = $this->createStub(TimelineRevisionService::class);
+		$revisions->method('bumpForActor')->willReturnCallback(function (string $actorId): void {
+			$this->bumped[] = $actorId;
+		});
+		$jobs = $this->createStub(IJobList::class);
+		$jobs->method('add')->willReturnCallback(function (string $job, mixed $argument): void {
+			$this->jobs[] = [$job, $argument];
+		});
+
+		return new DomainBlockService($this->domainBlocksRequest, $this->configService, $follows, $revisions, $jobs);
 	}
 
 	private function person(string $id): Person {
@@ -77,6 +98,32 @@ class DomainBlockServiceTest extends TestCase {
 		$person->setId($id);
 
 		return $person;
+	}
+
+	public function testHidingAServerQueuesTheEndOfTheFollowsWithIt(): void {
+		$this->linked = ['https://spam.example/users/mallory'];
+
+		$this->service()->block($this->person(self::ALICE), '@mallory@Spam.Example');
+
+		$this->assertSame(
+			[[HiddenServerFollows::class, ['actor' => self::ALICE, 'domain' => 'spam.example']]], $this->jobs
+		);
+	}
+
+	public function testHidingAServerNobodyIsFollowedOnQueuesNothing(): void {
+		$this->service()->block($this->person(self::ALICE), 'spam.example');
+
+		$this->assertSame([], $this->jobs);
+	}
+
+	/** Otherwise a client is told its page has not changed and keeps showing the posts. */
+	public function testHidingAndShowingAServerMarkTheTimelineChanged(): void {
+		$service = $this->service();
+		$service->block($this->person(self::ALICE), 'spam.example');
+		$this->assertSame([self::ALICE], $this->bumped);
+
+		$service->unblock($this->person(self::ALICE), 'spam.example');
+		$this->assertSame([self::ALICE, self::ALICE], $this->bumped);
 	}
 
 	public function testADomainIsStoredInTheOneFormTheTimelineCompares(): void {

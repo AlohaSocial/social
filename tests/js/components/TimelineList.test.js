@@ -2426,7 +2426,7 @@ describe('TimelineList', () => {
 		})
 
 		it('writes the date of the line in the reader\'s locale, not the browser\'s', async () => {
-			globalThis._nc_l10n_locale = 'de'
+			document.documentElement.dataset.locale = 'de'
 			try {
 				const { wrapper } = mountList({
 					timeline: posts,
@@ -2436,7 +2436,7 @@ describe('TimelineList', () => {
 
 				expect(wrapper.find('.timeline-caughtup__since').attributes('title')).toContain('5. Oktober 2026')
 			} finally {
-				delete globalThis._nc_l10n_locale
+				delete document.documentElement.dataset.locale
 			}
 		})
 

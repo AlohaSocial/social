@@ -55,6 +55,8 @@ class WebfingerHandlerTest extends TestCase {
 	/** @var IRequestContext&Stub */
 	private $context;
 	private WebfingerHandler $handler;
+	/** the domain the accounts are named after */
+	private string $accountDomain = 'cloud.example';
 
 	protected function setUp(): void {
 		$this->cacheActorsRequest = $this->createMock(CacheActorsRequest::class);
@@ -71,7 +73,8 @@ class WebfingerHandlerTest extends TestCase {
 			fn (bool $noPhp = false): string => $noPhp ? 'https://cloud.example' : 'https://cloud.example/index.php'
 		);
 		$this->configService->method('getSocialUrl')->willReturn('https://cloud.example/index.php/apps/social/');
-		$this->configService->method('getSocialAddress')->willReturn('cloud.example');
+		$this->configService->method('getSocialAddress')->willReturnCallback(fn (): string => $this->accountDomain);
+		$this->configService->method('getCloudHost')->willReturn('cloud.example');
 
 		\OC::$server->register(IRequest::class, $this->request);
 
@@ -403,6 +406,25 @@ class WebfingerHandlerTest extends TestCase {
 			],
 			$json['links']
 		);
+	}
+
+	/**
+	 * With the accounts on example.org and Nextcloud on cloud.example, the
+	 * actor is named example.org and its id is on cloud.example. Mastodon puts
+	 * the two together, follows the subject, and has to end at the same actor;
+	 * a 404 on the way means it refuses what this instance signs.
+	 */
+	#[\PHPUnit\Framework\Attributes\TestWith(['acct:example.org@cloud.example'])]
+	#[\PHPUnit\Framework\Attributes\TestWith(['acct:example.org@example.org'])]
+	public function testTheInstanceActorIsFoundWhereTheAccountsHaveADomainOfTheirOwn(string $resource): void {
+		$this->accountDomain = 'example.org';
+		$this->resource($resource);
+		$this->cacheActorService->expects($this->never())->method('getFromLocalAccount');
+
+		$json = $this->jsonOf($this->handler->handleWebfinger($this->context, null));
+
+		$this->assertSame('acct:example.org@example.org', $json['subject']);
+		$this->assertSame(self::INSTANCE_ACTOR_URL, $json['links'][0]['href']);
 	}
 
 	/** A domain is not case-sensitive, and a peer may ask in any case. */

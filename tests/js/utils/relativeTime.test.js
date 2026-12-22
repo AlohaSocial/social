@@ -123,7 +123,7 @@ describe('the formatters', () => {
 	const ago = (seconds) => new Date(now.getTime() - seconds * 1000)
 
 	afterEach(() => {
-		delete globalThis._nc_l10n_locale
+		delete document.documentElement.dataset.locale
 		vi.restoreAllMocks()
 	})
 
@@ -146,11 +146,11 @@ describe('the formatters', () => {
 	})
 
 	it('are built per locale, so a change of language is not served the old one', () => {
-		globalThis._nc_l10n_locale = 'de'
+		document.documentElement.dataset.locale = 'de'
 		expect(shortAgo(ago(5 * 60), now)).toBe('5 Min.')
 		expect(fullDate('2026-10-05T09:05:00Z')).toBe('5. Oktober 2026')
 
-		globalThis._nc_l10n_locale = 'en'
+		document.documentElement.dataset.locale = 'en'
 		expect(shortAgo(ago(5 * 60), now)).toBe('5m')
 	})
 })

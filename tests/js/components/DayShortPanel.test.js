@@ -5,7 +5,9 @@
 
 import { flushPromises, mount, RouterLinkStub } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createPinia, setActivePinia } from 'pinia'
 import DayShortPanel from '../../../src/components/DayShortPanel.vue'
+import { useSettingsStore } from '../../../src/store/settings.js'
 
 const { post, del, get } = vi.hoisted(() => ({ post: vi.fn(), del: vi.fn(), get: vi.fn() }))
 const { showError, showSuccess } = vi.hoisted(() => ({ showError: vi.fn(), showSuccess: vi.fn() }))
@@ -30,15 +32,20 @@ function short(id, account, overrides = {}) {
 	}
 }
 
+let pinia
+
 function mountPanel(props) {
 	return mount(DayShortPanel, {
 		props: { active: true, ...props },
-		global: { stubs: { RouterLink: RouterLinkStub, NcButton: { template: '<button class="nc-button" type="button"><slot name="icon" /><slot /></button>' } } },
+		global: { plugins: [pinia], stubs: { RouterLink: RouterLinkStub, NcButton: { template: '<button class="nc-button" type="button"><slot name="icon" /><slot /></button>' } } },
 	})
 }
 
 describe('DayShortPanel', () => {
 	beforeEach(() => {
+		pinia = createPinia()
+		setActivePinia(pinia)
+		useSettingsStore().setServerData({ public: false })
 		vi.useFakeTimers()
 		post.mockReset().mockResolvedValue({ data: {} })
 		del.mockReset()
@@ -49,6 +56,18 @@ describe('DayShortPanel', () => {
 
 	afterEach(() => {
 		vi.useRealTimers()
+	})
+
+	it('tells the poster how many saw their short, and only once somebody has', () => {
+		expect(mountPanel({ short: short('1', alice, { view_count: 3 }), own: true }).get('.day-short__views').text()).toBe('3 views')
+		expect(mountPanel({ short: short('1', alice), own: true }).find('.day-short__views').exists()).toBe(false)
+		expect(mountPanel({ short: short('2', bob, { view_count: 3 }) }).find('.day-short__views').exists()).toBe(false)
+	})
+
+	it('leaves the views out while the reader hides the numbers', () => {
+		useSettingsStore().setServerDataEntry({ key: 'hideCounts', value: true })
+
+		expect(mountPanel({ short: short('1', alice, { view_count: 3 }), own: true }).find('.day-short__views').exists()).toBe(false)
 	})
 
 	it('names the poster, links to them, and shows the caption', () => {

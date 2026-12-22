@@ -12,6 +12,7 @@ namespace OCA\Social\Tests\AlohaDirectory;
 use DateTimeImmutable;
 use OCA\Social\AlohaDirectory\ListVerificationException;
 use OCA\Social\AlohaDirectory\ListVerifier;
+use OCA\Social\Atproto\Protocol\Encoding;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -88,6 +89,33 @@ class ListVerifierTest extends TestCase {
 
 		$this->assertTrue($later['expired']);
 		$this->assertTrue($later['tooOld']);
+	}
+
+	public function testAListMayGrowToEightMegabytes(): void {
+		$pair = sodium_crypto_sign_keypair();
+		$trusted = ['big' => sodium_crypto_sign_publickey($pair)];
+		$list = static function (int $bytes) use ($pair): string {
+			$payload = (string)json_encode([
+				'list' => 'servers', 'version' => 1, 'serial' => 1,
+				'issued_at' => '2026-11-13T00:00:00Z', 'expires_at' => '2026-12-13T00:00:00Z',
+				'entries' => [['domain' => 'nordlicht.example.org', 'description' => str_repeat('a', intdiv($bytes * 3, 4) - 400)]],
+			]);
+
+			return (string)json_encode([
+				'payload' => Encoding::base64UrlEncode($payload),
+				'signatures' => [['kid' => 'big', 'alg' => 'Ed25519', 'sig' => Encoding::base64UrlEncode(sodium_crypto_sign_detached($payload, sodium_crypto_sign_secretkey($pair)))]],
+			]);
+		};
+
+		$almost = $list(8_000_000);
+		$this->assertGreaterThan(7_990_000, strlen($almost));
+		$this->assertLessThanOrEqual(8_000_000, strlen($almost));
+		$servers = $this->verifier->verifyList($almost, $trusted, 'servers', null, $this->now);
+		$this->assertSame('nordlicht.example.org', $servers['payload']['entries'][0]['domain']);
+
+		$this->expectException(ListVerificationException::class);
+		$this->expectExceptionMessage('The list is too large');
+		$this->verifier->verifyList($list(8_010_000), $trusted, 'servers', null, $this->now);
 	}
 
 	public function testGarbageIsRefused(): void {

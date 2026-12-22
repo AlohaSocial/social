@@ -222,8 +222,7 @@ jobs:
             reverse_proxy localhost:3000
           }
           CADDY
-          docker run -d --name proxy --network host -v /tmp/tls:/tls:ro caddy:2 \
-            caddy run --config /tls/Caddyfile --adapter caddyfile
+          bash apps/social/.github/scripts/start-proxy.sh
           for attempt in $(seq 1 30); do
             # nodeinfo proves the /.well-known rewrite as well as the proxy
             curl -sf https://nextcloud.test/status.php \
@@ -588,7 +587,7 @@ jobs:
             "select nid, type, substr(id,1,70) as id, substr(attributed_to,1,60) as author, substr(object_id,1,60) as object, media_kind from oc_social_stream where id like 'http://localhost:9000%' or object_id like 'http://localhost:9000%' order by nid" 2>&1 | tail -40 || true
           echo '--- Mastodon sidekiq, without the mailer noise ---'
           docker logs mastodon-sidekiq 2>&1 | grep -v -E "action_mailer|actionmailer|mail-2|SMTP|^/usr/local/bundle" \
-            | grep -i -E "fail|error|warn|reject|ActivityPub" | tail -60 || true
+            | grep -i -E "fail|error|warn|reject|ActivityPub" | grep -v MailDeliveryJob | tail -1500 || true
           echo '--- PeerTube ---'
           # the one that matters: PeerTube refuses a video in its own log and
           # answers the delivery 204, so this is where a silent drop is visible

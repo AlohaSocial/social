@@ -102,7 +102,7 @@ class RelationshipService {
 	public function block(Person $viewer, Person $target): void {
 		$this->requireOtherAccount($viewer, $target, 'block');
 		$this->actorRelationRequest->save($viewer->getId(), $target->getId(), ActorRelation::TYPE_BLOCK);
-		$this->severFollows($viewer, $target);
+		$this->endFollows($viewer, $target);
 		$this->timelineRevisionService->bumpForActor($viewer->getId());
 
 		if ($target->isLocal()) {
@@ -159,11 +159,12 @@ class RelationshipService {
 	}
 
 	/**
-	 * A block ends the relationship in both directions: the viewer's follow of the
+	 * A block, of the account or of its whole server (`Cron\HiddenServerFollows`),
+	 * ends the relationship in both directions: the viewer's follow of the
 	 * target (with a federated Undo) and the target's follow of the viewer (with a
 	 * federated Reject, so a Mastodon server drops the follow on its side).
 	 */
-	private function severFollows(Person $viewer, Person $target): void {
+	public function endFollows(Person $viewer, Person $target): void {
 		try {
 			$follow = $this->followsRequest->getByPersons($viewer->getId(), $target->getId());
 			$this->followsRequest->delete($follow);

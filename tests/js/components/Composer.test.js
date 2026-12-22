@@ -899,6 +899,41 @@ describe('Composer', () => {
 			expect(postedStatus(store).media_ids).toEqual([media.id])
 		})
 
+		it('says so beside Post, quietly, and tries again when asked', async () => {
+			const { wrapper, store } = mountComposer()
+			failUpload(store)
+			await setContent(wrapper, 'Look at this')
+			await attachFile(wrapper, new File(['x'], 'cat.png', { type: 'image/png' }))
+			await flushPromises()
+
+			const note = wrapper.find('.options .composer-failed-uploads')
+			expect(note.find('[role="status"]').text()).toBe('1 file failed to upload')
+			expect(note.find('button').text()).toBe('Try again')
+
+			store.createMedia.mockResolvedValue(media)
+			await note.find('button').trigger('click')
+			expect(canPost(wrapper)).toBe(false)
+			await flushPromises()
+			expect(wrapper.find('.composer-failed-uploads').exists()).toBe(false)
+
+			await submitButton(wrapper).trigger('click')
+			await flushPromises()
+			expect(postedStatus(store).media_ids).toEqual([media.id])
+		})
+
+		it('offers to take a file off that would fail again', async () => {
+			const { wrapper } = mountComposer()
+			wrapper.vm.instanceStore.imageSizeLimit = 1
+			await attachFile(wrapper, new File(['large'], 'wave.gif', { type: 'image/gif' }))
+			await flushPromises()
+
+			const button = wrapper.find('.composer-failed-uploads button')
+			expect(button.text()).toBe('Remove')
+			await button.trigger('click')
+			expect(wrapper.find('.composer-failed-uploads').exists()).toBe(false)
+			expect(wrapper.findComponent(PreviewGridItem).exists()).toBe(false)
+		})
+
 		it('never asks for a description of an attachment that failed', async () => {
 			const { wrapper, store } = mountComposer()
 			failUpload(store)
@@ -1022,6 +1057,46 @@ describe('Composer', () => {
 			expect(range.startContainer).toBe(box)
 			expect(range.startOffset).toBe(box.childNodes.length)
 			host.remove()
+		})
+	})
+
+	describe('opened in a dialog', () => {
+		it.each([
+			['a new post', {}, ''],
+			['a reply', { inReplyTo: replyTo(bob), showReplyContext: true }, '@bob@remote.example\u00a0'],
+			['a quote', { initialQuote: quoteOf(bob) }, ''],
+			['an edit', { editItem: { id: '9', content: '<p>As it was</p>', media_attachments: [] } }, 'As it was'],
+		])('puts the caret at the end of the text for %s', async (_name, props, text) => {
+			const { wrapper } = mountComposer({ startExpanded: true, listenForIntents: false, ...props }, { attachTo: document.body })
+			await flushPromises()
+
+			const box = input(wrapper).element
+			expect(typed(wrapper)).toBe(text)
+			expect(document.activeElement).toBe(box)
+			const range = window.getSelection().getRangeAt(0)
+			expect(range.collapsed).toBe(true)
+			expect([range.startContainer, range.startOffset]).toEqual([box, box.childNodes.length])
+		})
+
+		it('puts the caret after a draft it resumes', async () => {
+			const before = mountComposer().wrapper
+			await setContent(before, 'half a thought')
+			before.unmount()
+
+			const { wrapper } = mountComposer({ startExpanded: true, listenForIntents: false }, { attachTo: document.body })
+			await flushPromises()
+
+			// jsdom keeps innerText apart from the nodes, so the words are read there
+			expect(input(wrapper).element.innerText).toBe('half a thought')
+			expect(document.activeElement).toBe(input(wrapper).element)
+			expect(window.getSelection().getRangeAt(0).startOffset).toBe(input(wrapper).element.childNodes.length)
+		})
+
+		it('leaves the caret alone on a page that has other things on it', async () => {
+			const { wrapper } = mountComposer({}, { attachTo: document.body })
+			await flushPromises()
+
+			expect(document.activeElement).not.toBe(input(wrapper).element)
 		})
 	})
 
@@ -2255,6 +2330,95 @@ describe('Composer', () => {
 			expect(input(wrapper).element.innerHTML).toBe('hi🎉 <br>')
 		})
 
+		describe('at the caret', () => {
+			/**
+			 * Selects in the box and then leaves it, as opening the picker does:
+			 * its search field takes the focus and the selection.
+			 *
+			 * @param {object} wrapper the mounted composer
+			 * @param {[Node, number]} start where the selection starts
+			 * @param {[Node, number]} [end] where it ends, the start for a caret
+			 */
+			function leaveCaret(wrapper, start, end = start) {
+				input(wrapper).element.focus()
+				window.getSelection().setBaseAndExtent(...start, ...end)
+				document.dispatchEvent(new Event('selectionchange'))
+				input(wrapper).element.blur()
+				window.getSelection().removeAllRanges()
+				document.dispatchEvent(new Event('selectionchange'))
+			}
+			const composer = async (html) => {
+				const { wrapper } = mountComposer({}, { attachTo: document.body })
+				input(wrapper).element.tabIndex = 0
+				await setContent(wrapper, html)
+
+				return wrapper
+			}
+
+			it('goes between the words, one after the other', async () => {
+				const wrapper = await composer('abcdef')
+				leaveCaret(wrapper, [input(wrapper).element.firstChild, 3])
+
+				await pickEmoji(wrapper, '😀')
+				expect(typed(wrapper)).toBe('abc😀 def')
+				await wrapper.findComponent({ name: 'NcEmojiPicker' }).vm.$emit('select', '🎉')
+				expect(typed(wrapper)).toBe('abc😀 🎉 def')
+				expect(wrapper.vm.statusText).toBe('abc😀 🎉 def')
+			})
+
+			it('does not double the space that is there', async () => {
+				const wrapper = await composer('one two')
+				leaveCaret(wrapper, [input(wrapper).element.firstChild, 3])
+
+				await pickEmoji(wrapper, '😀')
+				expect(typed(wrapper)).toBe('one😀 two')
+			})
+
+			it('replaces what was selected', async () => {
+				const wrapper = await composer('one two three')
+				const text = input(wrapper).element.firstChild
+				leaveCaret(wrapper, [text, 4], [text, 7])
+
+				await pickEmoji(wrapper, '😀')
+				expect(typed(wrapper)).toBe('one 😀 three')
+			})
+
+			it('goes on the line the caret is on, an empty one too', async () => {
+				const wrapper = await composer('one<div><br></div><div>three</div>')
+				leaveCaret(wrapper, [input(wrapper).element.children[0], 0])
+
+				await pickEmoji(wrapper, '😀')
+				expect(wrapper.vm.statusText).toBe('one\n😀 \nthree')
+			})
+
+			it('goes on the last line when that is empty and nothing had the caret', async () => {
+				const wrapper = await composer('one<div></div>')
+
+				await pickEmoji(wrapper, '😀')
+				expect(wrapper.vm.statusText).toBe('one\n😀')
+			})
+
+			it('leaves a mention whole', async () => {
+				const wrapper = await composer(MENTION_BOB)
+				const handle = input(wrapper).element.querySelector('a').lastChild
+				leaveCaret(wrapper, [handle, 0], [handle, 4])
+
+				await pickEmoji(wrapper, '😀')
+				expect(wrapper.vm.statusText).toBe('@bob@remote.example\u00a0😀')
+			})
+
+			it('goes to the end once the text was replaced', async () => {
+				const wrapper = await composer('abcdef')
+				leaveCaret(wrapper, [input(wrapper).element.firstChild, 3])
+				await wrapper.find('.ai-toggle').trigger('click')
+				// jsdom keeps innerText apart from the nodes
+				input(wrapper).element.textContent = input(wrapper).element.innerText
+
+				await pickEmoji(wrapper, '😀')
+				expect(typed(wrapper)).toMatch(/^abcdef.*#.*😀 $/s)
+			})
+		})
+
 		it('unwraps the picker\'s category object to its first emoji', async () => {
 			const { wrapper } = mountComposer()
 			await pickEmoji(wrapper, { people: { grinning: '😀', wink: '😉' } })
@@ -2669,10 +2833,10 @@ describe('Composer', () => {
 			const { wrapper, store } = mountComposer()
 			await setContent(wrapper, 'Hello')
 
-			await input(wrapper).trigger('keyup', { key: 'Enter' })
+			await input(wrapper).trigger('keydown', { key: 'Enter' })
 			expect(postedStatus(store)).toBeUndefined()
 
-			await input(wrapper).trigger('keyup', { key: 'Enter', ctrlKey: true })
+			await input(wrapper).trigger('keydown', { key: 'Enter', ctrlKey: true })
 			await flushPromises()
 			expect(postedStatus(store)).toMatchObject({ status: 'Hello' })
 		})
@@ -2682,9 +2846,50 @@ describe('Composer', () => {
 			const { wrapper, store } = mountComposer()
 			await setContent(wrapper, 'Aloha')
 
-			await input(wrapper).trigger('keyup', { key: 'Enter', metaKey: true })
+			await input(wrapper).trigger('keydown', { key: 'Enter', metaKey: true })
 			await flushPromises()
 			expect(postedStatus(store)).toMatchObject({ status: 'Aloha' })
+		})
+
+		it('sends once while the key is held, adds no line, and leaves an input method alone', async () => {
+			const { wrapper, store } = mountComposer()
+			await setContent(wrapper, 'Hello')
+			const press = (init) => {
+				const event = new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true, cancelable: true, ...init })
+				input(wrapper).element.dispatchEvent(event)
+
+				return event.defaultPrevented
+			}
+
+			expect(press({ isComposing: true })).toBe(false)
+			expect(press({ keyCode: 229 })).toBe(false)
+			expect(press({ ctrlKey: false })).toBe(false)
+			expect(store.post).not.toHaveBeenCalled()
+
+			expect(press()).toBe(true)
+			expect(press({ repeat: true })).toBe(true)
+			await flushPromises()
+			await setContent(wrapper, 'The next one')
+			expect(press({ repeat: true })).toBe(true)
+			await flushPromises()
+			expect(store.post).toHaveBeenCalledTimes(1)
+		})
+
+		it('lets the open mention menu put its choice in before it sends', async () => {
+			const { wrapper, store } = mountComposer()
+			await setContent(wrapper, 'Hello @bo')
+			wrapper.vm.tribute.current = { mentionText: 'bo', filteredItems: [{}], collection: {} }
+			wrapper.vm.tribute.isActive = true
+			const choose = vi.spyOn(wrapper.vm.tribute, 'selectItemAtIndex').mockImplementation(() => {
+				input(wrapper).element.innerHTML = 'Hello @bob@remote.example'
+				input(wrapper).element.dispatchEvent(new CustomEvent('tribute-replaced'))
+			})
+
+			input(wrapper).element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', keyCode: 13, ctrlKey: true, bubbles: true, cancelable: true }))
+			await vi.waitFor(() => expect(store.post).toHaveBeenCalled())
+
+			expect(choose).toHaveBeenCalled()
+			expect(postedStatus(store).status).toBe('Hello @bob@remote.example')
 		})
 
 		it('tells the rest of the app what went out', async () => {

@@ -101,6 +101,33 @@ class CheckServiceTest extends TestCase {
 		$this->buildService();
 	}
 
+	public function testAnAccountDomainOfItsOwnHasToAnswerItself(): void {
+		$this->configService->method('getSocialAddress')->willReturn('example.org');
+		$this->configService->method('getCloudHost')->willReturn('cloud.example.org');
+		$this->configService->method('getCloudUrl')->willReturn('https://cloud.example.org');
+		$this->config->method('getSystemValue')->willReturnArgument(1);
+		$status = 404;
+		$this->client->expects($this->exactly(2))->method('get')
+			->with('https://example.org/.well-known/webfinger?resource=acct:alice@example.org')
+			->willReturnCallback(function () use (&$status): IResponse {
+				return $this->response($status);
+			});
+
+		$this->assertSame('example.org', $this->service->separateAccountDomain());
+		$this->assertFalse($this->service->checkAccountDomain('alice'));
+		$status = 200;
+		$this->assertTrue($this->service->checkAccountDomain('alice'));
+	}
+
+	public function testWithoutAnAccountDomainOfItsOwnNothingIsProbed(): void {
+		$this->configService->method('getSocialAddress')->willReturn('Cloud.example.org');
+		$this->configService->method('getCloudHost')->willReturn('cloud.example.org');
+		$this->client->expects($this->never())->method('get');
+
+		$this->assertSame('', $this->service->separateAccountDomain());
+		$this->assertTrue($this->service->checkAccountDomain('alice'));
+	}
+
 	/** An actors table holding one account with that handle, or none. */
 	private function actorsHolding(?string $handle): ActorsRequest|MockObject {
 		$actors = $this->createMock(ActorsRequest::class);

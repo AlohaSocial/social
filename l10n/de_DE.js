@@ -301,6 +301,7 @@ OC.L10N.register(
     "Aloha Social has no account yet, so its WebFinger answer cannot be probed. It will be once somebody sets one up." : "Aloha Social hat noch kein Konto, daher lässt sich seine WebFinger-Antwort nicht prüfen. Das geht, sobald jemand eines einrichtet.",
     "Other servers can look up the accounts of this instance." : "Andere Server können die Konten dieser Instanz nachschlagen.",
     "Nothing answers for %1$s at /.well-known/webfinger, so other servers cannot find the accounts of this instance. Either the .well-known redirects are missing, or Aloha Social is set up for a different address than the server now uses." : "Unter /.well-known/webfinger antwortet nichts für %1$s, daher können andere Server die Konten dieser Instanz nicht finden. Entweder fehlen die .well-known-Weiterleitungen, oder Aloha Social ist für eine andere Adresse eingerichtet, als der Server jetzt verwendet.",
+    "Accounts here are named like %1$s, but %2$s did not answer at /.well-known/webfinger, so other servers may not find them. Redirect that address on %2$s to this Nextcloud." : "Konten heißen hier wie %1$s, aber %2$s hat unter /.well-known/webfinger nicht geantwortet, daher finden andere Server sie womöglich nicht. Leiten Sie diese Adresse auf %2$s an diese Nextcloud weiter.",
     "Your Fediverse profile, the accounts you follow, block and mute, your own posts with the pictures and videos in them, your bookmarks and your favourites, and your Bluesky account where you have one. Your private keys stay behind." : "Ihr Fediverse-Profil, die Konten, denen Sie folgen, die Sie blockieren und stummschalten, Ihre eigenen Beiträge mit den Bildern und Videos darin, Ihre Lesezeichen und Favoriten und Ihr Bluesky-Konto, falls Sie eines haben. Ihre privaten Schlüssel bleiben zurück.",
     "Aloha" : "Aloha",
     "Aloha Social puts your Nextcloud on the fediverse" : "Aloha Social bringt Ihre Nextcloud ins Fediverse",
@@ -3450,6 +3451,7 @@ OC.L10N.register(
     "Could not load the hidden replies." : "Die ausgeblendeten Antworten konnten nicht geladen werden.",
     "Could not load the shorts." : "Die Shorts konnten nicht geladen werden.",
     "Nobody you follow lives on another island yet. Find somebody with the search above, and a canoe route opens to theirs." : "Noch lebt niemand, dem Sie folgen, auf einer anderen Insel. Finden Sie jemanden mit der Suche oben, und eine Kanu-Route zu dessen Insel öffnet sich.",
-    "_Post with %n photo_::_Post with %n photos_" : ["Beitrag mit %n Foto","Beitrag mit %n Fotos"]
+    "_Post with %n photo_::_Post with %n photos_" : ["Beitrag mit %n Foto","Beitrag mit %n Fotos"],
+    "_%n file failed to upload_::_%n files failed to upload_" : ["%n Datei konnte nicht hochgeladen werden","%n Dateien konnten nicht hochgeladen werden"]
 },
 "nplurals=2; plural=(n != 1);");

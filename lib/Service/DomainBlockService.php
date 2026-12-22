@@ -9,16 +9,23 @@ declare(strict_types=1);
 
 namespace OCA\Social\Service;
 
+use OCA\Social\Cron\HiddenServerFollows;
 use OCA\Social\Db\CoreRequestBuilder;
 use OCA\Social\Db\DomainBlocksRequest;
+use OCA\Social\Db\FollowsRequest;
 use OCA\Social\Exceptions\InvalidResourceException;
 use OCA\Social\Model\ActivityPub\Actor\Person;
+use OCP\BackgroundJob\IJobList;
 
 /**
- * Per-account blocks of a whole instance, enforced for that account only and
- * never federated; the instance-wide access list is `FediverseService`. A
- * block is a domain compared with the host of actor ids (see
+ * Per-account blocks of a whole instance, enforced for that account only; the
+ * instance-wide access list is `FediverseService`. A block is a domain compared
+ * with the host of actor ids (see
  * `DomainBlocksRequestBuilder::filterDomainBlocked()`).
+ *
+ * No activity says that an instance is blocked, but it can tell from the
+ * follows: those there are end in both directions (`Cron\HiddenServerFollows`),
+ * and a new one is answered with a `Reject` (`FollowInterface`).
  */
 class DomainBlockService {
 	/**
@@ -45,6 +52,9 @@ class DomainBlockService {
 	public function __construct(
 		private DomainBlocksRequest $domainBlocksRequest,
 		private ConfigService $configService,
+		private FollowsRequest $followsRequest,
+		private TimelineRevisionService $timelineRevisionService,
+		private IJobList $jobList,
 	) {
 	}
 
@@ -114,6 +124,9 @@ class DomainBlockService {
 	}
 
 	/**
+	 * Hides the instance and ends the follows with its accounts, in the
+	 * background: there may be hundreds, each with an activity to send.
+	 *
 	 * @throws InvalidResourceException the domain is not one, or it is this
 	 *                                  instance's own, which Mastodon refuses
 	 *                                  too
@@ -129,11 +142,21 @@ class DomainBlockService {
 		// joining it, so the memo behind it has to go as well
 		CoreRequestBuilder::forgetBlockedDomains();
 		$this->domainBlocksRequest->save($viewer->getId(), $domain);
+		$this->timelineRevisionService->bumpForActor($viewer->getId());
+
+		if ($this->followsRequest->getLinkedOnDomain($viewer->getId(), $domain, 1) !== []) {
+			$this->jobList->add(
+				HiddenServerFollows::class, ['actor' => $viewer->getId(), 'domain' => $domain]
+			);
+		}
 
 		return $domain;
 	}
 
 	/**
+	 * Shows the instance again. The follows that ended with the block stay
+	 * ended.
+	 *
 	 * @throws InvalidResourceException
 	 */
 	public function unblock(Person $viewer, string $domain): string {
@@ -144,6 +167,7 @@ class DomainBlockService {
 		// joining it, so the memo behind it has to go as well
 		CoreRequestBuilder::forgetBlockedDomains();
 		$this->domainBlocksRequest->delete($viewer->getId(), $domain);
+		$this->timelineRevisionService->bumpForActor($viewer->getId());
 
 		return $domain;
 	}
