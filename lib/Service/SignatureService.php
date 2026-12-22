@@ -778,7 +778,18 @@ class SignatureService {
 			$signature->setPublicKey($this->retrieveKey($actorId, false, true));
 
 			if (!$signature->verify()) {
-				$signature->setPublicKey($this->retrieveKey($actorId, true, true));
+				try {
+					$signature->setPublicKey($this->retrieveKey($actorId, true, true));
+				} catch (SignatureException $e) {
+					if ($e->getCode() !== Http::STATUS_SERVICE_UNAVAILABLE) {
+						throw $e;
+					}
+
+					// the key was fetched again a moment ago, so it is not
+					// outdated: this signature does not verify, and the
+					// request's own may still speak for the actor
+					return false;
+				}
 				if (!$signature->verify()) {
 					return false;
 				}
