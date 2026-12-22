@@ -237,7 +237,7 @@ class TrendsRequestTest extends TestCase {
 
 	/** The cards a server stored before the hash existed, until the backfill reaches them. */
 	public function testACardWithoutAHashIsFoundUntilTheBackfillIsThrough(): void {
-		$this->note('busy');
+		$this->note('busy', ago: 120);
 		$this->note('quiet');
 		$this->card('busy', self::LINK);
 		$this->card('quiet', self::LINK);
