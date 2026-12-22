@@ -34,8 +34,6 @@ const ALLOWED = {
 		'note is sanitizeHtml(accountInfo.note)',
 	'components/AccountHoverCard.vue: <p v-if="note" class="account-hover-card__bio" v-html="note" />':
 		'note is sanitizeHtml(account.note)',
-	'components/Composer/Composer.vue: this.inputElement().innerHTML = div.innerHTML':
-		'div holds only an emoji set through textContent, so its innerHTML is escaped text',
 }
 
 /** What turns a string into markup, written as code rather than mentioned in a comment. */

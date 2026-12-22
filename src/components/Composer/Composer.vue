@@ -666,6 +666,7 @@ import { defaultLanguage, isLanguageCode, rememberedLanguage } from '../../utils
 import { fullDateTime } from '../../utils/relativeTime.js'
 import { datePickerModule, isTooSoon, proposedSchedule } from '../../utils/schedule.js'
 import { useComposerAttachments } from '../../composables/useComposerAttachments.js'
+import { useComposerCaret } from '../../composables/useComposerCaret.js'
 import { useCurrentUser } from '../../composables/useCurrentUser.js'
 import { useServerData } from '../../composables/useServerData.js'
 import { userKey } from '../../utils/browserStore.js'
@@ -880,6 +881,7 @@ export default {
 			closedByHand,
 			expand,
 			...useComposerAttachments({ expand, root: () => instance?.proxy?.$el }),
+			...useComposerCaret(() => /** @type {HTMLElement|undefined} */ (instance?.proxy?.$refs.composerInput)),
 			// set in mounted(), not in data(), so the library's object is not
 			// wrapped in a reactive proxy
 			tribute: null,
@@ -1621,7 +1623,7 @@ export default {
 
 		restoreEdit() {
 			const post = this.editItem
-			this.inputElement().innerText = htmlToPlainText(post.content || '')
+			this.replaceText(htmlToPlainText(post.content || ''))
 			this.updateStatusContent()
 			this.spoilerText = post.spoiler_text || ''
 			this.showWarning = this.spoilerText !== ''
@@ -1692,6 +1694,12 @@ export default {
 			return /** @type {HTMLElement} */ (this.$refs.composerInput)
 		},
 
+		/** @param {string} text what the box says from now on */
+		replaceText(text) {
+			this.forgetCaret()
+			this.inputElement().innerText = text
+		},
+
 		/**
 		 * Empties everything the reader put in: text, attachments, poll,
 		 * warning, schedule, place and the stored draft. Used both after
@@ -1699,7 +1707,7 @@ export default {
 		 */
 		clearComposer() {
 			if (this.inputElement() !== undefined) {
-				this.inputElement().innerText = ''
+				this.replaceText('')
 			}
 			this.clearAttachments()
 			this.showPoll = false
@@ -1895,6 +1903,7 @@ export default {
 				return
 			}
 
+			this.forgetCaret()
 			input.replaceChildren(...mentions)
 			this.updateStatusContent()
 		},
@@ -2001,7 +2010,7 @@ export default {
 				|| hasAiMark(draft.text)
 
 			if (draft.text !== '') {
-				this.inputElement().innerText = draft.text
+				this.replaceText(draft.text)
 			}
 			if (draft.spoilerText !== '') {
 				this.showWarning = true
@@ -2179,6 +2188,11 @@ export default {
 			}
 		},
 
+		/**
+		 * Puts a picked emoji where the caret was before the picker took the focus.
+		 *
+		 * @param {string|object} emoji what the picker emits
+		 */
 		insert(emoji) {
 			if (typeof emoji === 'object') {
 				const category = Object.keys(emoji)[0]
@@ -2187,32 +2201,7 @@ export default {
 				emoji = emojis[firstEmoji]
 			}
 
-			const lastChild = /** @type {HTMLElement|null} */ (this.inputElement().lastChild)
-			const div = document.createElement('div')
-			div.textContent = emoji + ' '
-
-			if (lastChild === null) {
-				this.inputElement().innerHTML = div.innerHTML
-			} else {
-				switch (lastChild.tagName) {
-					case 'BR':
-						lastChild.before(div.firstChild)
-						break
-					case 'DIV': {
-						const inner = /** @type {HTMLElement} */ (lastChild.lastChild)
-						switch (inner.tagName) {
-							case 'BR':
-								inner.before(div.firstChild)
-								break
-							default:
-								lastChild.append(div.firstChild)
-						}
-						break
-					}
-					default:
-						lastChild.after(div.firstChild)
-				}
-			}
+			this.insertAtCaret(emoji)
 			this.updateStatusContent()
 		},
 
@@ -2502,7 +2491,7 @@ export default {
 		 */
 		toggleAiMark() {
 			const text = this.plainText()
-			this.inputElement().innerText = this.madeWithAi ? removeAiMark(text) : addAiMark(text)
+			this.replaceText(this.madeWithAi ? removeAiMark(text) : addAiMark(text))
 			this.updateStatusContent()
 		},
 

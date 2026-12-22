@@ -2295,6 +2295,95 @@ describe('Composer', () => {
 			expect(input(wrapper).element.innerHTML).toBe('hi🎉 <br>')
 		})
 
+		describe('at the caret', () => {
+			/**
+			 * Selects in the box and then leaves it, as opening the picker does:
+			 * its search field takes the focus and the selection.
+			 *
+			 * @param {object} wrapper the mounted composer
+			 * @param {[Node, number]} start where the selection starts
+			 * @param {[Node, number]} [end] where it ends, the start for a caret
+			 */
+			function leaveCaret(wrapper, start, end = start) {
+				input(wrapper).element.focus()
+				window.getSelection().setBaseAndExtent(...start, ...end)
+				document.dispatchEvent(new Event('selectionchange'))
+				input(wrapper).element.blur()
+				window.getSelection().removeAllRanges()
+				document.dispatchEvent(new Event('selectionchange'))
+			}
+			const composer = async (html) => {
+				const { wrapper } = mountComposer({}, { attachTo: document.body })
+				input(wrapper).element.tabIndex = 0
+				await setContent(wrapper, html)
+
+				return wrapper
+			}
+
+			it('goes between the words, one after the other', async () => {
+				const wrapper = await composer('abcdef')
+				leaveCaret(wrapper, [input(wrapper).element.firstChild, 3])
+
+				await pickEmoji(wrapper, '😀')
+				expect(typed(wrapper)).toBe('abc😀 def')
+				await wrapper.findComponent({ name: 'NcEmojiPicker' }).vm.$emit('select', '🎉')
+				expect(typed(wrapper)).toBe('abc😀 🎉 def')
+				expect(wrapper.vm.statusText).toBe('abc😀 🎉 def')
+			})
+
+			it('does not double the space that is there', async () => {
+				const wrapper = await composer('one two')
+				leaveCaret(wrapper, [input(wrapper).element.firstChild, 3])
+
+				await pickEmoji(wrapper, '😀')
+				expect(typed(wrapper)).toBe('one😀 two')
+			})
+
+			it('replaces what was selected', async () => {
+				const wrapper = await composer('one two three')
+				const text = input(wrapper).element.firstChild
+				leaveCaret(wrapper, [text, 4], [text, 7])
+
+				await pickEmoji(wrapper, '😀')
+				expect(typed(wrapper)).toBe('one 😀 three')
+			})
+
+			it('goes on the line the caret is on, an empty one too', async () => {
+				const wrapper = await composer('one<div><br></div><div>three</div>')
+				leaveCaret(wrapper, [input(wrapper).element.children[0], 0])
+
+				await pickEmoji(wrapper, '😀')
+				expect(wrapper.vm.statusText).toBe('one\n😀 \nthree')
+			})
+
+			it('goes on the last line when that is empty and nothing had the caret', async () => {
+				const wrapper = await composer('one<div></div>')
+
+				await pickEmoji(wrapper, '😀')
+				expect(wrapper.vm.statusText).toBe('one\n😀')
+			})
+
+			it('leaves a mention whole', async () => {
+				const wrapper = await composer(MENTION_BOB)
+				const handle = input(wrapper).element.querySelector('a').lastChild
+				leaveCaret(wrapper, [handle, 0], [handle, 4])
+
+				await pickEmoji(wrapper, '😀')
+				expect(wrapper.vm.statusText).toBe('@bob@remote.example\u00a0😀')
+			})
+
+			it('goes to the end once the text was replaced', async () => {
+				const wrapper = await composer('abcdef')
+				leaveCaret(wrapper, [input(wrapper).element.firstChild, 3])
+				await wrapper.find('.ai-toggle').trigger('click')
+				// jsdom keeps innerText apart from the nodes
+				input(wrapper).element.textContent = input(wrapper).element.innerText
+
+				await pickEmoji(wrapper, '😀')
+				expect(typed(wrapper)).toMatch(/^abcdef.*#.*😀 $/s)
+			})
+		})
+
 		it('unwraps the picker\'s category object to its first emoji', async () => {
 			const { wrapper } = mountComposer()
 			await pickEmoji(wrapper, { people: { grinning: '😀', wink: '😉' } })
