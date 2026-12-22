@@ -146,6 +146,7 @@ import { isBlueskyAccount, nextcloudUserOf } from '../utils/accountLocality.js'
 import { accountAvatarUrl } from '../utils/accountAvatar.js'
 import { patternAvatarUrl } from '../utils/patternAvatar.js'
 import { originOf } from '../utils/instanceIdentity.js'
+import { userLocale } from '../utils/locale.js'
 import { profileFields } from '../utils/profileFields.js'
 import { sanitizeHtml } from '../utils/sanitizeHtml.js'
 import { mapStores } from 'pinia'
@@ -353,7 +354,7 @@ export default {
 			}
 
 			return t('social', 'Joined {date}', {
-				date: date.toLocaleDateString(undefined, { year: 'numeric', month: 'long' }),
+				date: date.toLocaleDateString(userLocale(), { year: 'numeric', month: 'long' }),
 			})
 		},
 

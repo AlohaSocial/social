@@ -66,6 +66,7 @@ import IconLinkPlus from 'vue-material-design-icons/LinkPlus.vue'
 import { invitesUrl } from '../services/externalApi.js'
 import logger from '../services/logger.js'
 import { showError, showSuccess } from '../services/toast.js'
+import { userLocale } from '../utils/locale.js'
 
 /**
  * The invitation links a person has sent, where the administrator lets people
@@ -129,7 +130,7 @@ export default {
 			}
 
 			return invite.expires > 0
-				? t('social', 'Works until {date}', { date: new Date(invite.expires * 1000).toLocaleDateString() })
+				? t('social', 'Works until {date}', { date: new Date(invite.expires * 1000).toLocaleDateString(userLocale()) })
 				: t('social', 'Not used yet')
 		},
 
