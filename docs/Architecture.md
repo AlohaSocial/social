@@ -797,6 +797,8 @@ apply to each write. Records outside the collections Social has a role for
 before a write, the account's count and byte total of such records
 (`AtprotoRepoRequest::usageOutside()`) plus what the write adds, less what it
 removes, must stay within `atproto_opaque_records` and `atproto_opaque_mb`.
+The known collections kept as written (`WriteService::KEPT_AS_WRITTEN`) are
+checked the same way against `atproto_kept_records` and `atproto_kept_mb`.
 The check reads committed rows, so the writes of one mixed `applyWrites`
 batch are each checked against the usage before the batch. Every record
 written through `RepositoryService`, schema-checked or not and whoever wrote

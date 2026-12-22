@@ -101,6 +101,8 @@ class AtprotoFiguresStorageTest extends TestCase {
 		$this->repositories->putRecord($this->did, 'com.example.notes.entry', '3kuse4', Cid::forRaw('b'), str_repeat('y', 200), '');
 
 		$this->assertSame(['records' => 2, 'bytes' => 500], $this->repositories->usageOutside($this->did, WriteService::roleCollections()));
+		$this->assertSame(['records' => 2, 'bytes' => 500], $this->repositories->usageWithin($this->did, ['com.example.notes.entry']));
+		$this->assertSame(1, $this->repositories->usageWithin($this->did, WriteService::KEPT_AS_WRITTEN)['records']);
 		$this->assertSame(['records' => 0, 'bytes' => 0], $this->repositories->usageOutside('did:plc:nobodyhereatall2345678901', WriteService::roleCollections()));
 	}
 
