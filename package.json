@@ -1,7 +1,7 @@
 {
 	"name": "social",
 	"description": "Nextcloud becomes part of the federated social networks!",
-	"version": "1.0.0",
+	"version": "1.0.0-beta.1",
 	"authors": [
 		{
 			"name": "Benedikt Schächner",
