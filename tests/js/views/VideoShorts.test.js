@@ -445,6 +445,57 @@ describe('VideoShorts', () => {
 		expect(behaviours).toEqual(['auto'])
 	})
 
+	describe('for a reader who asked for less motion', () => {
+		beforeEach(() => {
+			vi.stubGlobal('matchMedia', (query) => ({ matches: query.includes('reduce') }))
+		})
+
+		it('starts paused, and plays when the reader says so', async () => {
+			const { wrapper } = await mountShorts()
+			await wrapper.vm.play(0)
+
+			expect(HTMLMediaElement.prototype.play).not.toHaveBeenCalled()
+			expect(wrapper.vm.playbackPaused).toBe(true)
+
+			wrapper.vm.togglePlay(0)
+			await flushPromises()
+			expect(HTMLMediaElement.prototype.play).toHaveBeenCalledTimes(1)
+
+			// and the next one waits again
+			await wrapper.find('video').trigger('play')
+			wrapper.vm.playing = 1
+			await wrapper.vm.play(1)
+			expect(HTMLMediaElement.prototype.play).toHaveBeenCalledTimes(1)
+			expect(wrapper.vm.playbackPaused).toBe(true)
+		})
+
+		it('leaves a video the reader has started playing', async () => {
+			const { wrapper } = await mountShorts()
+			await wrapper.vm.play(0)
+			await wrapper.find('video').trigger('play')
+			HTMLMediaElement.prototype.pause.mockClear()
+
+			await wrapper.vm.play(0)
+
+			expect(HTMLMediaElement.prototype.pause).not.toHaveBeenCalled()
+			expect(wrapper.vm.waitsForPlay).toBe(false)
+		})
+
+		it('offers Play over the video on a phone, which has no row of controls', async () => {
+			screen.phone = true
+			const { wrapper } = await mountShorts()
+			await wrapper.vm.play(0)
+			await flushPromises()
+			expect(wrapper.get('.short__start').attributes('aria-label')).toBe('Play')
+
+			await wrapper.get('.short__start').trigger('click')
+			expect(HTMLMediaElement.prototype.play).toHaveBeenCalledTimes(1)
+
+			await wrapper.find('video').trigger('play')
+			expect(wrapper.find('.short__start').exists()).toBe(false)
+		})
+	})
+
 	it('is announced as a region under its name', async () => {
 		const { wrapper } = await mountShorts()
 

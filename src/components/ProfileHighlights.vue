@@ -43,6 +43,7 @@ import { generateUrl } from '@nextcloud/router'
 import { translate as t, translatePlural as n } from '@nextcloud/l10n'
 import logger from '../services/logger.js'
 import InfoCard from './InfoCard.vue'
+import { userLocale } from '../utils/locale.js'
 
 /**
  * What an account is like: when it started and how the last twelve weeks
@@ -152,7 +153,7 @@ export default {
 			}
 
 			return t('social', 'Here since {date}', {
-				date: when.toLocaleDateString(undefined, { year: 'numeric', month: 'long' }),
+				date: when.toLocaleDateString(userLocale(), { year: 'numeric', month: 'long' }),
 			})
 		},
 

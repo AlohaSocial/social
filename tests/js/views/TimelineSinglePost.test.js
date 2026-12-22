@@ -110,6 +110,39 @@ describe('TimelineSinglePost', () => {
 		$router.push.mockClear()
 	})
 
+	it('draws another post in an entry of its own, so nothing lifted on the first carries over', async () => {
+		const route = reactive({ name: 'single-post', params: { account: 'bob', id: '123' } })
+		vi.spyOn(store, 'fetchStatus').mockImplementation(async (id) => {
+			store.addToStatuses(id === '120' ? parent : status)
+		})
+		const wrapper = mountView(route)
+		await flushPromises()
+		const first = wrapper.findComponent(TimelineEntryStub).vm
+
+		route.params.id = '120'
+		await flushPromises()
+		expect(wrapper.findComponent(TimelineEntryStub).props('item').id).toBe('120')
+		expect(wrapper.findComponent(TimelineEntryStub).vm).not.toBe(first)
+	})
+
+	it('offers to ask again for the hidden replies when they could not be loaded', async () => {
+		const wrapper = mountView()
+		await flushPromises()
+		store.hiddenByAuthor = 2
+		await nextTick()
+		vi.spyOn(store, 'showHiddenReplies').mockRejectedValueOnce(new Error('down')).mockResolvedValueOnce(undefined)
+
+		await wrapper.find('.thread__hidden-by-author').trigger('click')
+		await flushPromises()
+		const failed = wrapper.find('.thread__hidden-failed')
+		expect(failed.text()).toContain('Could not load the hidden replies.')
+
+		await failed.find('button').trigger('click')
+		await flushPromises()
+		expect(store.showHiddenReplies).toHaveBeenCalledTimes(2)
+		expect(wrapper.find('.thread__hidden-failed').exists()).toBe(false)
+	})
+
 	describe('the way back', () => {
 		const backButton = (wrapper) => wrapper.find('.thread__back')
 

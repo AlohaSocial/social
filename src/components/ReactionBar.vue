@@ -37,7 +37,7 @@
 			:aria-haspopup="true"
 			:aria-label="t('social', 'Add a reaction')"
 			:title="t('social', 'Add a reaction')"
-			@click.stop="askForPicker">
+			@click.stop="askForPicker()">
 			<EmoticonPlusOutline :size="16" />
 		</button>
 	</div>
@@ -138,13 +138,16 @@ export default {
 
 		/**
 		 * Asks for the shared picker, handing it the callback for the answer.
+		 *
+		 * @param {() => void} [closed] told when the picker closes, or at once when it does not open
 		 */
-		askForPicker() {
+		askForPicker(closed) {
 			if (!this.canReact || this.busy !== '') {
+				closed?.()
 				return
 			}
 
-			eventBus.emit(REACTION_PICK, { react: (emoji) => this.send(emoji, true) })
+			eventBus.emit(REACTION_PICK, { react: (emoji) => this.send(emoji, true), closed })
 		},
 
 		/**

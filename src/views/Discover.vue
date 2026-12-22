@@ -138,16 +138,6 @@
 			</SettingsDialog>
 			<section class="discover__section">
 				<h2 class="discover__section-title">
-					{{ t('social', 'Your island and its neighbours') }}
-				</h2>
-				<p class="discover__section-hint">
-					{{ t('social', 'Every server in the fediverse is an island. Following somebody on another one opens a canoe route to it, and their posts travel to you along that route.') }}
-				</p>
-				<FederationIslands />
-			</section>
-
-			<section class="discover__section">
-				<h2 class="discover__section-title">
 					{{ t('social', 'Search the fediverse') }}
 				</h2>
 				<p class="discover__section-hint">
@@ -205,6 +195,16 @@
 						<AccountMultipleOutline />
 					</template>
 				</NcEmptyContent>
+			</section>
+
+			<section class="discover__section">
+				<h2 class="discover__section-title">
+					{{ t('social', 'Your island and its neighbours') }}
+				</h2>
+				<p class="discover__section-hint">
+					{{ t('social', 'Every server in the fediverse is an island. Following somebody on another one opens a canoe route to it, and their posts travel to you along that route.') }}
+				</p>
+				<FederationIslands />
 			</section>
 		</template>
 

@@ -139,12 +139,7 @@ account for Aloha Social only cannot invite people.
   fediverse listed first under *On your Nextcloud*), **Starter packs**,
   **Photos** and **Videos** being looked at, and **Hashtags** that are
   trending, ranked over a window you pick.
-- **Your island and its neighbours** opens the People tab: a map of the
-  fediverse as islands. Your own server is in the middle, with your picture on
-  it. Around it is an island for each server you follow people on (up to
-  eight, larger where you follow more people), each joined to yours by a canoe
-  route, and the sentence under the map says how many there are.
-- **Find people across the fediverse** comes next on the People tab. Type a
+- **Find people across the fediverse** opens the People tab. Type a
   name, a handle or a subject and this server asks several directories at once —
   its own first, then the ones its administrator configured — and offers a
   **Follow** on every row. Pick one directory with the buttons under the box to
@@ -160,6 +155,11 @@ account for Aloha Social only cannot invite people.
   they came through. It settles by itself; drag a star anywhere and it stays
   there, and press one to follow. **List** puts it back. Every star is a
   button that says who it is and why, so a keyboard gets there too.
+- **Your island and its neighbours** closes the People tab: a map of the
+  fediverse as islands. Your own server is in the middle, with your picture on
+  it. Around it is an island for each server you follow people on (up to
+  eight, larger where you follow more people), each joined to yours by a canoe
+  route, and the sentence under the map says how many there are.
 - **Starter packs** are named handfuls of accounts. Open one to see who is in
   it: everybody you do not follow yet has a **Follow** of their own, and one
   button follows them all, counting as it goes, asking first when that is more
@@ -1070,7 +1070,8 @@ hand, it is picked up as one.
   out, a chime when a direct message arrives, and on a phone a short tap in the
   hand (not when your system asks for less motion). Shorts start with their
   sound on where the browser allows it; muting one keeps the rest muted until
-  you close the tab.
+  you close the tab. When your system asks for less motion each short waits
+  for you to press Play.
 - **Profile.** **My profile** (behind your portrait at the bottom of the
   sidebar) → **Edit profile**: a banner (upload one or give the address of
   one), a bio, and up to four name/value fields shown under it — your website,

@@ -275,4 +275,11 @@ describe('while the grid loads', () => {
 		expect(wrapper.findComponent({ name: 'TimelineSkeleton' }).exists()).toBe(false)
 		expect(wrapper.find('.loading-stub').exists()).toBe(false)
 	})
+
+	it('says how many photos a post has', () => {
+		const photo = { type: 'image', description: '' }
+
+		expect(grid().labelFor({ media_attachments: [photo, photo, photo] }, photo)).toBe('Post with 3 photos')
+		expect(grid().labelFor({ media_attachments: [photo] }, photo)).toBe('Post with a photo')
+	})
 })

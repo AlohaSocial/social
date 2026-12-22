@@ -63,7 +63,7 @@ export default {
 	props: {
 		/** the request that had the picker mounted, answered as it arrives */
 		firstAsk: {
-			type: /** @type {import('vue').PropType<{react: (emoji: string) => void}>} */ (Object),
+			type: /** @type {import('vue').PropType<{react: (emoji: string) => void, closed?: () => void}>} */ (Object),
 			default: null,
 		},
 	},
@@ -73,6 +73,8 @@ export default {
 			open: false,
 			/** what to call with the chosen emoji, null when nothing is open */
 			react: null,
+			/** what to call when it closes, with or without a choice */
+			closed: null,
 		}
 	},
 
@@ -91,10 +93,11 @@ export default {
 		t,
 
 		/**
-		 * @param {{react: (emoji: string) => void}} payload who asked, and what to tell
+		 * @param {{react: (emoji: string) => void, closed?: () => void}} payload who asked, and what to tell
 		 */
 		async onAsked(payload) {
 			this.react = typeof payload?.react === 'function' ? payload.react : null
+			this.closed = typeof payload?.closed === 'function' ? payload.closed : null
 			this.open = this.react !== null
 
 			if (this.open) {
@@ -125,6 +128,8 @@ export default {
 		close() {
 			this.open = false
 			this.react = null
+			this.closed?.()
+			this.closed = null
 		},
 	},
 }

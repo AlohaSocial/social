@@ -1142,7 +1142,7 @@ behind it and is never refused there.
 
 **The timeline switcher.** `TimelineSwitcher.vue` sits above the posts on the three timelines that are the same place seen from three distances — the home timeline (`My Feed`), `timeline` (Local) and `federated` (Global) — and on no others: everywhere else it would be a switch between three places the reader is not. It sits in a sticky band (`.feed-scopes`) at the top of the column, translucent with a backdrop blur over the posts passing under it, opaque for `prefers-reduced-transparency` and in a forced palette. Beside it a (?) (`FeedHelp.vue`) says in one sentence what the chosen feed shows; on For you it also says when the feed is still learning (`thin` from `/api/v1/social/interests`, or a page the server reports as `UNDERFILLED`) and links to its settings. The only card above the posts is the one-time learning notice (`InterestsNotice`), on the first feed of a session until it is answered. It routes rather than fetching, so `Timeline.vue` and the store go on being the single answer to "which timeline is this". The values are the route's own words rather than the labels, because `timeline` is what the store calls the local one and `federated` the global one, and a second vocabulary in a component that only routes would be one more place for the two to disagree; `home` is the route with no `type` at all, so it is pushed as the bare route rather than as `type: 'home'`, which names a timeline nothing serves. Local and Global have **left the sidebar**: they are scopes of the page the switcher sets rather than places of their own, and two entries that lead to the same list while saying it is somewhere else are two too many. The Home entry stays lit while either is being read — `isActive()` honours a `covers` list on a menu entry, which is the set of `type` params that entry owns — so the sidebar never shows nothing chosen.
 
-It is built from plain buttons rather than from `NcCheckboxRadioSwitch`, for the one thing that component cannot do: a single indicator that *travels* between the three. Three controls that light up tell you where you landed; one pill that slides tells you where you came from, which is what makes a switch feel like a switch. The cost is that the accessibility is hand-written rather than inherited, so it is written in full — a `radiogroup` of `radio` buttons, `aria-checked`, arrow keys in both axes that wrap at the ends, a roving tabindex so the control is one tab stop rather than three, and the focus following the selection the way it does in a radio group. The pill itself is `aria-hidden`: what it shows is already on the options. The track is 42px — 30 for an option, 3 of padding either side — which is a little under a Nextcloud button, because the control labels a timeline rather than competing with it. An option is as wide as its own words and does not shrink (`flex: 0 0 auto`); the track sits in a scroll container, so seven translated labels stay readable in a reading column and the edges fade where more options are off screen. The pill is measured off the option it sits under, and the chosen option is scrolled into view as it changes. The compact presentation is a container query on the control's own width, not the window: below 600px the labels go and the icons stay, so a phone gets it even when the window is wide and the column is not. The states are written as `.switcher .switcher__option` rather than as one class because the server styles bare `button` elements and its `button:not(.button-vue, [class^="vs__"]):hover` is the more specific selector — left alone, Nextcloud's hover colour paints over the pill on the option you just chose. The movement — the slide, the overshoot, the kick the chosen icon gives, the turn the globe makes — is all inside `@media (prefers-reduced-motion: reduce)`, which switches every bit of it off.
+It is built from plain buttons rather than from `NcCheckboxRadioSwitch`, for the one thing that component cannot do: a single indicator that *travels* between the three. Three controls that light up tell you where you landed; one pill that slides tells you where you came from, which is what makes a switch feel like a switch. The cost is that the accessibility is hand-written rather than inherited, so it is written in full — a `radiogroup` of `radio` buttons, `aria-checked`, arrow keys in both axes that wrap at the ends, a roving tabindex so the control is one tab stop rather than three, and the focus following the selection the way it does in a radio group. The pill itself is `aria-hidden`: what it shows is already on the options. The track is 42px — 30 for an option, 3 of padding either side — which is a little under a Nextcloud button, because the control labels a timeline rather than competing with it. An option is as wide as its own words and does not shrink (`flex: 0 0 auto`); the track sits in a scroll container, so seven translated labels stay readable in a reading column and the edges fade where more options are off screen. The pill is measured off the option it sits under, and the chosen option is scrolled into view as it changes. How much of each option is drawn follows from the control's own width, not the window's (`updateFit()`): icon and label, the label alone, then icons with the label of the chosen option (`named`: the others give up padding for it and a long label is cut short, so the row still fits at 320px), and icons alone only where not even that has room. Options with a `short` word show those words instead. The states are written as `.switcher .switcher__option` rather than as one class because the server styles bare `button` elements and its `button:not(.button-vue, [class^="vs__"]):hover` is the more specific selector — left alone, Nextcloud's hover colour paints over the pill on the option you just chose. The movement — the slide, the overshoot, the kick the chosen icon gives, the turn the globe makes — is all inside `@media (prefers-reduced-motion: reduce)`, which switches every bit of it off.
 
 **What a switch looks like.** Changing scope changes the posts and nothing else. The scopes are one page to `pageOrder.js` (`isSamePage()`), so the view transition that animates a move between sidebar entries is not run for them: sliding the whole column moved the switcher out from under the pointer that had just used it. When the reader points at another scope on the switcher — the pointer entering it, focus, or a touch (`TimelineSwitcher`'s `intent` event) — `Timeline.vue` has the store fetch that scope's first page (`prefetchTimeline()`), and only then: most readers never switch, and the federated scope is the slowest and largest page there is, so fetching every scope on a timer after the first paint cost every visit three requests for pages almost nobody looked at. Those pages join the remembered lists — five of them, which covers the four scopes and wherever the reader came from — and a switch puts one on screen in the same render, without a request. A page fetched ahead is put back for three minutes; older, the switch asks the server as before, holding the list being left on screen dimmed while it does. Entries that replace a list already on screen appear in place rather than rising in, and the Shorts bar and the memories are kept alive (`<KeepAlive>`) while the reader is on another scope, so coming back to My Feed does not draw them from nothing and push the posts down when each one's request answers; the Shorts bar is read again on the way back only when it is more than a minute old.
 
@@ -3358,6 +3358,14 @@ editing chrome on a page whose job is to show somebody. Applying a banner from a
 URL leaves the dialog open, because the bio and the fields may still be being
 edited.
 
+The header has three sizes. In full it opens Posts, Photos, Videos and the
+follower lists. With `compact`, which `Profile.vue` sets for Tagged,
+Collections, Saved, Drafts and Statistics, it is one row (avatar, name,
+handle, and Follow with its menu for somebody else), so those pages start near
+the top; the name leads back to the posts. On a phone the full header has a
+lower banner and a smaller avatar and leaves out `ProfileHighlights`, which is
+then not fetched either, and the one row leaves out the buttons.
+
 Each field row in that dialog carries its verdict, because the one thing that
 makes a field worth filling in is invisible otherwise: a value naming a web page
 is verified by `ProfileLinkVerifier` fetching the page and looking for a link
@@ -3889,7 +3897,20 @@ name, the boosted post and the notification's post included; a status taken
 off one list without being deleted — unliked out of the likes, unbookmarked out
 of the bookmarks, hidden from For you — stays in it for the lists that still
 show it. A restored list also sets `restored`, which is how `TimelineList`
-knows not to ask for another page on top of the ones it already has.
+knows not to ask for another page on top of the ones it already has. It asks
+once for what is newer instead, and whatever comes back waits behind the "N new
+posts" pill, so the restored offset stays where it was.
+
+**Where a list ends.** Filters are applied to a page after it was cut, so a page
+can be short or empty with more behind it; what says so is the `Link` header.
+The store keeps the `rel="next"` cursor of each list (`nextCursors`, by
+identity; For you has its envelope's `next_cursor`) and `TimelineList` pages
+from it, falling back to the oldest id on the list where a route sends none.
+Favourites and bookmarks page right only this way, since their cursor is the
+mark's id and not the post's. A page with nothing new on it ends the list when
+no next page is named; otherwise the next one is asked for at once, and after
+five such pages in a row (`MAX_EMPTY_PAGES`) a **Load more** button takes over
+from the sentinel.
 
 Putting the reader back where they were then needs the page to exist first. Vue
 Router applies the offset Back remembers as soon as the route has changed, and at
@@ -3998,8 +4019,8 @@ page, for the same reason.
 - **The composer says Aloha.** A post of its own is asked for as "Aloha, {name}.
   What’s new?", with the first word of the display name (or the user id). A
   reply, a quote, a caption, or a user with no name keep their plain prompts.
-- **Federation is islands.** Discover's People tab opens with
-  `FederationIslands`. It reads the reader's following list (pages of 50, at
+- **Federation is islands.** Discover's People tab ends with
+  `FederationIslands`, below the search and the people to follow. It reads the reader's following list (pages of 50, at
   most six). `services/islands.js` groups it by server, keeps the eight
   busiest, and places them around the home island, sized by the square root of
   each count. A dashed route runs from each island home, its dashes moving

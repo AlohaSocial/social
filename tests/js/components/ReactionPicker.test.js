@@ -88,6 +88,20 @@ describe('ReactionPicker', () => {
 		expect(wrapper.find('.reaction-picker').exists()).toBe(false)
 	})
 
+	it('says when it closes, with a choice and without one', async () => {
+		const closed = vi.fn()
+		const wrapper = mountPicker()
+		eventBus.emit(REACTION_PICK, { react: vi.fn(), closed })
+		await wrapper.vm.$nextTick()
+		await wrapper.find('[aria-label="Close"]').trigger('click')
+		expect(closed).toHaveBeenCalledTimes(1)
+
+		eventBus.emit(REACTION_PICK, { react: vi.fn(), closed })
+		await wrapper.vm.$nextTick()
+		wrapper.findComponent({ name: 'NcEmojiPicker' }).vm.$emit('select', '🎉')
+		expect(closed).toHaveBeenCalledTimes(2)
+	})
+
 	it('ignores an emoji that came back empty', async () => {
 		const react = vi.fn()
 		const wrapper = mountPicker()

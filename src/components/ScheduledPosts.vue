@@ -400,7 +400,8 @@ export default {
 
 .scheduled-posts__item {
 	position: relative;
-	padding: 10px 96px 10px 12px;
+	padding-block: 10px;
+	padding-inline: 12px 96px;
 	border: 1px solid var(--color-border);
 	border-radius: var(--border-radius-large);
 	background: var(--color-background-hover);

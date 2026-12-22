@@ -336,7 +336,7 @@ export default {
 		justify-content: center;
 		gap: 8px;
 		padding: 16px;
-		color: var(--color-text-lighter);
+		color: var(--color-text-maxcontrast);
 	}
 
 	.followers-error {
@@ -354,7 +354,7 @@ export default {
 
 	.followers-error__message {
 		margin: 0;
-		color: var(--color-text-lighter);
+		color: var(--color-text-maxcontrast);
 		line-height: 1.5;
 	}
 </style>

@@ -200,7 +200,7 @@
 						@delete="showDeleteDialog = true"
 						@translate="toggleTranslation"
 						@delivery="showDeliveryDialog = true"
-						@react="askForReaction"
+						@react="askForReaction()"
 						@muteConversation="toggleConversationMute"
 						@collect="showCollectionDialog = true"
 						@pin="togglePin"
@@ -283,7 +283,7 @@
 								@pointerup="endHold"
 								@pointerleave="endHold"
 								@pointercancel="endHold"
-								@contextmenu.prevent="askForReaction">
+								@contextmenu.prevent="askForReaction()">
 								<template #icon>
 									<Heart v-if="isLiked" :size="20" fillColor="var(--color-element-error)" />
 									<HeartOutline v-else :size="20" />
@@ -1317,10 +1317,15 @@ export default {
 		/** Holding the heart (or the right mouse button) offers the reactions. */
 		startHold() {
 			this.endHold()
+			this.held = false
 			this.holdTimer = window.setTimeout(() => {
 				this.holdTimer = null
 				this.held = true
-				this.askForReaction()
+				// the release lands on the picker, not here, so its closing
+				// is what ends the hold
+				this.askForReaction(() => {
+					this.held = false
+				})
 			}, HOLD_MS)
 		},
 
@@ -1332,14 +1337,18 @@ export default {
 			}
 		},
 
-		/** Opens the reaction bar's emoji picker. */
-		askForReaction() {
+		/**
+		 * Opens the reaction bar's emoji picker.
+		 *
+		 * @param {() => void} [closed] told when the picker closes
+		 */
+		askForReaction(closed) {
 			if (this.serverData.public) {
 				return
 			}
 
 			// the reaction bar owns the request, the counts and the failure
-			/** @type {{askForPicker?: () => void}|undefined} */ (this.$refs.reactionBar)?.askForPicker?.()
+			/** @type {{askForPicker?: (closed?: () => void) => void}|undefined} */ (this.$refs.reactionBar)?.askForPicker?.(closed)
 		},
 
 		/**

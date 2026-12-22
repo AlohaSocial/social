@@ -90,6 +90,19 @@ describe('Settings', () => {
 		setActivePinia(createPinia())
 	})
 
+	it('goes down its headings one level at a time, searching or not', async () => {
+		const wrapper = await mountSettings()
+		const levels = () => wrapper.findAll('h1, h2, h3, h4').map((heading) => Number(heading.element.tagName[1]))
+		const skips = () => levels().filter((level, index, all) => level > (all[index - 1] ?? 0) + 1)
+		expect(levels().slice(0, 4)).toEqual([1, 2, 3, 4])
+		expect(skips()).toEqual([])
+
+		await wrapper.find('.settings__search input').setValue('phone')
+		await flushPromises()
+		expect(levels()).toContain(4)
+		expect(skips()).toEqual([])
+	})
+
 	/**
 	 * Seventeen sections in one scroll were more than anybody could find
 	 * their way through. They are in groups, and one group is shown at a time.

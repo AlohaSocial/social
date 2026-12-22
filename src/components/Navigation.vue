@@ -1782,7 +1782,7 @@ export default {
 	}
 
 	&__message {
-		color: var(--color-text-lighter);
+		color: var(--color-text-maxcontrast);
 		margin-bottom: 8px;
 		overflow-wrap: break-word;
 	}

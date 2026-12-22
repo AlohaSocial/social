@@ -518,7 +518,7 @@ export default {
 	}
 
 	p {
-		color: var(--color-text-lighter);
+		color: var(--color-text-maxcontrast);
 		line-height: 1.6;
 	}
 }
@@ -547,7 +547,7 @@ a.external_link {
 
 :deep(.app-navigation-entry__subname) {
 	font-size: 12px;
-	color: var(--color-text-lighter);
+	color: var(--color-text-maxcontrast);
 	margin-top: -2px;
 }
 
@@ -884,7 +884,7 @@ img.emoji {
 	}
 
 	p {
-		color: var(--color-text-lighter);
+		color: var(--color-text-maxcontrast);
 		line-height: 1.7;
 	}
 }
@@ -909,14 +909,14 @@ img.emoji {
 
 		.app-navigation-entry__subname {
 			font-size: 12px;
-			color: var(--color-text-lighter);
+			color: var(--color-text-maxcontrast);
 		}
 	}
 }
 
 .navigation__subname {
 	font-size: 12px;
-	color: var(--color-text-lighter);
+	color: var(--color-text-maxcontrast);
 }
 
 </style>

@@ -80,6 +80,18 @@ describe('placeIslands', () => {
 		}
 	})
 
+	/** the name and the count are written 20 and 35 units under the water line */
+	it.each([1, 2, 3, 4, 5, 6, 7, 8])('keeps the words under %i islands on the map and clear of the next one', (many) => {
+		const placed = placeIslands(Array.from({ length: many }, (_, i) => ({ host: `${i}.example`, count: 5 })))
+		for (const island of placed) {
+			expect(island.y - island.r * 0.8).toBeGreaterThan(0)
+			expect(island.y + 35).toBeLessThan(MAP.height)
+			for (const other of placed.filter((one) => Math.abs(one.x - island.x) < 40 && one.y > island.y)) {
+				expect(other.y - other.r * 0.8).toBeGreaterThanOrEqual(island.y + 35)
+			}
+		}
+	})
+
 	it('draws the island where more of the reader\'s people live larger', () => {
 		const [big, middle, small] = placeIslands(islands)
 

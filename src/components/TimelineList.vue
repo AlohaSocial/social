@@ -122,6 +122,15 @@
 		</div>
 		<div ref="sentinel" class="list-sentinel">
 			<WaveLoading v-if="loading && timeline.length > 0" class="list-loading" />
+			<!-- several pages in a row had nothing to show here: the reader decides
+			     whether to look further back -->
+			<NcButton
+				v-else-if="paused && !loading"
+				class="list-more"
+				variant="tertiary"
+				@click="infiniteHandler">
+				{{ t('social', 'Load more') }}
+			</NcButton>
 			<div v-else-if="!loading && !allLoaded" class="list-end" />
 			<!-- in every display, so the empty state names the tab that asked -->
 			<EmptyContent v-if="showEmptyContent" :item="emptyContentData" />
@@ -159,6 +168,7 @@ import eventBus, { NOTIFICATIONS_READ } from '../services/eventBus.js'
 import { dayHeadingLabel, dayHeadings, groupNotifications, newestIdOf } from '../services/notifications.js'
 import { isNewerId, newerId, newestId, oldestId } from '../utils/snowflake.js'
 import { scrollOffset, scroller } from '../utils/scroller.js'
+import { markRaw } from 'vue'
 import { mapStores } from 'pinia'
 import { useAccountStore } from '../store/account.js'
 import { useNotificationsStore } from '../store/notifications.js'
@@ -172,6 +182,12 @@ import { useServerData } from '../composables/useServerData.js'
 
 /** How many times fetchNewStatuses() may follow itself in one tick, so a server that ignores min_id cannot loop it. */
 const MAX_CATCHUP_PAGES = 10
+
+/**
+ * How many pages with nothing new to show one load follows by itself, e.g. where
+ * a filter hides everything a while back, before it is left to a button.
+ */
+const MAX_EMPTY_PAGES = 5
 
 /** The longest poll backoff in ms; each failure doubles the wait up to this and an answer resets it. */
 const MAX_POLL_WAIT = 5 * 60 * 1000
@@ -235,6 +251,14 @@ const COUNT_REFRESH_MS = 2 * 60 * 1000
 const COUNT_SETTLE_MS = 1500
 /** the shortest time between two asks about one post, a little under the interval so each tick finds it due */
 const COUNT_REASK_MS = 110 * 1000
+
+/**
+ * @param {{code?: string}} error what a request was rejected with
+ * @return {boolean} whether it was cancelled, as a switch of lists does, rather than failed
+ */
+function isCancelled(error) {
+	return error?.code === 'ERR_CANCELED'
+}
 
 /**
  * Whether a link leaves this app: not a hashtag, not a mention, not a page of
@@ -366,6 +390,8 @@ export default {
 			countRefreshLastAsked: new Map(),
 			/** the entries on screen, by `data-status-id`, as the counts observer last said */
 			countVisible: new Set(),
+			/** the elements that observer is watching, each with its entry's id */
+			countTargets: markRaw(new Map()),
 			pollEvery: 30000,
 			/** how long the poll is waiting after failures, 0 while the server answers */
 			pollWait: 0,
@@ -381,14 +407,20 @@ export default {
 			 * @type {string[]}
 			 */
 			withheld: [],
+			/**
+			 * While what arrived since is being asked for: the newest post
+			 * shown. The store has the answer before `withheld` can name it,
+			 * and drawing it for one frame would move the page.
+			 */
+			holdAbove: '',
 			/** whether a refresh pulled for on a touch screen is running */
 			refreshing: false,
 			/** how tall the sticky composer above this list is, 0 when there is none */
 			composerHeight: 0,
 			/** watches that composer, only while the pill is on screen */
 			composerObserver: null,
-			/** index of the post the keyboard is on, -1 when none */
-			focused: -1,
+			/** id of the post the keyboard is on, '' when none; an id, as posts arriving above move its place */
+			focusedId: '',
 			/**
 			 * Watches the post the keyboard is on, so it stops being the one
 			 * l/b/r act on once it has been scrolled away
@@ -399,6 +431,8 @@ export default {
 			loading: false,
 			profileSyncChecking: false,
 			allLoaded: false,
+			/** Whether the automatic loading has stopped at a run of empty pages, though the list goes on. */
+			paused: false,
 			/** Which list the requests in flight belong to, so a late answer for a previous list is dropped. */
 			generation: 0,
 			/** what went wrong, when something did; null while all is well */
@@ -890,6 +924,13 @@ export default {
 			return ids
 		},
 
+		/** @return {number} the place in `entries` of the post the keyboard is on, -1 when none */
+		focused() {
+			return this.focusedId === ''
+				? -1
+				: this.entries.findIndex((entry) => String(entry.id) === this.focusedId || entry.ids?.some((id) => String(id) === this.focusedId))
+		},
+
 		/** Whether the list being left is on screen, which lasts only while the next one is loading. */
 		holding() {
 			return this.loading && this.timeline.length === 0 && this.heldOver.length > 0 && this.holdable
@@ -962,12 +1003,21 @@ export default {
 				this.allLoaded = false
 			} else if (this.timelinePageEmpty && !this.loading) {
 				this.allLoaded = true
+			} else if (!this.loading && !this.allLoaded) {
+				this.recheckSentinel()
 			}
 		},
 
 		timelinePageEmpty(empty) {
 			if (empty && !this.timelinePageFilling && !this.loading) {
 				this.allLoaded = true
+			}
+		},
+
+		// the post the keyboard was on has left the list
+		focused(index) {
+			if (index < 0 && this.focusedId !== '') {
+				this.setFocus(-1)
 			}
 		},
 
@@ -1066,6 +1116,8 @@ export default {
 	},
 
 	unmounted() {
+		// an answer still on its way has no list to say anything about
+		this.generation += 1
 		if (this.swapTimer !== null) {
 			clearTimeout(this.swapTimer)
 			this.swapTimer = null
@@ -1133,11 +1185,12 @@ export default {
 		 * @return {object[]} those of them that are not being held back
 		 */
 		revealed(entries) {
-			if (this.withheld.length === 0) {
+			if (this.withheld.length === 0 && this.holdAbove === '') {
 				return entries
 			}
 
-			return entries.filter((entry) => !this.withheld.includes(String(entry.id)))
+			return entries.filter((entry) => !this.withheld.includes(String(entry.id))
+				&& (this.holdAbove === '' || !isNewerId(String(entry.id), this.holdAbove)))
 		},
 
 		/**
@@ -1175,16 +1228,23 @@ export default {
 
 		/**
 		 * Asks for the first page, unless the store restored this list (on Back),
-		 * where another page would shift the scroll offset being restored.
+		 * where another page would shift the scroll offset being restored. What
+		 * was posted since such a list was left is asked for once it is drawn,
+		 * and always offered by the pill, since the offset may still be on its way.
 		 */
 		async loadFirstPage() {
-			if (!this.timelineStore.restored || this.timeline.length === 0) {
+			const restored = this.timelineStore.restored && this.timeline.length > 0
+			const generation = this.generation
+			if (!restored) {
 				await this.infiniteHandler()
 			}
 
 			// the router waits for this to restore the scroll offset, which the browser would clamp on a short page
 			await this.$nextTick()
 			eventBus.emit('timeline:rendered')
+			if (restored && generation === this.generation) {
+				this.fetchNewStatuses(0, true)
+			}
 		},
 
 		/** Keeps `composerHeight` in step with the composer, a preceding sibling of this list if there is one. */
@@ -1314,15 +1374,28 @@ export default {
 			this.tracker.sync(pairs)
 		},
 
-		/** Hands the counts observer the entries on the page. */
+		/**
+		 * Hands the counts observer the entries that joined the page and takes
+		 * back the ones that left it. The rest stay watched: observing an
+		 * element again reports it again, and every like draws the list anew.
+		 */
 		observeCountTargets() {
 			if (!this.countObserver || !this.$el?.querySelectorAll) {
 				return
 			}
-			this.countObserver.disconnect()
-			this.countVisible.clear()
-			for (const element of this.$el.querySelectorAll('[data-status-id]')) {
-				this.countObserver.observe(element)
+			const present = new Set(this.$el.querySelectorAll('[data-status-id]'))
+			for (const [element, id] of this.countTargets) {
+				if (!present.has(element)) {
+					this.countObserver.unobserve(element)
+					this.countTargets.delete(element)
+					this.countVisible.delete(id)
+				}
+			}
+			for (const element of present) {
+				if (!this.countTargets.has(element)) {
+					this.countTargets.set(element, element.dataset.statusId)
+					this.countObserver.observe(element)
+				}
 			}
 		},
 
@@ -1501,7 +1574,7 @@ export default {
 
 		setupIntersectionObserver() {
 			this.observer = new IntersectionObserver((entries) => {
-				if (entries[0].isIntersecting && !this.loading && !this.allLoaded && this.error === null) {
+				if (entries[0].isIntersecting && !this.loading && !this.allLoaded && !this.paused && this.error === null) {
 					this.infiniteHandler()
 				}
 			}, { rootMargin: '200px' })
@@ -1523,6 +1596,19 @@ export default {
 			if (this.observer && this.$refs.sentinel) {
 				this.observer.unobserve(this.$refs.sentinel)
 			}
+		},
+
+		/**
+		 * Has the sentinel say again whether it is in view: an observer reports
+		 * changes, and after a page too short to push it out there is none.
+		 * Only for the list, where every post takes up room.
+		 */
+		recheckSentinel() {
+			if (this.display !== 'list' || this.allLoaded || this.paused || this.error !== null) {
+				return
+			}
+			this.unwatchSentinel()
+			this.watchSentinel()
 		},
 
 		/**
@@ -1633,8 +1719,10 @@ export default {
 			// requests in flight belong to the previous list, disowned above
 			this.loading = false
 			this.allLoaded = false
+			this.paused = false
 			this.error = null
 			this.withheld = []
+			this.holdAbove = ''
 			this.setFocus(-1)
 			this.pollFailureReported = false
 			this.pollWait = 0
@@ -1682,40 +1770,76 @@ export default {
 			this.infiniteHandler()
 		},
 
+		/**
+		 * Where the next page of this list starts: where the server said, else
+		 * after the last post shown.
+		 *
+		 * @return {string|undefined} the cursor, undefined for the first page
+		 */
+		pageCursor() {
+			const named = this.reverseOrder ? '' : this.timelineStore.getNextCursor
+			if (named !== '') {
+				return named
+			}
+			if (this.timeline.length === 0) {
+				return undefined
+			}
+			// Page on the ids, as strings: the getter sorts by created_at,
+			// and a federated post can have a high id with an old date. A
+			// ranked list pages from where the last page ended.
+			const ids = this.timeline.map((entry) => entry.id)
+
+			return !this.chronological
+				? ids[ids.length - 1]
+				: (this.reverseOrder ? newestId(ids) : oldestId(ids))
+		},
+
+		/**
+		 * Loads the next page. A page with nothing new on it is the end only
+		 * when the server names none after it; otherwise the next one is asked
+		 * for at once, up to `MAX_EMPTY_PAGES` of them.
+		 */
 		async infiniteHandler() {
 			if (this.loading) {
 				return
 			}
 			this.loading = true
+			this.paused = false
 
 			const generation = this.generation
-			const params = {}
-
-			if (this.timeline.length !== 0) {
-				// Page on the ids, as strings: the getter sorts by created_at,
-				// and a federated post can have a high id with an old date. A
-				// ranked list pages from where the last page ended.
-				const ids = this.timeline.map((entry) => entry.id)
-				const cursor = !this.chronological
-					? ids[ids.length - 1]
-					: (this.reverseOrder ? newestId(ids) : oldestId(ids))
-				if (cursor !== undefined) {
-					params[this.reverseOrder ? 'min_id' : 'max_id'] = cursor
-				}
-			}
+			const known = new Set(this.timeline.map((entry) => entry.id))
 
 			try {
-				const response = await this.timelineStore.fetchTimeline(params)
-				if (generation !== this.generation) {
-					return
+				for (let empty = 1; ; empty++) {
+					const cursor = this.pageCursor()
+					const response = await this.timelineStore.fetchTimeline(cursor === undefined
+						? {}
+						: { [this.reverseOrder ? 'min_id' : 'max_id']: cursor })
+					if (generation !== this.generation) {
+						return
+					}
+					this.error = null
+					// a /context response is the whole thread, not an array page
+					if (!Array.isArray(response)) {
+						this.allLoaded = !this.timelinePageFilling
+						break
+					}
+					if (response.some((entry) => !known.has(entry.id))) {
+						this.allLoaded = false
+						break
+					}
+					const next = this.timelineStore.getNextCursor
+					if (next === '' || next === cursor) {
+						this.allLoaded = !this.timelinePageFilling
+						break
+					}
+					if (empty >= MAX_EMPTY_PAGES) {
+						this.paused = true
+						break
+					}
 				}
-				this.error = null
-				// a /context response is the whole thread, not an array page
-				this.allLoaded = Array.isArray(response)
-					? response.length === 0 && !this.timelinePageFilling
-					: !this.timelinePageFilling
 			} catch (error) {
-				if (generation !== this.generation) {
+				if (generation !== this.generation || isCancelled(error)) {
 					return
 				}
 				logger.error('Failed to load more timeline entries', { error })
@@ -1729,6 +1853,7 @@ export default {
 				if (generation === this.generation) {
 					this.loading = false
 					this.$emit('settled')
+					this.$nextTick(() => this.recheckSentinel())
 				}
 			}
 		},
@@ -1877,7 +2002,7 @@ export default {
 		 * @param {number} index the post's place in `entries`
 		 */
 		setFocus(index) {
-			this.focused = index
+			this.focusedId = String(this.entries[index]?.id ?? '')
 			eventBus.emit('timeline:focused', index >= 0 ? this.entries[index] : null)
 			if (index < 0) {
 				this.focusObserver?.disconnect()
@@ -1943,8 +2068,9 @@ export default {
 		 * Catches up on what arrived since the newest post on screen.
 		 *
 		 * @param {number} depth how many pages have already been followed
+		 * @param {boolean} hold whether to leave what arrived to the pill even at the top of the list
 		 */
-		async fetchNewStatuses(depth = 0) {
+		async fetchNewStatuses(depth = 0, hold = false) {
 			// a ranked feed has no top for new posts to arrive at
 			if (this.showParents || !this.chronological) {
 				return
@@ -1961,27 +2087,44 @@ export default {
 
 			// newest by id, as a string, not this.timeline[0], which is sorted by created_at
 			const newest = newestId(this.timeline.map((entry) => entry.id))
+			const known = new Set(this.timeline.map((entry) => entry.id))
+			const generation = this.generation
+			const identity = this.timelineIdentity
+			// a switch of lists cancels the request before this component hears of it
+			const isLeft = () => generation !== this.generation || identity !== this.timelineIdentity
+			// held back while the top of the list is out of sight, so nothing moves above the reader
+			const holds = () => hold || scrollOffset() > ANNOUNCE_BELOW
+			const above = newest !== undefined && holds() ? String(newest) : ''
+			this.holdAbove = above
 
 			try {
 				const response = await this.timelineStore.fetchTimeline({
 					min_id: newest,
 				})
+				if (isLeft()) {
+					return
+				}
 				this.pollFailureReported = false
 				this.pollWait = 0
 				this.pollSkip = 0
 
-				if (response.length > 0) {
-					// held back while the top of the list is out of sight, so nothing moves above the reader
-					if (scrollOffset() > ANNOUNCE_BELOW) {
-						this.withhold(response)
+				// favourites and bookmarks are cut on the mark's own id, so their
+				// answer can repeat what is on screen
+				const fresh = response.filter((entry) => !known.has(entry.id))
+				if (fresh.length > 0) {
+					if (holds()) {
+						this.withhold(fresh)
 					}
 					if (depth + 1 < MAX_CATCHUP_PAGES) {
-						this.fetchNewStatuses(depth + 1)
+						this.fetchNewStatuses(depth + 1, hold)
 					} else {
 						logger.debug('Stopped catching up after the page cap', { pages: MAX_CATCHUP_PAGES })
 					}
 				}
 			} catch (error) {
+				if (isLeft() || isCancelled(error)) {
+					return
+				}
 				logger.error('Failed to load newer timeline entries', { error })
 				// double the wait each time, up to MAX_POLL_WAIT
 				this.pollWait = Math.min(Math.max(this.pollWait, this.pollEvery) * 2, Math.max(MAX_POLL_WAIT, this.pollEvery))
@@ -1990,6 +2133,10 @@ export default {
 				if (!this.pollFailureReported) {
 					this.pollFailureReported = true
 					showError(t('social', 'Could not load the newest posts'))
+				}
+			} finally {
+				if (this.holdAbove === above) {
+					this.holdAbove = ''
 				}
 			}
 		},

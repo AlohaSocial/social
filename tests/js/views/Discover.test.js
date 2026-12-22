@@ -114,6 +114,14 @@ describe('Discover', () => {
 		expect(wrapper.findAll('h3')).toHaveLength(0)
 	})
 
+	it('shows whom to follow before the map of where they live', () => {
+		const wrapper = mount(Discover, { shallow: true, global: { plugins: [createPinia()] } })
+
+		const sections = wrapper.findAll('.discover__section-title').map((title) => title.text())
+		expect(sections[0]).toBe('Search the fediverse')
+		expect(sections.at(-1)).toBe('Your island and its neighbours')
+	})
+
 	it('starts with its switcher beside the navigation toggle, not a row under it', () => {
 		const wrapper = mount(Discover, { shallow: true, global: { plugins: [createPinia()], stubs: { PageHeader: false } } })
 
