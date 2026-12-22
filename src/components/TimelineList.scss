@@ -72,7 +72,8 @@
 	}
 }
 
-.new-posts-pill {
+// with the list named, to outrank the margin Nextcloud gives every plain button
+.social__timeline .new-posts-pill {
 	position: sticky;
 	// below whatever the page keeps stuck above the list (the scopes, see
 	// Timeline.vue); where there is a composer, the component sets `top` to
@@ -84,7 +85,9 @@
 	display: flex;
 	align-items: center;
 	gap: 6px;
-	margin: 0 auto 8px;
+	// over the list, not in it: its coming and going moves no post
+	block-size: 34px;
+	margin: 0 auto -34px;
 	padding: 6px 16px;
 	border: none;
 	border-radius: var(--border-radius-pill, 16px);

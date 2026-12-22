@@ -3841,7 +3841,9 @@ name, the boosted post and the notification's post included; a status taken
 off one list without being deleted — unliked out of the likes, unbookmarked out
 of the bookmarks, hidden from For you — stays in it for the lists that still
 show it. A restored list also sets `restored`, which is how `TimelineList`
-knows not to ask for another page on top of the ones it already has.
+knows not to ask for another page on top of the ones it already has. It asks
+once for what is newer instead, and whatever comes back waits behind the "N new
+posts" pill, so the restored offset stays where it was.
 
 Putting the reader back where they were then needs the page to exist first. Vue
 Router applies the offset Back remembers as soon as the route has changed, and at

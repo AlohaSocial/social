@@ -524,6 +524,23 @@ describe('TimelineList', () => {
 		})
 	})
 
+	describe('a list the reader comes back to', () => {
+		it('offers what was posted since they left, without moving the list', async () => {
+			const { wrapper, dispatch, store } = mountList({ timeline: [status('30'), status('20')], restored: true, responses: [] })
+			dispatch.mockImplementationOnce(async () => {
+				const posts = [status('400')]
+				store.addToTimeline(posts)
+
+				return posts
+			})
+			await flushPromises()
+
+			expect(entryIds(wrapper)).toEqual(['30', '20'])
+			await wrapper.find('.new-posts-pill').trigger('click')
+			expect(entryIds(wrapper)).toEqual(['400', '30', '20'])
+		})
+	})
+
 	describe('posts arriving while reading', () => {
 		// what the app renders into: NcAppContent's column scrolls, the window
 		// does not, so `window.scrollY` is 0 wherever the reader is
@@ -1268,14 +1285,14 @@ describe('TimelineList', () => {
 			expect(dispatch).toHaveBeenCalledWith({})
 		})
 
-		it('asks for nothing when the list came back with the reader', async () => {
+		it('asks for no page when the list came back with the reader, only for what is newer', async () => {
 			// Back out of a post: the store still holds every page they had
 			// read, and a request here would have appended the page after them
 			// while the browser was putting their scroll offset back
 			const { dispatch } = mountList({ timeline: [status('30'), status('20')], restored: true })
 			await flushPromises()
 
-			expect(dispatch).not.toHaveBeenCalled()
+			expect(dispatch.mock.calls).toEqual([[{ min_id: '30' }]])
 		})
 
 		it('says when the list is on the page, so a restored offset can be applied', async () => {
@@ -1753,6 +1770,54 @@ describe('TimelineList', () => {
 			expect(dispatch.mock.calls.length).toBeGreaterThanOrEqual(4)
 			expect(showError).toHaveBeenCalledTimes(1)
 			expect(showError).toHaveBeenCalledWith('Could not load the newest posts')
+		})
+
+		it('says nothing about a poll cancelled by going to another list', async () => {
+			const { wrapper, dispatch, store } = mountList({ responses: [[status('1')]] })
+			await flushPromises()
+			let cancel
+			dispatch.mockReturnValueOnce(new Promise((resolve, reject) => {
+				cancel = reject
+			}))
+			vi.advanceTimersByTime(30 * 1000)
+
+			// the request is cancelled as the store switches, before the list hears of it
+			store.$patch(showing('["timeline","",{}]'))
+			cancel(Object.assign(new Error('canceled'), { code: 'ERR_CANCELED' }))
+			await flushPromises()
+
+			expect(showError).not.toHaveBeenCalled()
+			expect(wrapper.vm.pollSkip).toBe(0)
+		})
+
+		it('says nothing about a poll that fails after its list was left', async () => {
+			const { wrapper, dispatch, store } = mountList({ responses: [[status('1')]] })
+			await flushPromises()
+			let fail
+			dispatch.mockReturnValueOnce(new Promise((resolve, reject) => {
+				fail = reject
+			}))
+			vi.advanceTimersByTime(30 * 1000)
+			store.$patch(showing('["timeline","",{}]'))
+			await flushPromises()
+			fail(new Error('down'))
+			await flushPromises()
+
+			expect(showError).not.toHaveBeenCalled()
+			expect(wrapper.vm.pollSkip).toBe(0)
+		})
+
+		it('does not count or hold back a post that is on the list already', async () => {
+			// favourites are cut on the mark's id, so their newer page repeats posts
+			const { wrapper, dispatch } = mountList({ timeline: [status('30'), status('20')], responses: [[]] })
+			await flushPromises()
+			dispatch.mockResolvedValue([status('30')])
+			await wrapper.vm.fetchNewStatuses(0, true)
+			await flushPromises()
+
+			expect(entryIds(wrapper)).toEqual(['30', '20'])
+			expect(wrapper.find('.new-posts-pill').exists()).toBe(false)
+			expect(dispatch).toHaveBeenCalledTimes(2)
 		})
 
 		it('says it again once the server has answered in between', async () => {
