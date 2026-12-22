@@ -24,6 +24,7 @@ on:
     paths:
       - '.github/workflows/interop*.yml'
       - '.github/scripts/composer-install-retry.sh'
+      - '.github/scripts/start-proxy.sh'
       - 'appinfo/routes.php'
       - 'composer.json'
       - 'composer.lock'

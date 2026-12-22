@@ -144,8 +144,7 @@ jobs:
             reverse_proxy 127.0.0.1:8090
           }
           CADDY
-          docker run -d --name proxy --network host -v /tmp/tls:/tls:ro caddy:2 \
-            caddy run --config /tls/Caddyfile --adapter caddyfile
+          bash apps/social/.github/scripts/start-proxy.sh
           for attempt in $(seq 1 30); do
             # nodeinfo proves the /.well-known rewrite as well as the proxy
             curl -sf https://nextcloud.test/status.php \
