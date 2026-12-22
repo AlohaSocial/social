@@ -3434,6 +3434,7 @@ OC.L10N.register(
     "Could not load the hidden replies." : "Die ausgeblendeten Antworten konnten nicht geladen werden.",
     "Could not load the shorts." : "Die Shorts konnten nicht geladen werden.",
     "Nobody you follow lives on another island yet. Find somebody with the search above, and a canoe route opens to theirs." : "Noch lebt niemand, dem du folgst, auf einer anderen Insel. Finde jemanden mit der Suche oben, und eine Kanu-Route zu dessen Insel öffnet sich.",
-    "_Post with %n photo_::_Post with %n photos_" : ["Beitrag mit %n Foto","Beitrag mit %n Fotos"]
+    "_Post with %n photo_::_Post with %n photos_" : ["Beitrag mit %n Foto","Beitrag mit %n Fotos"],
+    "_%n file failed to upload_::_%n files failed to upload_" : ["%n Datei konnte nicht hochgeladen werden","%n Dateien konnten nicht hochgeladen werden"]
 },
 "nplurals=2; plural=(n != 1);");
