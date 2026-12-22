@@ -1197,7 +1197,9 @@ hand, it is picked up as one.
   mutes, lists, blocked domains, bookmarks, likes and every post you wrote, the direct
   messages you received (Bluesky chat messages included), your filters, scheduled posts,
   notes about accounts, followed and featured hashtags, emoji reactions, albums and For You
-  preferences — your private key is deliberately not in it. **Import an archive** reads such
+  preferences — your private key is deliberately not in it. A large archive is written
+  into the folder *Aloha Social Backup* of your Files in the background, and a notification
+  tells you when it is ready. **Import an archive** reads such
   an archive (or a Nextcloud account export) back in without deleting anything; posts in it
   are listed, not published again. It runs in the background like the other imports, and
   **Your imports** shows how far it got and, once done, what it restored. Filters, notes about accounts and hashtags come back;

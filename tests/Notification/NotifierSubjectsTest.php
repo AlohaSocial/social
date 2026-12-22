@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace OCA\Social\Tests\Notification;
 
 use OCA\Social\Notification\Notifier;
+use OCA\Social\Service\BackupService;
 use OCA\Social\Service\NotificationService;
 use OCP\IL10N;
 use OCP\IURLGenerator;
@@ -58,6 +59,9 @@ class NotifierSubjectsTest extends TestCase {
 		);
 		$this->urlGenerator->method('getAbsoluteURL')->willReturnCallback(
 			static fn (string $path): string => 'https://cloud.example' . $path
+		);
+		$this->urlGenerator->method('linkToRouteAbsolute')->willReturnCallback(
+			static fn (string $route, array $params = []): string => 'https://cloud.example/' . $route . '/' . implode('/', $params)
 		);
 
 		$this->notifier = new Notifier(
@@ -137,6 +141,20 @@ class NotifierSubjectsTest extends TestCase {
 				$subject . ' is raised by NotificationService and worded nowhere'
 			);
 		}
+	}
+
+	public function testAnArchiveThatIsReadyPointsAtItsFile(): void {
+		$this->notifier->prepare($this->notification(BackupService::SUBJECT_READY, ['file' => 42, 'folder' => 'Aloha Social Backup']), 'en');
+
+		$this->assertSame('Your Aloha Social archive is ready', $this->rendered['subject']);
+		$this->assertSame('https://cloud.example/files.View.showFile/42', $this->rendered['link']);
+	}
+
+	public function testAnArchiveThatFailedSaysSo(): void {
+		$this->notifier->prepare($this->notification(BackupService::SUBJECT_FAILED, ['reason' => 'no room']), 'en');
+
+		$this->assertSame('Your Aloha Social archive could not be written', $this->rendered['subject']);
+		$this->assertArrayNotHasKey('link', $this->rendered);
 	}
 
 	public function testAnAccountThatCouldNotBeNamedStillSaysWhatHappened(): void {
