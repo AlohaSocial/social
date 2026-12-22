@@ -208,8 +208,7 @@ jobs:
             reverse_proxy localhost:8080
           }
           CADDY
-          docker run -d --name proxy --network host -v /tmp/tls:/tls:ro caddy:2 \
-            caddy run --config /tls/Caddyfile --adapter caddyfile
+          bash apps/social/.github/scripts/start-proxy.sh
           for attempt in $(seq 1 30); do
             curl -sf https://nextcloud.test/status.php \
               && curl -sf https://nextcloud.test/xrpc/com.atproto.server.describeServer && exit 0
