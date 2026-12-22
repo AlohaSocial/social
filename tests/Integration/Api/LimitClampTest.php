@@ -72,6 +72,8 @@ class LimitClampTest extends ReaderTestCase {
 		'AtprotoFeedsController::timeline' => 'the page is the Bluesky AppView\'s, asked over HTTP with the limit clamped to 1..100 (BlueskyFeeds::page)',
 		'DiscoveryController::searchDirectories' => 'asks remote directory servers over HTTP, the limit clamped to 1..MAX_LIMIT (FediverseDirectoryService::search)',
 		'DiscoveryController::searchHashtagDirectories' => 'asks peer instances over HTTP, the limit clamped to 1..MAX_LIMIT (PeerTrendService::tags)',
+		'DiscoveryController::trendLinks' => 'a slice of the ranking kept for five minutes, clamped to 1..MAX_LIMIT (TrendService::limit)',
+		'DiscoveryController::trendStatuses' => 'a slice of the ranking kept for five minutes, clamped to 1..MAX_LIMIT (TrendService::limit)',
 		'InstanceApiController::gifs' => 'a slice of the GIF pack\'s list, clamped to 1..200 in the controller',
 	];
 

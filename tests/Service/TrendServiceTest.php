@@ -376,6 +376,21 @@ class TrendServiceTest extends TestCase {
 		$this->assertSame(TrendService::RANKING_DEPTH, $this->askedStatuses['offset']);
 	}
 
+	public function testAPageOutOfTheKeptRankingIsCappedToo(): void {
+		$this->nids = range(1, TrendService::RANKING_DEPTH);
+		$this->links = array_map(
+			static fn (int $i): array => ['url' => 'https://example.org/' . $i, 'shares' => 1], range(1, TrendService::RANKING_DEPTH)
+		);
+		$service = $this->cached(new FrozenClock(1_800_000_000));
+		$service->trendingStatuses('1d', 1, 0);
+		$service->trendingLinks('1d', 1, 0);
+
+		foreach ([500 => TrendService::MAX_LIMIT, 100000 => TrendService::MAX_LIMIT, 1 => 1, -1 => 1] as $asked => $size) {
+			$this->assertCount($size, $service->trendingStatuses('1d', $asked, 0), 'posts, limit ' . $asked);
+			$this->assertCount($size, $service->trendingLinks('1d', $asked, 0), 'links, limit ' . $asked);
+		}
+	}
+
 	public function testTheLinksAreCountedOnceTooAndTheRejectedOnesLeftOutAtOnce(): void {
 		$this->links = [['url' => 'https://example.org/a', 'shares' => 4], ['url' => 'https://example.org/b', 'shares' => 2]];
 		$rejected = [];
