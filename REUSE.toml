@@ -26,6 +26,13 @@ SPDX-License-Identifier = "AGPL-3.0-or-later"
 
 [[annotations]]
 # This Sass partial is embedded as source text in the generated Vue chunks.
+path = "src/styles/_direct-messages.scss"
+precedence = "aggregate"
+SPDX-FileCopyrightText = "2026 Nextcloud GmbH and Nextcloud contributors"
+SPDX-License-Identifier = "AGPL-3.0-or-later"
+
+[[annotations]]
+# This Sass partial is embedded as source text in the generated Vue chunks.
 path = "src/styles/_embed.scss"
 precedence = "aggregate"
 SPDX-FileCopyrightText = "2026 Aloha Social contributors"
