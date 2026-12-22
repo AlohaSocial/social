@@ -101,6 +101,21 @@ describe('DirectMessages', () => {
 		expect(wrapper.find('.direct-messages__unread-dot').exists()).toBe(true)
 	})
 
+	it('names a conversation by everything its row shows', async () => {
+		const wrapper = mountMessages()
+		await flushPromises()
+
+		// no label of its own, which would replace what is drawn
+		const row = wrapper.find('.direct-messages__conversation')
+		expect(row.attributes('aria-label')).toBeUndefined()
+		expect(row.text()).toContain('Bob')
+		expect(row.text()).toContain(shortAgo(latest.created_at))
+		expect(row.text()).toContain('Latest reply')
+		expect(row.find('.direct-messages__unread-dot').attributes()).toMatchObject({ role: 'img', 'aria-label': 'Unread' })
+		// "Bob Bob" otherwise: the picture is named after its account
+		expect(row.find('.direct-messages__face').attributes('aria-hidden')).toBe('true')
+	})
+
 	it('emits the selected conversation id for the route to remember', async () => {
 		const wrapper = mountMessages()
 		await flushPromises()
@@ -327,6 +342,16 @@ describe('DirectMessages', () => {
 			expect(wrapper.find('.direct-messages__length').text()).toBe('1 character too many')
 			expect(post).not.toHaveBeenCalled()
 		})
+	})
+
+	it('tells people of the same name apart by the handle on their row', async () => {
+		const wrapper = mountMessages()
+		await flushPromises()
+		wrapper.vm.newMessageOpen = true
+		await flushPromises()
+
+		expect(wrapper.find('.direct-messages__recipient-option').attributes('aria-label'))
+			.toBe('Start a conversation with Bob @bob@remote.example')
 	})
 
 	it('opens a recipient search with no social visibility controls', async () => {

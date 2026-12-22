@@ -87,18 +87,19 @@
 						'direct-messages__row--active': String(conversation.id) === selectedConversationId,
 						'direct-messages__row--unread': conversation.unread,
 					}">
+					<!-- named by what it shows: who, how long ago, the message, and whether it is unread -->
 					<button
 						type="button"
 						class="direct-messages__conversation"
 						:aria-current="String(conversation.id) === selectedConversationId ? 'true' : undefined"
-						:aria-label="t('social', 'Conversation with {name}', { name: conversationName(conversation) })"
 						@click="selectConversation(String(conversation.id), $event)">
 						<ActorAvatar
 							v-if="conversationPeer(conversation)"
 							:actor="conversationPeer(conversation)"
 							:size="40"
 							:link="false"
-							class="direct-messages__face" />
+							class="direct-messages__face"
+							aria-hidden="true" />
 						<span class="direct-messages__row-text">
 							<span class="direct-messages__row-line">
 								<span class="direct-messages__name">{{ conversationName(conversation) }}</span>
@@ -112,7 +113,11 @@
 							</span>
 							<span class="direct-messages__row-line">
 								<span class="direct-messages__preview">{{ preview(conversation.last_status, conversation) || t('social', 'No messages yet') }}</span>
-								<span v-if="conversation.unread" class="direct-messages__unread-dot" :aria-label="t('social', 'Unread')" />
+								<span
+									v-if="conversation.unread"
+									class="direct-messages__unread-dot"
+									role="img"
+									:aria-label="t('social', 'Unread')" />
 							</span>
 						</span>
 					</button>
@@ -216,7 +221,7 @@
 							<button
 								type="button"
 								class="direct-messages__recipient-option"
-								:aria-label="t('social', 'Start a conversation with {name}', { name: account.display_name || account.acct })"
+								:aria-label="t('social', 'Start a conversation with {name}', { name: `${account.display_name || account.username || account.acct} @${account.acct}` })"
 								@click="startConversation(account, $event)">
 								<ActorAvatar
 									:actor="account"
