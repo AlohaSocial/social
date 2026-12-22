@@ -11,10 +11,12 @@ namespace OCA\Social\Tests\Integration\Api;
 
 use OCA\Social\Controller\StatusApiController;
 use OCA\Social\Controller\TimelineApiController;
+use OCA\Social\Cron\PollCounts;
 use OCA\Social\Model\ActivityPub\Object\Note;
 use OCA\Social\Service\ConfigService;
 use OCA\Social\Service\PollService;
 use OCA\Social\Tests\Helper\FrozenClock;
+use OCP\BackgroundJob\IJobList;
 use OCP\Server;
 use PHPUnit\Framework\Attributes\DataProvider;
 
@@ -132,6 +134,42 @@ class PollLifecycleTest extends ApiTestCase {
 		$clock->set($endsAt);
 		$this->assertTrue($this->clocked(PollService::class)->handleIncomingVote($this->remoteVote($uri, 'no', 'late')));
 		$this->assertSame([1, 0], $this->counts('alice', $pollId), 'the vote on the end time is not counted');
+	}
+
+	/** However many vote, the followers' servers are told by one job per poll. */
+	public function testVotesOnAPollAreShownAtOnceAndQueueOneJob(): void {
+		$clock = $this->freezeClock(new FrozenClock(time()));
+		$status = $this->publish('alice', [
+			'status' => 'how many jobs? ' . bin2hex(random_bytes(4)),
+			'visibility' => 'public',
+			'poll' => ['options' => ['one', 'many'], 'expires_in' => self::LASTS],
+		]);
+		$jobs = Server::get(IJobList::class);
+		$argument = ['nid' => (string)$status->poll->id];
+		$this->assertFalse($jobs->has(PollCounts::class, $argument));
+
+		$this->assertSame(200, $this->vote('bob', $status->poll->id, 0)->status);
+		$this->assertTrue($jobs->has(PollCounts::class, $argument));
+		$first = $this->pollJobs($argument);
+		$clock->advance(60);
+		$this->assertSame(200, $this->vote('carol', $status->poll->id, 0)->status);
+
+		$this->assertSame([2, 0], $this->counts('dave', $status->poll->id), 'a reader here sees both at once');
+		$this->assertCount(1, $first);
+		$this->assertSame($first, $this->pollJobs($argument), 'the second vote neither adds a job nor puts it off');
+		$jobs->remove(PollCounts::class, $argument);
+	}
+
+	/** @return array<int, int> when each job for this poll is due, by its id */
+	private function pollJobs(array $argument): array {
+		$due = [];
+		foreach (Server::get(IJobList::class)->getJobsIterator(PollCounts::class, null, 0) as $job) {
+			if ($job->getArgument() === $argument) {
+				$due[(int)$job->getId()] = $job->getLastRun();
+			}
+		}
+
+		return $due;
 	}
 
 	private function remoteVote(string $pollUri, string $option, string $who): Note {
