@@ -553,14 +553,16 @@ app, some of what is lost is protection:
   records of Linked Data signatures and of signed requests already accepted,
   which are what refuse a replayed activity, the limit on how often an
   unknown signer's key is fetched, the `Idempotency-Key` record that
-  keeps a client's retried post from being published twice, and the
-  statistics page's fifteen-minute copy. All of it works; each costs a few
-  queries.
+  keeps a client's retried post from being published twice, the statistics
+  page's fifteen-minute copy, and what other servers answered: the network
+  figures, other servers' trends and directories, follow suggestions, and
+  Bluesky's trends, labelers and app permissions. All of it works; each
+  costs a few queries.
 - **Always in the database**, memcache or not: the per-server delivery and
   fetch breakers (`social_host_breaker`), which every process and the cron
   share.
-- **Worked out again on every request**: the network figures, peer trends
-  and follow suggestions.
+- **Not kept at all**: the results of the setup checks, the word lists For
+  you compares articles by, and a minute's reuse of a Bluesky name search.
 
 APCu (`memcache.local = \OC\Memcache\APCu`) is enough for all of it on a
 single web server; Redis is what several need. With APCu alone each web

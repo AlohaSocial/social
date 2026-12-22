@@ -35,8 +35,8 @@ use OCA\Social\Exceptions\AtprotoException;
 use OCA\Social\Exceptions\AtprotoIdentityNotFoundException;
 use OCA\Social\Service\ConfigService;
 use OCA\Social\Service\CurlService;
+use OCA\Social\Service\DurableCache;
 use OCA\Social\Service\ModerationService;
-use OCP\ICacheFactory;
 use OCP\IRequest;
 use OCP\Security\RateLimiting\ILimiter;
 use OCP\Security\RateLimiting\IRateLimitExceededException;
@@ -72,7 +72,7 @@ class XrpcService {
 		private HandleVerifier $handles,
 		private PlcClient $plc,
 		private CurlService $curl,
-		private ?ICacheFactory $cacheFactory = null,
+		private ?DurableCache $durableCache = null,
 		private ?ILimiter $limiter = null,
 		private ?IRequest $request = null,
 	) {
@@ -312,9 +312,8 @@ class XrpcService {
 	 * @throws XrpcException past the per-address budget
 	 */
 	private function lookup(string $kind, string $key, callable $fetch): mixed {
-		$cache = $this->cacheFactory?->createDistributed(self::LOOKUP_CACHE);
 		$cacheKey = $kind . ':' . hash('sha256', $key);
-		$held = $cache?->get($cacheKey);
+		$held = $this->durableCache?->get(self::LOOKUP_CACHE, $cacheKey);
 		if (is_array($held) && array_key_exists('value', $held)) {
 			return $held['value'];
 		}
@@ -328,7 +327,7 @@ class XrpcService {
 		}
 		$value = $fetch();
 		$found = $value !== null && $value !== '';
-		$cache?->set($cacheKey, ['value' => $value], $found ? self::LOOKUP_TTL : self::MISS_TTL);
+		$this->durableCache?->set(self::LOOKUP_CACHE, $cacheKey, ['value' => $value], $found ? self::LOOKUP_TTL : self::MISS_TTL);
 
 		return $value;
 	}

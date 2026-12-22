@@ -13,9 +13,8 @@ use OCA\Social\Atproto\Identity\DnsLookup;
 use OCA\Social\Atproto\Identity\PlcClient;
 use OCA\Social\Atproto\Move\PdsClient;
 use OCA\Social\Atproto\Protocol\Syntax;
+use OCA\Social\Service\DurableCache;
 use OCP\AppFramework\Utility\ITimeFactory;
-use OCP\ICache;
-use OCP\ICacheFactory;
 use Psr\Log\LoggerInterface;
 use Throwable;
 
@@ -33,14 +32,16 @@ class PermissionSets {
 	private const BUDGET = 10;
 	private const SCHEMA = 'com.atproto.lexicon.schema';
 
-	private ?ICache $cache = null;
+	/** The `DurableCache` namespace of the resolved sets. */
+	private const CACHE_NAMESPACE = 'social-atproto-permission-sets';
+
 	private ?int $deadline = null;
 
 	public function __construct(
 		private DnsLookup $dns,
 		private PlcClient $plc,
 		private PdsClient $pds,
-		private ICacheFactory $cacheFactory,
+		private DurableCache $durableCache,
 		private LoggerInterface $logger,
 		private ITimeFactory $time,
 	) {
@@ -56,7 +57,7 @@ class PermissionSets {
 			return null;
 		}
 		$key = md5($nsid);
-		$cached = $this->cache()->get($key);
+		$cached = $this->durableCache->get(self::CACHE_NAMESPACE, $key);
 		if (is_array($cached)) {
 			return $cached['set'] ?? null;
 		}
@@ -65,7 +66,7 @@ class PermissionSets {
 			return null;
 		}
 		$set = $this->fetch($nsid);
-		$this->cache()->set($key, ['set' => $set], $set === null ? self::FAILED_KEPT : self::KEPT);
+		$this->durableCache->set(self::CACHE_NAMESPACE, $key, ['set' => $set], $set === null ? self::FAILED_KEPT : self::KEPT);
 
 		return $set;
 	}
@@ -168,9 +169,5 @@ class PermissionSets {
 	 */
 	private static function strings(mixed $value): array {
 		return is_array($value) ? array_filter($value, 'is_string') : [];
-	}
-
-	private function cache(): ICache {
-		return $this->cache ??= $this->cacheFactory->createDistributed('social-atproto-permission-sets');
 	}
 }

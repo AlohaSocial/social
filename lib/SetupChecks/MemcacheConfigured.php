@@ -18,9 +18,9 @@ use OCP\SetupCheck\SetupResult;
 /**
  * Whether there is a memcache for Social's short-lived state, and whether
  * every web server shares it. Without one the API rate limits, the inbox
- * throttle, the accepted-signature record and the duplicate-post protection
- * fall back to the database, and computed figures are worked out again on
- * every request. With APCu alone each web server keeps its own.
+ * throttle, the accepted-signature record, the duplicate-post protection and
+ * the answers of other servers are kept in the database. With APCu alone each
+ * web server keeps its own.
  */
 class MemcacheConfigured implements ISetupCheck {
 	public const DOC = Docs::ADMIN_GUIDE . '#no-memory-cache';
@@ -46,7 +46,7 @@ class MemcacheConfigured implements ISetupCheck {
 	public function run(): SetupResult {
 		if (!$this->cacheFactory->isAvailable()) {
 			return SetupResult::warning(
-				$this->l10n->t('No memory cache is configured (memcache.local or memcache.distributed). Aloha Social counts its API rate limits, its inbox throttle, its record of signatures already accepted and its duplicate-post protection in the database instead, which costs queries on every API request, and works out the network figures, trends and suggestions again on every request. Configure APCu or Redis.'),
+				$this->l10n->t('No memory cache is configured (memcache.local or memcache.distributed). Aloha Social counts its API rate limits, its inbox throttle, its record of signatures already accepted and its duplicate-post protection in the database instead, which costs queries on every API request. Configure APCu or Redis.'),
 				self::DOC
 			);
 		}

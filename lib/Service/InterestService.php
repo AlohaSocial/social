@@ -20,8 +20,6 @@ use OCA\Social\Model\ActivityPub\Actor\Person;
 use OCA\Social\Model\ActivityPub\Stream;
 use OCA\Social\Model\Interest;
 use OCP\AppFramework\Utility\ITimeFactory;
-use OCP\ICache;
-use OCP\ICacheFactory;
 use Psr\Log\LoggerInterface;
 use Throwable;
 
@@ -67,7 +65,8 @@ class InterestService {
 
 	private const DEDUPE_TTL = 86400;
 
-	private ?ICache $seen = null;
+	/** The `DurableCache` namespace of the signals already counted today. */
+	private const SEEN_NAMESPACE = 'social.interests';
 
 	public function __construct(
 		private ConfigService $configService,
@@ -76,7 +75,7 @@ class InterestService {
 		private FollowedTagsRequest $followedTagsRequest,
 		private FeaturedTagsRequest $featuredTagsRequest,
 		private HashtagService $hashtagService,
-		private ICacheFactory $cacheFactory,
+		private DurableCache $durableCache,
 		private ITimeFactory $timeFactory,
 		private LoggerInterface $logger,
 	) {
@@ -594,13 +593,12 @@ class InterestService {
 
 	/** Whether this is the first time today this kind of signal names this post. */
 	private function firstTime(Person $actor, string $kind, string $nid): bool {
-		$this->seen ??= $this->cacheFactory->createDistributed('social.interests');
 		$key = md5($actor->getId()) . '/' . $kind . '/' . $nid;
-		if ($this->seen->get($key) !== null) {
+		if ($this->durableCache->get(self::SEEN_NAMESPACE, $key) !== null) {
 			return false;
 		}
 
-		$this->seen->set($key, 1, self::DEDUPE_TTL);
+		$this->durableCache->set(self::SEEN_NAMESPACE, $key, 1, self::DEDUPE_TTL);
 
 		return true;
 	}

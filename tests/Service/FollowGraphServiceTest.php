@@ -14,12 +14,11 @@ use OCA\Social\Model\ActivityPub\Actor\Person;
 use OCA\Social\Model\ActivityPub\Object\Follow;
 use OCA\Social\Service\CacheActorService;
 use OCA\Social\Service\CurlService;
+use OCA\Social\Service\DurableCache;
 use OCA\Social\Service\FediverseService;
 use OCA\Social\Service\FollowGraphService;
 use OCA\Social\Service\SuggestionService;
-use OCP\ICache;
-use OCP\ICacheFactory;
-use PHPUnit\Framework\MockObject\MockObject;
+use OCA\Social\Tests\Helper\BuildsDurableCache;
 use PHPUnit\Framework\MockObject\Stub;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
@@ -35,6 +34,8 @@ use RuntimeException;
  * the accounts that must never be offered however many people vouch for them.
  */
 class FollowGraphServiceTest extends TestCase {
+	use BuildsDurableCache;
+
 	private const VIEWER = 'https://cloud.example/users/alice';
 
 	private FollowsRequest|Stub $followsRequest;
@@ -146,13 +147,10 @@ class FollowGraphServiceTest extends TestCase {
 				array_map(static fn (string $id): string => md5($id), $this->excluded), true
 			));
 
-		$this->service = $this->build($this->createStub(ICache::class));
+		$this->service = $this->build($this->createStub(DurableCache::class));
 	}
 
-	private function build(ICache|MockObject $cache): FollowGraphService {
-		$factory = $this->createStub(ICacheFactory::class);
-		$factory->method('createDistributed')->willReturn($cache);
-
+	private function build(DurableCache $cache): FollowGraphService {
 		return new FollowGraphService(
 			$this->followsRequest,
 			$this->cacheActorService,
@@ -160,7 +158,7 @@ class FollowGraphServiceTest extends TestCase {
 			$this->fediverseService,
 			$this->suggestionService,
 			new NullLogger(),
-			$factory
+			$cache
 		);
 	}
 
@@ -324,19 +322,7 @@ class FollowGraphServiceTest extends TestCase {
 			'https://b.example/users/two' => ['https://x.example/users/popular'],
 		];
 
-		$kept = [];
-		$cache = $this->createStub(ICache::class);
-		$cache->method('set')->willReturnCallback(function (string $key, $value) use (&$kept): bool {
-			$kept[$key] = $value;
-
-			return true;
-		});
-		// a closure, not an arrow function: an arrow function captures by
-		// value, so it would read the empty array this started as
-		$cache->method('get')->willReturnCallback(function (string $key) use (&$kept) {
-			return is_string($kept[$key] ?? null) ? $kept[$key] : null;
-		});
-		$this->service = $this->build($cache);
+		$this->service = $this->build($this->durableCacheWithoutMemcache());
 
 		$first = $this->counted($this->service->suggestions($this->viewer()));
 		$fetchedOnce = count($this->fetched);
@@ -344,5 +330,21 @@ class FollowGraphServiceTest extends TestCase {
 
 		$this->assertSame($first, $second);
 		$this->assertCount($fetchedOnce, $this->fetched, 'the second answer went back out on the network');
+	}
+
+	/** Following somebody from the list takes them off it, kept answer or not. */
+	public function testAKeptAnswerLeavesOutWhoMayNoLongerBeSuggested(): void {
+		$this->graph = [
+			'https://a.example/users/one' => ['https://x.example/users/popular', 'https://x.example/users/other'],
+			'https://b.example/users/two' => ['https://x.example/users/popular', 'https://x.example/users/other'],
+		];
+		$this->service = $this->build($this->durableCacheWithoutMemcache());
+		$this->assertCount(2, $this->service->suggestions($this->viewer())['suggestions']);
+
+		$this->excluded[] = 'https://x.example/users/popular';
+		$suggestions = $this->service->suggestions($this->viewer())['suggestions'];
+
+		$this->assertCount(1, $suggestions);
+		$this->assertSame('https://x.example/users/other', $suggestions[0]->getAccount()->getId());
 	}
 }
