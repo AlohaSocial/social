@@ -21,6 +21,7 @@ use OCA\Social\Db\PlacesRequest;
 use OCA\Social\Db\StreamRequest;
 use OCA\Social\Exceptions\InvalidResourceEntryException;
 use OCA\Social\Exceptions\ItemUnknownException;
+use OCA\Social\Exceptions\StreamNotFoundException;
 use OCA\Social\Interfaces\Object\DocumentInterface;
 use OCA\Social\Model\ActivityPub\Activity\Update;
 use OCA\Social\Model\ActivityPub\Actor\Person;
@@ -530,6 +531,9 @@ class Stream extends ACore implements IQueryRow, JsonSerializable {
 
 	/** @var array<string, string> the author of each quoted status above, '' where it was not resolved */
 	private static array $quotedAuthors = [];
+
+	/** @var array<string, ?Stream> quoted posts `prefetchReferences()` read, under the keys above, until they are exported */
+	private static array $quotedPosts = [];
 
 	/** @var array<string, bool> whether the reader follows an author, for this request */
 	private static array $followChecks = [];
@@ -2800,6 +2804,127 @@ class Stream extends ACore implements IQueryRow, JsonSerializable {
 	}
 
 	/**
+	 * Reads what the export of these posts looks up one at a time: the posts
+	 * they quote, as the reader may see them, the ids of the posts they and
+	 * the quoted ones answer, and whether the reader and their authors follow
+	 * each other. One query each for a whole page; the answers land in the
+	 * same memos and are the ones the single lookups give.
+	 *
+	 * @param Stream[] $posts
+	 */
+	public static function prefetchReferences(array $posts): void {
+		foreach ($posts as $post) {
+			$boosted = $post->getObject();
+			if ($boosted instanceof Stream) {
+				$posts[] = $boosted;
+			}
+		}
+
+		try {
+			$streamRequest = Server::get(StreamRequest::class);
+			$viewerId = $streamRequest->getViewerId();
+			$posts = array_merge(array_values($posts), self::prefetchQuoted($posts, $viewerId, $streamRequest));
+			self::prefetchParents($posts, $streamRequest);
+			self::prefetchFollows($posts, $viewerId);
+		} catch (\Throwable $e) {
+			// each post looks its own up
+		}
+	}
+
+	/**
+	 * @param Stream[] $posts
+	 *
+	 * @return Stream[] the quoted posts that were found
+	 */
+	private static function prefetchQuoted(array $posts, string $viewerId, StreamRequest $streamRequest): array {
+		$wanted = [];
+		foreach ($posts as $post) {
+			$quote = $post->getQuote();
+			if ($quote !== '' && !in_array($post->getQuoteState(), [self::QUOTE_REJECTED, self::QUOTE_REVOKED], true)
+				&& ($post->isQuoteApproved() || $post->quotesItsOwnHost())
+				&& !array_key_exists($viewerId . "\0" . $quote, self::$quotedStatuses)) {
+				$wanted[$quote] = $quote;
+			}
+		}
+		if ($wanted === []) {
+			return [];
+		}
+
+		$found = $streamRequest->getVisibleByIds(array_values($wanted), self::FORMAT_LOCAL);
+		foreach ($wanted as $quote) {
+			self::$quotedPosts[$viewerId . "\0" . $quote] = $found[$quote] ?? null;
+		}
+
+		return array_values($found);
+	}
+
+	/**
+	 * @param Stream[] $posts
+	 */
+	private static function prefetchParents(array $posts, StreamRequest $streamRequest): void {
+		$wanted = [];
+		foreach ($posts as $post) {
+			$parentId = $post->getInReplyTo();
+			if ($parentId !== '' && !array_key_exists($parentId, self::$replyParents)) {
+				$wanted[$parentId] = $parentId;
+			}
+		}
+
+		// in a thread most parents are among the posts themselves
+		foreach ($posts as $post) {
+			$id = $post->getId();
+			if (isset($wanted[$id]) && !$post->isArchived() && $post->getNid() > 0
+				&& $post->hasActor() && $post->getActor()->getNid() > 0) {
+				self::$replyParents[$id] = [(string)$post->getNid(), (string)$post->getActor()->getNid()];
+				unset($wanted[$id]);
+			}
+		}
+		if ($wanted === []) {
+			return;
+		}
+
+		$found = $streamRequest->getNidsOf(array_values($wanted));
+		foreach ($wanted as $parentId) {
+			self::$replyParents[$parentId] = $found[$parentId] ?? ['0', '0'];
+		}
+	}
+
+	/**
+	 * Only for posts whose policy asks whether one follows the other, and only
+	 * where that is several authors: for one, the single lookup is as cheap.
+	 *
+	 * @param Stream[] $posts
+	 */
+	private static function prefetchFollows(array $posts, string $viewerId): void {
+		if ($viewerId === '') {
+			return;
+		}
+
+		$authors = [];
+		foreach ($posts as $post) {
+			$author = $post->getAttributedTo();
+			if ($author === '' || $author === $viewerId
+				|| array_key_exists($viewerId . "\0" . $author, self::$followChecks)) {
+				continue;
+			}
+			$details = $post->getDetailsAll();
+			if (($post->isLocal() && $post->effectiveQuotePolicy() === self::QUOTE_POLICY_FOLLOWERS)
+				|| !empty($details[Details::POLICY_GRANTEES]) || !empty($details[Details::POLICY_MANUAL])) {
+				$authors[$author] = $author;
+			}
+		}
+		if (count($authors) < 2) {
+			return;
+		}
+
+		$follows = Server::get(FollowsRequest::class)->getBetweenMany($viewerId, array_values($authors));
+		foreach ($authors as $author) {
+			self::$followChecks[$viewerId . "\0" . $author] = ($follows['following'][$author] ?? null)?->isAccepted() ?? false;
+			self::$followChecks[$author . "\0" . $viewerId] = ($follows['followedBy'][$author] ?? null)?->isAccepted() ?? false;
+		}
+	}
+
+	/**
 	 * The parent of a reply, as the two numeric ids Mastodon addresses it by;
 	 * without them clients show a reply as a top-level post. Looked up from
 	 * the parent's ActivityPub id and memoised for the request. Null for a
@@ -2839,7 +2964,7 @@ class Stream extends ACore implements IQueryRow, JsonSerializable {
 		}
 	}
 
-	/** Forgets the memoised parents; for tests, which share one process. */
+	/** Forgets the memoised parents; `ProcessMemos` calls it where one process serves many requests. */
 	public static function resetReplyParentCache(): void {
 		self::$replyParents = [];
 	}
@@ -2860,10 +2985,11 @@ class Stream extends ACore implements IQueryRow, JsonSerializable {
 		}
 	}
 
-	/** Forgets the memoised quoted statuses; for tests, which share one process. */
+	/** Forgets the memoised quoted statuses, follows and collections; see `resetReplyParentCache()`. */
 	public static function resetQuoteCache(): void {
 		self::$quotedStatuses = [];
 		self::$quotedAuthors = [];
+		self::$quotedPosts = [];
 		self::$quoteDepth = 0;
 		self::$followChecks = [];
 		self::$authorCollections = [];
@@ -3494,16 +3620,7 @@ class Stream extends ACore implements IQueryRow, JsonSerializable {
 			return ['state' => $state, 'quoted_status' => null];
 		}
 
-		// The approval, not holding the quoted post, makes a quote accepted:
-		// FEP-044f renders a quote without one as a link. An approval counts
-		// once it is checked (`QuoteAuthorizationService`, which stores
-		// `accepted`); a stamp still being checked is stored as `pending`, and
-		// one on a row from before stamps were checked has no state at all.
-		// Bluesky asks nobody's permission, so a quote there or of a post
-		// there stands until detached.
-		if ($state === self::QUOTE_ACCEPTED
-			|| ($state === '' && $this->getQuoteAuthorization() !== '')
-			|| self::isBlueskyPost($this->getId()) || self::isBlueskyPost($this->getQuote())) {
+		if ($this->isQuoteApproved()) {
 			// Approved, but the post may be missing here or closed to this
 			// reader; still not `pending`, since the author has answered.
 			return ['state' => self::QUOTE_ACCEPTED, 'quoted_status' => $this->resolveQuoted()];
@@ -3512,16 +3629,38 @@ class Stream extends ACore implements IQueryRow, JsonSerializable {
 		// FEP-044f, and Mastodon with it, needs no approval for a quote of the
 		// quoting author's own post, however the quoting server asked; such a
 		// post is on the author's host, so no other is looked up
-		$author = $this->getAttributedTo();
-		$authorHost = strtolower((string)parse_url($author, PHP_URL_HOST));
-		if ($authorHost !== '' && $authorHost === strtolower((string)parse_url($this->getQuote(), PHP_URL_HOST))) {
+		if ($this->quotesItsOwnHost()) {
 			$quoted = $this->resolveQuoted();
-			if ($quoted !== null && $this->quotedAuthor() === $author) {
+			if ($quoted !== null && $this->quotedAuthor() === $this->getAttributedTo()) {
 				return ['state' => self::QUOTE_ACCEPTED, 'quoted_status' => $quoted];
 			}
 		}
 
 		return ['state' => self::QUOTE_PENDING, 'quoted_status' => null];
+	}
+
+	/**
+	 * The approval, not holding the quoted post, makes a quote accepted:
+	 * FEP-044f renders a quote without one as a link. An approval counts
+	 * once it is checked (`QuoteAuthorizationService`, which stores
+	 * `accepted`); a stamp still being checked is stored as `pending`, and
+	 * one on a row from before stamps were checked has no state at all.
+	 * Bluesky asks nobody's permission, so a quote there or of a post
+	 * there stands until detached.
+	 */
+	private function isQuoteApproved(): bool {
+		$state = $this->getQuoteState();
+
+		return $state === self::QUOTE_ACCEPTED
+			|| ($state === '' && $this->getQuoteAuthorization() !== '')
+			|| self::isBlueskyPost($this->getId()) || self::isBlueskyPost($this->getQuote());
+	}
+
+	/** Whether the quoted post is on its author's host, and so may be their own. */
+	private function quotesItsOwnHost(): bool {
+		$host = strtolower((string)parse_url($this->getAttributedTo(), PHP_URL_HOST));
+
+		return $host !== '' && $host === strtolower((string)parse_url($this->getQuote(), PHP_URL_HOST));
 	}
 
 	/** The author of the quoted post `resolveQuoted()` found, '' when it found none. */
@@ -3548,13 +3687,16 @@ class Stream extends ACore implements IQueryRow, JsonSerializable {
 
 		self::$quoteDepth++;
 		try {
-			$quoted = $streamRequest->getStreamById($this->getQuote(), true, ACore::FORMAT_LOCAL);
+			$quoted = array_key_exists($key, self::$quotedPosts)
+				? (self::$quotedPosts[$key] ?? throw new StreamNotFoundException())
+				: $streamRequest->getStreamById($this->getQuote(), true, ACore::FORMAT_LOCAL);
 			self::$quotedStatuses[$key] = $quoted->exportAsLocal();
 			self::$quotedAuthors[$key] = $quoted->getAttributedTo();
 		} catch (\Throwable $e) {
 			self::$quotedStatuses[$key] = null;
 			self::$quotedAuthors[$key] = '';
 		} finally {
+			unset(self::$quotedPosts[$key]);
 			self::$quoteDepth--;
 		}
 

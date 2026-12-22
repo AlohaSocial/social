@@ -391,6 +391,72 @@ class PostImportServiceTest extends TestCase {
 		$this->assertCount(1, $this->written[0]->getAttachments());
 	}
 
+	/** An archive with one post and its one attachment, taken from a file. */
+	private function archiveWithAttachment(string $file): string {
+		$path = tempnam(sys_get_temp_dir(), 'archive') . '.zip';
+		$this->temps[] = $path;
+		$zip = new ZipArchive();
+		$zip->open($path, ZipArchive::CREATE);
+		$zip->addFromString('outbox.json', json_encode(['orderedItems' => [
+			$this->note('https://old.example/1', [
+				'attachment' => [['type' => 'Document', 'mediaType' => 'video/mp4', 'url' => 'media/1.mp4', 'name' => '']],
+			]),
+		]]));
+		$zip->addFile($file, 'media/1.mp4');
+		$zip->close();
+
+		return $path;
+	}
+
+	/** A video in an archive may be as large as all the memory a request has. */
+	public function testALargeFileInTheArchiveIsNotHeldInMemory(): void {
+		$size = 48 * 1024 * 1024;
+		$video = (string)tempnam(sys_get_temp_dir(), 'social-video');
+		$this->temps[] = $video;
+		$handle = fopen($video, 'wb');
+		ftruncate($handle, $size);
+		fclose($handle);
+		$path = $this->archiveWithAttachment($video);
+
+		$stored = 0;
+		$this->documentService->method('storeLocalAttachment')
+			->willReturnCallback(static function (Person $actor, string $temp) use (&$stored): Document {
+				$stored = filesize($temp);
+
+				return (new Document())->setId('https://cloud.example/documents/1');
+			});
+
+		memory_reset_peak_usage();
+		$before = memory_get_usage();
+		$tally = $this->service->import($this->alice(), $path);
+
+		$this->assertSame(1, $tally['media']);
+		$this->assertSame($size, $stored);
+		$this->assertLessThan(16 * 1024 * 1024, memory_get_peak_usage() - $before);
+	}
+
+	/**
+	 * The size an archive declares is only a claim: an entry that holds more
+	 * than it says is not expanded to whatever it turns out to be.
+	 */
+	public function testAFileLargerThanTheArchiveDeclaresIsLeftOut(): void {
+		$file = (string)tempnam(sys_get_temp_dir(), 'social-lying');
+		$this->temps[] = $file;
+		file_put_contents($file, str_repeat('a', 300_000));
+		$path = $this->archiveWithAttachment($file);
+		// the uncompressed size, in the local header and in the directory
+		$bytes = str_replace(pack('V', 300_000), pack('V', 1_000), (string)file_get_contents($path), $places);
+		$this->assertSame(2, $places);
+		file_put_contents($path, $bytes);
+
+		$this->documentService->expects($this->never())->method('storeLocalAttachment');
+
+		$tally = $this->service->import($this->alice(), $path);
+
+		$this->assertSame(1, $tally['imported']);
+		$this->assertSame(1, $tally['failed']);
+	}
+
 	/**
 	 * Pixelfed's export names its pictures by address and ships none of them,
 	 * so they are fetched — and only when the person asked for that.

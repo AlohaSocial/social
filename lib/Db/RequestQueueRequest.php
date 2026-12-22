@@ -368,6 +368,21 @@ class RequestQueueRequest extends RequestQueueRequestBuilder {
 		return $found !== false;
 	}
 
+	/** Whether anything about an object is queued or on record, without reading the rows. */
+	public function hasObject(string $objectIdPrim): bool {
+		$qb = $this->getQueryBuilder();
+		$qb->select('id')
+			->from(self::TABLE_REQUEST_QUEUE)
+			->where($qb->expr()->eq('object_id_prim', $qb->createNamedParameter($objectIdPrim)))
+			->setMaxResults(1);
+
+		$cursor = $qb->executeQuery();
+		$found = $cursor->fetchOne();
+		$cursor->closeCursor();
+
+		return $found !== false;
+	}
+
 	/**
 	 * Up to `$limit` standby rows under a token that are due at `$now`, most
 	 * urgent first; with `$neverTried`, only rows not yet attempted.

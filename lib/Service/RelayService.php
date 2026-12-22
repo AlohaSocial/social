@@ -251,13 +251,12 @@ class RelayService {
 	}
 
 	/**
-	 * Whether an `Accept` answers the Follow this instance sent: matched on the
-	 * id when the Follow is embedded or named, and taken as such when the Accept
-	 * has no object at all.
+	 * Whether an `Accept` answers the Follow this instance sent: matched on its
+	 * id, which every relay repeats, whether it embeds the Follow or names it.
 	 */
 	private function acceptsOurFollow(ACore $activity, Relay $relay): bool {
 		$objectId = $activity->getObjectId();
-		if ($objectId === '' || $objectId === $relay->getFollowId()) {
+		if ($objectId !== '' && $objectId === $relay->getFollowId()) {
 			return true;
 		}
 

@@ -583,6 +583,8 @@ class StatusApiController extends MastodonApiController {
 	 */
 	#[NoCSRFRequired]
 	#[PublicPage]
+	#[AnonymousRateLimit(limit: 60, period: 60)]
+	#[UserRateLimit(limit: 300, period: 60)]
 	#[FrontpageRoute(verb: 'GET', url: '/api/v1/social/status_counts')]
 	public function statusCounts(mixed $ids = []): DataResponse {
 		try {
@@ -704,6 +706,8 @@ class StatusApiController extends MastodonApiController {
 	 */
 	#[NoCSRFRequired]
 	#[PublicPage]
+	#[AnonymousRateLimit(limit: 60, period: 60)]
+	#[UserRateLimit(limit: 300, period: 60)]
 	#[FrontpageRoute(verb: 'GET', url: '/api/v1/statuses/{nid}/context')]
 	public function statusContext(int|string $nid, bool $with_hidden = false): DataResponse {
 		try {

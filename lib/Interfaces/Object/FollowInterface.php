@@ -106,6 +106,19 @@ class FollowInterface extends AbstractActivityPubInterface implements IActivityP
 		}
 	}
 
+	/**
+	 * Asks the followed account about a pending follow that a Move brought to
+	 * it, in place of whatever the follow had been announced with before: a
+	 * follow keeps its id across a Move, and its notification is named after it.
+	 */
+	public function requestApproval(Follow $follow): void {
+		$notification = AP::instance()->getItemFromType(SocialAppNotification::TYPE);
+		$notification->setId($follow->getId() . '/notification');
+		AP::instance()->getInterfaceFromType(SocialAppNotification::TYPE)->delete($notification);
+
+		$this->generateNotification($follow, true);
+	}
+
 	public function confirmFollowRequest(Follow $follow): void {
 		// Record the acceptance before delivering the Accept: a failed delivery
 		// must not leave the row pending for ever, and for a local follower the

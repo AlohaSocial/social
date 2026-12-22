@@ -6,7 +6,7 @@
 	<section
 		v-if="viewer && offered"
 		class="shorts-bar"
-		:class="{ 'shorts-bar--empty': others.length === 0 }"
+		:class="{ 'shorts-bar--empty': others.length === 0 && !failed }"
 		:aria-labelledby="others.length > 0 ? 'shorts-bar-heading' : undefined">
 		<!-- the row only while somebody the reader follows has a 24-hour
 		     short up; the dialog below stays mounted for the composer's camera -->
@@ -90,6 +90,18 @@
 			</ul>
 		</template>
 
+		<!-- one line: the timeline below is the page, and it may be fine -->
+		<p v-else-if="failed" class="shorts-bar__failed" role="status">
+			{{ t('social', 'Could not load the shorts.') }}
+			<NcButton
+				variant="tertiary"
+				size="small"
+				:disabled="loading"
+				@click="load">
+				{{ t('social', 'Try again') }}
+			</NcButton>
+		</p>
+
 		<!-- New short, opened on 24 hours -->
 		<ShortComposerDialog
 			v-if="composing"
@@ -156,6 +168,9 @@ export default {
 			composing: false,
 			/** when the bar was last read from the server, or 0 */
 			loadedAt: 0,
+			loading: false,
+			/** whether the last read failed */
+			failed: false,
 		}
 	},
 
@@ -275,13 +290,18 @@ export default {
 				return
 			}
 
+			this.loading = true
 			try {
 				const { data } = await axios.get(generateUrl('apps/social/api/v1/stories/carousel'))
 				this.groups = this.group(Array.isArray(data) ? data : [])
+				this.failed = false
 			} catch (error) {
-				// the timeline is the page; a toast for a missing bar would be noise
+				// the timeline is the page; a toast for a missing bar would be noise.
+				// What an earlier read answered stays.
 				logger.error('could not load the 24-hour shorts', { error })
-				this.groups = []
+				this.failed = true
+			} finally {
+				this.loading = false
 			}
 		},
 
@@ -379,6 +399,16 @@ export default {
 	font-size: 14px;
 	font-weight: 600;
 	color: var(--color-text-maxcontrast);
+}
+
+.shorts-bar__failed {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 4px;
+	padding: 0 2px;
+	color: var(--color-text-maxcontrast);
+	font-size: 13px;
 }
 
 .shorts-bar__list {

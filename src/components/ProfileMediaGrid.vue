@@ -66,7 +66,7 @@ import ImageOffOutline from 'vue-material-design-icons/ImageOffOutline.vue'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import PlayCircleOutline from 'vue-material-design-icons/PlayCircleOutline.vue'
 import TimelineSkeleton from './TimelineSkeleton.vue'
-import { t } from '@nextcloud/l10n'
+import { n, t } from '@nextcloud/l10n'
 import { positionOfFocus } from '../utils/focalPoint.js'
 import { filterCoverLabel, matchedFilters } from '../utils/filters.js'
 
@@ -216,7 +216,7 @@ export default {
 			}
 
 			if (post.media_attachments.length > 1) {
-				return t('social', 'Post with {count} photos', { count: post.media_attachments.length })
+				return n('social', 'Post with %n photo', 'Post with %n photos', post.media_attachments.length)
 			}
 
 			return (attachment.type === 'video' || attachment.type === 'gifv')

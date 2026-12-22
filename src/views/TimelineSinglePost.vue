@@ -23,8 +23,11 @@
 				:reverseOrder="true" />
 			<!-- a video gets a page about the video, with its channel and chapters -->
 			<VideoHeader v-if="isVideo" :status="singlePost" />
+			<!-- one entry per post: a translation, a lifted warning or filter
+			     belongs to the post it was asked for on -->
 			<TimelineEntry
 				v-else-if="singlePost"
+				:key="singlePost.id"
 				ref="mainPost"
 				class="main-post"
 				:item="singlePost"
@@ -84,9 +87,20 @@
 				v-if="hiddenByAuthor > 0"
 				class="thread__hidden-by-author"
 				variant="tertiary"
+				:disabled="loadingHidden"
 				@click="showHiddenReplies">
 				{{ n('social', 'Show %n reply hidden by the author', 'Show %n replies hidden by the author', hiddenByAuthor) }}
 			</NcButton>
+			<p v-if="hiddenFailed" class="thread__hidden thread__hidden-failed" role="alert">
+				{{ t('social', 'Could not load the hidden replies.') }}
+				<NcButton
+					variant="tertiary"
+					size="small"
+					:disabled="loadingHidden"
+					@click="showHiddenReplies">
+					{{ t('social', 'Try again') }}
+				</NcButton>
+			</p>
 		</div>
 	</div>
 </template>
@@ -158,6 +172,9 @@ export default {
 			/** refreshes the one post shown outside either timeline list */
 			countRefreshIntervalId: null,
 			countRefreshInProgress: false,
+			/** the replies the author hid: whether they are being asked for, and whether that failed */
+			loadingHidden: false,
+			hiddenFailed: false,
 		}
 	},
 
@@ -312,10 +329,17 @@ export default {
 
 		/** The replies the conversation's author hid, shown after all. */
 		async showHiddenReplies() {
+			const id = this.$route.params.id
+			this.loadingHidden = true
+			this.hiddenFailed = false
 			try {
 				await this.timelineStore.showHiddenReplies()
 			} catch (error) {
 				logger.error('Could not show the hidden replies', { error })
+				// not about the post the reader has gone on to
+				this.hiddenFailed = this.$route.params.id === id
+			} finally {
+				this.loadingHidden = false
 			}
 		},
 
@@ -356,6 +380,7 @@ export default {
 		 * changes to another post, since this component is reused.
 		 */
 		async load() {
+			this.hiddenFailed = false
 			// read before the reset: changeTimelineType prunes the status index
 			const singlePost = this.timelineStore.getPostFromTimeline(String(this.$route.params.id)) ?? this.postFromInitialState()
 
@@ -528,6 +553,13 @@ export default {
 	margin: 8px 0 0;
 	color: var(--color-text-maxcontrast);
 	font-size: 13px;
+}
+
+.thread__hidden-failed {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 4px;
 }
 
 /* a phone: the lists keep their gutter, the fine print is set in to the

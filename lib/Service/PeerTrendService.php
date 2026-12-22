@@ -12,8 +12,6 @@ namespace OCA\Social\Service;
 use OCA\Social\Db\HashtagsRequest;
 use OCA\Social\Model\Client\DirectorySource;
 use OCA\Social\Model\Client\PeerTag;
-use OCP\ICache;
-use OCP\ICacheFactory;
 use Psr\Log\LoggerInterface;
 use Throwable;
 
@@ -63,7 +61,8 @@ class PeerTrendService {
 	 */
 	private const SHAPE = '/^[\p{L}\p{N}_]+$/u';
 
-	private ICache $cache;
+	/** The `DurableCache` namespace of the answers. */
+	private const CACHE_NAMESPACE = 'social.peertrends';
 
 	public function __construct(
 		private CurlService $curlService,
@@ -71,9 +70,8 @@ class PeerTrendService {
 		private HashtagService $hashtagService,
 		private TrendReviewService $trendReviewService,
 		private LoggerInterface $logger,
-		ICacheFactory $cacheFactory,
+		private DurableCache $durableCache,
 	) {
-		$this->cache = $cacheFactory->createDistributed('social.peertrends');
 	}
 
 	/**
@@ -185,7 +183,7 @@ class PeerTrendService {
 		}
 
 		$key = $this->cacheKey($source, $query);
-		$cached = $this->cache->get($key);
+		$cached = $this->durableCache->get(self::CACHE_NAMESPACE, $key);
 		if (is_string($cached)) {
 			return $this->decode($cached);
 		}
@@ -195,7 +193,7 @@ class PeerTrendService {
 			default => $this->askMastodon($source, $query),
 		};
 
-		$this->cache->set($key, (string)json_encode($found), self::CACHE_TTL);
+		$this->durableCache->set(self::CACHE_NAMESPACE, $key, (string)json_encode($found), self::CACHE_TTL);
 
 		return $found;
 	}

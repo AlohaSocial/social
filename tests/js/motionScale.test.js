@@ -20,7 +20,7 @@ describe('one motion scale', () => {
 
 	// a token that is not defined makes the whole `transition` declaration
 	// invalid, and whatever used it simply stops moving
-	it.each(['main', 'signup', 'profile', 'dashboard', 'ostatus', 'oauth', 'adminSettings'])('is loaded by the %s entry point', (entry) => {
+	it.each(['main', 'signup', 'profileSection', 'dashboardWidget', 'ostatus', 'oauth', 'adminSettings'])('is loaded with src/%s.js', (entry) => {
 		expect(read(`src/${entry}.js`)).toContain("import './styles/motion.css'")
 	})
 

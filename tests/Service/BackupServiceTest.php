@@ -27,6 +27,8 @@ use OCP\IL10N;
 use OCP\IUser;
 use OCP\IUserManager;
 use OCP\L10N\IFactory;
+use OCP\Notification\IManager as INotificationManager;
+use OCP\Notification\INotification;
 use OCP\UserMigration\UserMigrationException;
 use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -62,6 +64,9 @@ class BackupServiceTest extends TestCase {
 	private ?\Throwable $exportFails = null;
 	/** @var string[] the archives export() wrote */
 	private array $archives = [];
+
+	/** @var array<int, array{string, array<string, mixed>}> the subject and parameters of each notification sent */
+	private array $notified = [];
 
 	private BackupService $service;
 
@@ -141,7 +146,29 @@ class BackupServiceTest extends TestCase {
 			$time,
 			$l10nFactory,
 			new NullLogger(),
+			$this->notifications(),
 		);
+	}
+
+	private function notifications(): INotificationManager {
+		$notifications = $this->createStub(INotificationManager::class);
+		$notifications->method('createNotification')->willReturnCallback(function (): INotification {
+			$notification = $this->createStub(INotification::class);
+			foreach (['setApp', 'setUser', 'setObject', 'setDateTime'] as $method) {
+				$notification->method($method)->willReturnSelf();
+			}
+			$notification->method('setSubject')->willReturnCallback(
+				function (string $subject, array $parameters) use ($notification): INotification {
+					$this->notified[] = [$subject, $parameters];
+
+					return $notification;
+				}
+			);
+
+			return $notification;
+		});
+
+		return $notifications;
 	}
 
 	protected function tearDown(): void {
@@ -369,8 +396,74 @@ class BackupServiceTest extends TestCase {
 		$this->assertSame([], $this->stored);
 	}
 
+	// an export somebody waits for
+
+	public function testAnExportThatWasAskedForIsWrittenIntoTheFilesAndItsOwnerIsTold(): void {
+		$this->assertSame(
+			['running' => true, 'error' => null, 'folder' => 'Aloha Social Backup', 'file' => null],
+			$this->service->startArchive(self::ALICE)
+		);
+		$this->assertSame([[RunBackup::class, ['user' => self::ALICE]]], $this->queued);
+
+		$this->service->run(self::ALICE);
+
+		$name = array_key_first($this->files);
+		$this->assertSame([
+			'running' => false,
+			'error' => null,
+			'folder' => 'Aloha Social Backup',
+			'file' => ['id' => crc32($name), 'name' => $name, 'created_at' => '2026-03-11T12:00:00.000Z'],
+		], $this->service->archive(self::ALICE));
+		$this->assertSame([[
+			BackupService::SUBJECT_READY, ['file' => crc32($name), 'folder' => 'Aloha Social Backup'],
+		]], $this->notified);
+
+		$this->service->run(self::ALICE);
+		$this->assertCount(1, $this->notified, 'nobody asked for the second one');
+	}
+
+	public function testAnExportAskedForDuringAScheduledBackupIsThatBackup(): void {
+		$this->service->start(self::ALICE);
+		$this->assertFalse($this->service->archive(self::ALICE)['running'], 'nobody waits for it yet');
+
+		$this->assertTrue($this->service->startArchive(self::ALICE)['running']);
+		$this->assertCount(1, $this->queued);
+
+		$this->service->run(self::ALICE);
+		$this->assertCount(1, $this->notified);
+	}
+
+	public function testAnExportThatFailsIsSaidWithItsReason(): void {
+		$this->folderShared = true;
+		$this->service->startArchive(self::ALICE);
+		$this->service->run(self::ALICE);
+
+		$this->assertSame([], $this->files);
+		$this->assertSame(self::NOT_OWN, $this->service->archive(self::ALICE)['error']);
+		$this->assertNull($this->service->archive(self::ALICE)['file']);
+		$this->assertSame([[BackupService::SUBJECT_FAILED, ['reason' => self::NOT_OWN]]], $this->notified);
+	}
+
+	public function testAnArchiveThePersonDeletedIsNotOffered(): void {
+		$this->service->startArchive(self::ALICE);
+		$this->service->run(self::ALICE);
+		$this->files = [];
+
+		$this->assertNull($this->service->archive(self::ALICE)['file']);
+	}
+
 	private function rootFolder(): IRootFolder {
 		$folder = $this->createStub(Folder::class);
+		$folder->method('getId')->willReturn(1);
+		$folder->method('getFirstNodeById')->willReturnCallback(function (int $id) use ($folder): ?File {
+			foreach (array_keys($this->files) as $name) {
+				if (crc32($name) === $id) {
+					return $this->file($name, $folder);
+				}
+			}
+
+			return null;
+		});
 		$folder->method('isCreatable')->willReturnCallback(fn (): bool => $this->creatable);
 		$folder->method('isShared')->willReturnCallback(fn (): bool => $this->folderShared);
 		$folder->method('getOwner')->willReturnCallback(function (): IUser {
@@ -418,8 +511,11 @@ class BackupServiceTest extends TestCase {
 		return $root;
 	}
 
-	private function file(string $name): File {
+	private function file(string $name, ?Folder $parent = null): File {
 		$file = $this->createStub(File::class);
+		$file->method('getId')->willReturn(crc32($name));
+		$file->method('getMTime')->willReturn(self::NOW);
+		$file->method('getParent')->willReturn($parent ?? $this->createStub(Folder::class));
 		$file->method('getName')->willReturn($name);
 		$file->method('delete')->willReturnCallback(function () use ($name): void {
 			unset($this->files[$name]);

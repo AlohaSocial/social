@@ -65,6 +65,7 @@ class ProbeOptions extends CoreOptions implements JsonSerializable {
 	private bool $withBoosts = false;
 	private bool $excludeReplies = false;
 	private string $tagged = '';
+	private ?FeedRules $feedRules = null;
 
 	public function __construct(?IRequest $request = null) {
 		if ($request !== null) {
@@ -425,6 +426,17 @@ class ProbeOptions extends CoreOptions implements JsonSerializable {
 
 	public function setTagged(string $tagged): self {
 		$this->tagged = $tagged;
+
+		return $this;
+	}
+
+	/** What the reader's feed leaves out, or null for a timeline read as it is; never set from a request. */
+	public function getFeedRules(): ?FeedRules {
+		return $this->feedRules;
+	}
+
+	public function setFeedRules(?FeedRules $feedRules): self {
+		$this->feedRules = $feedRules;
 
 		return $this;
 	}

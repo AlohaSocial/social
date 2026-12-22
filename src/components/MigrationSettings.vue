@@ -471,17 +471,7 @@
 						{{ t('social', 'Your private key is deliberately not in it. An archive is an ordinary file that can be copied anywhere, and a key that could sign as you cannot be taken back once it has been seen.') }}
 					</p>
 				</details>
-				<NcButton
-					class="migration__export-button"
-					variant="primary"
-					:disabled="exporting"
-					@click="exportArchive">
-					<template #icon>
-						<NcLoadingIcon v-if="exporting" :size="20" />
-						<IconDownload v-else :size="20" />
-					</template>
-					{{ exporting ? t('social', 'Preparing the archive …') : t('social', 'Export') }}
-				</NcButton>
+				<ArchiveExport />
 
 				<h5>{{ t('social', 'Or one list at a time') }}</h5>
 				<p>
@@ -623,8 +613,10 @@
 import axios from '@nextcloud/axios'
 import { generateUrl } from '@nextcloud/router'
 import { showError, showSuccess } from '../services/toast.js'
+import { saveDownload } from '../utils/saveDownload.js'
 import { errorOf, failureOf } from '../utils/serverError.js'
 import { confirmPassword } from '../services/externalApi.js'
+import ArchiveExport from './ArchiveExport.vue'
 import BackupSettings from './BackupSettings.vue'
 import BlueskyMoveAway from './BlueskyMoveAway.vue'
 import BlueskyMoveIn from './BlueskyMoveIn.vue'
@@ -663,6 +655,7 @@ export default {
 	name: 'MigrationSettings',
 
 	components: {
+		ArchiveExport,
 		BackupSettings,
 		BlueskyMoveAway,
 		BlueskyMoveIn,
@@ -690,7 +683,6 @@ export default {
 		return {
 			/** @type {string} the open choice: bring, copy, leave, or '' for none yet */
 			choice: '',
-			exporting: false,
 			importing: false,
 			followsBusy: false,
 			postsBusy: false,
@@ -1128,46 +1120,6 @@ export default {
 		},
 
 		/**
-		 * Fetches the archive as a blob and saves it through a generated link,
-		 * so an error is caught and shown instead of replacing the page with
-		 * a JSON body.
-		 */
-		async exportArchive() {
-			this.exporting = true
-			try {
-				const response = await axios.get(
-					generateUrl('apps/social/api/v1/migration/export'),
-					{ responseType: 'blob' },
-				)
-				const url = URL.createObjectURL(response.data)
-				const link = document.createElement('a')
-				link.href = url
-				link.download = this.filenameOf(response) || 'social-export.zip'
-				document.body.appendChild(link)
-				link.click()
-				link.remove()
-				URL.revokeObjectURL(url)
-				showSuccess(t('social', 'Your archive is downloading'))
-			} catch (error) {
-				logger.error('The export failed', { error })
-				showError(t('social', 'Could not export your data'))
-			} finally {
-				this.exporting = false
-			}
-		},
-
-		/**
-		 * @param {object} response what the server answered
-		 * @return {string} the name the server gave the file, or ''
-		 */
-		filenameOf(response) {
-			const disposition = response?.headers?.['content-disposition'] ?? ''
-			const match = /filename="?([^";]+)"?/.exec(disposition)
-
-			return match ? match[1] : ''
-		},
-
-		/**
 		 * Queues the archive's import, which the server runs in the background;
 		 * the list above shows its progress and, once done, its log.
 		 *
@@ -1213,14 +1165,7 @@ export default {
 					generateUrl('apps/social/api/v1/migration/export/{kind}', { kind }),
 					{ responseType: 'blob' },
 				)
-				const url = URL.createObjectURL(response.data)
-				const link = document.createElement('a')
-				link.href = url
-				link.download = this.filenameOf(response) || kind + '.csv'
-				document.body.appendChild(link)
-				link.click()
-				link.remove()
-				URL.revokeObjectURL(url)
+				saveDownload(response, kind + '.csv')
 			} catch (error) {
 				logger.error('A CSV export failed', { error, kind })
 				showError(t('social', 'Could not export that list'))

@@ -11,6 +11,7 @@ namespace OCA\Social\Tests\Integration\Db;
 
 use OCA\Social\Db\ActionsRequest;
 use OCA\Social\Db\CacheActorsRequest;
+use OCA\Social\Db\CoreRequestBuilder;
 use OCA\Social\Db\StreamCardsRequest;
 use OCA\Social\Db\StreamRequest;
 use OCA\Social\Db\TrendsRequest;
@@ -20,6 +21,10 @@ use OCA\Social\Model\ActivityPub\Object\Like;
 use OCA\Social\Model\ActivityPub\Object\Note;
 use OCA\Social\Model\Client\MediaAttachment;
 use OCA\Social\Model\StreamCard;
+use OCA\Social\Service\ConfigService;
+use OCP\DB\QueryBuilder\IQueryBuilder;
+use OCP\IAppConfig;
+use OCP\IDBConnection;
 use OCP\Server;
 use PHPUnit\Framework\TestCase;
 
@@ -185,6 +190,8 @@ class TrendsRequestTest extends TestCase {
 		$statuses = $this->trends->statusesByNids([$quiet, $busy, '999999999999']);
 
 		$this->assertSame([$quiet, $busy], array_map(fn ($s) => (string)$s->getNid(), $statuses));
+		$private = $this->note('private', false);
+		$this->assertSame([], $this->trends->statusesByNids([$private]), 'a page decided minutes ago may name a post that is no longer public');
 		$this->assertSame([], $this->trends->statusesByNids([]));
 	}
 
@@ -226,5 +233,31 @@ class TrendsRequestTest extends TestCase {
 		$this->assertSame([self::LINK], array_keys($cards));
 		$this->assertStringStartsWith('Headline of ', $cards[self::LINK]->getTitle());
 		$this->assertSame([], $this->trends->cardsByUrls([]));
+	}
+
+	/** The cards a server stored before the hash existed, until the backfill reaches them. */
+	public function testACardWithoutAHashIsFoundUntilTheBackfillIsThrough(): void {
+		$this->note('busy', ago: 120);
+		$this->note('quiet');
+		$this->card('busy', self::LINK);
+		$this->card('quiet', self::LINK);
+		$qb = Server::get(IDBConnection::class)->getQueryBuilder();
+		$qb->update(CoreRequestBuilder::TABLE_STREAM_CARDS)
+			->set('url_prim', $qb->createNamedParameter(null, IQueryBuilder::PARAM_NULL))
+			->where($qb->expr()->eq('stream_id_prim', $qb->createNamedParameter(md5(self::BASE . '/notes/busy'))))
+			->executeStatement();
+		$config = Server::get(IAppConfig::class);
+		$filled = $config->getValueString('social', ConfigService::SOCIAL_STREAM_CARD_URLS_FILLED, '0');
+
+		try {
+			$config->setValueString('social', ConfigService::SOCIAL_STREAM_CARD_URLS_FILLED, '0');
+			$this->assertSame(['quiet', 'busy'], $this->ours($this->trends->statusNidsForUrl(self::LINK, 40)));
+			$this->assertSame([self::LINK], array_keys($this->trends->cardsByUrls([self::LINK])));
+
+			$config->setValueString('social', ConfigService::SOCIAL_STREAM_CARD_URLS_FILLED, '1');
+			$this->assertSame(['quiet'], $this->ours($this->trends->statusNidsForUrl(self::LINK, 40)), 'the hash alone is asked once every card has one');
+		} finally {
+			$config->setValueString('social', ConfigService::SOCIAL_STREAM_CARD_URLS_FILLED, $filled);
+		}
 	}
 }

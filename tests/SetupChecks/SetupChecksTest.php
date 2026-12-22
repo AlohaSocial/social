@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace OCA\Social\Tests\SetupChecks;
 
+use OCA\Social\Cron\BackfillWatch;
 use OCA\Social\Cron\Queue;
 use OCA\Social\Db\ActorsRequest;
 use OCA\Social\Db\SearchTermsRequest;
@@ -418,8 +419,10 @@ class SetupChecksTest extends TestCase {
 
 	// Social: index repairs
 
-	private function repairs(int $timelines, int $search): IndexRepairsComplete {
+	/** @param string $pending the flag of a backfill that is not finished */
+	private function repairs(int $timelines, int $search, string $pending = ''): IndexRepairsComplete {
 		$config = $this->createStub(ConfigService::class);
+		$config->method('getAppValue')->willReturnCallback(static fn (string $key): string => ($key === $pending) ? '' : '1');
 		$config->method('getAppValueInt')->willReturnCallback(
 			static fn (string $key): int => match ($key) {
 				IndexService::SKIPPED_KEY => $timelines,
@@ -433,6 +436,16 @@ class SetupChecksTest extends TestCase {
 
 	public function testRepairsThatSkippedNothingAreQuiet(): void {
 		$this->assertSame(SetupResult::SUCCESS, $this->repairs(0, 0)->run()->getSeverity());
+	}
+
+	public function testABackfillStillUnderWayIsMentioned(): void {
+		foreach (BackfillWatch::FLAGS as $flag) {
+			$result = $this->repairs(0, 0, $flag)->run();
+
+			$this->assertSame(SetupResult::INFO, $result->getSeverity());
+			$this->assertStringContainsString('in the background', (string)$result->getDescription());
+		}
+		$this->assertSame(SetupResult::WARNING, $this->repairs(1, 0, SearchTermsRequest::READY)->run()->getSeverity());
 	}
 
 	/**

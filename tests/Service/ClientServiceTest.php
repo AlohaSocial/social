@@ -208,6 +208,9 @@ class ClientServiceTest extends TestCase {
 			'a custom scheme' => ['tusky://oauth'],
 			'a scheme and nothing else' => ['icecubesapp://'],
 			'a reverse-domain scheme' => ['com.example.app://callback'],
+			'an IPv6 address' => ['http://[::1]:8080/cb'],
+			'an internationalised host' => ['https://bücher.example/cb'],
+			'its punycode form' => ['https://xn--bcher-kva.example/cb'],
 		];
 	}
 
@@ -231,6 +234,12 @@ class ClientServiceTest extends TestCase {
 			'file' => ['file:///etc/passwd'],
 			'a scheme in upper case' => ['HTTPS://app.example/cb'],
 			'https with no host' => ['https:///cb'],
+			'a host with a space' => ['https://app.example https://other.example/cb'],
+			'a host with a semicolon' => ['https://app.example;script-src/cb'],
+			'a wildcard host' => ['https://*.example/cb'],
+			'a quoted host' => ["https://'unsafe-inline'/cb"],
+			'a host over two lines' => ["https://app.example\n.evil.example/cb"],
+			'brackets around no address' => ['https://[app.example]/cb'],
 			'a relative path' => ['/callback'],
 			'not a uri at all' => ['callback'],
 			'a urn that is not the out-of-band one' => ['urn:ietf:wg:oauth:2.0:oob:auto'],

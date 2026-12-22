@@ -12,10 +12,11 @@ namespace OCA\Social\Tests\Service;
 use OCA\Social\Service\ConfigService;
 use OCA\Social\Service\CurlService;
 use OCA\Social\Service\InstanceService;
+use OCA\Social\Service\NetworkFigures;
 use OCA\Social\Service\NetworkStatsService;
-use OCP\ICache;
-use OCP\ICacheFactory;
-use PHPUnit\Framework\MockObject\MockObject;
+use OCA\Social\Tests\Helper\BuildsDurableCache;
+use OCA\Social\Tests\Helper\FrozenClock;
+use OCP\BackgroundJob\IJobList;
 use PHPUnit\Framework\MockObject\Stub;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
@@ -30,10 +31,13 @@ use RuntimeException;
  * that a survey which is down is not asked again for every reader.
  */
 class NetworkStatsServiceTest extends TestCase {
+	use BuildsDurableCache;
+
 	private CurlService|Stub $curlService;
 	private ConfigService|Stub $configService;
 	private InstanceService|Stub $instanceService;
 	private NetworkStatsService $service;
+	private FrozenClock $clock;
 
 	/** what the survey answers with, or a Throwable it raises */
 	private mixed $answer = null;
@@ -74,20 +78,29 @@ class NetworkStatsServiceTest extends TestCase {
 		$this->instanceService = $this->createStub(InstanceService::class);
 		$this->instanceService->method('domainCount')->willReturn(2841);
 
-		$this->service = $this->build($this->createStub(ICache::class));
+		$this->clock = new FrozenClock(1_800_000_000);
+		$this->service = $this->build();
 	}
 
-	private function build(ICache|MockObject $cache): NetworkStatsService {
-		$factory = $this->createStub(ICacheFactory::class);
-		$factory->method('createDistributed')->willReturn($cache);
+	private function build(): NetworkStatsService {
+		$figures = new NetworkFigures(
+			$this->durableCacheWithoutMemcache(clock: $this->clock), $this->configService,
+			$this->createStub(IJobList::class), $this->clock
+		);
 
 		return new NetworkStatsService(
 			$this->curlService,
-			$this->configService,
 			$this->instanceService,
 			new NullLogger(),
-			$factory
+			$figures
 		);
+	}
+
+	/** The service once the background job has asked. */
+	private function answered(): NetworkStatsService {
+		$this->service->refresh();
+
+		return $this->service;
 	}
 
 	/** The survey's answer, in the shape fedidb actually sends. */
@@ -104,7 +117,7 @@ class NetworkStatsServiceTest extends TestCase {
 	public function testTheNetworkIsReportedWithThisInstancesOwnReachBesideIt(): void {
 		$this->answer = $this->survey();
 
-		$network = $this->service->network();
+		$network = $this->answered()->network();
 
 		$this->assertSame(42890, $network['servers']);
 		$this->assertSame(14375788, $network['accounts']);
@@ -118,7 +131,7 @@ class NetworkStatsServiceTest extends TestCase {
 	public function testTheSurveyIsNamedAndDated(): void {
 		$this->answer = $this->survey();
 
-		$network = $this->service->network();
+		$network = $this->answered()->network();
 
 		// a figure about the whole fediverse is somebody's survey, and a page
 		// that does not say whose is claiming it
@@ -131,14 +144,14 @@ class NetworkStatsServiceTest extends TestCase {
 		$this->configured = '0';
 		$this->answer = $this->survey();
 
-		$this->assertNull($this->service->network());
+		$this->assertNull($this->answered()->network());
 		$this->assertSame(0, $this->asked, 'the request was made anyway');
 	}
 
 	public function testASurveyThatDoesNotAnswerLeavesTheSectionOut(): void {
 		$this->answer = new RuntimeException('down');
 
-		$this->assertNull($this->service->network());
+		$this->assertNull($this->answered()->network());
 	}
 
 	/**
@@ -148,50 +161,46 @@ class NetworkStatsServiceTest extends TestCase {
 	public function testAnAnswerMissingTheOneFigureThatMattersIsRefused(): void {
 		$this->answer = ['total_users' => 100];
 
-		$this->assertNull($this->service->network());
+		$this->assertNull($this->answered()->network());
 	}
 
-	public function testTheAnswerIsKeptRatherThanAskedForEveryReader(): void {
+	public function testReadingTheFiguresAsksNobody(): void {
 		$this->answer = $this->survey();
-		$kept = [];
-		$cache = $this->createStub(ICache::class);
-		$cache->method('set')->willReturnCallback(function (string $key, $value) use (&$kept): bool {
-			$kept[$key] = $value;
+		$this->platforms = [$this->platform('Mastodon', 100)];
 
-			return true;
-		});
-		$cache->method('get')->willReturnCallback(function (string $key) use (&$kept) {
-			return is_string($kept[$key] ?? null) ? $kept[$key] : null;
-		});
-		$this->service = $this->build($cache);
+		$this->assertNull($this->service->network());
+		$this->assertNull($this->service->software());
 
-		$first = $this->service->network();
-		$second = $this->service->network();
+		$this->assertSame(0, $this->asked, 'a page waited for the survey');
+	}
+
+	public function testTheAnswerIsKeptRatherThanAskedForEveryRun(): void {
+		$this->answer = $this->survey();
+		$this->platforms = [$this->platform('Mastodon', 100)];
+
+		$first = $this->answered()->network();
+		$this->clock->advance(3600);
+		$second = $this->answered()->network();
 
 		$this->assertSame($first, $second);
-		$this->assertSame(1, $this->asked);
+		$this->assertSame(2, $this->asked, 'the totals once and the platforms once');
 	}
 
-	public function testASurveyThatIsDownIsNotAskedAgainForTheNextReader(): void {
+	public function testASurveyThatGoesDownLeavesTheLastFiguresInPlace(): void {
+		$this->answer = $this->survey();
+		$this->platforms = [$this->platform('Mastodon', 100)];
+		$this->answered();
+
+		$this->clock->advance(6 * 3600);
 		$this->answer = new RuntimeException('down');
-		$kept = [];
-		$cache = $this->createStub(ICache::class);
-		$cache->method('set')->willReturnCallback(function (string $key, $value) use (&$kept): bool {
-			$kept[$key] = $value;
+		$this->platforms = new RuntimeException('down');
 
-			return true;
-		});
-		$cache->method('get')->willReturnCallback(function (string $key) use (&$kept) {
-			return is_string($kept[$key] ?? null) ? $kept[$key] : null;
-		});
-		$this->service = $this->build($cache);
+		$this->assertSame(42890, $this->answered()->network()['servers']);
+		$this->assertSame(100, $this->service->software()['accounts']);
+		$this->assertSame(4, $this->asked);
 
-		$this->service->network();
-		$this->service->network();
-
-		// a statistics page that cannot reach the survey must not spend four
-		// seconds finding that out again
-		$this->assertSame(1, $this->asked);
+		$this->answered();
+		$this->assertSame(4, $this->asked, 'a survey that is down was asked again at once');
 	}
 
 	/** One row of the platform list, in the shape fedidb sends it. */
@@ -217,7 +226,7 @@ class NetworkStatsServiceTest extends TestCase {
 			$this->platform('PeerTube', 1000000),
 		];
 
-		$software = $this->service->software();
+		$software = $this->answered()->software();
 
 		$this->assertSame(
 			['Mastodon', 'Pixelfed', 'PeerTube'],
@@ -235,7 +244,7 @@ class NetworkStatsServiceTest extends TestCase {
 		}
 		$this->platforms = $rows;
 
-		$software = $this->service->software();
+		$software = $this->answered()->software();
 
 		$this->assertCount(NetworkStatsService::SOFTWARE_NAMED + 1, $software['platforms']);
 		$rest = end($software['platforms']);
@@ -254,20 +263,20 @@ class NetworkStatsServiceTest extends TestCase {
 	public function testAPlatformWithNobodyOnItIsLeftOut(): void {
 		$this->platforms = [$this->platform('Mastodon', 100), $this->platform('Gitea', 0, 0)];
 
-		$this->assertSame(['Mastodon'], array_column($this->service->software()['platforms'], 'name'));
+		$this->assertSame(['Mastodon'], array_column($this->answered()->software()['platforms'], 'name'));
 	}
 
 	public function testAnAdministratorCanRefuseThisRequestToo(): void {
 		$this->configured = '0';
 		$this->platforms = [$this->platform('Mastodon', 100)];
 
-		$this->assertNull($this->service->software());
+		$this->assertNull($this->answered()->software());
 		$this->assertSame(0, $this->asked);
 	}
 
 	public function testAPlatformListThatDoesNotAnswerLeavesTheCardOut(): void {
 		$this->platforms = new RuntimeException('down');
 
-		$this->assertNull($this->service->software());
+		$this->assertNull($this->answered()->software());
 	}
 }

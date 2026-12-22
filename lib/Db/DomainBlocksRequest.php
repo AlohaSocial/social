@@ -19,6 +19,9 @@ use OCP\DB\QueryBuilder\IQueryBuilder;
  * instance-wide list.
  */
 class DomainBlocksRequest extends DomainBlocksRequestBuilder {
+	/** How many accounts one statement of getBlockersAmong() names. */
+	private const AMONG_CHUNK = 500;
+
 	/** Blocking an instance twice is blocking it once. */
 	public function save(string $actorId, string $domain): void {
 		$qb = $this->getDomainBlocksInsertSql();
@@ -77,6 +80,41 @@ class DomainBlocksRequest extends DomainBlocksRequestBuilder {
 		$cursor->closeCursor();
 
 		return $data !== false;
+	}
+
+	/**
+	 * Those of the accounts that have blocked an instance for themselves.
+	 *
+	 * @param string[] $actorIds
+	 *
+	 * @return string[] actor ids
+	 */
+	public function getBlockersAmong(array $actorIds, string $domain): array {
+		if ($domain === '') {
+			return [];
+		}
+
+		$blockers = [];
+		foreach (array_chunk($actorIds, self::AMONG_CHUNK) as $chunk) {
+			$qb = $this->getDomainBlocksSelectSql();
+			$ids = [];
+			foreach ($chunk as $id) {
+				$ids[$qb->prim($id)] = $id;
+			}
+			$qb->andWhere($qb->expr()->in(
+				'db.actor_id_prim',
+				$qb->createNamedParameter(array_map('strval', array_keys($ids)), IQueryBuilder::PARAM_STR_ARRAY)
+			))
+				->andWhere($qb->expr()->eq('db.domain', $qb->createNamedParameter($domain)));
+
+			$cursor = $qb->executeQuery();
+			while ($data = $cursor->fetch()) {
+				$blockers[] = $ids[$this->get('actor_id_prim', $data)];
+			}
+			$cursor->closeCursor();
+		}
+
+		return $blockers;
 	}
 
 	/**

@@ -213,6 +213,24 @@
 		z-index: 2;
 	}
 
+	/* in the middle of the slide on screen, placed the way the player is */
+	&__start {
+		position: absolute;
+		inset-block-start: calc((var(--at, 0) + .5) * 100% - 32px);
+		inset-inline-start: calc(50% - 32px);
+		z-index: 2;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		inline-size: 64px;
+		block-size: 64px;
+		border: none;
+		border-radius: 50%;
+		background: var(--social-on-dark-scrim);
+		color: var(--social-on-dark-text);
+		cursor: pointer;
+	}
+
 	&__sound-hint {
 		position: absolute;
 		inset-block-end: 24px;
@@ -338,7 +356,8 @@
 		flex-direction: column;
 		gap: 6px;
 		/* room on the end for the sound button, which sits over this */
-		padding: 16px 72px 16px 16px;
+		padding-block: 16px;
+		padding-inline: 16px 72px;
 		color: var(--social-on-dark-text);
 		/* the words carry their own dark ground over the video */
 		background: linear-gradient(to top, var(--social-on-dark-scrim-heavy), transparent);
@@ -489,6 +508,7 @@
 	.shorts__create,
 	.short__sound,
 	.short__sound-hint,
+	.short__start,
 	.short__recommendation-menu,
 	.short__like {
 		border: 1px solid ButtonText;

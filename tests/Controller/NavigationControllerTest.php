@@ -66,6 +66,7 @@ class NavigationControllerTest extends TestCase {
 	private $sectionsService;
 	private $streamService;
 	private $filterService;
+	private $feedDisplayService;
 	/** @var IGroupManager&MockObject */
 	private $groupManager;
 	private array $states = [];
@@ -85,6 +86,7 @@ class NavigationControllerTest extends TestCase {
 		$this->configService = $this->createMock(ConfigService::class);
 		$this->checkService = $this->createMock(CheckService::class);
 		$this->streamService = $this->createMock(\OCA\Social\Service\StreamService::class);
+		$this->feedDisplayService = $this->createStub(\OCA\Social\Service\FeedDisplayService::class);
 		$this->filterService = $this->createStub(\OCA\Social\Service\FilterService::class);
 		// what it does by default: hides nothing, hands each post back exported
 		$this->filterService->method('apply')->willReturnArgument(0);
@@ -122,8 +124,6 @@ class NavigationControllerTest extends TestCase {
 	}
 
 	private function controller(?string $userId = 'alice', ?\OCA\Social\Service\ModeratorService $moderators = null, ?\OCA\Social\Service\SetupNotificationService $setupNotifications = null, ?\OCA\Social\Service\StartupHintsService $startupHints = null): NavigationController {
-		$feedDisplayService = $this->createStub(\OCA\Social\Service\FeedDisplayService::class);
-		$feedDisplayService->method('filterBlueskyHomePosts')->willReturnArgument(0);
 
 		return new NavigationController(
 			$this->request,
@@ -137,14 +137,15 @@ class NavigationControllerTest extends TestCase {
 			$this->checkService,
 			$this->sensitiveMediaService,
 			$this->countsService,
-			$feedDisplayService,
 			$this->sectionsService,
 			$this->createStub(\OCA\Social\Service\InterestService::class),
 			$this->streamService,
-			$this->filterService,
+			new \OCA\Social\Service\ReaderFeedService(
+				$this->streamService, $this->feedDisplayService, $this->filterService,
+				$this->createStub(\OCA\Social\Service\FollowService::class)
+			),
 			$this->externalMediaQuota ?? $this->createStub(\OCA\Social\Service\ExternalMediaQuota::class),
 			new NullLogger(),
-			$this->createStub(\OCA\Social\Service\FollowService::class),
 			$moderators,
 			$setupNotifications,
 			$startupHints,
@@ -990,6 +991,27 @@ class NavigationControllerTest extends TestCase {
 		$this->controller()->navigate();
 
 		$this->assertSame([$kept], $this->states['social']['firstPage'] ?? null);
+	}
+
+	/** What the API leaves out of home, the first page leaves out too: the lists' members included. */
+	public function testTheSeededScreenfulIsReadWithTheReadersFeedRules(): void {
+		$this->systemValues([]);
+		$this->configuredCloud();
+		$this->existingActor();
+		$rules = new \OCA\Social\Model\Client\Options\FeedRules(true, ['https://remote.example/users/news']);
+		$this->feedDisplayService->method('rulesFor')->willReturnCallback(
+			static fn (string $probe) => $probe === \OCA\Social\Model\Client\Options\ProbeOptions::HOME ? $rules : null
+		);
+		$asked = null;
+		$this->streamService->method('getTimeline')->willReturnCallback(static function (\OCA\Social\Model\Client\Options\ProbeOptions $options) use (&$asked): array {
+			$asked = $options->getFeedRules();
+
+			return [];
+		});
+
+		$this->controller()->navigate();
+
+		$this->assertSame($rules, $asked);
 	}
 
 	/**

@@ -1965,6 +1965,12 @@ class Person extends ACore implements IQueryRow, JsonSerializable {
 		return self::$userIds[$username];
 	}
 
+	/** Forgets the users looked up so far; see `ProcessMemos`. */
+	public static function forgetUserIds(): void {
+		self::$userIds = [];
+		self::$userIdsWanted = [];
+	}
+
 	private static function readerIsSignedIn(): bool {
 		try {
 			return Server::get(IUserSession::class)->getUser() !== null;

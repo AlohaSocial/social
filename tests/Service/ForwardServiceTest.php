@@ -26,8 +26,7 @@ use OCA\Social\Service\CurlService;
 use OCA\Social\Service\ForwardService;
 use OCA\Social\Service\RequestQueueService;
 use OCA\Social\Service\SignatureService;
-use OCP\ICache;
-use OCP\ICacheFactory;
+use OCA\Social\Tests\Helper\BuildsDurableCache;
 use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
@@ -44,6 +43,8 @@ use Psr\Log\NullLogger;
  */
 #[AllowMockObjectsWithoutExpectations]
 class ForwardServiceTest extends TestCase {
+	use BuildsDurableCache;
+
 	private const LOCAL_URL = 'https://cloud.example';
 	private const ALICE = self::LOCAL_URL . '/users/alice';
 	private const PARENT = self::LOCAL_URL . '/notes/parent';
@@ -58,25 +59,12 @@ class ForwardServiceTest extends TestCase {
 	private CurlService|MockObject $curlService;
 	private ForwardService $service;
 
-	/** @var array<string, mixed> in-memory stand-in for the distributed cache */
-	private array $cached = [];
-
 	protected function setUp(): void {
 		$this->actorsRequest = $this->createStub(ActorsRequest::class);
 		$this->followsRequest = $this->createStub(FollowsRequest::class);
 		$this->streamRequest = $this->createMock(StreamRequest::class);
 		$this->requestQueueService = $this->createMock(RequestQueueService::class);
 		$this->curlService = $this->createMock(CurlService::class);
-
-		$cache = $this->createStub(ICache::class);
-		$cache->method('get')->willReturnCallback(fn (string $key) => $this->cached[$key] ?? null);
-		$cache->method('set')->willReturnCallback(function (string $key, $value) {
-			$this->cached[$key] = $value;
-
-			return true;
-		});
-		$cacheFactory = $this->createStub(ICacheFactory::class);
-		$cacheFactory->method('createDistributed')->willReturn($cache);
 
 		$configService = $this->createStub(ConfigService::class);
 		$configService->method('getCloudUrl')->willReturn(self::LOCAL_URL);
@@ -89,7 +77,7 @@ class ForwardServiceTest extends TestCase {
 			$this->curlService,
 			$configService,
 			new NullLogger(),
-			$cacheFactory,
+			$this->durableCacheWithoutMemcache(),
 		);
 	}
 

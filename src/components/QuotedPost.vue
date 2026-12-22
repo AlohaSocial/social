@@ -153,7 +153,7 @@ export default {
 	}
 
 	&__handle {
-		color: var(--color-text-lighter);
+		color: var(--color-text-maxcontrast);
 		font-size: 13px;
 		overflow: hidden;
 		text-overflow: ellipsis;
@@ -202,7 +202,7 @@ export default {
 
 	&__deeper,
 	&__notice {
-		color: var(--color-text-lighter);
+		color: var(--color-text-maxcontrast);
 		font-size: 13px;
 	}
 

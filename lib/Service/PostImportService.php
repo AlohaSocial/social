@@ -1410,8 +1410,9 @@ class PostImportService {
 	}
 
 	/**
-	 * A file out of the archive, written where the upload path can read it.
-	 * Its declared size is checked before it is expanded, against zip bombs.
+	 * A file out of the archive, copied a chunk at a time to where the upload
+	 * path can read it. Its declared size is checked before it is expanded,
+	 * against zip bombs, and is all that is expanded.
 	 */
 	private function fromArchive(ZipArchive $zip, string $path): ?string {
 		$candidates = [$path, 'social/' . $path, ltrim($path, '/')];
@@ -1436,19 +1437,46 @@ class PostImportService {
 				return null;
 			}
 
-			$content = $zip->getFromName($candidate);
-			if ($content === false) {
-				return null;
-			}
-
-			$temp = $this->tempManager->getTemporaryFile();
-			if ($temp === false || file_put_contents($temp, $content) === false) {
-				return null;
-			}
-
-			return $temp;
+			return $this->expand($zip, $candidate, (int)$stat['size']);
 		}
 
 		return null;
+	}
+
+	/** One entry in a temporary file of its own, or null when it is not the size the archive says. */
+	private function expand(ZipArchive $zip, string $entry, int $size): ?string {
+		$source = $zip->getStream($entry);
+		if ($source === false) {
+			return null;
+		}
+
+		$temp = $this->tempManager->getTemporaryFile();
+		if ($temp === false) {
+			fclose($source);
+
+			return null;
+		}
+		$target = fopen($temp, 'wb');
+		if ($target === false) {
+			fclose($source);
+
+			return null;
+		}
+
+		try {
+			$copied = stream_copy_to_stream($source, $target, $size + 1);
+		} finally {
+			fclose($source);
+			fclose($target);
+		}
+
+		if ($copied !== $size) {
+			@unlink($temp);
+			$this->logger->notice('an archived attachment is damaged', ['path' => $entry]);
+
+			return null;
+		}
+
+		return $temp;
 	}
 }

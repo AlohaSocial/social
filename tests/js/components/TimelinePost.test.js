@@ -6,9 +6,9 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { flushPromises, mount, RouterLinkStub } from '@vue/test-utils'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import TimelinePost from '../../../src/components/TimelinePost.vue'
-import eventBus from '../../../src/services/eventBus.js'
+import eventBus, { REACTION_PICK } from '../../../src/services/eventBus.js'
 import { showError } from '../../../src/services/toast.js'
 import { createPinia, setActivePinia } from 'pinia'
 import { useAccountStore } from '../../../src/store/account.js'
@@ -2200,6 +2200,57 @@ describe('TimelinePost', () => {
 			})
 
 			expect(actionButton(wrapper, 'Undo Like').exists()).toBe(true)
+		})
+	})
+
+	describe('holding the heart', () => {
+		let asked
+
+		beforeEach(() => {
+			vi.useFakeTimers()
+			asked = vi.fn()
+			eventBus.on(REACTION_PICK, asked)
+		})
+
+		afterEach(() => {
+			eventBus.off(REACTION_PICK, asked)
+			vi.useRealTimers()
+		})
+
+		it('offers the reactions, and the click that ends the hold does not like as well', async () => {
+			const { wrapper, dispatch } = mountPost()
+			const heart = actionButton(wrapper, 'Like')
+			await heart.trigger('pointerdown')
+			vi.advanceTimersByTime(1000)
+			expect(asked).toHaveBeenCalledTimes(1)
+
+			await heart.trigger('pointerup')
+			await heart.trigger('click')
+			expect(dispatch).not.toHaveBeenCalled()
+		})
+
+		it('likes on the next press when the hold was released over the picker', async () => {
+			const { wrapper, dispatch } = mountPost()
+			const heart = actionButton(wrapper, 'Like')
+			await heart.trigger('pointerdown')
+			vi.advanceTimersByTime(1000)
+			await heart.trigger('pointerleave')
+
+			await heart.trigger('pointerdown')
+			await heart.trigger('pointerup')
+			await heart.trigger('click')
+			expect(dispatch).toHaveBeenCalledTimes(1)
+		})
+
+		it('likes from the keyboard once the picker has closed', async () => {
+			const { wrapper, dispatch } = mountPost()
+			const heart = actionButton(wrapper, 'Like')
+			await heart.trigger('pointerdown')
+			vi.advanceTimersByTime(1000)
+			asked.mock.calls[0][0].closed()
+
+			await heart.trigger('click')
+			expect(dispatch).toHaveBeenCalledTimes(1)
 		})
 	})
 

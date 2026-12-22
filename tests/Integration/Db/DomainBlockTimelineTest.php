@@ -19,8 +19,10 @@ use OCA\Social\Model\ActivityPub\Actor\Person;
 use OCA\Social\Model\ActivityPub\Object\Follow;
 use OCA\Social\Model\ActivityPub\Object\Note;
 use OCA\Social\Model\Client\Options\ProbeOptions;
+use OCA\Social\Service\MastodonStreamingDaemon;
 use OCP\Server;
 use PHPUnit\Framework\TestCase;
+use ReflectionMethod;
 
 /**
  * A viewer's own domain block, against the real database.
@@ -162,6 +164,23 @@ class DomainBlockTimelineTest extends TestCase {
 			$timeline,
 			'a blocked instance, or a name that merely looks like it, was on the timeline'
 		);
+	}
+
+	/**
+	 * The block is written by a web request while the streaming daemon runs in
+	 * its own process, so nothing clears the daemon's memo but its next pass.
+	 */
+	public function testTheStreamingDaemonSeesABlockFromItsNextPass(): void {
+		$viewer = $this->seed();
+		$daemon = Server::get(MastodonStreamingDaemon::class);
+		$beginPass = new ReflectionMethod($daemon, 'beginPass');
+		$beginPass->invoke($daemon);
+		$this->assertContains(self::BASE . '/notes/blocked', $this->timeline($viewer, ProbeOptions::PUBLIC));
+
+		$this->domainBlocksRequest->save(self::VIEWER, self::BLOCKER);
+		$beginPass->invoke($daemon);
+
+		$this->assertNotContains(self::BASE . '/notes/blocked', $this->timeline($viewer, ProbeOptions::PUBLIC));
 	}
 
 	/**

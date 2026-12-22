@@ -20,6 +20,7 @@ use OCA\Social\Service\ClientService;
 use OCA\Social\Service\ConfigService;
 use OCA\Social\Service\RateLimitService;
 use OCP\AppFramework\Controller;
+use OCP\AppFramework\Http;
 use OCP\AppFramework\Http\Attribute\UserRateLimit;
 use OCP\AppFramework\Http\DataResponse;
 use OCP\ICache;
@@ -166,6 +167,20 @@ class RateLimitHeadersMiddlewareTest extends TestCase {
 	}
 
 	/** One account's spending is not another's. */
+	public function testAnUnchangedAnswerIsCountedAndCarriesNoHeaders(): void {
+		$this->signedInAs('alice');
+		$first = (int)$this->call('limited')->getHeaders()['X-RateLimit-Remaining'];
+
+		$unchanged = $this->middleware->afterController(
+			$this->controller, 'limited', new DataResponse([], Http::STATUS_NOT_MODIFIED)
+		);
+
+		$this->assertSame([], array_filter(
+			array_keys($unchanged->getHeaders()), static fn (string $name): bool => stripos($name, 'ratelimit') !== false
+		));
+		$this->assertSame($first - 2, (int)$this->call('limited')->getHeaders()['X-RateLimit-Remaining']);
+	}
+
 	public function testTwoAccountsHaveTwoBudgets(): void {
 		$user = $this->createStub(IUser::class);
 		$uid = 'alice';

@@ -84,7 +84,8 @@ use Throwable;
 class WriteService {
 	/**
 	 * Records an app writes that are kept as the app wrote them. Known Lexicons
-	 * are schema-checked; unknown ones are bounded DAG-CBOR data.
+	 * are schema-checked; unknown ones are bounded DAG-CBOR data. Counted
+	 * together against a cap of their own (`OpaqueRecordQuota`).
 	 */
 	public const KEPT_AS_WRITTEN = [
 		ProfileLinks::COLLECTION,
@@ -950,8 +951,7 @@ class WriteService {
 		/** @var list<array{record: ?StoredRecord, collection: string, rkey: string, deleted: bool, resultIndex: ?int}> $sync */
 		$sync = [];
 		$paths = [];
-		$opaqueRecords = 0;
-		$opaqueBytes = 0;
+		$opaque = $kept = ['records' => 0, 'bytes' => 0];
 		foreach ($writes as $write) {
 			$type = (string)($write['$type'] ?? '');
 			$collection = (string)($write['collection'] ?? '');
@@ -981,13 +981,20 @@ class WriteService {
 			}
 			$paths[$path] = true;
 			$previous = $this->repositories->getRecord($session->identity->did, $collection, $rkey);
-			if (self::isOpaque($collection)) {
-				$opaqueRecords += match (true) {
+			$added = [
+				'records' => match (true) {
 					$type === 'com.atproto.repo.applyWrites#delete' => $previous === null ? 0 : -1,
 					$type === 'com.atproto.repo.applyWrites#create' => 1,
 					default => 0,
-				};
-				$opaqueBytes += ($type === 'com.atproto.repo.applyWrites#delete' ? 0 : strlen(DagCbor::encode($record))) - strlen($previous?->bytes ?? '');
+				},
+				'bytes' => ($type === 'com.atproto.repo.applyWrites#delete' ? 0 : strlen(DagCbor::encode($record))) - strlen($previous?->bytes ?? ''),
+			];
+			foreach ($added as $figure => $by) {
+				if (self::isOpaque($collection)) {
+					$opaque[$figure] += $by;
+				} else {
+					$kept[$figure] += $by;
+				}
 			}
 			if ($type === 'com.atproto.repo.applyWrites#delete') {
 				if ($previous !== null) {
@@ -1013,8 +1020,11 @@ class WriteService {
 			$sync[] = ['record' => null, 'collection' => $collection, 'rkey' => $rkey, 'deleted' => false, 'resultIndex' => $resultIndex];
 		}
 		$committed = null;
-		if ($opaqueRecords > 0 || $opaqueBytes > 0) {
-			$this->quota->assertRoom($session->identity->did, $opaqueRecords, $opaqueBytes);
+		if ($opaque['records'] > 0 || $opaque['bytes'] > 0) {
+			$this->quota->assertRoom($session->identity->did, $opaque['records'], $opaque['bytes']);
+		}
+		if ($kept['records'] > 0 || $kept['bytes'] > 0) {
+			$this->quota->assertRoomForKept($session->identity->did, $kept['records'], $kept['bytes']);
 		}
 		if ($repoWrites !== []) {
 			try {
@@ -1701,8 +1711,11 @@ class WriteService {
 		if (!$replace && $was !== null) {
 			throw XrpcException::invalidRequest('A record already exists at ' . $collection . '/' . $rkey);
 		}
+		$adds = [$was === null ? 1 : 0, strlen(DagCbor::encode($record)) - strlen($was?->bytes ?? '')];
 		if (self::isOpaque($collection)) {
-			$this->quota->assertRoom($did, $was === null ? 1 : 0, strlen(DagCbor::encode($record)) - strlen($was?->bytes ?? ''));
+			$this->quota->assertRoom($did, ...$adds);
+		} else {
+			$this->quota->assertRoomForKept($did, ...$adds);
 		}
 		// a record replaced stands for what it stood for before
 		$write = !$replace || $was === null

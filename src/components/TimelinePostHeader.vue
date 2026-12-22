@@ -218,7 +218,7 @@ export default {
 
 		.post-author-id {
 			font-size: 13px;
-			color: var(--color-text-lighter);
+			color: var(--color-text-maxcontrast);
 			margin-inline-start: 6px;
 			overflow: hidden;
 			text-overflow: ellipsis;
@@ -247,7 +247,7 @@ export default {
 	}
 
 	.post-visibility {
-		color: var(--color-text-lighter);
+		color: var(--color-text-maxcontrast);
 		flex-shrink: 0;
 		align-self: center;
 	}
@@ -262,7 +262,7 @@ export default {
 		flex-shrink: 0;
 		font-size: 12px;
 		font-weight: normal;
-		color: var(--color-text-lighter);
+		color: var(--color-text-maxcontrast);
 	}
 
 	.post-timestamp {
@@ -276,7 +276,7 @@ export default {
 		font-weight: normal;
 		font-size: 12px;
 		text-align: end;
-		color: var(--color-text-lighter);
+		color: var(--color-text-maxcontrast);
 		white-space: nowrap;
 		cursor: pointer;
 		flex-shrink: 0;

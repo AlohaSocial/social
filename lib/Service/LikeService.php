@@ -65,12 +65,6 @@ class LikeService {
 		$like->setId($actor->getId() . '#like/' . $this->uuid(8));
 		$like->setActor($actor);
 
-		$this->logger->info('LikeService::create - start', [
-			'actorId' => $actor->getId(),
-			'actorPreferredUsername' => $actor->getPreferredUsername(),
-			'postId' => $postId,
-		]);
-
 		$note = $this->streamService->getStreamById($postId, true);
 		if (!Stream::isStatusType($note->getType())) {
 			$this->logger->warning('LikeService::create - stream is not a status', [
@@ -80,22 +74,9 @@ class LikeService {
 			throw new StreamNotFoundException('Stream is not a status');
 		}
 
-		$this->logger->info('LikeService::create - note found', [
-			'noteId' => $note->getId(),
-			'noteAttributedTo' => $note->getAttributedTo(),
-			'noteType' => $note->getType(),
-		]);
-
 		$like->setObjectId($note->getId());
 		$like->setTo($note->getAttributedTo());
 		$this->assignInstance($like, $note);
-
-		$this->logger->info('LikeService::create - instance paths', [
-			'paths' => array_map(function ($p) {
-				return $p->getAddress();
-			}, $like->getInstancePaths()),
-			'likeId' => $like->getId(),
-		]);
 
 		$like->setPublished(date('c'));
 		$this->signatureService->signObject($actor, $like);
@@ -115,7 +96,10 @@ class LikeService {
 			$token = $this->activityService->request($like);
 		}
 
-		$this->logger->info('LikeService::create - request done', [
+		$this->logger->debug('LikeService::create - like requested', [
+			'likeId' => $like->getId(),
+			'noteId' => $note->getId(),
+			'paths' => array_map(static fn (InstancePath $path): string => $path->getAddress(), $like->getInstancePaths()),
 			'token' => AsyncRequestSigner::fingerprint($token),
 		]);
 

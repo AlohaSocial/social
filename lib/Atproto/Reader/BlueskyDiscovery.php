@@ -13,8 +13,7 @@ use OCA\Social\Atproto\AppView\AppViewClient;
 use OCA\Social\Atproto\Identity\IdentityService;
 use OCA\Social\Atproto\Protocol\Syntax;
 use OCA\Social\Model\ActivityPub\Actor\Person;
-use OCP\ICache;
-use OCP\ICacheFactory;
+use OCA\Social\Service\DurableCache;
 use Psr\Log\LoggerInterface;
 use Throwable;
 
@@ -29,12 +28,14 @@ class BlueskyDiscovery {
 	private const TRENDS_LIMIT = 10;
 	private const SUGGESTIONS_LIMIT = 20;
 
-	private ?ICache $cache = null;
+	/** The `DurableCache` namespace and key of the trending topics. */
+	private const CACHE_NAMESPACE = 'social-atproto-discovery';
+	private const TRENDS_KEY = 'trends';
 
 	public function __construct(
 		private AppViewClient $appView,
 		private IdentityService $identities,
-		private ICacheFactory $cacheFactory,
+		private DurableCache $durableCache,
 		private LoggerInterface $logger,
 		private ?BlueskyBlockedBy $blockedBy = null,
 	) {
@@ -47,7 +48,7 @@ class BlueskyDiscovery {
 	 * @return list<array{topic: string, label: string, feed: string, search: string}>
 	 */
 	public function trends(): array {
-		$kept = $this->cache()->get('trends');
+		$kept = $this->durableCache->get(self::CACHE_NAMESPACE, self::TRENDS_KEY);
 		if (is_array($kept)) {
 			return $kept;
 		}
@@ -56,7 +57,7 @@ class BlueskyDiscovery {
 		} catch (Throwable $e) {
 			// an AppView without trends is asked again only when they are due
 			$this->logger->info('Bluesky trends not read', ['exception' => $e]);
-			$this->cache()->set('trends', [], self::TRENDS_KEPT);
+			$this->durableCache->set(self::CACHE_NAMESPACE, self::TRENDS_KEY, [], self::TRENDS_KEPT);
 
 			return [];
 		}
@@ -67,7 +68,7 @@ class BlueskyDiscovery {
 				$trends[] = $trend;
 			}
 		}
-		$this->cache()->set('trends', $trends, self::TRENDS_KEPT);
+		$this->durableCache->set(self::CACHE_NAMESPACE, self::TRENDS_KEY, $trends, self::TRENDS_KEPT);
 
 		return $trends;
 	}
@@ -149,9 +150,5 @@ class BlueskyDiscovery {
 		}
 
 		return Syntax::isDid($did) ? $did : '';
-	}
-
-	private function cache(): ICache {
-		return $this->cache ??= $this->cacheFactory->createDistributed('social-atproto-discovery');
 	}
 }

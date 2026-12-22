@@ -11,11 +11,58 @@
 
 import { t } from '@nextcloud/l10n'
 
+/** How long an undo is offered, as `@nextcloud/dialogs` does. */
+const UNDO_TIMEOUT = 10000
+
 /**
- * @return {Promise<typeof import('@nextcloud/dialogs/toast')>} the toast module, loaded once
+ * @return {Promise<typeof import('@nextcloud/dialogs/toast')>} the toast module,
+ *         loaded once, or the server's own toasts while it cannot be fetched
  */
-function dialogs() {
-	return import(/* webpackChunkName: "toast" */ '@nextcloud/dialogs/toast')
+async function dialogs() {
+	try {
+		return await import(/* webpackChunkName: "toast" */ '@nextcloud/dialogs/toast')
+	} catch (error) {
+		return serverToasts(error)
+	}
+}
+
+/**
+ * The toasts Nextcloud's own script brought to the page, so that being offline
+ * can be said while offline. The next toast tries the chunk again.
+ *
+ * @param {unknown} error why the chunk is not there
+ * @return {object} the functions of the toast module this service calls
+ */
+function serverToasts(error) {
+	const toast = window.OCP?.Toast
+	if (!toast) {
+		throw error
+	}
+
+	return {
+		showError: toast.error,
+		showSuccess: toast.success,
+		showWarning: toast.warning,
+		showInfo: toast.info,
+		showMessage: toast.message,
+		showUndo(text, onUndo, options) {
+			const content = document.createElement('span')
+			const undo = document.createElement('button')
+			undo.type = 'button'
+			undo.textContent = t('social', 'Undo')
+			undo.style.marginInlineStart = '8px'
+			content.append(text, undo)
+
+			const shown = toast.message(content, { timeout: UNDO_TIMEOUT, ...options })
+			undo.addEventListener('click', (event) => {
+				shown?.hideToast?.()
+				onUndo(event)
+			})
+
+			return shown
+		},
+		ToastType: { ERROR: 'toast-error' },
+	}
 }
 
 /**

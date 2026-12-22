@@ -18,8 +18,6 @@ use OCA\Social\Service\CurlService;
 use OCA\Social\Service\DirectoryService;
 use OCA\Social\Service\FediverseDirectoryService;
 use OCA\Social\Service\FediverseService;
-use OCP\ICache;
-use OCP\ICacheFactory;
 use OCP\IURLGenerator;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
@@ -43,8 +41,6 @@ class FediverseDirectoryServiceCuratedTest extends TestCase {
 		$stats->method('remoteHostCounts')->willReturnCallback(fn (): array => $this->peers);
 		$lists = $this->createStub(DirectoryLists::class);
 		$lists->method('curatedSearchProviders')->willReturnCallback(fn (): array => $this->providers);
-		$factory = $this->createStub(ICacheFactory::class);
-		$factory->method('createDistributed')->willReturn($this->createStub(ICache::class));
 
 		return new FediverseDirectoryService(
 			$this->createStub(CurlService::class),
@@ -55,7 +51,6 @@ class FediverseDirectoryServiceCuratedTest extends TestCase {
 			$stats,
 			new NullLogger(),
 			$this->createStub(IURLGenerator::class),
-			$factory,
 			null,
 			$lists,
 		);

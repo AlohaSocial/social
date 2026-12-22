@@ -67,6 +67,7 @@ function abortRequests(identity) {
 }
 
 import logger from '../services/logger.js'
+import { nextCursor } from '../utils/linkHeader.js'
 import { isNewerId, newerId } from '../utils/snowflake.js'
 import { isBlockedBy } from '../utils/blockedBy.js'
 import { noteTimelineRequest } from '../services/boot.js'
@@ -115,11 +116,12 @@ function rememberCelebrated() {
  * @property {Array|null} seededPage the first screenful the server rendered with the page
  * @property {{tag?: string, id?: string, account?: string, scope?: string, media?: string, filter?: string, url?: string, singlePost?: string}} params what the current list was asked for
  * @property {string} account whose timeline, where it is somebody's
- * @property {{identity: string, timeline: string[], parentsTimeline: string[], removedFrom: object, fetchedAt?: number}[]} remembered the lists lately visited
+ * @property {{identity: string, timeline: string[], parentsTimeline: string[], removedFrom: object, removedBoosts?: object, fetchedAt?: number}[]} remembered the lists lately visited
  * @property {boolean} restored whether the list was put back rather than loaded
  * @property {Object<string, true>} filled the lists that have shown a post this session, by identity
  * @property {Record<string, Record<string, object|null>>} recommendationReasons explanation snapshots by feed and status
  * @property {Record<string, string|null>} recommendationCursors opaque continuation cursors for ranked For You timelines, by identity
+ * @property {Record<string, string>} nextCursors where the next page of each chronological list starts, by identity; '' when the server named none
  * @property {Record<string, {state: string, known_eligible: number|null, returned: number, remote_refresh_queued: boolean}>} recommendationCoverage ranked-feed coverage, by identity
  * @property {boolean} timelinePageFilling whether the current page can grow
  * @property {boolean} profilePageFilling whether profile content is pending
@@ -171,6 +173,25 @@ function readProfileSyncState(state, headers = {}) {
 		: ''
 	if (state.profileSyncState === 'failed') {
 		stopProfileRefresh(state, 'failed')
+	}
+}
+
+/**
+ * Keeps the cursor of the page after the one just read, from its `Link` header.
+ *
+ * A page can be short, or empty, because a filter took its posts out, and some
+ * lists are cut on something other than the post's id (a favourite's own); only
+ * the header knows where to go on. A first page read again does not move a list
+ * that is already further down.
+ *
+ * @param {TimelineState} state the store state
+ * @param {string} identity the list the page belongs to
+ * @param {object} response the answer
+ * @param {boolean} further whether it was asked for as the next page
+ */
+function rememberNextCursor(state, identity, response, further) {
+	if (further || !state.nextCursors[identity]) {
+		state.nextCursors[identity] = nextCursor(response.headers)
 	}
 }
 
@@ -254,6 +275,11 @@ function pruneIndex(state) {
 	const keptFeeds = new Map([[currentIdentity, state.timeline]])
 	for (const held of state.remembered) {
 		keptFeeds.set(held.identity, held.timeline)
+	}
+	for (const identity of Object.keys(state.nextCursors)) {
+		if (!keptFeeds.has(identity)) {
+			delete state.nextCursors[identity]
+		}
 	}
 	for (const identity of Object.keys(state.recommendationReasons)) {
 		const ids = keptFeeds.get(identity)
@@ -471,7 +497,7 @@ export const useTimelineStore = defineStore('timeline', {
 		profileSyncState: '',
 		backgroundRefetchTimer: null,
 		backgroundRefetchGeneration: 0,
-		/** Whether the last page read for the current timeline had no visible posts. */
+		/** Whether the last page read for the current timeline had no visible posts and none after it. */
 		timelinePageEmpty: false,
 		timeline: [],
 		parentsTimeline: [],
@@ -502,11 +528,13 @@ export const useTimelineStore = defineStore('timeline', {
 		 * one list shows in all. A list fetched ahead is held here too, with
 		 * `fetchedAt`, and only put back while fresh.
 		 *
-		 * @type {{identity: string, timeline: string[], parentsTimeline: string[], removedFrom: object, fetchedAt?: number}[]}
+		 * @type {{identity: string, timeline: string[], parentsTimeline: string[], removedFrom: object, removedBoosts?: object, fetchedAt?: number}[]}
 		 */
 		remembered: [],
 		/** Opaque ranked-feed cursors keyed by the same identity as the timeline lists. */
 		recommendationCursors: {},
+		/** Where the next page of each chronological list starts, by the same identity. */
+		nextCursors: {},
 		/** Explanations survive ordinary status refreshes, only within their feed. */
 		recommendationReasons: {},
 		/** Coverage returned by the ranked-feed endpoint, keyed by timeline identity. */
@@ -623,6 +651,17 @@ export const useTimelineStore = defineStore('timeline', {
 		 */
 		getTimelineIdentity(state) {
 			return JSON.stringify([state.type, state.account, state.params])
+		},
+		/**
+		 * Where the server said the next page of the list on screen starts.
+		 *
+		 * @param {TimelineState} state the store state
+		 * @return {string} the cursor, '' when it named none
+		 */
+		getNextCursor(state) {
+			const identity = JSON.stringify([state.type, state.account, state.params])
+
+			return (isPersonalizedFeed(state) ? state.recommendationCursors[identity] : state.nextCursors[identity]) ?? ''
 		},
 		/**
 		 * @param {TimelineState} state the store state
@@ -745,6 +784,11 @@ export const useTimelineStore = defineStore('timeline', {
 			const page = this.seededPage
 			this.seededPage = null
 
+			// nothing left of it after filtering: the server knows what comes after
+			if (page.length === 0) {
+				return null
+			}
+
 			// a cursor, a narrowing, or any other question the seeded page does not answer
 			const asked = { ...params }
 			delete asked.limit
@@ -818,38 +862,57 @@ export const useTimelineStore = defineStore('timeline', {
 		 * @param {import('../types/Mastodon.js').Status} status the status that could not be deleted
 		 * @param {number} [index] where in the list it was, for a list whose
 		 *                         order is not its dates (For you)
+		 * @param {string} [identity] the list it was taken off, which may be a
+		 *                         held one by now; the one on screen by default
 		 */
-		restoreStatus(status, index = -1) {
+		restoreStatus(status, index = -1, identity = this.getTimelineIdentity) {
 			indexStatus(this, status)
-			const list = this.removedFrom?.[status.id] === 'parents' ? 'parentsTimeline' : 'timeline'
-			if (this.removedFrom?.[status.id] !== 'boosts' && this[list].indexOf(status.id) === -1) {
-				if (index >= 0 && index <= this[list].length) {
-					this[list].splice(index, 0, status.id)
+			const lists = this.listsOf(identity)
+			// held no longer: the server's answer has the post when the reader goes back
+			if (lists === undefined) {
+				return
+			}
+			const from = lists.removedFrom?.[status.id]
+			const list = from === 'parents' ? 'parentsTimeline' : 'timeline'
+			if (from !== 'boosts' && lists[list].indexOf(status.id) === -1) {
+				if (index >= 0 && index <= lists[list].length) {
+					lists[list].splice(index, 0, status.id)
 				} else {
-					this[list].push(status.id)
+					lists[list].push(status.id)
 				}
 			}
-			const removedFrom = { ...this.removedFrom }
+			const removedFrom = { ...lists.removedFrom }
 			delete removedFrom[status.id]
-			this.removedFrom = removedFrom
-			for (const boost of this.removedBoosts[status.id] ?? []) {
+			lists.removedFrom = removedFrom
+			for (const boost of lists.removedBoosts?.[status.id] ?? []) {
 				indexStatus(this, boost.status)
-				if (this[boost.list].indexOf(boost.status.id) === -1) {
-					this[boost.list].splice(Math.min(boost.index, this[boost.list].length), 0, boost.status.id)
+				if (lists[boost.list].indexOf(boost.status.id) === -1) {
+					lists[boost.list].splice(Math.min(boost.index, lists[boost.list].length), 0, boost.status.id)
 				}
 			}
-			this.forgetBoosts(status)
+			this.forgetBoosts(status, identity)
+		},
+		/**
+		 * @param {string} identity a list, as `getTimelineIdentity` names it
+		 * @return {object|undefined} what holds its ids: this store for the one on screen, else its remembered entry
+		 */
+		listsOf(identity) {
+			return identity === this.getTimelineIdentity
+				? this
+				: this.remembered.find((held) => held.identity === identity)
 		},
 		/**
 		 * @param {import('../types/Mastodon.js').Status} status the status whose boosts are not coming back
+		 * @param {string} [identity] the list they were taken off; the one on screen by default
 		 */
-		forgetBoosts(status) {
-			if (this.removedBoosts[status.id] === undefined) {
+		forgetBoosts(status, identity = this.getTimelineIdentity) {
+			const lists = this.listsOf(identity)
+			if (lists?.removedBoosts?.[status.id] === undefined) {
 				return
 			}
-			const removedBoosts = { ...this.removedBoosts }
+			const removedBoosts = { ...lists.removedBoosts }
 			delete removedBoosts[status.id]
-			this.removedBoosts = removedBoosts
+			lists.removedBoosts = removedBoosts
 		},
 		/**
 		 * Drops the "where it came from" hint for a removal that is final, so a later
@@ -882,6 +945,7 @@ export const useTimelineStore = defineStore('timeline', {
 		resetTimeline() {
 			this.cancelBackgroundRefetch()
 			delete this.recommendationReasons[this.getTimelineIdentity]
+			delete this.nextCursors[this.getTimelineIdentity]
 			if (isPersonalizedFeed(this)) {
 				const cursors = { ...this.recommendationCursors }
 				delete cursors[this.getTimelineIdentity]
@@ -1139,6 +1203,7 @@ export const useTimelineStore = defineStore('timeline', {
 				timeline: this.timeline,
 				parentsTimeline: this.parentsTimeline,
 				removedFrom: this.removedFrom,
+				removedBoosts: this.removedBoosts,
 			}
 
 			this.setTimelineType(type)
@@ -1177,6 +1242,7 @@ export const useTimelineStore = defineStore('timeline', {
 			this.timeline = returning.timeline.filter(stillKnown)
 			this.parentsTimeline = returning.parentsTimeline.filter(stillKnown)
 			this.removedFrom = returning.removedFrom
+			this.removedBoosts = returning.removedBoosts ?? {}
 			pruneIndex(this)
 		},
 		/**
@@ -1201,9 +1267,9 @@ export const useTimelineStore = defineStore('timeline', {
 			const query = { limit: 15 }
 			const url = timelineRequest({ type, account, params }, query)
 			prefetching.add(identity)
-			let data
+			let response
 			try {
-				({ data } = await axios.get(url, { params: query }))
+				response = await axios.get(url, { params: query })
 			} catch (error) {
 				logger.debug('Could not fetch a timeline ahead', { identity, error })
 				return
@@ -1211,6 +1277,7 @@ export const useTimelineStore = defineStore('timeline', {
 				prefetching.delete(identity)
 			}
 
+			const { data } = response
 			// the reader got there first, and the list's own request answers
 			const items = Array.isArray(data) ? data : (Array.isArray(data?.items) ? data.items : null)
 			if (items === null || identity === this.getTimelineIdentity) {
@@ -1225,6 +1292,8 @@ export const useTimelineStore = defineStore('timeline', {
 				delete this.recommendationReasons[identity]
 				rememberRecommendationReasons(this, items, identity)
 			}
+			delete this.nextCursors[identity]
+			rememberNextCursor(this, identity, response, true)
 			items.forEach((status) => indexStatus(this, status))
 			const ids = []
 			appendNew(ids, items)
@@ -1478,15 +1547,16 @@ export const useTimelineStore = defineStore('timeline', {
 			}
 		},
 		async postDelete(status) {
+			const identity = this.getTimelineIdentity
 			try {
 				this.removeStatus(status)
 				const response = await axios.delete(generateUrl(`apps/social/api/v1/post?id=${status.uri}`))
 				logger.info('Post deleted with token ' + response.data.result.token)
-				this.forgetBoosts(status)
+				this.forgetBoosts(status, identity)
 				return true
 			} catch (error) {
-				// back into the list it came from
-				this.restoreStatus(status)
+				// back into the list it came from, wherever the reader is by now
+				this.restoreStatus(status, -1, identity)
 				showError(t('social', 'Could not delete the post'))
 				logger.error('Failed to delete the status', { error })
 				return false
@@ -1642,8 +1712,10 @@ export const useTimelineStore = defineStore('timeline', {
 			if (!this.startActing(status.id, 'like')) {
 				return null
 			}
+			const identity = this.getTimelineIdentity
+			const fromLiked = this.type === 'favourites'
 			try {
-				if (this.type === 'favourites') {
+				if (fromLiked) {
 					// off this list, not gone: other lists still show the post
 					this.removeStatus(status, false)
 				}
@@ -1654,9 +1726,9 @@ export const useTimelineStore = defineStore('timeline', {
 				this.forgetRemoval(status)
 				return response
 			} catch (error) {
-				if (this.type === 'favourites') {
+				if (fromLiked) {
 					// restores the caller's pre-unlike copy, so no likeStatus on top of it
-					this.restoreStatus(status)
+					this.restoreStatus(status, -1, identity)
 				} else {
 					this.likeStatus({ status })
 				}
@@ -1793,7 +1865,7 @@ export const useTimelineStore = defineStore('timeline', {
 				this.profilePageFilling = false
 				this.remoteProfilePageFilling = false
 				this.profileSyncState = ''
-				this.timelinePageEmpty = seeded.length === 0
+				this.timelinePageEmpty = false
 				this.addToTimeline(seeded)
 
 				return seeded
@@ -1816,6 +1888,7 @@ export const useTimelineStore = defineStore('timeline', {
 					params.cursor = ''
 				}
 			}
+			const further = params.max_id !== undefined && params.max_id !== null
 			const url = timelineRequest(this, params)
 
 			// which list this page was asked for, so a late answer is dropped rather than
@@ -1854,8 +1927,11 @@ export const useTimelineStore = defineStore('timeline', {
 			this.profilePageFilling = response.headers?.['x-social-profile-filling'] === '1'
 			this.remoteProfilePageFilling = response.headers?.['x-social-remote-profile-filling'] === '1'
 			readProfileSyncState(this, response.headers)
+			if (!rankedFeed) {
+				rememberNextCursor(this, identity, response, further)
+			}
 			this.timelinePageEmpty = Array.isArray(timelineData)
-				? timelineData.length === 0
+				? timelineData.length === 0 && this.getNextCursor === ''
 				: this.type === 'single-post' && Array.isArray(timelineData?.descendants) && timelineData.descendants.length === 0
 
 			this.addToTimeline(timelineData)
@@ -1946,8 +2022,9 @@ export const useTimelineStore = defineStore('timeline', {
 						this.profilePageFilling = response.headers?.['x-social-profile-filling'] === '1'
 						this.remoteProfilePageFilling = response.headers?.['x-social-remote-profile-filling'] === '1'
 						readProfileSyncState(this, response.headers)
+						rememberNextCursor(this, identity, response, false)
 						this.timelinePageEmpty = Array.isArray(response.data)
-							? response.data.length === 0
+							? response.data.length === 0 && this.getNextCursor === ''
 							: this.type === 'single-post' && Array.isArray(response.data?.descendants) && response.data.descendants.length === 0
 						this.addToTimeline(response.data)
 						const remoteProfileFilling = response.headers?.['x-social-remote-profile-filling'] === '1'

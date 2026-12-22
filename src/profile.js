@@ -3,50 +3,24 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 
-import { defineCustomElement, h } from 'vue'
-import pinia from './store/index.js'
-import ProfilePageIntegration from './views/ProfilePageIntegration.vue'
-import { generateFilePath } from '@nextcloud/router'
-import { configureSocialProfileApp, registerProfileSection } from './services/profileSections.js'
-import './styles/motion.css'
+/**
+ * Registers the section on Nextcloud's profile pages. Nextcloud loads this on
+ * every profile page, for every visitor, so the section itself is a chunk that
+ * is fetched when the reader gets near it.
+ */
 
-const requestToken = window.OC?.requestToken
-if (requestToken) {
-	__webpack_nonce__ = btoa(requestToken)
-}
+import { prepareChunkLoading } from './services/lazyMount.js'
+import { defineProfileSectionElement } from './services/profileSectionElement.js'
+import { registerProfileSection } from './services/profileSections.js'
 
-__webpack_public_path__ = generateFilePath('social', '', 'js/')
+prepareChunkLoading()
 
 const profileSectionTagName = 'social-profile-section'
 
-const SocialProfileSectionElement = defineCustomElement({
-	props: {
-		user: {
-			type: String,
-			default: '',
-		},
-	},
-	render() {
-		return h(ProfilePageIntegration, { userId: this.user })
-	},
-}, {
-	// The Profile page owns the surrounding layout and uses Nextcloud's global
-	// theme styles. Keep this integration in the light DOM so Social's existing
-	// timeline styles and native Nextcloud controls can style its entries too.
-	shadowRoot: false,
-	// the custom element runs an app of its own, and the posts it renders read
-	// the store like every other timeline entry does
-	configureApp(app) {
-		// Custom elements have their own Vue app, outside the app created by
-		// `main.js`. Install the same Nextcloud globals that its templates use.
-		configureSocialProfileApp(app, { OC: window.OC, OCA: window.OCA })
-		app.use(pinia)
-	},
-})
-
-if (!customElements.get(profileSectionTagName)) {
-	customElements.define(profileSectionTagName, SocialProfileSectionElement)
-}
+defineProfileSectionElement(
+	profileSectionTagName,
+	() => import(/* webpackChunkName: "profile-section" */'./profileSection.js'),
+)
 
 // `ProfileSections` is created by the Profile app's module entry, which runs
 // after this classic Social entry. Register on its first assignment so the

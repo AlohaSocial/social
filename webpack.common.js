@@ -8,6 +8,8 @@ const webpack = require('webpack')
 const webpackConfig = require('@nextcloud/webpack-vue-config')
 const CopyPlugin = require('copy-webpack-plugin')
 const NodePolyfillPlugin = require('node-polyfill-webpack-plugin')
+const LibraryTranslationsPlugin = require('./tools/webpack/LibraryTranslationsPlugin.js')
+const ViewChunksPlugin = require('./tools/webpack/ViewChunksPlugin.js')
 
 // The app uses the browser's WebCrypto API directly and has no Node `crypto`
 // imports. Do not expose the legacy crypto-browserify fallback to app bundles:
@@ -23,6 +25,16 @@ webpackConfig.plugins.push(new CopyPlugin({
 	patterns: [
 		{ from: 'node_modules/@discordapp/twemoji/dist/svg/', to: '../img/twemoji' },
 	],
+}))
+
+// the reader's language only of the strings @nextcloud/vue and
+// @nextcloud/dialogs bring for their own components
+webpackConfig.plugins.push(new LibraryTranslationsPlugin({ packages: ['vue', 'dialogs'] }))
+
+// which files a page can have fetched along with the entry
+webpackConfig.plugins.push(new ViewChunksPlugin({
+	entry: 'social',
+	router: path.join(__dirname, 'src', 'router.js'),
 }))
 
 webpackConfig.entry = {
@@ -43,12 +55,17 @@ webpackConfig.entry = {
 // every Files page, most of which will never post anything: a few KB of
 // @nextcloud/files and l10n it can carry itself, the megabyte of framework it
 // must not ask for. The Dashboard widget and the section on Nextcloud's
-// profile pages are the same case: both are drawn for people who may never
-// open Social, so each carries the part of Vue and @nextcloud/vue it draws
-// with rather than the framework every page of the app shares. The offline
+// profile pages are the same case: both are loaded for people who may never
+// open Social, so each is a few KB that register it and fetch the chunk that
+// draws it, in DRAWN_OUTSIDE_THE_APP, when there is something to draw. The offline
 // recovery page is the last: `RecoveryToolPage` inlines it into one HTML file
 // that has to run with this server gone.
 const SELF_CONTAINED = ['filesAction', 'dashboard', 'profilePage', 'recovery']
+
+// What the dashboard and profilePage entries fetch: each carries the part of
+// Vue and @nextcloud/vue it draws with, rather than the framework every page
+// of the app shares, and is one file rather than one and its vendor chunks.
+const DRAWN_OUTSIDE_THE_APP = ['dashboard-widget', 'profile-section']
 
 // Vue's build-time flags. Without them the bundle carries the devtools
 // bridge into production — `@vue/devtools-api` pulls in `@vue/devtools-kit`,
@@ -82,12 +99,27 @@ vueRule.options = {
 	compiler: { ...require('@vue/compiler-dom') },
 }
 
+// Stylesheets travel inside the scripts as strings. Without this css-loader
+// adds a source map to each, the whole original stylesheet once more, which
+// the page downloads and nothing but a debugger reads.
+for (const rule of webpackConfig.module.rules) {
+	if (Array.isArray(rule.use) && rule.use.includes('css-loader')) {
+		rule.use = rule.use.map((loader) => loader === 'css-loader'
+			? { loader, options: { sourceMap: process.env.NODE_ENV === 'development' } }
+			: loader)
+	}
+}
+// sass-loader compresses SCSS by itself in a production build
+const cssRule = webpackConfig.module.rules.find((rule) => String(rule.test) === String(/\.css$/))
+cssRule.use.push(path.join(__dirname, 'tools', 'webpack', 'minifyCssLoader.js'))
+
 // The emoji picker is most of a megabyte, and it was landing in the same
 // vendor chunk as NcActionButton — which every post's overflow menu needs — so
 // everybody downloaded the whole emoji set to see a "..." button. Give it a
 // chunk of its own and it arrives when somebody opens the picker.
 webpackConfig.optimization.splitChunks = {
 	...(webpackConfig.optimization.splitChunks ?? {}),
+	chunks: (chunk) => !chunk.canBeInitial() && !DRAWN_OUTSIDE_THE_APP.includes(chunk.name),
 	cacheGroups: {
 		...(webpackConfig.optimization.splitChunks?.cacheGroups ?? {}),
 		// Vue, @nextcloud/vue, pinia and the rest of the framework were built
@@ -142,14 +174,14 @@ webpackConfig.resolve.extensions = ['.*', '.ts', '.js', '.vue', '.json']
 // A size budget, sized to the bundle as it is so that growth is what warns:
 // the emoji picker chunk is the largest single file at some 935 KB, and the
 // administration entry with the framework chunk it loads first is the
-// largest entrypoint at some 1.35 MB. A warning, not an error -- the build
+// largest entrypoint at some 0.9 MB. A warning, not an error -- the build
 // still goes through -- but one that shows up in the build log and in CI.
 // `tests/js/bundles.test.js` pins that the budget stays within reach of what
 // is committed in js/, so it cannot drift into a limit nothing would hit.
 webpackConfig.performance = {
 	hints: 'warning',
 	maxAssetSize: 1024 * 1024,
-	maxEntrypointSize: 1.4 * 1024 * 1024,
+	maxEntrypointSize: 1024 * 1024,
 	// the source maps are not served; the licence files are a few hundred bytes
 	assetFilter: (name) => name.endsWith('.js'),
 }

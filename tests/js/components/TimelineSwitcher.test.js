@@ -5,7 +5,7 @@
 
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import TimelineSwitcher from '../../../src/components/TimelineSwitcher.vue'
 
@@ -483,6 +483,71 @@ describe('TimelineSwitcher', () => {
 	 * toggle instead of spending a row under it. jsdom applies no scoped CSS
 	 * and lays nothing out, so the rule is read from the source.
 	 */
+	describe('in a row of icons', () => {
+		const WORDS = { value: 'words', label: 'Words', icon: IconStub }
+
+		/**
+		 * @param {object} wrapper the mounted switcher
+		 * @param {number} room how wide the control is
+		 * @param {number[]} labels how wide each label is
+		 * @return {Promise<void>} resolved once the fit is on screen
+		 */
+		async function squeeze(wrapper, room, labels) {
+			const own = (element, name, value) => Object.defineProperty(element, name, { value, configurable: true })
+			own(wrapper.element, 'clientWidth', room)
+			// 18px of icon, 8 of gap and 18 of padding on either side of each label
+			own(wrapper.find('.switcher__track').element, 'offsetWidth', labels.reduce((sum, width) => sum + width + 62, 6))
+			wrapper.findAll('.switcher__label').forEach((label, index) => own(label.element, 'scrollWidth', labels[index]))
+			wrapper.vm.fit = 'roomy'
+			wrapper.vm.updateFit()
+			await wrapper.vm.$nextTick()
+		}
+
+		it('says the name of the chosen option', async () => {
+			const { wrapper } = mountSwitcher('second')
+			// three icons at 12px of padding, and 100px of label
+			await squeeze(wrapper, 220, [70, 80, 90])
+
+			expect(wrapper.classes()).toContain('switcher--named')
+			expect(wrapper.element.style.getPropertyValue('--switcher-label')).toBe('81px')
+			expect(wrapper.element.style.getPropertyValue('--switcher-padding')).toBe('12px')
+		})
+
+		it('gives up padding, then the end of the label, before the control overflows', async () => {
+			const { wrapper } = mountSwitcher('second')
+			await squeeze(wrapper, 150, [70, 80, 90])
+
+			// 150 less the track's 6, two icons at 32 and the 14 around the label
+			expect(wrapper.classes()).toContain('switcher--named')
+			expect(wrapper.element.style.getPropertyValue('--switcher-label')).toBe('66px')
+			expect(wrapper.element.style.getPropertyValue('--switcher-padding')).toBe('7px')
+		})
+
+		it('is icons alone where the label would be cut to nothing', async () => {
+			const { wrapper } = mountSwitcher('second')
+			await squeeze(wrapper, 110, [70, 80, 90])
+
+			expect(wrapper.classes()).toContain('switcher--icons')
+		})
+
+		it('fits the next label when another option is chosen', async () => {
+			const { wrapper } = mountSwitcher('second')
+			await squeeze(wrapper, 160, [70, 80, 90])
+
+			await wrapper.setProps({ value: 'first' })
+			await flushPromises()
+
+			expect(wrapper.element.style.getPropertyValue('--switcher-label')).toBe('71px')
+		})
+
+		it('leaves options with short words of their own to those', async () => {
+			const { wrapper } = mountSwitcher('words', [{ ...WORDS, short: 'W' }, { value: 'more', label: 'More', icon: IconStub }])
+			await squeeze(wrapper, 100, [80, 90])
+
+			expect(wrapper.classes()).toContain('switcher--icons')
+		})
+	})
+
 	describe('beside the navigation toggle', () => {
 		const source = readFileSync(resolve('src/components/TimelineSwitcher.vue'), 'utf8')
 

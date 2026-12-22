@@ -256,6 +256,31 @@ class PostServiceTest extends TestCase {
 			});
 	}
 
+	// a post named before it is published, and one cut short after it was stored
+
+	public function testAPostNamedBeforehandIsPublishedUnderThatName(): void {
+		$note = null;
+		$this->expectCreateActivity($note);
+
+		$this->service->createPost($this->post('hello')->setId('https://cloud.example/@alice/chosen'));
+
+		$this->assertSame('https://cloud.example/@alice/chosen', $note->getId());
+	}
+
+	public function testAStoredPostIsDeliveredAndAnnouncedWithoutBeingStoredAgain(): void {
+		$actor = $this->actor();
+		$note = new Note();
+		$note->setId(self::GENERATED_ID);
+		$this->activityService->expects($this->never())->method('createActivity');
+		$this->activityService->expects($this->once())->method('deliverCreateOnce')
+			->with($this->identicalTo($actor), $this->identicalTo($note), 0);
+
+		$this->service->completePost($actor, $note);
+
+		$this->assertCount(1, $this->dispatched);
+		$this->assertInstanceOf(\OCA\Social\Events\PostPublishedEvent::class, $this->dispatched[0]);
+	}
+
 	// the review queue
 
 	/** @return PostReviewService&MockObject a queue whose rules answer `$reason` */

@@ -21,8 +21,7 @@ use OCA\Social\Service\DirectoryService;
 use OCA\Social\Service\DurableCache;
 use OCA\Social\Service\FediverseDirectoryService;
 use OCA\Social\Service\FediverseService;
-use OCP\ICache;
-use OCP\ICacheFactory;
+use OCA\Social\Tests\Helper\BuildsDurableCache;
 use OCP\IURLGenerator;
 use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
 use PHPUnit\Framework\MockObject\MockObject;
@@ -43,6 +42,8 @@ use RuntimeException;
  */
 #[AllowMockObjectsWithoutExpectations]
 class FediverseDirectoryServiceTest extends TestCase {
+	use BuildsDurableCache;
+
 	private const LOCAL_HOST = 'cloud.example';
 
 	private ConfigService|Stub $configService;
@@ -161,13 +162,10 @@ class FediverseDirectoryServiceTest extends TestCase {
 
 		// a cache that keeps nothing, so each test asks what it means to ask;
 		// the one test about caching supplies its own
-		$this->service = $this->build($this->createStub(ICache::class));
+		$this->service = $this->build($this->createStub(DurableCache::class));
 	}
 
-	private function build(ICache|MockObject $cache): FediverseDirectoryService {
-		$factory = $this->createStub(ICacheFactory::class);
-		$factory->method('createDistributed')->willReturn($cache);
-
+	private function build(DurableCache $cache): FediverseDirectoryService {
 		return new FediverseDirectoryService(
 			$this->curlService,
 			$this->configService,
@@ -177,7 +175,7 @@ class FediverseDirectoryServiceTest extends TestCase {
 			$this->instanceStatsRequest,
 			new NullLogger(),
 			$this->urlGenerator,
-			$factory
+			durableCache: $cache
 		);
 	}
 
@@ -341,7 +339,7 @@ class FediverseDirectoryServiceTest extends TestCase {
 		// most-federated first, which is the order they are worth asking in
 		$this->instanceStatsRequest->method('remoteHostCounts')
 			->willReturn(['chaos.social' => 120, 'shonk.example' => 40, 'third.example' => 2]);
-		$this->service = $this->build($this->createStub(ICache::class));
+		$this->service = $this->build($this->createStub(DurableCache::class));
 		$this->nodeinfoFor('chaos.social', 'mastodon');
 		$this->nodeinfoFor('shonk.example', 'sharkey');
 		$this->nodeinfoFor('third.example', 'mastodon');
@@ -367,7 +365,7 @@ class FediverseDirectoryServiceTest extends TestCase {
 		$this->instanceStatsRequest = $this->createMock(InstanceStatsRequest::class);
 		$this->instanceStatsRequest->method('remoteHostCounts')
 			->willReturn(['writefreely.example' => 90, 'chaos.social' => 10]);
-		$this->service = $this->build($this->createStub(ICache::class));
+		$this->service = $this->build($this->createStub(DurableCache::class));
 		$this->nodeinfoFor('writefreely.example', 'writefreely');
 		$this->nodeinfoFor('chaos.social', 'mastodon');
 
@@ -384,7 +382,7 @@ class FediverseDirectoryServiceTest extends TestCase {
 		$this->peersWanted = '0';
 		$this->instanceStatsRequest = $this->createMock(InstanceStatsRequest::class);
 		$this->instanceStatsRequest->expects($this->never())->method('remoteHostCounts');
-		$this->service = $this->build($this->createStub(ICache::class));
+		$this->service = $this->build($this->createStub(DurableCache::class));
 
 		$this->service->refresh();
 		$this->service->sources();
@@ -396,7 +394,7 @@ class FediverseDirectoryServiceTest extends TestCase {
 		$this->instanceStatsRequest = $this->createMock(InstanceStatsRequest::class);
 		$this->instanceStatsRequest->method('remoteHostCounts')
 			->willReturn(['spam.example' => 300, 'chaos.social' => 1]);
-		$this->service = $this->build($this->createStub(ICache::class));
+		$this->service = $this->build($this->createStub(DurableCache::class));
 		$this->nodeinfoFor('chaos.social', 'mastodon');
 
 		$this->service->refresh();
@@ -421,7 +419,7 @@ class FediverseDirectoryServiceTest extends TestCase {
 		$this->discovery = '1';
 		$this->instanceStatsRequest = $this->createMock(InstanceStatsRequest::class);
 		$this->instanceStatsRequest->method('remoteHostCounts')->willReturn(['chaos.social' => 120]);
-		$this->service = $this->build($this->createStub(ICache::class));
+		$this->service = $this->build($this->createStub(DurableCache::class));
 		$this->nodeinfoFor('chaos.social', 'mastodon');
 		$this->answers['fediverse.info'] = ['data' => [['domain' => 'sharkey.example', 'software_name' => 'sharkey']]];
 
@@ -448,7 +446,7 @@ class FediverseDirectoryServiceTest extends TestCase {
 		$this->peersWanted = '1';
 		$this->instanceStatsRequest = $this->createMock(InstanceStatsRequest::class);
 		$this->instanceStatsRequest->method('remoteHostCounts')->willReturn(['chaos.social' => 120]);
-		$this->service = $this->build($this->createStub(ICache::class));
+		$this->service = $this->build($this->createStub(DurableCache::class));
 		$this->nodeinfoFor('chaos.social', 'mastodon');
 
 		$this->service->refresh();
@@ -467,7 +465,7 @@ class FediverseDirectoryServiceTest extends TestCase {
 		}
 		$this->instanceStatsRequest = $this->createMock(InstanceStatsRequest::class);
 		$this->instanceStatsRequest->method('remoteHostCounts')->willReturn($hosts);
-		$this->service = $this->build($this->createStub(ICache::class));
+		$this->service = $this->build($this->createStub(DurableCache::class));
 
 		$this->service->refresh();
 
@@ -808,20 +806,7 @@ class FediverseDirectoryServiceTest extends TestCase {
 
 	/** Typing must not be four requests a keystroke. */
 	public function testAnAnswerIsKeptForALittleWhile(): void {
-		$cache = $this->createStub(ICache::class);
-		$held = [];
-		// by reference: an arrow function would capture the empty array as it
-		// stands now, and every read would miss
-		$cache->method('get')->willReturnCallback(function (string $key) use (&$held) {
-			return $held[$key] ?? null;
-		});
-		$cache->method('set')->willReturnCallback(function (string $key, $value) use (&$held): bool {
-			$held[$key] = $value;
-
-			return true;
-		});
-
-		$service = $this->build($cache);
+		$service = $this->build($this->durableCacheWithoutMemcache());
 		$this->configured = json_encode([['host' => 'misskey.example', 'kind' => 'misskey']]);
 		$this->answers = ['/api/users/search' => [['username' => 'ai', 'host' => null]]];
 
@@ -847,12 +832,10 @@ class FediverseDirectoryServiceTest extends TestCase {
 				$rows[$namespace . '/' . $key] = [$value, $ttl];
 			}
 		);
-		$factory = $this->createStub(ICacheFactory::class);
-		$factory->method('createDistributed')->willReturn($this->createStub(ICache::class));
 
 		return new FediverseDirectoryService(
 			$this->curlService, $this->configService, $this->directoryService, $this->cacheActorService,
-			$this->fediverseService, $this->instanceStatsRequest, new NullLogger(), $this->urlGenerator, $factory,
+			$this->fediverseService, $this->instanceStatsRequest, new NullLogger(), $this->urlGenerator,
 			null, null, $durable
 		);
 	}

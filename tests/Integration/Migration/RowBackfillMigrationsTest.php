@@ -11,6 +11,7 @@ namespace OCA\Social\Tests\Integration\Migration;
 
 use OCA\Social\Cron\SearchIndex;
 use OCA\Social\Cron\StreamAuthorHosts;
+use OCA\Social\Cron\ThreadRoots;
 use OCA\Social\Db\CoreRequestBuilder;
 use OCA\Social\Migration\InstallBackfills;
 use OCA\Social\Migration\Version1000Date20260912000010;
@@ -198,7 +199,7 @@ class RowBackfillMigrationsTest extends TestCase {
 	 * Nextcloud installs an app with its migrations schema-only, so no
 	 * `postSchemaChange()` runs there: the install step runs their backfills
 	 * instead. With nothing left to fill — as on a fresh install — the three
-	 * flags the fast queries wait for are up when it is done, and the two
+	 * flags the fast queries wait for are up when it is done, and the three
 	 * jobs that raise the others are queued.
 	 */
 	public function testAFreshInstallEndsWithEveryFlagUpAndTheBackfillJobsQueued(): void {
@@ -213,7 +214,7 @@ class RowBackfillMigrationsTest extends TestCase {
 			$before[$key] = $config->getValueString('social', $key, '0');
 			$config->setValueString('social', $key, '0');
 		}
-		$jobs = [[SearchIndex::class, null], [StreamAuthorHosts::class, ['after' => '0']]];
+		$jobs = [[SearchIndex::class, null], [StreamAuthorHosts::class, ['after' => '0']], [ThreadRoots::class, null]];
 		$queuedBefore = array_map(static fn (array $job): bool => $jobList->has($job[0], $job[1]), $jobs);
 		$blank = $this->stream(['archived' => null, 'media_kind' => 'image']);
 

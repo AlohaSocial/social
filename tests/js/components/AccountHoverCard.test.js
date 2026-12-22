@@ -312,6 +312,20 @@ describe('AccountHoverCard', () => {
 			expect(badges).toEqual(['Approves followers', 'Automated'])
 		})
 
+		it('names the month it joined in the reader\'s Nextcloud locale', async () => {
+			globalThis._nc_l10n_locale = 'de_DE'
+			try {
+				axios.get.mockResolvedValue({ data: { ...bob, created_at: '2019-12-17T09:00:00.000Z' } })
+				const wrapper = mountCard()
+
+				await hoverUntilOpen(wrapper)
+
+				expect(card().querySelector('.account-hover-card__joined').textContent).toContain('Dezember 2019')
+			} finally {
+				delete globalThis._nc_l10n_locale
+			}
+		})
+
 		it('leaves out what the account did not say', async () => {
 			// a fallback built from a mention carries none of this, and an
 			// invented "Joined January 1970" is worse than a gap

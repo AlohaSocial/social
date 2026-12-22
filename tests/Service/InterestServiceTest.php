@@ -26,9 +26,9 @@ use OCA\Social\Service\HashtagService;
 use OCA\Social\Service\InterestFeedService;
 use OCA\Social\Service\InterestScorer;
 use OCA\Social\Service\InterestService;
+use OCA\Social\Tests\Helper\BuildsDurableCache;
+use OCA\Social\Tests\Helper\InMemoryDurableCacheRequest;
 use OCP\AppFramework\Utility\ITimeFactory;
-use OCP\ICache;
-use OCP\ICacheFactory;
 use PHPUnit\Framework\MockObject\Stub;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
@@ -40,6 +40,8 @@ use RuntimeException;
  * about which query ran.
  */
 class InterestServiceTest extends TestCase {
+	use BuildsDurableCache;
+
 	private const NOW = 1790000000;
 	private const ME = 'https://cloud.example/users/alice';
 	private const OTHER = 'https://remote.example/users/bob';
@@ -57,7 +59,7 @@ class InterestServiceTest extends TestCase {
 	/** @var string[] */
 	private array $followed = [];
 	private array $trending = [];
-	private array $cache = [];
+	private InMemoryDurableCacheRequest $seen;
 	/** @var string[][] every set of nids asked for */
 	private array $asked = [];
 	private int $now = self::NOW;
@@ -86,6 +88,7 @@ class InterestServiceTest extends TestCase {
 	}
 
 	protected function setUp(): void {
+		$this->seen = new InMemoryDurableCacheRequest();
 		$this->app = [
 			ConfigService::SOCIAL_INTERESTS => '1',
 			ConfigService::SOCIAL_INTERESTS_DEFAULT => '1',
@@ -166,22 +169,12 @@ class InterestServiceTest extends TestCase {
 		$hashtags = $this->createStub(HashtagService::class);
 		$hashtags->method('getTrending')->willReturnCallback(fn (): array => $this->trending);
 
-		$cache = $this->createStub(ICache::class);
-		$cache->method('get')->willReturnCallback(fn (string $key) => $this->cache[$key] ?? null);
-		$cache->method('set')->willReturnCallback(function (string $key, $value): bool {
-			$this->cache[$key] = $value;
-
-			return true;
-		});
-		$cacheFactory = $this->createStub(ICacheFactory::class);
-		$cacheFactory->method('createDistributed')->willReturn($cache);
-
 		$time = $this->createStub(ITimeFactory::class);
 		$time->method('getTime')->willReturnCallback(fn (): int => $this->now);
 
 		return new InterestService(
 			$config, $this->interestsRequest, $this->streamRequest, $followedTags, $featured, $hashtags,
-			$cacheFactory, $time, new NullLogger()
+			$this->durableCacheWithoutMemcache($this->seen, $time), $time, new NullLogger()
 		);
 	}
 

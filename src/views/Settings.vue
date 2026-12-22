@@ -27,7 +27,10 @@
 		<div class="settings__body">
 			<!-- the groups, with the sections of the open one under them; on a
 			     narrow screen the groups are tabs above the page -->
-			<nav class="settings__nav" :aria-label="t('social', 'Settings groups')">
+			<nav class="settings__nav" aria-labelledby="social-settings-groups">
+				<h2 id="social-settings-groups" class="hidden-visually">
+					{{ t('social', 'Settings groups') }}
+				</h2>
 				<ul class="settings__groups">
 					<li v-for="group in groups" :key="group.id" class="settings__group">
 						<a
@@ -67,6 +70,9 @@
 			</nav>
 
 			<div class="settings__sections">
+				<h3 v-if="searching" class="hidden-visually">
+					{{ t('social', 'Find a setting') }}
+				</h3>
 				<p v-if="searching" class="settings__results" role="status">
 					{{ matches.length === 0
 						? t('social', 'No setting matches “{query}”.', { query: query.trim() })
@@ -800,7 +806,8 @@ $gutter: calc(var(--default-grid-baseline) * 4);
 	display: flex;
 	align-items: center;
 	gap: calc(var(--default-grid-baseline) * 2);
-	padding: 6px 14px 6px 8px;
+	padding-block: 6px;
+	padding-inline: 8px 14px;
 	border-radius: var(--border-radius-pill, 20px);
 	background: var(--color-background-dark);
 	color: var(--color-main-text);
@@ -929,7 +936,8 @@ $gutter: calc(var(--default-grid-baseline) * 4);
 		flex-direction: column;
 		gap: 1px;
 		list-style: none;
-		margin: 4px 0 8px 26px;
+		margin-block: 4px 8px;
+		margin-inline: 26px 0;
 		padding-inline-start: 16px;
 		border-inline-start: 2px solid var(--color-border);
 	}

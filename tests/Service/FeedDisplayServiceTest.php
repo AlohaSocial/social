@@ -14,8 +14,13 @@ use OCA\Social\Model\ActivityPub\Actor\Person;
 use OCA\Social\Model\ActivityPub\Object\Announce;
 use OCA\Social\Model\ActivityPub\Object\Note;
 use OCA\Social\Model\ActivityPub\Stream;
+use OCA\Social\Model\Client\Options\FeedRules;
+use OCA\Social\Model\Client\Options\ProbeOptions;
+use OCA\Social\Model\Details;
 use OCA\Social\Service\ConfigService;
 use OCA\Social\Service\FeedDisplayService;
+use OCA\Social\Service\FollowService;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\Stub;
 use PHPUnit\Framework\TestCase;
 
@@ -69,17 +74,61 @@ class FeedDisplayServiceTest extends TestCase {
 		$boostByNews = (new Announce())->setAttributedTo('https://remote.example/users/news');
 		$own = $this->post('https://cloud.example/users/alice', 3);
 
+		$rules = $this->rules(ProbeOptions::HOME, $this->alice());
+		$this->assertSame(['https://remote.example/users/news'], $rules?->getHiddenAuthors());
 		$this->assertSame(
-			[$friend, $own],
-			$this->service->withoutExclusiveListMembers([$news, $friend, $boostByNews, $own], $this->alice()),
+			[$friend, $own], $rules->apply([$news, $friend, $boostByNews, $own]),
 			'the reader\'s own posts stay at home even in an exclusive list'
 		);
+		$this->assertNull($this->rules(ProbeOptions::PUBLIC, $this->alice()), 'the lists are about home alone');
 	}
 
 	public function testWithoutExclusiveListsHomeIsUntouched(): void {
-		$posts = [$this->post('https://remote.example/users/news', 1)];
+		$this->assertNull($this->rules(ProbeOptions::HOME, $this->alice()));
+	}
 
-		$this->assertSame($posts, $this->service->withoutExclusiveListMembers($posts, $this->alice()));
+	/** @return iterable<string, array{string, bool}> */
+	public static function feeds(): iterable {
+		yield 'home' => [ProbeOptions::HOME, true];
+		yield 'public' => [ProbeOptions::PUBLIC, true];
+		yield 'hashtag' => [ProbeOptions::HASHTAG, true];
+		yield 'favourites' => [ProbeOptions::FAVOURITES, false];
+		yield 'an account' => [ProbeOptions::ACCOUNT, false];
+	}
+
+	#[DataProvider('feeds')]
+	public function testRepliesAreLeftOutOfTheFeedsAndNothingElse(string $probe, bool $hidden): void {
+		$alice = $this->alice()->setUserId('alice');
+		$reply = $this->post('https://remote.example/users/friend', 1)->setInReplyTo('https://remote.example/notes/1');
+		$post = $this->post('https://remote.example/users/friend', 2);
+
+		$rules = $this->rules($probe, $alice);
+
+		$this->assertSame($hidden, $rules?->hidesReplies() ?? false);
+		$this->assertSame($hidden ? [$post] : [$reply, $post], $rules?->apply([$reply, $post]) ?? [$reply, $post]);
+		$this->assertNull($this->rules($probe, null), 'nobody signed in reads the feed whole');
+	}
+
+	/** Bluesky's view preference needs the post itself, and is asked of it there. */
+	public function testTheBlueskyPreferenceIsARuleOfHome(): void {
+		$this->stored['alice'] = json_encode([
+			['$type' => 'app.bsky.actor.defs#feedViewPref', 'feed' => 'home', 'hideReposts' => true],
+		]);
+		$alice = $this->alice()->setUserId('alice');
+		$bluesky = $this->post('did:plc:abc', 1);
+		$bluesky->setDetailArray(Details::ATPROTO, ['uri' => 'at://did:plc:abc/app.bsky.feed.post/1']);
+		$repost = (new Announce())->setAttributedTo('did:plc:def');
+		$repost->setObject($bluesky);
+
+		$rules = $this->rules(ProbeOptions::HOME, $alice);
+
+		$this->assertTrue($rules?->needPosts());
+		$this->assertSame([$bluesky], $rules->apply([$repost, $bluesky]));
+		$this->assertFalse($this->rules(ProbeOptions::PUBLIC, $alice)?->needPosts());
+	}
+
+	private function rules(string $probe, ?Person $viewer): ?FeedRules {
+		return $this->service->rulesFor($probe, $viewer, $this->createStub(FollowService::class));
 	}
 
 	private function alice(): Person {

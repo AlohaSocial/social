@@ -199,6 +199,15 @@ describe('ShortsBar', () => {
 
 		// a carousel that did not load has nobody in it
 		expect(wrapper.find('.shorts-bar__list').exists()).toBe(false)
+
+		// but it is not the same as nobody having a short up
+		const failed = wrapper.find('.shorts-bar__failed')
+		expect(failed.text()).toContain('Could not load the shorts.')
+		get.mockResolvedValue({ data: [short('2', bob)] })
+		await failed.find('button').trigger('click')
+		await flushPromises()
+		expect(wrapper.find('.shorts-bar__failed').exists()).toBe(false)
+		expect(wrapper.find('.shorts-bar__list').exists()).toBe(true)
 	})
 
 	/** The row is for watching: a lone "Your shorts" is a place to make one, which the composer's camera is. */

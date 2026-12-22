@@ -20,6 +20,7 @@ use OCA\Social\Db\StreamRequest;
 use OCA\Social\Exceptions\FollowSameAccountException;
 use OCA\Social\Exceptions\InvalidResourceException;
 use OCA\Social\Exceptions\MoveErrorException;
+use OCA\Social\Exceptions\UnauthorizedFediverseException;
 use OCA\Social\Model\ActivityPub\ACore;
 use OCA\Social\Model\ActivityPub\Activity\Move;
 use OCA\Social\Model\ActivityPub\Actor\Person;
@@ -29,6 +30,7 @@ use OCA\Social\Model\Client\MastodonList;
 use OCA\Social\Model\Client\Options\ProbeOptions;
 use OCA\Social\Model\InstancePath;
 use OCA\Social\Model\StreamAction;
+use OCA\Social\Service\BlockedBy\BlockSeparation;
 use OCA\Social\Tools\Csv;
 use OCA\Social\Tools\Exceptions\RequestContentException;
 use OCP\AppFramework\Http;
@@ -105,6 +107,9 @@ class MigrationService {
 		private IConfig $config,
 		private LoggerInterface $logger,
 		private BlueskyAfterMoveOut $blueskyAfterMove,
+		private BlockSeparation $blockSeparation,
+		private ModerationService $moderationService,
+		private FediverseService $fediverseService,
 	) {
 	}
 
@@ -199,6 +204,7 @@ class MigrationService {
 		if ($target->getId() === $actor->getId()) {
 			throw new MoveErrorException('an account cannot be moved onto itself', 'move-onto-self');
 		}
+		$this->assertTargetAccepted($target);
 
 		if (!in_array($actor->getId(), $target->getAlsoKnownAs(), true)) {
 			throw new MoveErrorException(
@@ -242,6 +248,26 @@ class MigrationService {
 		}
 
 		return $target;
+	}
+
+	/**
+	 * This server takes nothing in from an account it suspended or an instance
+	 * it does not federate with, so followers here could not go along.
+	 *
+	 * @throws MoveErrorException
+	 */
+	private function assertTargetAccepted(Person $target): void {
+		if ($this->moderationService->isSuspended($target->getId())) {
+			throw new MoveErrorException($target->getId() . ' is suspended on this server', 'move-target-refused');
+		}
+
+		try {
+			$this->fediverseService->authorized((string)parse_url($target->getId(), PHP_URL_HOST));
+		} catch (UnauthorizedFediverseException $e) {
+			throw new MoveErrorException(
+				'this server does not federate with the server of ' . $target->getId(), 'move-target-refused', $e
+			);
+		}
 	}
 
 	/**
@@ -1132,7 +1158,8 @@ class MigrationService {
 	 * Follows the new account on behalf of everyone here who followed the old
 	 * one, since a delivery to ourselves is dropped and they never receive the
 	 * Move. Paged after the last follow of each page, so memory stays bounded
-	 * and every follower is read once.
+	 * and every follower is read once. A follower a block keeps apart from the
+	 * new account, whichever of the two made it, is left out.
 	 */
 	private function refollowLocalFollowers(Person $actor, Person $target): void {
 		$done = 0;
@@ -1166,7 +1193,15 @@ class MigrationService {
 	 * @param Follow[] $page
 	 */
 	private function refollowPage(array $page, Person $target): void {
+		$apart = $this->blockSeparation->separatedFrom(
+			$target->getId(), array_map(static fn (Follow $follow): string => $follow->getActorId(), $page)
+		);
+
 		foreach ($page as $follow) {
+			if (isset($apart[$follow->getActorId()])) {
+				continue;
+			}
+
 			try {
 				// only a local account has a row here
 				$follower = $this->actorsRequest->getFromId($follow->getActorId());

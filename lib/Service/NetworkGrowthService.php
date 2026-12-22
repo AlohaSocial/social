@@ -9,8 +9,6 @@ declare(strict_types=1);
 
 namespace OCA\Social\Service;
 
-use OCP\ICache;
-use OCP\ICacheFactory;
 use Psr\Log\LoggerInterface;
 use Throwable;
 
@@ -20,7 +18,8 @@ use Throwable;
  *
  * The two surveys disagree, so numbers are never mixed: current figures stay
  * FediDB's (`NetworkStatsService`), the series stays Observer's, each named.
- * Cached for a day, and switched off by the same app value as the figures.
+ * Asked for in the background once a day at most (`NetworkFigures`), and
+ * switched off by the same app value as the figures.
  */
 class NetworkGrowthService {
 	public const SOURCE_NAME = 'Fediverse Observer';
@@ -41,21 +40,22 @@ class NetworkGrowthService {
 	private const COVERAGE_STEP = 25.0;
 
 	/** A monthly series changes monthly. */
-	private const CACHE_TTL = 86400;
+	private const FRESH_FOR = 86400;
 	/** And this long after a failure, so a source that is down is left alone. */
-	private const FAILURE_TTL = 3600;
+	private const RETRY_AFTER = 3600;
 
 	private const TIMEOUT = 6;
 
-	private ICache $cache;
-
 	public function __construct(
 		private CurlService $curlService,
-		private ConfigService $configService,
 		private LoggerInterface $logger,
-		ICacheFactory $cacheFactory,
+		private NetworkFigures $figures,
 	) {
-		$this->cache = $cacheFactory->createDistributed('social.network');
+	}
+
+	/** Asks the source for the series if it is due; for the background job. */
+	public function refresh(): void {
+		$this->figures->refresh('growth', self::FRESH_FOR, self::RETRY_AFTER, $this->askMonths(...));
 	}
 
 	/**
@@ -66,14 +66,11 @@ class NetworkGrowthService {
 	 *     months: list<array{month: string, servers: int, accounts: int, active: int, posts: int}>,
 	 *     change: array{month: array<string, float>, year: array<string, float>},
 	 *     coverage_changed: bool, source: string, source_url: string
-	 * }|null null when it is switched off, or nobody answered
+	 * }|null null when it is switched off, or nobody has answered yet
 	 */
 	public function growth(): ?array {
-		if (trim((string)$this->configService->getAppValue(NetworkStatsService::CONFIG_KEY)) === '0') {
-			return null;
-		}
-
-		$months = $this->months();
+		/** @var list<array{month: string, servers: int, accounts: int, active: int, posts: int}>|null $months */
+		$months = $this->figures->last('growth');
 		if ($months === null || count($months) < 2) {
 			// One point is not a trend.
 			return null;
@@ -97,18 +94,11 @@ class NetworkGrowthService {
 	}
 
 	/**
-	 * The series, remembered.
+	 * The series as the source has it now.
 	 *
 	 * @return list<array{month: string, servers: int, accounts: int, active: int, posts: int}>|null
 	 */
-	private function months(): ?array {
-		$cached = $this->cache->get('growth');
-		if (is_string($cached)) {
-			$decoded = json_decode($cached, true);
-
-			return (is_array($decoded) && $decoded !== []) ? $decoded : null;
-		}
-
+	private function askMonths(): ?array {
 		try {
 			$answer = $this->curlService->retrieveJson(
 				'post',
@@ -122,19 +112,11 @@ class NetworkGrowthService {
 			);
 		} catch (Throwable $e) {
 			$this->logger->debug('[NetworkGrowthService] the series did not answer', ['exception' => $e]);
-			$this->cache->set('growth', '[]', self::FAILURE_TTL);
 
 			return null;
 		}
 
-		$months = $this->shape($answer);
-		$this->cache->set(
-			'growth',
-			(string)json_encode($months ?? []),
-			($months === null) ? self::FAILURE_TTL : self::CACHE_TTL
-		);
-
-		return $months;
+		return $this->shape($answer);
 	}
 
 	/** Everything this app reads, and nothing else. */

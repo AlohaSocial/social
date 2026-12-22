@@ -12,13 +12,12 @@ namespace OCA\Social\Tests\Service;
 use OCA\Social\Model\Client\DirectorySource;
 use OCA\Social\Model\Client\PeerTag;
 use OCA\Social\Service\CurlService;
+use OCA\Social\Service\DurableCache;
 use OCA\Social\Service\FediverseDirectoryService;
 use OCA\Social\Service\HashtagService;
 use OCA\Social\Service\PeerTrendService;
 use OCA\Social\Service\TrendReviewService;
-use OCP\ICache;
-use OCP\ICacheFactory;
-use PHPUnit\Framework\MockObject\MockObject;
+use OCA\Social\Tests\Helper\BuildsDurableCache;
 use PHPUnit\Framework\MockObject\Stub;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
@@ -33,6 +32,8 @@ use RuntimeException;
  * a server that names the same tag twice, one that does not answer at all.
  */
 class PeerTrendServiceTest extends TestCase {
+	use BuildsDurableCache;
+
 	private const LOCAL = 'cloud.example';
 
 	private CurlService|Stub $curlService;
@@ -94,20 +95,17 @@ class PeerTrendServiceTest extends TestCase {
 				));
 			});
 
-		$this->service = $this->build($this->createStub(ICache::class));
+		$this->service = $this->build($this->createStub(DurableCache::class));
 	}
 
-	private function build(ICache|MockObject $cache): PeerTrendService {
-		$factory = $this->createStub(ICacheFactory::class);
-		$factory->method('createDistributed')->willReturn($cache);
-
+	private function build(DurableCache $cache): PeerTrendService {
 		return new PeerTrendService(
 			$this->curlService,
 			$this->directoryService,
 			$this->hashtagService,
 			$this->trendReviewService,
 			new NullLogger(),
-			$factory
+			$cache
 		);
 	}
 
@@ -372,22 +370,7 @@ class PeerTrendServiceTest extends TestCase {
 	}
 
 	public function testAnAnswerIsKeptSoTypingDoesNotHammerFourServers(): void {
-		$cache = $this->createStub(ICache::class);
-		$held = [];
-		// a closure and not an arrow function: an arrow function captures
-		// `$held` by value when it is created, which is while it is still empty
-		$cache->method('get')->willReturnCallback(
-			function (string $key) use (&$held) {
-				return $held[$key] ?? null;
-			}
-		);
-		$cache->method('set')->willReturnCallback(function (string $key, $value) use (&$held): bool {
-			$held[$key] = $value;
-
-			return true;
-		});
-
-		$service = $this->build($cache);
+		$service = $this->build($this->durableCacheWithoutMemcache());
 		$this->sources = [$this->source('one.example', DirectorySource::KIND_MASTODON)];
 		$this->answers = ['one.example' => $this->mastodonTrends(['berlin' => 4])];
 

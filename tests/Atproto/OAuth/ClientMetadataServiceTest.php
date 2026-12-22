@@ -57,6 +57,7 @@ class ClientMetadataServiceTest extends TestCase {
 			'confidential without keys' => ['token_endpoint_auth_method' => 'private_key_jwt'],
 			'no code grant' => ['grant_types' => ['refresh_token']],
 			'no redirect' => ['redirect_uris' => []],
+			'a host that is none' => ['redirect_uris' => ['https://app.example.com; img-src */callback']],
 			'a web client redirecting to a custom scheme' => ['redirect_uris' => ['com.example.app:/callback']],
 			'a native client redirecting to another host' => ['application_type' => 'native', 'redirect_uris' => ['https://evil.example.org/callback']],
 			'a native scheme of another app' => ['application_type' => 'native', 'redirect_uris' => ['org.evil.app:/callback']],

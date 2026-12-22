@@ -21,8 +21,6 @@ use OCA\Social\Service\CurlService;
 use OCA\Social\Service\DirectoryService;
 use OCA\Social\Service\FediverseDirectoryService;
 use OCA\Social\Service\FediverseService;
-use OCP\ICache;
-use OCP\ICacheFactory;
 use OCP\IURLGenerator;
 use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
 use PHPUnit\Framework\MockObject\MockObject;
@@ -92,8 +90,6 @@ class FediverseDirectoryServiceBlueskyTest extends TestCase {
 		$fediverse->method('isSilenced')->willReturn(false);
 		$stats = $this->createMock(InstanceStatsRequest::class);
 		$stats->method('remoteHostCounts')->willReturn([]);
-		$factory = $this->createStub(ICacheFactory::class);
-		$factory->method('createDistributed')->willReturn($this->createStub(ICache::class));
 
 		return new FediverseDirectoryService(
 			$this->createMock(CurlService::class),
@@ -104,7 +100,6 @@ class FediverseDirectoryServiceBlueskyTest extends TestCase {
 			$stats,
 			new NullLogger(),
 			$this->createStub(IURLGenerator::class),
-			$factory,
 			$withBluesky ? $this->bluesky : null,
 		);
 	}

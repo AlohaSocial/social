@@ -30,8 +30,9 @@ use Throwable;
 
 /**
  * The posts an account has asked to have published later: listing them,
- * reading one, moving its time and cancelling it. Scheduling itself is a
- * `POST /api/v1/statuses` with a `scheduled_at`, on StatusApiController.
+ * reading one, moving its time, cancelling it and trying one that failed
+ * again. Scheduling itself is a `POST /api/v1/statuses` with a
+ * `scheduled_at`, on StatusApiController.
  */
 class ScheduledStatusApiController extends MastodonApiController {
 	/** The largest page of waiting posts, as Mastodon documents it. */
@@ -108,6 +109,25 @@ class ScheduledStatusApiController extends MastodonApiController {
 			return new DataResponse(
 				$this->scheduledStatusService->reschedule($actor, $id, $data), Http::STATUS_OK
 			);
+		} catch (Throwable $e) {
+			return $this->error($e);
+		}
+	}
+
+	/**
+	 * Publishes a post now that could not be published at its time. Not a
+	 * route of Mastodon's; a post that has not failed is a 404.
+	 */
+	#[PublicPage]
+	#[NoCSRFRequired]
+	#[FrontpageRoute(verb: 'POST', url: '/api/v1/scheduled_statuses/{id}/retry')]
+	public function scheduledStatusRetry(int $id): DataResponse {
+		try {
+			$this->initViewer(true);
+			$actor = $this->accountService->getActorFromUserId($this->currentSession());
+			$this->scheduledStatusService->retry($actor, $id);
+
+			return new DataResponse([], Http::STATUS_OK);
 		} catch (Throwable $e) {
 			return $this->error($e);
 		}

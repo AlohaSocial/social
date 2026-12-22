@@ -188,6 +188,78 @@ trait StreamThreads {
 		return $thread;
 	}
 
+	/** How many levels of a reply chain one statement walks up. */
+	private const ANCESTOR_LEVELS = 10;
+
+	/**
+	 * The post named and the chain above it, nearest first, as far as the
+	 * viewer may read it: like a walk with `getStreamById()`, it ends at the
+	 * first post that is missing or hidden from them, whatever is above.
+	 *
+	 * @return Stream[]
+	 */
+	public function getAncestors(string $id, int $limit): array {
+		$ids = [];
+		while ($id !== '' && !isset($ids[$id]) && count($ids) < $limit) {
+			$ids[$id] = $id;
+			$chain = $this->parentIdsAbove($id);
+			$id = (count($chain) === self::ANCESTOR_LEVELS) ? (string)array_pop($chain) : '';
+			foreach ($chain as $parent) {
+				$ids[$parent] = $parent;
+			}
+		}
+		$ids = array_slice(array_values($ids), 0, $limit);
+
+		$visible = $this->getVisibleByIds($ids);
+		$ancestors = [];
+		foreach ($ids as $ancestor) {
+			if (!isset($visible[$ancestor])) {
+				break;
+			}
+			$ancestors[] = $visible[$ancestor];
+		}
+
+		return $ancestors;
+	}
+
+	/**
+	 * What a post answers, what that one answers, and so on, for
+	 * `ANCESTOR_LEVELS` levels in one self-joining statement.
+	 *
+	 * @return string[]
+	 */
+	private function parentIdsAbove(string $id): array {
+		$qb = $this->getQueryBuilder();
+		$expr = $qb->expr();
+		$qb->selectAlias('a0.in_reply_to', 'parent_0')
+			->from(self::TABLE_STREAM, 'a0')
+			->where($expr->eq('a0.id_prim', $qb->createNamedParameter($qb->prim($id))));
+		for ($level = 1; $level < self::ANCESTOR_LEVELS; $level++) {
+			$child = 'a' . ($level - 1);
+			$alias = 'a' . $level;
+			$qb->leftJoin($child, self::TABLE_STREAM, $alias, $expr->andX(
+				$expr->eq($alias . '.id_prim', $child . '.in_reply_to_prim'),
+				$expr->neq($child . '.in_reply_to_prim', $qb->createNamedParameter(''))
+			));
+			$qb->selectAlias($alias . '.in_reply_to', 'parent_' . $level);
+		}
+
+		$cursor = $qb->executeQuery();
+		$row = $cursor->fetch();
+		$cursor->closeCursor();
+
+		$ids = [];
+		for ($level = 0; is_array($row) && $level < self::ANCESTOR_LEVELS; $level++) {
+			$parent = (string)($row['parent_' . $level] ?? '');
+			if ($parent === '') {
+				break;
+			}
+			$ids[] = $parent;
+		}
+
+		return $ids;
+	}
+
 	/** Keep a conversation's tree intact while ordering each set of siblings. */
 	private function sortReplies(array &$replies, string $sort): void {
 		if ($sort === 'random') {

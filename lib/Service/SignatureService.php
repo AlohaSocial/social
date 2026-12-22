@@ -40,8 +40,6 @@ use OCA\Social\Tools\Exceptions\RequestServerException;
 use OCA\Social\Tools\Traits\TArrayTools;
 use OCP\AppFramework\Http;
 use OCP\AppFramework\Utility\ITimeFactory;
-use OCP\ICache;
-use OCP\ICacheFactory;
 use OCP\IRequest;
 use Psr\Log\LoggerInterface;
 use stdClass;
@@ -136,6 +134,13 @@ class SignatureService {
 	public const KEY_REFRESH_INTERVAL = 300;
 
 	/**
+	 * The `DurableCache` namespace of the key retrievals under way or tried
+	 * too recently: an unauthenticated request causes them, so the limit has
+	 * to hold without a memory cache too.
+	 */
+	public const KEY_ATTEMPT_NAMESPACE = 'social.keys';
+
+	/**
 	 * The `DurableCache` namespace of the actors that fragment-less keyIds
 	 * were found to belong to (`CacheActorService::getFromKeyId()`), so a
 	 * known peer's delivery is a database read and not a fetch of its key.
@@ -150,7 +155,6 @@ class SignatureService {
 	private ConfigService $configService;
 	private HttpSignatureService $httpSignatureService;
 	private HttpMessageSignatureParser $messageSignatures;
-	private ICache $keyAttempts;
 	private LoggerInterface $logger;
 	/** @var WeakMap<IRequest, string> the signature bytes each request was verified with */
 	private WeakMap $verifiedSignatures;
@@ -160,7 +164,6 @@ class SignatureService {
 		CacheActorsRequest $cacheActorsRequest,
 		ConfigService $configService,
 		HttpSignatureService $httpSignatureService,
-		ICacheFactory $cacheFactory,
 		LoggerInterface $logger,
 		private DurableCache $durableCache,
 		private FediverseService $fediverseService,
@@ -171,7 +174,6 @@ class SignatureService {
 		$this->configService = $configService;
 		$this->httpSignatureService = $httpSignatureService;
 		$this->messageSignatures = new HttpMessageSignatureParser();
-		$this->keyAttempts = $cacheFactory->createDistributed('social.keys');
 		$this->logger = $logger;
 		$this->verifiedSignatures = new WeakMap();
 	}
@@ -776,7 +778,18 @@ class SignatureService {
 			$signature->setPublicKey($this->retrieveKey($actorId, false, true));
 
 			if (!$signature->verify()) {
-				$signature->setPublicKey($this->retrieveKey($actorId, true, true));
+				try {
+					$signature->setPublicKey($this->retrieveKey($actorId, true, true));
+				} catch (SignatureException $e) {
+					if ($e->getCode() !== Http::STATUS_SERVICE_UNAVAILABLE) {
+						throw $e;
+					}
+
+					// the key was fetched again a moment ago, so it is not
+					// outdated: this signature does not verify, and the
+					// request's own may still speak for the actor
+					return false;
+				}
 				if (!$signature->verify()) {
 					return false;
 				}
@@ -1119,7 +1132,7 @@ class SignatureService {
 		}
 
 		$attemptKey = ($refresh ? 'refresh.' : 'resolve.') . hash('sha256', $id);
-		if ($this->keyAttempts->get($attemptKey) !== null) {
+		if ($this->durableCache->get(self::KEY_ATTEMPT_NAMESPACE, $attemptKey) !== null) {
 			// temporary by construction: the caller has to answer something that
 			// asks the peer to deliver this again rather than to give up on it
 			throw new SignatureException(
@@ -1131,7 +1144,8 @@ class SignatureService {
 		// while the fetch is in flight the entry stands for the fetch itself, so
 		// a burst of deliveries naming the same unknown keyId costs one of them
 		// and not one each. What it means afterwards depends on how it ended.
-		$this->keyAttempts->set(
+		$this->durableCache->set(
+			self::KEY_ATTEMPT_NAMESPACE,
 			$attemptKey,
 			1,
 			$refresh ? self::KEY_REFRESH_INTERVAL : self::UNKNOWN_KEY_TIMEOUT * 2
@@ -1168,7 +1182,7 @@ class SignatureService {
 		if (!$refresh) {
 			// resolved and stored, so the read above answers from now on; drop the
 			// entry so a peer whose first delivery raced a slow answer is not held off
-			$this->keyAttempts->remove($attemptKey);
+			$this->durableCache->remove(self::KEY_ATTEMPT_NAMESPACE, $attemptKey);
 		}
 
 		return $actor->getPublicKey();
@@ -1195,7 +1209,7 @@ class SignatureService {
 	 */
 	private function rememberFailedAttempt(string $attemptKey, int $ttl, bool $refresh): void {
 		if (!$refresh) {
-			$this->keyAttempts->set($attemptKey, 1, $ttl);
+			$this->durableCache->set(self::KEY_ATTEMPT_NAMESPACE, $attemptKey, 1, $ttl);
 		}
 	}
 

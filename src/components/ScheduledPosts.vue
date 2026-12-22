@@ -20,6 +20,17 @@
 				<p v-if="attachmentsOf(post) > 0" class="scheduled-posts__meta">
 					{{ n('social', '%n attachment', '%n attachments', attachmentsOf(post)) }}
 				</p>
+				<p v-if="post.failed" class="scheduled-posts__meta scheduled-posts__failed">
+					{{ t('social', 'Could not be posted') }}
+					<NcButton
+						variant="tertiary"
+						size="small"
+						class="scheduled-posts__retry"
+						:disabled="isBusy(post)"
+						@click="retry(post)">
+						{{ retrying.includes(post.id) ? t('social', 'Posting …') : t('social', 'Try again') }}
+					</NcButton>
+				</p>
 				<div class="scheduled-posts__actions">
 					<NcButton
 						variant="tertiary"
@@ -27,7 +38,7 @@
 						:aria-label="t('social', 'Change the time of this scheduled post')"
 						:title="t('social', 'Change time')"
 						:aria-expanded="editing === post.id ? 'true' : 'false'"
-						:disabled="rescheduling || cancelling.includes(post.id)"
+						:disabled="rescheduling || isBusy(post)"
 						@click="toggleEditor(post)">
 						<template #icon>
 							<ClockEditOutline :size="20" />
@@ -36,9 +47,9 @@
 					<NcButton
 						variant="tertiary"
 						class="scheduled-posts__cancel"
-						:aria-label="t('social', 'Cancel this scheduled post')"
-						:title="t('social', 'Cancel this scheduled post')"
-						:disabled="cancelling.includes(post.id)"
+						:aria-label="cancelLabel(post)"
+						:title="cancelLabel(post)"
+						:disabled="isBusy(post)"
 						@click="cancel(post)">
 						<template #icon>
 							<Close :size="20" />
@@ -95,7 +106,9 @@ const PAGE_SIZE = 50
 /**
  * The posts waiting to go out, in a section of Settings: each can be moved to
  * another time (`PUT /api/v1/scheduled_statuses/{id}`, with the composer's own
- * picker) or cancelled. What a post says is not changed here.
+ * picker) or cancelled. What a post says is not changed here. One the server
+ * could not publish stays in the list, `failed`, to be tried again, given
+ * another time or deleted.
  */
 export default {
 	name: 'ScheduledPosts',
@@ -115,6 +128,8 @@ export default {
 			posts: [],
 			/** @type {string[]} the ids whose cancellation is in flight */
 			cancelling: [],
+			/** @type {string[]} the failed posts being published now */
+			retrying: [],
 			/** whether the last page came back full, so there may be more behind it */
 			hasMore: false,
 			/** the post-scheduled handler, kept so only this one is removed */
@@ -161,6 +176,18 @@ export default {
 			const visibility = post.params?.visibility || 'public'
 
 			return visibility === 'private' ? 'followers' : visibility
+		},
+
+		/** @param {object} post a ScheduledStatus */
+		isBusy(post) {
+			return this.cancelling.includes(post.id) || this.retrying.includes(post.id)
+		},
+
+		/** @param {object} post a ScheduledStatus */
+		cancelLabel(post) {
+			return post.failed
+				? t('social', 'Delete this scheduled post')
+				: t('social', 'Cancel this scheduled post')
 		},
 
 		/** @param {object} post a ScheduledStatus */
@@ -315,6 +342,25 @@ export default {
 			return sorted
 		},
 
+		/**
+		 * Has the server publish a post now that it could not publish at its time.
+		 *
+		 * @param {object} post a failed ScheduledStatus
+		 */
+		async retry(post) {
+			this.retrying = [...this.retrying, post.id]
+			try {
+				await axios.post(generateUrl('apps/social/api/v1/scheduled_statuses/' + post.id + '/retry'))
+				this.posts = this.posts.filter((one) => one.id !== post.id)
+				showSuccess(t('social', 'The post is published'))
+			} catch (error) {
+				logger.error('Failed to publish a scheduled post again', { error })
+				showError(errorOf(error, t('social', 'The scheduled post could not be posted')))
+			} finally {
+				this.retrying = this.retrying.filter((id) => id !== post.id)
+			}
+		},
+
 		/** @param {object} post the ScheduledStatus to take back */
 		async cancel(post) {
 			this.cancelling = [...this.cancelling, post.id]
@@ -354,7 +400,8 @@ export default {
 
 .scheduled-posts__item {
 	position: relative;
-	padding: 10px 96px 10px 12px;
+	padding-block: 10px;
+	padding-inline: 12px 96px;
 	border: 1px solid var(--color-border);
 	border-radius: var(--border-radius-large);
 	background: var(--color-background-hover);
@@ -384,6 +431,13 @@ export default {
 	margin: 4px 0 0;
 	font-size: 12px;
 	color: var(--color-text-maxcontrast);
+}
+
+.scheduled-posts__failed {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 4px;
 }
 
 .scheduled-posts__actions {

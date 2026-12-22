@@ -803,7 +803,11 @@ class CoreRequestBuilder {
 			'actor_id_prim',
 			'scheduled_at',
 			'params',
-			'creation'
+			'creation',
+			'state',
+			'attempts',
+			'retry_at',
+			'post_id'
 		],
 		self::TABLE_DURABLE_CACHE => [
 			'cache_key',
@@ -1039,6 +1043,7 @@ class CoreRequestBuilder {
 		self::TABLE_STREAM_CARDS => [
 			'stream_id_prim',
 			'url',
+			'url_prim',
 			'title',
 			'description',
 			'image',

@@ -12,8 +12,6 @@ namespace OCA\Social\Service;
 use OCA\Social\Db\FollowsRequest;
 use OCA\Social\Model\ActivityPub\Actor\Person;
 use OCA\Social\Model\Client\GraphSuggestion;
-use OCP\ICache;
-use OCP\ICacheFactory;
 use Psr\Log\LoggerInterface;
 use Throwable;
 
@@ -49,14 +47,15 @@ class FollowGraphService {
 
 	/**
 	 * How long an answer is kept: long, since it is expensive and the graph
-	 * barely changes; dropped when the viewer follows somebody.
+	 * barely changes; who may be suggested is asked again on every read.
 	 */
 	public const CACHE_TTL = 1800;
 
 	/** How many of the vouching accounts are remembered for the reason line. */
 	private const VIA = 3;
 
-	private ICache $cache;
+	/** The `DurableCache` namespace of the walks, one per viewer. */
+	private const CACHE_NAMESPACE = 'social.followgraph';
 
 	public function __construct(
 		private FollowsRequest $followsRequest,
@@ -65,9 +64,8 @@ class FollowGraphService {
 		private FediverseService $fediverseService,
 		private SuggestionService $suggestionService,
 		private LoggerInterface $logger,
-		ICacheFactory $cacheFactory,
+		private DurableCache $durableCache,
 	) {
-		$this->cache = $cacheFactory->createDistributed('social.followgraph');
 	}
 
 	/**
@@ -90,12 +88,10 @@ class FollowGraphService {
 			];
 		}
 
-		$cached = $this->cache->get($this->cacheKey($viewer, $limit));
-		if (is_string($cached)) {
-			$decoded = json_decode($cached, true);
-			if (is_array($decoded)) {
-				return $this->decode($decoded);
-			}
+		$cached = $this->durableCache->get(self::CACHE_NAMESPACE, $this->cacheKey($viewer));
+		$decoded = is_string($cached) ? json_decode($cached, true) : null;
+		if (is_array($decoded) && ($decoded['limit'] ?? 0) === $limit) {
+			return $this->decode($viewer, $decoded);
 		}
 
 		$tally = $this->walk(array_slice($follows, 0, self::SAMPLE));
@@ -105,7 +101,8 @@ class FollowGraphService {
 			'needs' => 0,
 		];
 
-		$this->cache->set($this->cacheKey($viewer, $limit), json_encode([
+		$this->durableCache->set(self::CACHE_NAMESPACE, $this->cacheKey($viewer), json_encode([
+			'limit' => $limit,
 			'suggestions' => array_map(
 				static fn (GraphSuggestion $suggestion): array => $suggestion->jsonSerialize(),
 				$answer['suggestions']
@@ -130,14 +127,6 @@ class FollowGraphService {
 			'asked' => 0,
 			'needs' => max(0, self::MINIMUM_FOLLOWS - $follows),
 		];
-	}
-
-	/** Throws the walk away, because the thing it was walking has changed. */
-	public function forget(Person $viewer): void {
-		$this->cache->remove($this->cacheKey($viewer, 0));
-		for ($limit = 1; $limit <= 40; $limit++) {
-			$this->cache->remove($this->cacheKey($viewer, $limit));
-		}
 	}
 
 	/**
@@ -322,12 +311,18 @@ class FollowGraphService {
 		return array_values(array_filter($handles));
 	}
 
-	/** @param array<string, mixed> $decoded */
-	private function decode(array $decoded): array {
+	/**
+	 * A kept answer, without the accounts the viewer has followed, blocked or
+	 * dismissed since.
+	 *
+	 * @param array<string, mixed> $decoded
+	 */
+	private function decode(Person $viewer, array $decoded): array {
+		$excluded = $this->suggestionService->excludedPrims($viewer->getId());
 		$suggestions = [];
 		foreach ($decoded['suggestions'] ?? [] as $row) {
 			$suggestion = GraphSuggestion::fromArray(is_array($row) ? $row : []);
-			if ($suggestion !== null) {
+			if ($suggestion !== null && !isset($excluded[md5($suggestion->getAccount()->getId())])) {
 				$suggestions[] = $suggestion;
 			}
 		}
@@ -339,7 +334,7 @@ class FollowGraphService {
 		];
 	}
 
-	private function cacheKey(Person $viewer, int $limit): string {
-		return md5($viewer->getId()) . '/' . $limit;
+	private function cacheKey(Person $viewer): string {
+		return md5($viewer->getId());
 	}
 }

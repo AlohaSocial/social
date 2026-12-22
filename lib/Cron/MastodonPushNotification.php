@@ -32,7 +32,10 @@ use OCP\L10N\IFactory;
 use Psr\Log\LoggerInterface;
 use Throwable;
 
-/** Delivers one eligible Mastodon notification to that account's subscriptions. */
+/**
+ * Delivers one eligible Mastodon notification to that account's subscriptions.
+ * Run by the cron, or within seconds by `social:worker` where one runs.
+ */
 class MastodonPushNotification extends QueuedJob {
 	private const MAX_TRIES = 5;
 	private const TTL = 172800;
@@ -113,20 +116,22 @@ class MastodonPushNotification extends QueuedJob {
 					|| !$this->policyAllows($subscription['policy'], $recipient->getId(), $notification->getAttributedTo())) {
 					continue;
 				}
-				$payload = json_encode([
-					'access_token' => $subscription['accessToken'],
-					'preferred_locale' => $locale,
-					'notification_id' => (string)$notification->getNid(),
-					'notification_type' => $subject,
-					'icon' => $actor->getAvatar(),
-					'title' => $title,
-					'body' => $post === null
-						? MastodonPushContent::profileBody($actor)
-						: MastodonPushContent::body($post, $actor),
-				], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
-				$encoding = $subscription['standard'] ? ContentEncoding::aes128gcm : ContentEncoding::aesgcm;
-				$endpoint = new Subscription($subscription['endpoint'], $subscription['p256dh'], $subscription['auth'], $encoding);
+				// everything about one subscription fails for that one alone:
+				// a retry of the whole job would send again to those before it
 				try {
+					$payload = json_encode([
+						'access_token' => $subscription['accessToken'],
+						'preferred_locale' => $locale,
+						'notification_id' => (string)$notification->getNid(),
+						'notification_type' => $subject,
+						'icon' => $actor->getAvatar(),
+						'title' => $title,
+						'body' => $post === null
+							? MastodonPushContent::profileBody($actor)
+							: MastodonPushContent::body($post, $actor),
+					], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+					$encoding = $subscription['standard'] ? ContentEncoding::aes128gcm : ContentEncoding::aesgcm;
+					$endpoint = new Subscription($subscription['endpoint'], $subscription['p256dh'], $subscription['auth'], $encoding);
 					$report = $webPush->sendOneNotification($endpoint, $payload);
 					$status = $report->getResponse()?->getStatusCode();
 					if ($report->isSubscriptionExpired()

@@ -398,7 +398,7 @@ export default {
 
 	.unfollow-hint {
 		padding: 0 12px 12px;
-		color: var(--color-text-lighter);
+		color: var(--color-text-maxcontrast);
 		line-height: 1.5;
 	}
 
@@ -428,7 +428,7 @@ export default {
 	}
 
 	.user-description {
-		color: var(--color-text-lighter);
+		color: var(--color-text-maxcontrast);
 	}
 
 	button {

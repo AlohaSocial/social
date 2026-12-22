@@ -41,6 +41,7 @@ use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\MockObject\Stub;
 use PHPUnit\Framework\TestCase;
+use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
 use ReflectionClass;
 
@@ -208,6 +209,22 @@ class LikeServiceTest extends TestCase {
 		$this->assertSame(self::BOB_ID . '/inbox', $paths[0]->getUri());
 		$this->assertSame(InstancePath::TYPE_INBOX, $paths[0]->getType());
 		$this->assertSame(InstancePath::PRIORITY_LOW, $paths[0]->getPriority());
+	}
+
+	/** Liking is ordinary use, not something for the log of a busy instance. */
+	public function testALikeWritesNothingAtInfoLevel(): void {
+		$this->streamService->method('getStreamById')->willReturn($this->note());
+		$this->cacheActorService->method('getFromId')->willReturn($this->bob());
+		$this->activityService->method('request')->willReturn('token-like');
+		$logger = $this->createMock(LoggerInterface::class);
+		$logger->expects($this->never())->method('info');
+		$logger->expects($this->once())->method('debug');
+		$service = new LikeService(
+			$this->streamService, $this->signatureService, $this->activityService, $this->streamActionService,
+			$this->cacheActorService, $logger, $this->moderationService,
+		);
+
+		$service->create($this->alice(), self::POST_ID);
 	}
 
 	/**

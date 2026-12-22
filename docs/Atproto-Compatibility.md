@@ -124,9 +124,9 @@ no role for count against a per-account cap, by default 10,000 records and
 [Admin.md](Admin.md#server-settings)); a write past it is refused with an
 `InvalidRequest` error, and deleting such records is always possible. Lists,
 starter packs, feed generators and the other known Bluesky collections kept as
-written are not counted against that cap (only the per-record and per-commit
-size limits apply), and their text does not pass through the review rules
-posts do.
+written count against a cap of their own, by default 100,000 records and
+100 MB (`atproto_kept_records`, `atproto_kept_mb`), refused the same way, and
+their text does not pass through the review rules posts do.
 `com.atproto.repo.getRecord` honors an optional `cid`: a matching current
 version is returned, while a different version answers `RecordNotFound` rather
 than silently returning the latest bytes. Older record revisions are not
