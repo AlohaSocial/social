@@ -802,8 +802,33 @@ class FollowsRequest extends FollowsRequestBuilder {
 	}
 
 	/**
-	 * @param string $actorId
+	 * The accounts of one instance that one account follows or is followed by,
+	 * waiting requests included.
+	 *
+	 * @return string[] actor ids
+	 *
+	 * @throws InvalidResourceException the domain is not one
 	 */
+	public function getLinkedOnDomain(string $actorId, string $domain, int $limit): array {
+		$ids = [];
+		foreach (['actor_id' => 'object_id', 'object_id' => 'actor_id'] as $mine => $theirs) {
+			$qb = $this->getQueryBuilder();
+			$qb->select('f.' . $theirs)
+				->from(self::TABLE_FOLLOWS, 'f')
+				->where($qb->expr()->eq('f.' . $mine . '_prim', $qb->createNamedParameter($qb->prim($actorId))))
+				->andWhere(DomainBlocksRequestBuilder::onDomain($qb, 'f.' . $theirs, $domain))
+				->setMaxResults($limit);
+
+			$cursor = $qb->executeQuery();
+			while ($data = $cursor->fetch()) {
+				$ids[(string)$data[$theirs]] = true;
+			}
+			$cursor->closeCursor();
+		}
+
+		return array_slice(array_keys($ids), 0, $limit);
+	}
+
 	/**
 	 * The accounts of one instance a follow row still names, in either
 	 * direction: a purge removes both, or a blocked instance stays in the

@@ -30,8 +30,10 @@ use OCA\Social\Service\ConfigService;
 use OCA\Social\Service\DomainBlockService;
 use OCA\Social\Service\FollowService;
 use OCA\Social\Service\RelationshipService;
+use OCA\Social\Service\TimelineRevisionService;
 use OCA\Social\Tests\Mock\TCacheActorServiceMock;
 use OCP\AppFramework\Http;
+use OCP\BackgroundJob\IJobList;
 use OCP\IRequest;
 use OCP\IUser;
 use OCP\IUserSession;
@@ -186,7 +188,13 @@ class RelationControllerTest extends TestCase {
 		$configService->method('getSocialAddress')->willReturn('cloud.example');
 		$configService->method('getCloudHost')->willReturn('cloud.example');
 
-		return new DomainBlockService($request, $configService);
+		return new DomainBlockService(
+			$request,
+			$configService,
+			$this->createStub(FollowsRequest::class),
+			$this->createStub(TimelineRevisionService::class),
+			$this->createStub(IJobList::class),
+		);
 	}
 
 	private function accountRelationService(DomainBlockService $domainBlockService): AccountRelationService {

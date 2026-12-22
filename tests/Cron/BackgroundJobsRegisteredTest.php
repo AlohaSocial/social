@@ -50,6 +50,7 @@ class BackgroundJobsRegisteredTest extends TestCase {
 		'OCA\\Social\\Cron\\FillInteractions',
 		'OCA\\Social\\Cron\\FillPosts',
 		'OCA\\Social\\Cron\\FillThread',
+		'OCA\\Social\\Cron\\HiddenServerFollows',
 		'OCA\\Social\\Cron\\MastodonPushNotification',
 		'OCA\\Social\\Cron\\PollCounts',
 		'OCA\\Social\\Cron\\RefreshCounts',

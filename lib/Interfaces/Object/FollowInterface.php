@@ -13,6 +13,7 @@ use Exception;
 use OCA\Social\AP;
 use OCA\Social\Db\ActorRelationRequest;
 use OCA\Social\Db\ActorsRequest;
+use OCA\Social\Db\DomainBlocksRequest;
 use OCA\Social\Db\FollowsRequest;
 use OCA\Social\Exceptions\FollowNotFoundException;
 use OCA\Social\Exceptions\InvalidOriginException;
@@ -37,6 +38,7 @@ use OCA\Social\Model\InstancePath;
 use OCA\Social\Service\AccountService;
 use OCA\Social\Service\ActivityService;
 use OCA\Social\Service\CacheActorService;
+use OCA\Social\Service\DomainBlockService;
 use OCA\Social\Service\MiscService;
 use OCA\Social\Service\TimelineRevisionService;
 use OCA\Social\Tools\Exceptions\MalformedArrayException;
@@ -56,7 +58,19 @@ class FollowInterface extends AbstractActivityPubInterface implements IActivityP
 		private ActivityService $activityService,
 		private TimelineRevisionService $timelineRevisionService,
 		private MiscService $miscService,
+		private DomainBlocksRequest $domainBlocksRequest,
 	) {
+	}
+
+	/**
+	 * Whether a (local) account keeps another one out: it blocked the account,
+	 * or hid the server it is on. Read from the table each time, not through
+	 * the memo of `DomainBlockService`: a worker outlives the request that hid
+	 * the server.
+	 */
+	private function isKeptOut(string $localId, string $actorId): bool {
+		return $this->actorRelationRequest->exists($localId, $actorId, ActorRelation::TYPE_BLOCK)
+			|| $this->domainBlocksRequest->isBlocked($localId, DomainBlockService::domainOf($actorId));
 	}
 
 	/**
@@ -203,14 +217,12 @@ class FollowInterface extends AbstractActivityPubInterface implements IActivityP
 		$follow = $item;
 		$follow->checkOrigin($follow->getActorId());
 
-		// A follow from an actor the target has blocked is refused outright, so the
-		// block cannot be re-established as a follow relationship.
+		// A follow from an actor the target has blocked, or from a server it has
+		// hidden, is refused outright, so the block cannot be re-established as a
+		// follow relationship. Silence would leave the follower pending for ever.
 		try {
 			$target = $this->cacheActorService->getFromId($follow->getObjectId());
-			if ($target->isLocal()
-				&& $this->actorRelationRequest->exists(
-					$target->getId(), $follow->getActorId(), ActorRelation::TYPE_BLOCK
-				)) {
+			if ($target->isLocal() && $this->isKeptOut($target->getId(), $follow->getActorId())) {
 				$this->rejectFollowRequest($follow);
 
 				return;

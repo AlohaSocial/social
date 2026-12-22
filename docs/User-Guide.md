@@ -953,9 +953,14 @@ or on a public page.
 
 **Settings → Blocked and muted** has a third list: the servers you
 have hidden. Hiding one hides every account on it and everything they post, and
-takes your follows in both directions with it. It is the answer to being
-bothered by a server rather than by one person — the alternative was blocking
-accounts one at a time as they appeared.
+takes your follows in both directions with it, within a few minutes. Somebody on
+that server who tries to follow you afterwards is refused. It is the answer to
+being bothered by a server rather than by one person — the alternative was
+blocking accounts one at a time as they appeared.
+
+The server gets no message saying you have hidden it, but it can work that out:
+it is told that the follows ended, and that new ones are refused. If you show the
+server again, its posts come back; the follows do not, so follow people again.
 
 ### Posts made with AI
 
