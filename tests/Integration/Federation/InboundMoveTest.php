@@ -9,13 +9,28 @@ declare(strict_types=1);
 
 namespace OCA\Social\Tests\Integration\Federation;
 
+use OCA\Social\Cron\DomainPurge;
+use OCA\Social\Db\ActorRelationRequest;
+use OCA\Social\Db\ActorsRequest;
 use OCA\Social\Db\CoreRequestBuilder;
 use OCA\Social\Db\FollowsRequest;
+use OCA\Social\Db\ModerationRequest;
 use OCA\Social\Db\StreamDestRequest;
+use OCA\Social\Db\StreamRequest;
+use OCA\Social\Exceptions\StreamNotFoundException;
 use OCA\Social\Interfaces\Activity\MoveInterface;
 use OCA\Social\Model\ActivityPub\Actor\Person;
+use OCA\Social\Model\ActivityPub\Internal\SocialAppNotification;
 use OCA\Social\Model\ActivityPub\Object\Follow;
+use OCA\Social\Model\ActivityPub\Object\Note;
+use OCA\Social\Model\ActivityPub\Stream;
+use OCA\Social\Model\ActorRelation;
+use OCA\Social\Model\Moderation;
+use OCA\Social\Service\DomainBlockService;
+use OCA\Social\Service\FediverseService;
+use OCP\BackgroundJob\IJobList;
 use OCP\Server;
+use PHPUnit\Framework\Attributes\DataProvider;
 
 /**
  * A fediverse account moving, against the real database.
@@ -261,5 +276,217 @@ class InboundMoveTest extends InboxTestCase {
 		$this->assertSame($followers, $this->followersOf(self::NEW));
 		$this->assertSame($following, $this->followingOf(self::NEW));
 		$this->assertSame(self::NEW, $this->cacheActorsRequest->getFromId(self::OLD)->getMovedTo());
+	}
+
+	// what the new account may not get by moving
+
+	private const ALICES_NOTE = '/116000000000000009';
+
+	/** Both ways between alice and the old account, and a post of hers addressed to it. */
+	private function aliceAndTheOldAccountKnowEachOther(): void {
+		$this->follow($this->alice() . '#follows/old', $this->alice(), self::OLD, true);
+		$this->follow(self::OLD . '#follows/alice', self::OLD, $this->alice(), true);
+		$this->aliceWritesToTheOldAccount();
+	}
+
+	private function aliceWritesToTheOldAccount(): void {
+		$note = new Note();
+		$note->setId($this->alice() . self::ALICES_NOTE);
+		$note->setAttributedTo($this->alice());
+		$note->setTo(self::OLD);
+		$note->setVisibility(Stream::TYPE_DIRECT);
+		$note->setContent('<p>just for you</p>');
+		$note->setPublished(gmdate('Y-m-d\TH:i:s\Z'));
+		$note->setPublishedTime(time());
+		$note->setLocal(true);
+		$this->streamRequest->save($note);
+		$this->assertSame([md5($note->getId())], $this->addressedTo(self::OLD));
+	}
+
+	/** The person behind an actor document, as the local side holds it. */
+	private function aliceAsActor(): Person {
+		return Server::get(ActorsRequest::class)->getFromUsername(self::LOCAL);
+	}
+
+	/** Whether the new account's server is served alice's post when it asks for it. */
+	private function theNewAccountMayReadAlicesPost(): bool {
+		$request = Server::get(StreamRequest::class);
+		$request->setViewer($this->new);
+		try {
+			$request->getStreamById($this->alice() . self::ALICES_NOTE, true);
+
+			return true;
+		} catch (StreamNotFoundException $e) {
+			return false;
+		} finally {
+			$request->resetViewer();
+		}
+	}
+
+	/** @return array<string, array{0: string}> */
+	public static function blocks(): array {
+		return [
+			'alice blocked the new account' => ['account'],
+			'alice blocked its instance' => ['domain'],
+			'the new account blocked alice' => ['by'],
+		];
+	}
+
+	#[DataProvider('blocks')]
+	public function testABlockBetweenTheTwoIsNotMovedAround(string $block): void {
+		$this->aliceAndTheOldAccountKnowEachOther();
+		$this->follow(self::CAROL . '#follows/old', self::CAROL, self::OLD, true);
+		$relations = Server::get(ActorRelationRequest::class);
+		$domains = Server::get(DomainBlockService::class);
+		match ($block) {
+			'account' => $relations->save($this->alice(), self::NEW, ActorRelation::TYPE_BLOCK),
+			'by' => $relations->save($this->alice(), self::NEW, ActorRelation::TYPE_BLOCKED_BY),
+			'domain' => $domains->block($this->aliceAsActor(), 'new.example'),
+		};
+
+		try {
+			$this->move();
+		} finally {
+			$domains->unblock($this->aliceAsActor(), 'new.example');
+		}
+
+		$this->assertSame([self::CAROL], array_keys($this->followersOf(self::NEW)));
+		$this->assertSame([], $this->followingOf(self::NEW));
+		$this->assertSame([], $this->followersOf(self::OLD));
+		$this->assertSame([], $this->followingOf(self::OLD));
+		$this->assertSame([], $this->rows(CoreRequestBuilder::TABLE_REQUEST_QUEUE, 'author', $this->alice()));
+		$this->assertSame([], $this->addressedTo(self::NEW));
+		$this->assertSame([md5($this->alice() . self::ALICES_NOTE)], $this->addressedTo(self::OLD));
+		$this->assertFalse($this->theNewAccountMayReadAlicesPost());
+	}
+
+	/** Without a block all of it is carried over. */
+	public function testAFollowerIsCarriedOverAndHerPostsReaddressed(): void {
+		$this->aliceAndTheOldAccountKnowEachOther();
+
+		$this->move();
+
+		$this->assertTrue($this->followersOf(self::NEW)[$this->alice()]['accepted']);
+		$this->assertTrue($this->followingOf(self::NEW)[$this->alice()]['accepted']);
+		$this->assertCount(1, $this->rows(CoreRequestBuilder::TABLE_REQUEST_QUEUE, 'author', $this->alice()));
+		$this->assertSame([], $this->addressedTo(self::OLD));
+		$this->assertTrue($this->theNewAccountMayReadAlicesPost());
+	}
+
+	private function lock(bool $locked): void {
+		$alice = $this->aliceAsActor();
+		$alice->setLocked($locked);
+		Server::get(ActorsRequest::class)->updateLocked($alice);
+	}
+
+	/** @return list<string> the summaries of alice's notifications from the new account */
+	private function notificationsFromTheNewAccount(): array {
+		return array_values(array_column(array_filter(
+			$this->rows(CoreRequestBuilder::TABLE_STREAM, 'attributed_to', self::NEW),
+			static fn (array $row): bool => $row['type'] === SocialAppNotification::TYPE
+		), 'summary'));
+	}
+
+	public function testAFollowOfAnAccountThatApprovesByHandWaitsForIt(): void {
+		$this->lock(true);
+		$this->follow(self::OLD . '#follows/alice', self::OLD, $this->alice(), true);
+
+		$this->move();
+
+		$this->assertEquals(
+			[$this->alice() => ['id' => self::OLD . '#follows/alice', 'accepted' => false]],
+			$this->followingOf(self::NEW)
+		);
+		$this->assertSame(['{account} wants to follow you'], $this->notificationsFromTheNewAccount());
+
+		// a retry asks nobody again
+		$this->move();
+		$this->assertCount(1, $this->notificationsFromTheNewAccount());
+	}
+
+	/** She let the new account in herself: that answer stands. */
+	public function testAFollowAlreadyApprovedForTheNewAccountStaysApproved(): void {
+		$this->lock(true);
+		$this->follow(self::OLD . '#follows/alice', self::OLD, $this->alice(), true);
+		$this->follow(self::NEW . '#follows/alice', self::NEW, $this->alice(), true);
+
+		$this->move();
+
+		$this->assertEquals(
+			[$this->alice() => ['id' => self::NEW . '#follows/alice', 'accepted' => true]],
+			$this->followingOf(self::NEW)
+		);
+		$this->assertSame([], $this->notificationsFromTheNewAccount());
+	}
+
+	/** Moving here, to an account that approves its followers by hand. */
+	public function testTheFollowersOfAnAccountMovingToOneThatApprovesByHandWaitForIt(): void {
+		$this->lock(true);
+		$this->follow(self::CAROL . '#follows/old', self::CAROL, self::OLD, true);
+		$this->follow($this->new->getId() . '#follows/old', self::NEW, self::OLD, true);
+		$this->follow($this->new->getId() . '#follows/alice', self::NEW, $this->alice(), false);
+
+		Server::get(MoveInterface::class)->moveAccount($this->old, $this->cacheActorsRequest->getFromId($this->alice()));
+
+		$this->assertEquals([
+			self::CAROL => ['id' => self::CAROL . '#follows/old', 'accepted' => false],
+			self::NEW => ['id' => self::NEW . '#follows/alice', 'accepted' => false],
+		], $this->followersOf($this->alice()));
+	}
+
+	/** The local account is the new one here, and the blocks are its own. */
+	public function testAnAccountMovingHereBringsNoFollowerItHasBlocked(): void {
+		$this->follow(self::CAROL . '#follows/old', self::CAROL, self::OLD, true);
+		$this->follow(self::NEW . '#follows/old', self::NEW, self::OLD, true);
+		$this->follow(self::OLD . '#follows/dave', self::OLD, 'https://old.example/users/dave', true);
+		Server::get(ActorRelationRequest::class)->save($this->alice(), self::CAROL, ActorRelation::TYPE_BLOCK);
+		$domains = Server::get(DomainBlockService::class);
+		$domains->block($this->aliceAsActor(), 'new.example');
+
+		try {
+			Server::get(MoveInterface::class)->moveAccount($this->old, $this->cacheActorsRequest->getFromId($this->alice()));
+		} finally {
+			$domains->unblock($this->aliceAsActor(), 'new.example');
+		}
+
+		$this->assertSame([], $this->followersOf($this->alice()));
+		$this->assertSame(['https://old.example/users/dave'], array_keys($this->followingOf($this->alice())));
+	}
+
+	/** @return array<string, array{0: string}> */
+	public static function refusals(): array {
+		return ['suspended account' => ['suspended'], 'blocked instance' => ['instance']];
+	}
+
+	/** The new account is not fetched, which would fail here. */
+	#[DataProvider('refusals')]
+	public function testAMoveToATargetThisInstanceRefusesIsLeftAlone(string $why): void {
+		$this->follow($this->alice() . '#follows/old', $this->alice(), self::OLD, true);
+		$moderation = Server::get(ModerationRequest::class);
+		$fediverse = Server::get(FediverseService::class);
+		if ($why === 'suspended') {
+			$moderation->save(new Moderation(self::NEW, Moderation::SUSPEND, '', time()));
+		} else {
+			$fediverse->addAddress('new.example');
+		}
+
+		try {
+			$this->deliver((string)json_encode([
+				'@context' => 'https://www.w3.org/ns/activitystreams',
+				'id' => self::OLD . '#moves/1',
+				'type' => 'Move',
+				'actor' => self::OLD,
+				'object' => self::OLD,
+				'target' => self::NEW,
+			]));
+		} finally {
+			$moderation->delete(self::NEW);
+			$fediverse->removeAddress('new.example');
+			Server::get(IJobList::class)->remove(DomainPurge::class, ['domain' => 'new.example']);
+		}
+
+		$this->assertSame([$this->alice()], array_keys($this->followersOf(self::OLD)));
+		$this->assertSame([], $this->followersOf(self::NEW));
+		$this->assertSame('', $this->cacheActorsRequest->getFromId(self::OLD)->getMovedTo());
 	}
 }

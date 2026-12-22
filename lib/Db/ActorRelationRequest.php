@@ -19,6 +19,9 @@ use OCP\DB\QueryBuilder\IQueryBuilder;
  * hash of the two actor ids, matching the rest of the schema.
  */
 class ActorRelationRequest extends ActorRelationRequestBuilder {
+	/** How many accounts one statement of getBlockedBetween() names. */
+	private const BETWEEN_CHUNK = 500;
+
 	/**
 	 * Idempotent: saving an already-existing relation only refreshes its
 	 * `notifications` flag (relevant when re-muting with a different setting)
@@ -161,6 +164,46 @@ class ActorRelationRequest extends ActorRelationRequestBuilder {
 		}
 
 		return $relations;
+	}
+
+	/**
+	 * Those of `$others` a block stands between them and the account,
+	 * whichever side made it and whichever side's row records it.
+	 *
+	 * @param string[] $others
+	 *
+	 * @return string[] actor ids
+	 */
+	public function getBlockedBetween(string $actorId, array $others): array {
+		$blocked = [];
+		foreach (array_chunk($others, self::BETWEEN_CHUNK) as $chunk) {
+			foreach ([['object_id_prim', 'actor_id_prim'], ['actor_id_prim', 'object_id_prim']] as [$mine, $theirs]) {
+				$qb = $this->getQueryBuilder();
+				$ids = [];
+				foreach ($chunk as $id) {
+					$ids[$qb->prim($id)] = $id;
+				}
+
+				$qb->select('ar.' . $theirs)
+					->from(self::TABLE_ACTOR_RELATION, 'ar')
+					->where($qb->expr()->eq('ar.' . $mine, $qb->createNamedParameter($qb->prim($actorId))))
+					->andWhere($qb->expr()->in(
+						'ar.' . $theirs,
+						$qb->createNamedParameter(array_map('strval', array_keys($ids)), IQueryBuilder::PARAM_STR_ARRAY)
+					))
+					->andWhere($qb->expr()->in('ar.type', $qb->createNamedParameter(
+						[ActorRelation::TYPE_BLOCK, ActorRelation::TYPE_BLOCKED_BY], IQueryBuilder::PARAM_STR_ARRAY
+					)));
+
+				$cursor = $qb->executeQuery();
+				while ($data = $cursor->fetch()) {
+					$blocked[$ids[(string)$data[$theirs]]] = true;
+				}
+				$cursor->closeCursor();
+			}
+		}
+
+		return array_keys($blocked);
 	}
 
 	/**

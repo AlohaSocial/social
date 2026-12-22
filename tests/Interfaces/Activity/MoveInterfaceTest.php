@@ -19,7 +19,9 @@ use OCA\Social\Exceptions\CacheActorDoesNotExistException;
 use OCA\Social\Exceptions\InvalidOriginException;
 use OCA\Social\Exceptions\SocialAppConfigException;
 use OCA\Social\Exceptions\StreamNotFoundException;
+use OCA\Social\Exceptions\UnauthorizedFediverseException;
 use OCA\Social\Interfaces\Activity\MoveInterface;
+use OCA\Social\Interfaces\Object\FollowInterface;
 use OCA\Social\Model\ActivityPub\ACore;
 use OCA\Social\Model\ActivityPub\Activity\Move;
 use OCA\Social\Model\ActivityPub\Actor\Person;
@@ -27,11 +29,17 @@ use OCA\Social\Model\ActivityPub\Object\Follow;
 use OCA\Social\Model\ActivityPub\Object\Note;
 use OCA\Social\Model\ActivityPub\Stream;
 use OCA\Social\Model\StreamDest;
+use OCA\Social\Service\AccountService;
 use OCA\Social\Service\ActivityService;
+use OCA\Social\Service\BlockedBy\BlockSeparation;
 use OCA\Social\Service\CacheActorService;
+use OCA\Social\Service\FediverseService;
+use OCA\Social\Service\ModerationService;
+use OCA\Social\Service\TimelineRevisionService;
 use OCA\Social\Tests\Interfaces\ActivityPubTestCase;
 use OCP\IDBConnection;
 use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
 use Psr\Log\NullLogger;
 use RuntimeException;
@@ -57,11 +65,23 @@ class MoveInterfaceTest extends ActivityPubTestCase {
 	private $actorsRequest;
 	/** @var ActivityService&MockObject */
 	private $activityService;
+	/** @var FollowInterface&MockObject */
+	private $followInterfaceMock;
+	/** @var BlockSeparation&MockObject */
+	private $blockSeparation;
+	/** @var ModerationService&MockObject */
+	private $moderationService;
+	/** @var FediverseService&MockObject */
+	private $fediverseService;
+	/** @var AccountService&MockObject */
+	private $accountService;
 	/** @var IDBConnection&MockObject */
 	private $connection;
 	private MoveInterface $handler;
 	/** @var array<string, Follow> the follows towards the new account, by follower */
 	private array $followingNew = [];
+	/** @var string[] the instances this one does not federate with */
+	private array $blockedHosts = [];
 
 	private Person $old;
 	private Person $new;
@@ -76,6 +96,16 @@ class MoveInterfaceTest extends ActivityPubTestCase {
 		$this->cacheActorService = $this->createMock(CacheActorService::class);
 		$this->actorsRequest = $this->createMock(ActorsRequest::class);
 		$this->activityService = $this->createMock(ActivityService::class);
+		$this->followInterfaceMock = $this->createMock(FollowInterface::class);
+		$this->blockSeparation = $this->createMock(BlockSeparation::class);
+		$this->moderationService = $this->createMock(ModerationService::class);
+		$this->fediverseService = $this->createMock(FediverseService::class);
+		$this->fediverseService->method('authorized')->willReturnCallback(
+			fn (string $host): bool => in_array($host, $this->blockedHosts, true)
+				? throw new UnauthorizedFediverseException()
+				: true
+		);
+		$this->accountService = $this->createMock(AccountService::class);
 		$this->connection = $this->createMock(IDBConnection::class);
 		$this->followsRequest->method('getBetweenMany')->willReturnCallback(
 			fn (string $actorId, array $others): array => [
@@ -92,6 +122,12 @@ class MoveInterfaceTest extends ActivityPubTestCase {
 			$this->cacheActorService,
 			$this->actorsRequest,
 			$this->activityService,
+			$this->followInterfaceMock,
+			$this->blockSeparation,
+			$this->moderationService,
+			$this->fediverseService,
+			$this->accountService,
+			$this->createStub(TimelineRevisionService::class),
 			$this->connection,
 			new NullLogger(),
 		);
@@ -347,6 +383,34 @@ class MoveInterfaceTest extends ActivityPubTestCase {
 		$this->handler->processIncomingRequest($this->move());
 	}
 
+	/** @return array<string, array{0: string}> */
+	public static function refusedTargets(): array {
+		return ['suspended' => ['suspended'], 'on a refused instance' => ['refused'], 'the moving account' => ['itself']];
+	}
+
+	/** Acknowledged and left alone, before anything is fetched from the target. */
+	#[DataProvider('refusedTargets')]
+	public function testAMoveToATargetThisInstanceTakesNothingInFromChangesNothing(string $why): void {
+		$this->cacheActorsRequest->method('getFromId')->willReturn($this->old);
+		$move = $this->move();
+		if ($why === 'suspended') {
+			$this->moderationService->method('isSuspended')->willReturnCallback(
+				fn (string $id): bool => $id === $this->new->getId()
+			);
+		} elseif ($why === 'refused') {
+			$this->blockedHosts = ['new.example'];
+		} else {
+			$move->setTarget($this->old->getId());
+		}
+
+		$this->cacheActorService->expects($this->never())->method('getFromId');
+		$this->followsRequest->expects($this->never())->method('moveAccountFollowers');
+		$this->cacheActorsRequest->expects($this->never())->method('markMoved');
+		$this->activityService->expects($this->never())->method('request');
+
+		$this->handler->processIncomingRequest($move);
+	}
+
 	public function testTheTargetIsRefreshedSoTheGuardSeesACurrentAlsoKnownAs(): void {
 		$this->cacheActorsRequest->method('getFromId')->willReturn($this->old);
 		$this->cacheActorService->expects($this->once())
@@ -434,6 +498,24 @@ class MoveInterfaceTest extends ActivityPubTestCase {
 		$this->actorsRequest->method('getFromId')
 			->willThrowException(new ActorDoesNotExistException());
 
+		$this->activityService->expects($this->never())->method('request');
+
+		$this->handler->processIncomingRequest($this->move());
+	}
+
+	/** Its follow is dropped, and the new account hears of nobody who blocked it. */
+	public function testAFollowerKeptApartFromTheTargetByABlockIsNotFollowedOver(): void {
+		$this->acceptMove();
+		$alice = self::LOCAL_URL . '/users/alice';
+		$known = $this->follow($alice, $this->old->getId());
+		$this->followsRequest->method('getFollows')->willReturn([$known]);
+		$this->followsRequest->method('getFollowersByActorId')->willReturn([$known]);
+		$this->actorsRequest->method('getFromId')->willReturn($this->person($alice, true));
+		$this->blockSeparation->expects($this->once())->method('separatedFrom')
+			->with($this->new->getId(), [$alice])->willReturn([$alice => true]);
+
+		$this->followsRequest->expects($this->once())->method('deleteByIds')->with([$known->getId()]);
+		$this->accountService->expects($this->once())->method('bumpActorCount')->with($alice, 'count_following', -1);
 		$this->activityService->expects($this->never())->method('request');
 
 		$this->handler->processIncomingRequest($this->move());
