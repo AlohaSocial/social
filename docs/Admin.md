@@ -338,6 +338,45 @@ does not trust — a private CA during setup — set `social.checkssl` to `false
 in `config.php` to stop the probe verifying it. That switch is for the probe
 only, not for federation.
 
+### Accounts on another domain than Nextcloud
+
+Accounts can be named after `example.org` while Nextcloud runs on
+`cloud.example.org`: that is what the app setting `social_address` is for. See
+what is set, where empty means that accounts use the Nextcloud host:
+
+```bash
+occ config:app:get social social_address
+```
+
+Other servers then look accounts up on `example.org`, so its web server has to
+send two kinds of address on to Nextcloud. For nginx:
+
+```nginx
+location = /.well-known/webfinger {
+    return 301 https://cloud.example.org$request_uri;
+}
+# the profile link Nextcloud shows for a fediverse address
+location ~ ^/@[^/]+$ {
+    return 302 https://cloud.example.org/apps/social$request_uri;
+}
+```
+
+The setup check warns when `example.org` does not answer. It asks from this
+server: if `example.org` resolves to a local address here, the check cannot reach
+it although others can.
+
+Decide on this before the first account exists. An account's handle changes with
+the setting, and other servers keep the old one until they look it up again. To
+name accounts after the Nextcloud host again, delete the setting:
+
+```bash
+occ config:app:delete social social_address
+```
+
+In the web server's log, a request for `example.org@cloud.example.org` is
+normal: it is another server checking the account Aloha Social itself signs its
+requests with, which is named after the domain.
+
 ### The address Aloha Social is set up for
 
 Aloha Social builds every id from its stored `cloud_url` and the server now reports
@@ -1487,7 +1526,7 @@ the moderation routes accept.
 | `cloud_url` | *(empty)* | The base address every id is built from, confirmed by an administrator on the setup screen (see [Before it federates](#before-it-federates)). Changing it by hand does not rewrite the ids already issued. |
 | `setup_admins_notified` | *(empty)* | When the administrators were told, as a Unix timestamp, that somebody opened the app before it was set up. Written once so they are told once. Bookkeeping, not a setting. |
 | `social_url` | *(empty)* | The app's own base URL (`…/apps/social/`), which every id is minted from and which profile links, WebFinger and NodeInfo use. Derived from `cloud_url` — never from the request — the first time the app is opened with `cloud_url` set, and again by `occ social:reset`. |
-| `social_address` | *(empty)* | The hostname accounts are federated under, when it is not the host of `cloud_url`. Only set this if the fediverse address genuinely differs from the Nextcloud host, and only before the first account exists. |
+| `social_address` | *(empty)* | The hostname accounts are federated under, when it is not the host of `cloud_url`. Only set this if the fediverse address genuinely differs from the Nextcloud host, and only before the first account exists. The domain then needs [redirects to Nextcloud](#accounts-on-another-domain-than-nextcloud). |
 | `service` | `1` | Unused; a leftover of the original installer. |
 | `installed_version` | | Written by the upgrade machinery. |
 | `media_cache_purged` | *(written by the purge)* | What the last purge of the media cache removed, as JSON with the moment it ran: files and bytes, per kind, and the rows whose files were already gone. Written by `Cron\MediaSweep` and by `occ social:media:purge` (not by a dry run); the Storage card shows it. Bookkeeping, not a setting; stored lazily, so Nextcloud loads it only when it is read. |
