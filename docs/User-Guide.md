@@ -272,7 +272,9 @@ discarding. **Escape** closes the popup subject to that protection.
   one that is too large is refused before it is sent. A video has its own,
   larger ceiling, and one over it is refused before it is sent too — the
   message names the size your server takes. When the server itself refuses an
-  upload, its reason is what you are shown.
+  upload, its reason is what you are shown. A file that did not upload is not
+  part of the post: a note beside Post says how many there are, with a way to
+  try them again, or to take off one that is too large.
 - **The GIF button** opens a picker with 881 animated emoji in it, searchable by
   name — "party", "sad", "hedgehog" — plus whatever your administrator has added
   for this instance, which comes first. Nothing you type goes anywhere but your

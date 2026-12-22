@@ -6,6 +6,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import axios from '@nextcloud/axios'
+import { setLocale } from '@nextcloud/l10n'
 import { showError, showSuccess } from '../../../src/services/toast.js'
 
 import Migration from '../../../src/components/MigrationSettings.vue'
@@ -82,6 +83,33 @@ describe('Migration', () => {
 		expect(wrapper.text()).toContain('Export your data')
 		expect(wrapper.text()).toContain('Import an archive')
 		expect(wrapper.text()).toContain('Bring your follows with you')
+	})
+
+	it('stops asking about a running import once it is left, an answer on its way included', async () => {
+		let answer
+		axios.get.mockImplementation((url) => (url.endsWith('/migration/imports')
+			? new Promise((resolve) => {
+					answer = resolve
+				})
+			: Promise.resolve({ data: {} })))
+		const wrapper = mountPage()
+		await flushPromises()
+		wrapper.unmount()
+		answer({ data: { imports: [job('follows', 'running')] } })
+		await flushPromises()
+		axios.get.mockClear()
+		vi.advanceTimersByTime(60 * 1000)
+
+		expect(axios.get).not.toHaveBeenCalled()
+	})
+
+	it('writes dates in the reader\'s Nextcloud locale', () => {
+		setLocale('de_DE')
+		try {
+			expect(mountPage().vm.dateOf(Date.UTC(2026, 8, 22, 12) / 1000)).toBe('22.9.2026')
+		} finally {
+			setLocale('en')
+		}
 	})
 
 	describe('the three choices', () => {

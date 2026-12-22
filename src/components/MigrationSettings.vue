@@ -614,6 +614,7 @@ import axios from '@nextcloud/axios'
 import { generateUrl } from '@nextcloud/router'
 import { showError, showSuccess } from '../services/toast.js'
 import { saveDownload } from '../utils/saveDownload.js'
+import { userLocale } from '../utils/locale.js'
 import { errorOf, failureOf } from '../utils/serverError.js'
 import { confirmPassword } from '../services/externalApi.js'
 import ArchiveExport from './ArchiveExport.vue'
@@ -711,6 +712,8 @@ export default {
 			imports: [],
 			/** @type {number|null} the timer behind the next poll of the imports, while one runs */
 			pollTimer: null,
+			/** whether the section is gone while a request of its own still runs */
+			left: false,
 			/** @type {string[]} the accounts this one also answers to */
 			aliases: [],
 			/** @type {string} the address being added */
@@ -791,6 +794,7 @@ export default {
 	},
 
 	beforeUnmount() {
+		this.left = true
 		window.clearTimeout(this.pollTimer)
 	},
 
@@ -1045,7 +1049,7 @@ export default {
 		 * @return {string} the day, in the reader's locale
 		 */
 		dateOf(timestamp) {
-			return timestamp ? new Date(timestamp * 1000).toLocaleDateString() : ''
+			return timestamp ? new Date(timestamp * 1000).toLocaleDateString(userLocale()) : ''
 		},
 
 		/**
@@ -1264,6 +1268,9 @@ export default {
 		/** Asks again in a few seconds; one timer at a time. */
 		schedulePoll() {
 			window.clearTimeout(this.pollTimer)
+			if (this.left) {
+				return
+			}
 			this.pollTimer = window.setTimeout(() => this.loadImports(), 3000)
 		},
 

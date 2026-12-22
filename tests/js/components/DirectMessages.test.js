@@ -8,11 +8,14 @@ import { resolve } from 'node:path'
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import axios from '@nextcloud/axios'
+import { setLocale } from '@nextcloud/l10n'
 import { createPinia, setActivePinia } from 'pinia'
 import DirectMessages from '../../../src/components/DirectMessages.vue'
+import MessageThread from '../../../src/components/DirectMessages/MessageThread.vue'
 import { useNotificationsStore } from '../../../src/store/notifications.js'
 import { useSettingsStore } from '../../../src/store/settings.js'
 import { offTimelinePush, onTimelinePush } from '../../../src/services/timelinePush.js'
+import { showInfo } from '../../../src/services/toast.js'
 import { shortAgo } from '../../../src/utils/relativeTime.js'
 
 vi.mock('../../../src/services/timelinePush.js', () => ({
@@ -23,6 +26,8 @@ vi.mock('../../../src/services/timelinePush.js', () => ({
 	PUSH_NOTIFICATION: 'notification',
 	PUSH_KINDS: ['home', 'direct', 'notification'],
 }))
+
+vi.mock('../../../src/services/toast.js', () => ({ showError: vi.fn(), showInfo: vi.fn() }))
 
 const bob = { id: 'https://remote.example/users/bob', acct: 'bob@remote.example', display_name: 'Bob' }
 const carol = { id: 'https://remote.example/users/carol', acct: 'carol@remote.example', display_name: 'Carol' }
@@ -44,8 +49,9 @@ const stubs = {
 /** every pane mounted by a test, taken down after it so none keeps polling */
 const mounted = []
 
-function mountMessages(selectedConversationId = '') {
+function mountMessages(selectedConversationId = '', { attachTo } = {}) {
 	const wrapper = mount(DirectMessages, {
+		attachTo,
 		props: { selectedConversationId },
 		global: { stubs },
 	})
@@ -95,6 +101,21 @@ describe('DirectMessages', () => {
 		expect(wrapper.find('.direct-messages__list').text()).toContain('Bob')
 		expect(wrapper.find('.direct-messages__preview').text()).toBe('Latest reply')
 		expect(wrapper.find('.direct-messages__unread-dot').exists()).toBe(true)
+	})
+
+	it('names a conversation by everything its row shows', async () => {
+		const wrapper = mountMessages()
+		await flushPromises()
+
+		// no label of its own, which would replace what is drawn
+		const row = wrapper.find('.direct-messages__conversation')
+		expect(row.attributes('aria-label')).toBeUndefined()
+		expect(row.text()).toContain('Bob')
+		expect(row.text()).toContain(shortAgo(latest.created_at))
+		expect(row.text()).toContain('Latest reply')
+		expect(row.find('.direct-messages__unread-dot').attributes()).toMatchObject({ role: 'img', 'aria-label': 'Unread' })
+		// "Bob Bob" otherwise: the picture is named after its account
+		expect(row.find('.direct-messages__face').attributes('aria-hidden')).toBe('true')
 	})
 
 	it('emits the selected conversation id for the route to remember', async () => {
@@ -201,6 +222,140 @@ describe('DirectMessages', () => {
 		expect(post).toHaveBeenCalledWith('/index.php/apps/social/api/v1/statuses', expect.objectContaining({ status: '@bob@remote.example Again' }), { headers: { 'Idempotency-Key': expect.any(String) } })
 	})
 
+	describe('sending', () => {
+		const box = (wrapper) => wrapper.find('.direct-messages__message-form textarea')
+		const refuse = (status, data) => post.mockRejectedValueOnce({ response: { status, data } })
+		const send = async (wrapper, text) => {
+			await box(wrapper).setValue(text)
+			await box(wrapper).trigger('keydown.enter', { ctrlKey: true })
+			await flushPromises()
+		}
+
+		it('keeps the caret in the box, and what is typed while a message is on its way', async () => {
+			const wrapper = mountMessages('10', { attachTo: document.body })
+			await flushPromises()
+			let arrive
+			post.mockImplementationOnce(() => new Promise((resolve) => {
+				arrive = resolve
+			}))
+			await box(wrapper).setValue('First')
+			await wrapper.find('.direct-messages__message-form').trigger('submit')
+
+			expect(document.activeElement).toBe(box(wrapper).element)
+			expect(box(wrapper).attributes('disabled')).toBeUndefined()
+			await box(wrapper).setValue('First and the next')
+			arrive({ data: {} })
+			await flushPromises()
+
+			expect(document.activeElement).toBe(box(wrapper).element)
+			expect(box(wrapper).element.value).toBe('and the next')
+			wrapper.unmount()
+			const again = mountMessages('10')
+			await flushPromises()
+			expect(box(again).element.value).toBe('and the next')
+		})
+
+		it('goes on in the chat the first message started', async () => {
+			const wrapper = mountMessages('', { attachTo: document.body })
+			await flushPromises()
+			wrapper.vm.newMessageOpen = true
+			await flushPromises()
+			wrapper.vm.newRecipient = carol
+			await flushPromises()
+			get.mockImplementation(async (url) => (url.endsWith('/conversations')
+				? { data: [{ ...structuredClone(conversation), id: '20', accounts: [carol] }] }
+				: { data: context }))
+			await send(wrapper, 'Hello Carol')
+			expect(wrapper.emitted('select')).toEqual([['20']])
+			await wrapper.setProps({ selectedConversationId: '20' })
+			await flushPromises()
+
+			expect(wrapper.find('.direct-messages__new-chat').exists()).toBe(false)
+			expect(document.activeElement).toBe(box(wrapper).element)
+		})
+
+		it('says why the server refused a message, keeps it, and sends it again when asked', async () => {
+			const wrapper = mountMessages('10')
+			await flushPromises()
+			refuse(422, { error: 'Bob takes messages from people they follow only' })
+			await send(wrapper, 'Hello')
+
+			const error = wrapper.find('.direct-messages__send-error')
+			expect(error.find('[role="alert"]').text()).toBe('Bob takes messages from people they follow only')
+			expect(box(wrapper).element.value).toBe('Hello')
+
+			post.mockClear()
+			await error.find('button').trigger('click')
+			await flushPromises()
+			expect(post).toHaveBeenCalledWith('/index.php/apps/social/api/v1/statuses', expect.objectContaining({ status: '@bob@remote.example Hello' }), expect.anything())
+			expect(wrapper.find('.direct-messages__send-error').exists()).toBe(false)
+			expect(box(wrapper).element.value).toBe('')
+		})
+
+		it.each([
+			['a failure of the server itself', 500, { error: 'SQLSTATE[HY000]' }, 'Could not send the message. Please try again.'],
+			['a block', 403, { error: 'This account has blocked you' }, 'This account has blocked you'],
+		])('explains %s in its own words', async (_name, status, data, text) => {
+			const wrapper = mountMessages('10')
+			await flushPromises()
+			refuse(status, data)
+			await send(wrapper, 'Hello')
+
+			expect(wrapper.find('.direct-messages__send-error [role="alert"]').text()).toBe(text)
+		})
+
+		it('does not carry a refusal over to another chat', async () => {
+			const wrapper = mountMessages('10')
+			await flushPromises()
+			refuse(422, { error: 'No' })
+			await send(wrapper, 'Hello')
+			await wrapper.setProps({ selectedConversationId: '20' })
+			await wrapper.setProps({ selectedConversationId: '10' })
+			await flushPromises()
+
+			expect(wrapper.find('.direct-messages__send-error').exists()).toBe(false)
+			expect(box(wrapper).element.value).toBe('Hello')
+		})
+
+		it('takes a message kept for a moderator as sent', async () => {
+			const wrapper = mountMessages('10')
+			await flushPromises()
+			refuse(422, { error: 'This post is waiting', held_for_review: true })
+			await send(wrapper, 'Hello')
+
+			expect(showInfo).toHaveBeenCalled()
+			expect(wrapper.find('.direct-messages__send-error').exists()).toBe(false)
+			expect(box(wrapper).element.value).toBe('')
+		})
+
+		it('counts the characters only near the limit, and does not send past it', async () => {
+			const wrapper = mountMessages('10')
+			await flushPromises()
+			// the server counts the mention in front as "@bob"
+			const room = 500 - '@bob '.length
+			await box(wrapper).setValue('x'.repeat(room - 51))
+			expect(wrapper.find('.direct-messages__length').exists()).toBe(false)
+
+			await box(wrapper).setValue('x'.repeat(room - 50))
+			expect(wrapper.find('.direct-messages__length').text()).toBe('50 characters left')
+
+			post.mockClear()
+			await send(wrapper, 'x'.repeat(room + 1))
+			expect(wrapper.find('.direct-messages__length').text()).toBe('1 character too many')
+			expect(post).not.toHaveBeenCalled()
+		})
+	})
+
+	it('tells people of the same name apart by the handle on their row', async () => {
+		const wrapper = mountMessages()
+		await flushPromises()
+		wrapper.vm.newMessageOpen = true
+		await flushPromises()
+
+		expect(wrapper.find('.direct-messages__recipient-option').attributes('aria-label'))
+			.toBe('Start a conversation with Bob @bob@remote.example')
+	})
+
 	it('opens a recipient search with no social visibility controls', async () => {
 		const wrapper = mountMessages()
 		await flushPromises()
@@ -296,6 +451,15 @@ describe('DirectMessages', () => {
 	 * id, so theirs looked incoming and those of an account called `alice`
 	 * looked like theirs.
 	 */
+	it.each([true, false])('opens a chat at its newest message, unread: %s', async (unread) => {
+		vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(900)
+		get.mockResolvedValueOnce({ data: [{ ...structuredClone(conversation), unread }] })
+		const wrapper = mountMessages('10')
+		await flushPromises()
+
+		expect(wrapper.find('.direct-messages__thread').element.scrollTop).toBe(900)
+	})
+
 	it('knows the reader\'s messages by the account\'s username, not by the user id', async () => {
 		useSettingsStore().setServerData({ viewer: { username: 'aloha_al', address: `aloha_al@${window.location.hostname}` } })
 		const wrapper = mountMessages('10')
@@ -355,6 +519,21 @@ describe('DirectMessages', () => {
 		expect(wrapper.find('.direct-messages__age').attributes('datetime')).toBe(latest.created_at)
 	})
 
+	it('writes days and times in the reader\'s Nextcloud locale', async () => {
+		setLocale('de_DE')
+		try {
+			const wrapper = mountMessages('10')
+			await flushPromises()
+
+			expect(wrapper.find('.direct-messages__day').text()).toBe('22.09.2026')
+			const thread = wrapper.findComponent(MessageThread)
+			expect(thread.vm.formatMessageTime('2026-09-22T21:05:00Z')).toMatch(/^\d\d:05$/)
+			expect(thread.vm.formatMessageTime('no date')).toBe('')
+		} finally {
+			setLocale('en')
+		}
+	})
+
 	it('names the other person by their handle above the thread', async () => {
 		const wrapper = mountMessages('10')
 		await flushPromises()
@@ -379,7 +558,7 @@ describe('DirectMessages', () => {
 	})
 
 	it('draws an outgoing bubble in the reader\'s own colour', () => {
-		const source = readFileSync(resolve(process.cwd(), 'src/components/DirectMessages.vue'), 'utf8')
+		const source = readFileSync(resolve(process.cwd(), 'src/components/DirectMessages/MessageThread.vue'), 'utf8')
 
 		expect(source).toMatch(/\.direct-messages__message--outgoing :deep\(\.post-content\) \{[^}]*background: color-mix\(in srgb, hsl\(var\(--account-hue/)
 	})
@@ -559,9 +738,9 @@ describe('DirectMessages', () => {
 	 * A message from the other side opens with the reader's own handle, so
 	 * every preview in the inbox began "@alice …". The row already says whose
 	 * chat it is; the handle is routing, and the preview starts at the words.
-	 * The bubble keeps it: there it is part of what was said.
+	 * A bubble hides it only in an open chat of two (below).
 	 */
-	it('leaves the reader\'s own handle out of a preview, not out of the message', async () => {
+	it('leaves the reader\'s own handle out of a preview, not out of a message with no chat open', async () => {
 		const toAlice = (content) => ({ id: '30', visibility: 'direct', content, created_at: '2026-09-23T12:00:00Z', account: bob })
 		get.mockResolvedValueOnce({ data: [{ ...structuredClone(conversation), last_status: toAlice('<p><span class="h-card"><a href="http://localhost/index.php/apps/social/@alice">@<span>alice</span></a></span> hey, private</p>') }] })
 		const wrapper = mountMessages()
@@ -574,6 +753,33 @@ describe('DirectMessages', () => {
 		// somebody else's handle is what the message is about
 		expect(wrapper.vm.preview(toAlice('<p>@carol hey</p>'), conversation)).toBe('@carol hey')
 		expect(wrapper.vm.messageForDisplay(toAlice('<p>@alice hey, private</p>')).content).toBe('<p>@alice hey, private</p>')
+	})
+
+	it('hides the reader\'s own leading handle in the bubbles of a chat of two, and nothing else', async () => {
+		const says = (content, account = bob) => ({ id: '30', visibility: 'direct', content, created_at: '2026-09-23T12:00:00Z', account })
+		const card = '<span class="h-card"><a href="http://localhost/index.php/apps/social/@alice">@<span>alice</span></a></span>'
+		const wrapper = mountMessages('10')
+		await flushPromises()
+		const shown = (message) => wrapper.vm.messageForDisplay(message).content
+
+		expect(shown(says(`<p>${card} the lake on Saturday?</p>`))).toBe('<p>the lake on Saturday?</p>')
+		expect(shown(says(`<p>@alice@${window.location.host} hello @alice</p>`))).toBe('<p>hello @alice</p>')
+		// another person, the words alone, and a handle that is the whole message stay
+		expect(shown(says('<p>@carol hello</p>'))).toBe('<p>@carol hello</p>')
+		expect(shown(says('<p>ask @alice</p>'))).toBe('<p>ask @alice</p>')
+		expect(shown(says(`<p>${card}</p>`))).toBe(`<p>${card}</p>`)
+		expect(shown(says('<p>@alice</p>'))).toBe('<p>@alice</p>')
+		// the reader naming themselves
+		expect(shown(says('<p>@alice is me</p>', { acct: 'alice', username: 'alice' }))).toBe('<p>@alice is me</p>')
+	})
+
+	it('keeps the reader\'s own handle in the bubbles of a group, where it says who is meant', async () => {
+		get.mockResolvedValueOnce({ data: [{ ...structuredClone(conversation), accounts: [bob, carol] }] })
+		const wrapper = mountMessages('10')
+		await flushPromises()
+		const message = { id: '30', visibility: 'direct', content: '<p>@alice your turn</p>', account: carol }
+
+		expect(wrapper.vm.messageForDisplay(message)).toBe(message)
 	})
 
 	it('removes recipient routing mentions returned as ordinary links or plain text', async () => {
@@ -1193,6 +1399,45 @@ describe('DirectMessages', () => {
 			expect(wrapper.find('.direct-messages__thread-heading h2').text()).toBe('Bob')
 			expect(wrapper.findAll('.message-stub').map((entry) => entry.attributes('data-id'))).toEqual(['9', '11', '12', '21'])
 			expect(post).toHaveBeenCalledWith('/index.php/apps/social/api/v1/conversations/11/read')
+		})
+
+		it('stops when it is left before the inbox has loaded, and marks nothing read', async () => {
+			const listen = vi.spyOn(document, 'addEventListener')
+			const unlisten = vi.spyOn(document, 'removeEventListener')
+			let answer
+			get.mockImplementationOnce(() => new Promise((resolve) => {
+				answer = resolve
+			}))
+			const wrapper = mountMessages('10')
+			await flushPromises()
+			wrapper.unmount()
+			answer({ data: [structuredClone(conversation)] })
+			await flushPromises()
+			get.mockClear()
+			vi.advanceTimersByTime(10 * 60 * 1000)
+			await flushPromises()
+
+			expect(get).not.toHaveBeenCalled()
+			expect(post).not.toHaveBeenCalled()
+			const listeners = (spy) => spy.mock.calls.filter(([type]) => type === 'visibilitychange').length
+			expect(listeners(listen)).toBe(listeners(unlisten))
+			expect(offTimelinePush.mock.invocationCallOrder[0]).toBeGreaterThan(onTimelinePush.mock.invocationCallOrder[0])
+		})
+
+		it('marks nothing read when the chat arrives after the reader has left', async () => {
+			let answer
+			get.mockImplementation((url) => (url.endsWith('/conversations')
+				? Promise.resolve({ data: [structuredClone(conversation)] })
+				: new Promise((resolve) => {
+						answer = resolve
+					})))
+			const wrapper = mountMessages('10')
+			await flushPromises()
+			wrapper.unmount()
+			answer({ data: context })
+			await flushPromises()
+
+			expect(post).not.toHaveBeenCalled()
 		})
 
 		it('does not pull a reader who scrolled up back to the bottom when nothing arrived', async () => {
