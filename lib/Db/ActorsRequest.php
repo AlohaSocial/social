@@ -202,6 +202,40 @@ class ActorsRequest extends ActorsRequestBuilder {
 	}
 
 	/**
+	 * Those of the accounts that are local and approve their followers by
+	 * hand.
+	 *
+	 * @param string[] $ids
+	 *
+	 * @return string[] actor ids
+	 */
+	public function getLockedAmong(array $ids): array {
+		$locked = [];
+		foreach (array_chunk(array_values(array_unique($ids)), 500) as $chunk) {
+			$qb = $this->getQueryBuilder();
+			$byPrim = [];
+			foreach ($chunk as $id) {
+				$byPrim[$qb->prim($id)] = $id;
+			}
+			$qb->select('a.id_prim')
+				->from(self::TABLE_ACTORS, 'a')
+				->where($qb->expr()->in(
+					'a.id_prim',
+					$qb->createNamedParameter(array_map('strval', array_keys($byPrim)), IQueryBuilder::PARAM_STR_ARRAY)
+				))
+				->andWhere($qb->expr()->eq('a.locked', $qb->createNamedParameter(1, IQueryBuilder::PARAM_INT)));
+
+			$cursor = $qb->executeQuery();
+			while ($row = $cursor->fetch()) {
+				$locked[] = $byPrim[(string)$row['id_prim']];
+			}
+			$cursor->closeCursor();
+		}
+
+		return $locked;
+	}
+
+	/**
 	 * @throws ActorDoesNotExistException
 	 * @throws SocialAppConfigException
 	 */
