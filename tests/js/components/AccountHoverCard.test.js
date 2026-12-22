@@ -313,7 +313,7 @@ describe('AccountHoverCard', () => {
 		})
 
 		it('names the month it joined in the reader\'s Nextcloud locale', async () => {
-			globalThis._nc_l10n_locale = 'de_DE'
+			document.documentElement.dataset.locale = 'de_DE'
 			try {
 				axios.get.mockResolvedValue({ data: { ...bob, created_at: '2019-12-17T09:00:00.000Z' } })
 				const wrapper = mountCard()
@@ -322,7 +322,7 @@ describe('AccountHoverCard', () => {
 
 				expect(card().querySelector('.account-hover-card__joined').textContent).toContain('Dezember 2019')
 			} finally {
-				delete globalThis._nc_l10n_locale
+				delete document.documentElement.dataset.locale
 			}
 		})
 

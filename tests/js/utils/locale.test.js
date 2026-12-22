@@ -8,19 +8,19 @@ import { userLocale } from '../../../src/utils/locale.js'
 
 describe('userLocale', () => {
 	afterEach(() => {
-		delete globalThis._nc_l10n_locale
-		delete globalThis._nc_l10n_language
+		delete document.documentElement.dataset.locale
+		document.documentElement.removeAttribute('lang')
 	})
 
 	it('is the reader\'s Nextcloud locale, as a tag Intl reads', () => {
-		globalThis._nc_l10n_locale = 'de_AT'
-		globalThis._nc_l10n_language = 'fr'
+		document.documentElement.dataset.locale = 'de_AT'
+		document.documentElement.lang = 'fr'
 
 		expect(userLocale()).toBe('de-AT')
 	})
 
 	it('falls back to the language the page is read in when no locale is set', () => {
-		globalThis._nc_l10n_language = 'de'
+		document.documentElement.lang = 'de'
 
 		expect(userLocale()).toBe('de')
 	})
@@ -30,8 +30,8 @@ describe('userLocale', () => {
 	})
 
 	it('passes over a tag Intl does not accept', () => {
-		globalThis._nc_l10n_locale = 'sr@latin'
-		globalThis._nc_l10n_language = 'sr'
+		document.documentElement.dataset.locale = 'sr@latin'
+		document.documentElement.lang = 'sr'
 
 		expect(userLocale()).toBe('sr')
 	})
