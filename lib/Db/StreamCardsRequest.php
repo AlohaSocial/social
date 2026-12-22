@@ -27,6 +27,7 @@ class StreamCardsRequest extends StreamCardsRequestBuilder {
 		$qb = $this->getStreamCardsInsertSql();
 		$qb->setValue('stream_id_prim', $qb->createNamedParameter($qb->prim($card->getStreamId())))
 			->setValue('url', $qb->createNamedParameter($card->getUrl()))
+			->setValue('url_prim', $qb->createNamedParameter(md5($card->getUrl())))
 			->setValue('title', $qb->createNamedParameter($card->getTitle()))
 			->setValue('description', $qb->createNamedParameter($card->getDescription()))
 			->setValue('image', $qb->createNamedParameter($card->getImage()))
@@ -41,6 +42,7 @@ class StreamCardsRequest extends StreamCardsRequestBuilder {
 	public function update(StreamCard $card): void {
 		$qb = $this->getStreamCardsUpdateSql();
 		$qb->set('url', $qb->createNamedParameter($card->getUrl()))
+			->set('url_prim', $qb->createNamedParameter(md5($card->getUrl())))
 			->set('title', $qb->createNamedParameter($card->getTitle()))
 			->set('description', $qb->createNamedParameter($card->getDescription()))
 			->set('image', $qb->createNamedParameter($card->getImage()))

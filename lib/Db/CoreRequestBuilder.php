@@ -1039,6 +1039,7 @@ class CoreRequestBuilder {
 		self::TABLE_STREAM_CARDS => [
 			'stream_id_prim',
 			'url',
+			'url_prim',
 			'title',
 			'description',
 			'image',

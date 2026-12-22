@@ -37,6 +37,7 @@ class BackgroundJobsRegisteredTest extends TestCase {
 		'OCA\\Social\\Cron\\AtprotoPublish',
 		'OCA\\Social\\Cron\\BackfillCounters',
 		'OCA\\Social\\Cron\\BackfillHashtags',
+		'OCA\\Social\\Cron\\BackfillCardUrls',
 		'OCA\\Social\\Cron\\BackfillMarkNids',
 		'OCA\\Social\\Cron\\BackfillNewsKinds',
 		'OCA\\Social\\Cron\\BackfillPollVotes',

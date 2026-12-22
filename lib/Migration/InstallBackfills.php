@@ -17,8 +17,8 @@ use OCP\Migration\IRepairStep;
  * an app by running its migrations schema-only, so `postSchemaChange()` does
  * not raise the flags the fast queries wait for (`dest_nid_filled`,
  * `stream_archived_filled`, `stream_media_kind_filled`) or queue the jobs that
- * raise `search_index_ready` and `stream_author_hosts_filled`. The tables are
- * empty, so the flags go up at once or on the jobs' first run.
+ * raise `search_index_ready`, `stream_author_hosts_filled` and
+ * `stream_card_urls_filled`. The tables are empty, so the flags go up at once or on the jobs' first run.
  */
 class InstallBackfills implements IRepairStep {
 	public function __construct(
@@ -26,6 +26,7 @@ class InstallBackfills implements IRepairStep {
 		private Version1000Date20261008000401 $searchIndex,
 		private Version1000Date20261008000503 $authorHosts,
 		private Version1000Date20261013100500 $postColumns,
+		private Version1000Date20261223020001 $cardUrls,
 	) {
 	}
 
@@ -40,5 +41,6 @@ class InstallBackfills implements IRepairStep {
 		$this->postColumns->fill($output);
 		$this->searchIndex->fill();
 		$this->authorHosts->fill();
+		$this->cardUrls->fill();
 	}
 }
