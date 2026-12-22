@@ -96,6 +96,65 @@ describe('showError', () => {
 })
 
 /**
+ * Offline, the chunk with the toasts is one more thing that cannot be
+ * fetched, and what they would say is that. Nextcloud's own script has toasts
+ * of its own on the page already.
+ */
+describe('without the toast chunk', () => {
+	beforeEach(() => {
+		vi.resetModules()
+		vi.doMock('@nextcloud/dialogs/toast', () => {
+			throw new Error('Loading chunk toast failed.')
+		})
+		window.OCP = { Toast: { error: vi.fn(), success: vi.fn(), warning: vi.fn(), info: vi.fn(), message: vi.fn() } }
+	})
+
+	afterEach(() => {
+		vi.doUnmock('@nextcloud/dialogs/toast')
+		delete window.OCP
+	})
+
+	it('raises each kind with the server\'s toasts', async () => {
+		const { showError, showInfo, showSuccess, showWarning } = await import('../../../src/services/toast.js')
+
+		await showError('Could not load the timeline', { timeout: 3000 })
+		await showSuccess('Saved')
+		await showWarning('Careful')
+		await showInfo('By the way')
+
+		expect(window.OCP.Toast.error).toHaveBeenCalledWith('Could not load the timeline', { timeout: 3000 })
+		expect(window.OCP.Toast.success).toHaveBeenCalledWith('Saved', undefined)
+		expect(window.OCP.Toast.warning).toHaveBeenCalledWith('Careful', undefined)
+		expect(window.OCP.Toast.info).toHaveBeenCalledWith('By the way', undefined)
+	})
+
+	it('keeps what the server said behind "Details"', async () => {
+		const { showError } = await import('../../../src/services/toast.js')
+
+		await showError({ text: 'That is under way already.', details: 'an import is running' })
+
+		const [content, options] = window.OCP.Toast.message.mock.calls[0]
+		expect(options).toEqual({ type: 'toast-error' })
+		expect(content.querySelector('code').textContent).toBe('an import is running')
+	})
+
+	it('still offers the undo', async () => {
+		const { showUndo } = await import('../../../src/services/toast.js')
+		const hideToast = vi.fn()
+		const onUndo = vi.fn()
+		window.OCP.Toast.message.mockReturnValue({ hideToast })
+
+		await showUndo('Post hidden', onUndo)
+
+		const [content] = window.OCP.Toast.message.mock.calls[0]
+		expect(content.textContent).toContain('Post hidden')
+		content.querySelector('button').click()
+		expect(onUndo).toHaveBeenCalledOnce()
+		expect(hideToast).toHaveBeenCalledOnce()
+	})
+})
+
+/**
  * The service with `@nextcloud/dialogs/toast` replaced, read fresh for each test.
  *
  * @return {Promise<{dialogs: object, showError: Function}>} the stand-in library, and the service's showError

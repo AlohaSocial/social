@@ -40,7 +40,7 @@ export default defineConfig({
 		coverage: {
 			provider: 'v8',
 			include: ['src/**/*.{js,vue}'],
-			exclude: ['src/**/*.test.js', 'src/main.js', 'src/dashboard.js', 'src/oauth.js', 'src/ostatus.js', 'src/profile.js'],
+			exclude: ['src/**/*.test.js', 'src/main.js', 'src/dashboard.js', 'src/dashboardWidget.js', 'src/oauth.js', 'src/ostatus.js', 'src/profile.js', 'src/profileSection.js'],
 			reportsDirectory: './coverage/js',
 			reporter: ['text', 'html', 'clover', 'json', 'json-summary'],
 			// the floor `npm run test:coverage` fails under, about a point below

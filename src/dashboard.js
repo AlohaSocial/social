@@ -3,24 +3,22 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 
-import { createApp } from 'vue'
-import Dashboard from './views/Dashboard.vue'
-import './styles/motion.css'
+/**
+ * Registers the Dashboard widget. Nextcloud loads this on every Dashboard,
+ * also for people who do not have the widget on theirs, so the widget itself
+ * is a chunk that is fetched when the Dashboard asks for it to be drawn.
+ */
 
-const requestToken = window.OC?.requestToken
-if (requestToken) {
-	__webpack_nonce__ = btoa(requestToken)
-}
+import { drawOnDemand, prepareChunkLoading } from './services/lazyMount.js'
 
-__webpack_public_path__ = window.OC?.linkTo('social', 'js/') ?? '/apps/social/js/'
+prepareChunkLoading()
 
 document.addEventListener('DOMContentLoaded', function() {
 	OCA.Dashboard.register('social_notifications', (el, { widget }) => {
-		const app = createApp(Dashboard, { title: widget.title })
-		app.config.globalProperties.t = t
-		app.config.globalProperties.n = n
-		app.config.globalProperties.OC = window.OC
-		app.config.globalProperties.OCA = window.OCA
-		app.mount(el)
+		drawOnDemand(
+			el,
+			() => import(/* webpackChunkName: "dashboard-widget" */'./dashboardWidget.js'),
+			({ mountDashboardWidget }) => mountDashboardWidget(el, widget.title),
+		)
 	})
 })
