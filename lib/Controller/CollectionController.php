@@ -216,6 +216,8 @@ class CollectionController extends ClientApiController {
 	 */
 	#[NoCSRFRequired]
 	#[PublicPage]
+	#[AnonymousRateLimit(limit: 60, period: 60)]
+	#[UserRateLimit(limit: 300, period: 60)]
 	#[FrontpageRoute(verb: 'GET', url: '/api/v1/accounts/{account_id}/collections')]
 	public function byAccount(string $account_id): DataResponse {
 		try {

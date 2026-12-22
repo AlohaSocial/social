@@ -9,6 +9,11 @@ declare(strict_types=1);
 
 namespace OCA\Social\Tests\Controller;
 
+use OCA\Social\Controller\ActivityPubController;
+use OCA\Social\Controller\CollectionController;
+use OCA\Social\Controller\PixelfedController;
+use OCA\Social\Controller\SocialPubController;
+use OCA\Social\Controller\StatusApiController;
 use OCA\Social\Middleware\AnonymousRateLimit;
 use OCP\AppFramework\Http\Attribute\AnonRateLimit;
 use OCP\AppFramework\Http\Attribute\PublicPage;
@@ -80,6 +85,47 @@ class RateLimitAttributesTest extends TestCase {
 		// guards against a scan that silently found nothing to check
 		$this->assertGreaterThan(50, $checked);
 		$this->assertSame([], $bare, 'these routes are unthrottled for an anonymous caller');
+	}
+
+	/**
+	 * Public reads that cost far more than one request's share of the default
+	 * budget: a thread is read post by post, the counts are twenty posts at a
+	 * time, collections each bring a preview, related tags are a self-join of
+	 * the tag table, and the RSS feed is outside the default budget.
+	 */
+	public function testTheExpensivePublicReadsCarryALimitOfTheirOwn(): void {
+		$unlimited = [];
+		foreach ([
+			[StatusApiController::class, 'statusContext'],
+			[StatusApiController::class, 'statusCounts'],
+			[CollectionController::class, 'byAccount'],
+			[PixelfedController::class, 'tagRelated'],
+			[ActivityPubController::class, 'feed'],
+		] as [$class, $name]) {
+			if ((new ReflectionMethod($class, $name))->getAttributes(AnonymousRateLimit::class) === []) {
+				$unlimited[] = $class . '::' . $name;
+			}
+		}
+
+		$this->assertSame([], $unlimited);
+	}
+
+	/**
+	 * Other servers read and deliver in bursts from few addresses, and have
+	 * the per-host `inbox_throttle` instead. The feed and the embedded post
+	 * are for readers and browsers, not for servers.
+	 */
+	public function testNoFederationRouteIsLimitedByAddress(): void {
+		$limited = [];
+		foreach (self::routeMethods() as $method) {
+			if (in_array($method->getDeclaringClass()->getName(), [ActivityPubController::class, SocialPubController::class], true)
+				&& $method->getAttributes(AnonymousRateLimit::class) !== []) {
+				$limited[] = $method->getName();
+			}
+		}
+		sort($limited);
+
+		$this->assertSame(['embedPost', 'feed'], $limited);
 	}
 
 	/**
