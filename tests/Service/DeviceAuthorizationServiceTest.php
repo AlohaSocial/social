@@ -60,6 +60,20 @@ class DeviceAuthorizationServiceTest extends TestCase {
 		$requests->byCode['status'] = 'issued';
 		self::assertNull($service->inspect('BCDF-GHJK'));
 	}
+
+	/** RFC 8628 §5.4: the code is compared with the device's, so it is written the device's way. */
+	public function testAPendingRequestSaysItsCodeAndWhenItWasMade(): void {
+		$requests = new InMemoryDeviceAuthorizationRequest();
+		$requests->byCode = ['id' => 1, 'client_id' => 'client-1', 'scopes' => 'read', 'expires' => 1_800_000_500, 'created' => '1799999900', 'status' => 'pending'];
+		$time = $this->createStub(ITimeFactory::class);
+		$time->method('getTime')->willReturn(1_800_000_000);
+		$service = new DeviceAuthorizationService($requests, $time, $this->createStub(ConfigService::class), $this->createStub(CheckService::class));
+
+		self::assertSame(
+			['client_id' => 'client-1', 'scopes' => 'read', 'user_code' => 'BCDF-GHJK', 'created' => 1_799_999_900],
+			$service->inspect('bcdf ghjk'),
+		);
+	}
 }
 
 class InMemoryDeviceAuthorizationRequest extends DeviceAuthorizationRequest {

@@ -1611,12 +1611,27 @@ class OAuthControllerTest extends TestCase {
 		$this->loggedIn('alice');
 		$this->knownClient();
 		$devices = $this->createStub(DeviceAuthorizationService::class);
-		$devices->method('inspect')->willReturnCallback(static fn (string $code): ?array => $code === 'GOOD-CODE' ? ['client_id' => 'client-1', 'scopes' => 'read'] : null);
+		$devices->method('inspect')->willReturnCallback(static fn (string $code): ?array => $code === 'GOOD-CODE' ? ['client_id' => 'client-1', 'scopes' => 'read', 'user_code' => 'GOOD-CODE', 'created' => 1_800_000_000] : null);
 		$controller = $this->controllerWith($this->clientService, $devices);
 
 		$this->assertTrue($controller->device('WRONG-CODE')->isThrottled());
 		$this->assertFalse($controller->device('GOOD-CODE')->isThrottled());
 		$this->assertFalse($controller->device('')->isThrottled(), 'opening the page tries no code');
+	}
+
+	/** RFC 8628 §5.4: what the person compares with the device in front of them. */
+	public function testTheDevicePageSaysWhichCodeWasAskedForAndWhen(): void {
+		$this->loggedIn('alice');
+		$this->knownClient('client-1', 'Living Room TV');
+		$devices = $this->createStub(DeviceAuthorizationService::class);
+		$devices->method('inspect')->willReturn(['client_id' => 'client-1', 'scopes' => 'read', 'user_code' => 'BCDF-GHJK', 'created' => 1_800_000_000]);
+		$states = $this->recordInitialState();
+
+		$this->controllerWith($this->clientService, $devices)->device('bcdfghjk');
+
+		$this->assertSame('BCDF-GHJK', $states['deviceUserCode']);
+		$this->assertSame(1_800_000_000, $states['deviceRequestedAt']);
+		$this->assertSame('Living Room TV', $states['appName']);
 	}
 
 	public function testAuthorizeShowsTheScopesAndWhereTheCodeIsGoing(): void {

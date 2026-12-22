@@ -153,6 +153,18 @@
 					: t('social', '{appDisplayName} would like permission to access your account. It is a third party application.', { appDisplayName: appName }) }}
 			</p>
 
+			<!-- the code may have come with the link somebody was sent, so it is
+			     theirs to compare with the one on the device (RFC 8628, 5.4) -->
+			<div v-if="device" class="device-code">
+				<span class="device-code__value">{{ deviceUserCode }}</span>
+				<span class="device-code__hint">
+					{{ t('social', 'Check that your own device shows this code. If it does not, or if somebody sent you this link, choose “Deny”.') }}
+				</span>
+				<span v-if="deviceRequestedTime" class="device-code__hint">
+					{{ t('social', 'Requested by {appDisplayName} at {time}', { appDisplayName: appName, time: deviceRequestedTime }) }}
+				</span>
+			</div>
+
 			<!-- which account is being handed over, not only which application asks -->
 			<div v-if="account" class="account">
 				<NcAvatar
@@ -218,9 +230,6 @@
 				<ArrowRightThin :size="20" />
 				<span>{{ device ? t('social', 'The device will receive access after you approve this request.') : targetDescription }}</span>
 			</p>
-			<p v-if="device" class="device-code-confirmation">
-				{{ t('social', 'Code: {code}', { code: deviceUserCode }) }}
-			</p>
 
 			<input
 				type="hidden"
@@ -272,6 +281,7 @@ import { t } from '@nextcloud/l10n'
 import { generateUrl } from '@nextcloud/router'
 import AccountSetupForm from '../components/AccountSetupForm.vue'
 import { confirmPassword } from '../services/externalApi.js'
+import { timeOfDay } from '../utils/relativeTime.js'
 
 const OUT_OF_BAND = 'urn:ietf:wg:oauth:2.0:oob'
 // MoveFinishService::SCOPE: another Aloha Social server finishing a move here
@@ -330,6 +340,8 @@ export default {
 			// where refusing sends the browser: back to the client with error=access_denied
 			denyUrl: loadState('social', 'denyUrl', generateUrl('/apps/social/')),
 			deviceUserCode: loadState('social', 'deviceUserCode', ''),
+			// when the device asked, in seconds; 0 when that is not known
+			deviceRequestedAt: loadState('social', 'deviceRequestedAt', 0),
 			devicePending: loadState('social', 'devicePending', false),
 			deviceAppName: loadState('social', 'deviceAppName', ''),
 			deviceAppWebsite: loadState('social', 'deviceAppWebsite', ''),
@@ -410,6 +422,11 @@ export default {
 		/** @return {boolean} whether the consent goes through the password confirmation */
 		needsPassword() {
 			return this.movesAccount || this.administers
+		},
+
+		/** @return {string} the time of day the device asked at: a code is only good for minutes */
+		deviceRequestedTime() {
+			return this.deviceRequestedAt > 0 ? timeOfDay(this.deviceRequestedAt * 1000) : ''
 		},
 
 		deviceUrl() {
@@ -671,7 +688,25 @@ export default {
 
 .device-code-input { box-sizing: border-box; inline-size: 100%; min-block-size: 44px; padding: 8px 12px; font: inherit; }
 
-.device-code-confirmation { font-family: var(--font-face-monospace, monospace); text-align: center; }
+.device-code {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 4px;
+	margin-block-start: 16px;
+	text-align: center;
+
+	&__value {
+		font-family: var(--font-face-monospace, monospace);
+		font-size: 20px;
+		letter-spacing: 1px;
+	}
+
+	&__hint {
+		color: var(--color-text-maxcontrast);
+		font-size: 90%;
+	}
+}
 
 .account {
 	display: flex;

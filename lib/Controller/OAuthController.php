@@ -299,7 +299,8 @@ class OAuthController extends Controller {
 				$pending = null;
 			}
 		}
-		$this->initialState->provideInitialState('deviceUserCode', $user_code);
+		$this->initialState->provideInitialState('deviceUserCode', $pending['user_code'] ?? $user_code);
+		$this->initialState->provideInitialState('deviceRequestedAt', $pending['created'] ?? 0);
 		$this->initialState->provideInitialState('devicePending', $pending !== null);
 		$this->initialState->provideInitialState('deviceAppName', $client?->getAppName() ?? '');
 		$this->initialState->provideInitialState('deviceAppWebsite', $client === null ? '' : $this->websiteLink($client->getAppWebsite()));

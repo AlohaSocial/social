@@ -34,6 +34,7 @@ describe('OAuth2Authorize', () => {
 		setState('setup', null)
 		setState('deviceDecisionUrl', '')
 		setState('devicePending', false)
+		setState('deviceRequestedAt', 0)
 		setState('deviceDecisionResult', '')
 		wrapper = mount(OAuth2Authorize)
 	})
@@ -66,6 +67,26 @@ describe('OAuth2Authorize', () => {
 		expect(page.findAll('button[type="submit"]')).toHaveLength(2)
 		expect(page.find('input[name="user_code"]').element.value).toBe('BCDF-GHJK')
 		expect(page.find('form').attributes('action')).toBe('/apps/social/oauth/device')
+	})
+
+	/** RFC 8628, 5.4: a prefilled code is only safe once it was compared. */
+	it('asks to compare the code with the device and says when it was asked for', () => {
+		const requested = new Date(2026, 11, 22, 9, 5)
+		setState('deviceDecisionUrl', '/apps/social/oauth/device')
+		setState('devicePending', true)
+		setState('deviceUserCode', 'BCDF-GHJK')
+		setState('deviceRequestedAt', requested.getTime() / 1000)
+		setState('appName', 'Living Room TV')
+		const block = mount(OAuth2Authorize).find('.device-code')
+
+		expect(block.find('.device-code__value').text()).toBe('BCDF-GHJK')
+		expect(block.text()).toContain('Check that your own device shows this code.')
+		expect(block.text()).toContain('Requested by Living Room TV at')
+		expect(block.text()).toMatch(/9:05/)
+	})
+
+	it('has no code to compare for an application signing in through the browser', () => {
+		expect(wrapper.find('.device-code').exists()).toBe(false)
 	})
 
 	it('names the third party application asking for access', () => {
