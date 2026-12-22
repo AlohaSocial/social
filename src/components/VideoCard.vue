@@ -6,12 +6,12 @@
 	<div class="video-card" :class="{ 'video-card--short': upright }">
 		<!-- one link for the whole card: the picture, the title and the
 		     channel all open the video, so the face is drawn without a link
-		     of its own rather than nesting one inside this one -->
+		     of its own rather than nesting one inside this one. What it
+		     says is its name, so the words on it are the words to call it by -->
 		<router-link
 			class="video-card__link"
 			:to="route"
 			:data-status-id="entry.id"
-			:aria-label="label"
 			@mouseenter="schedulePreview"
 			@mouseleave="stopPreview">
 			<span class="video-card__thumb">
@@ -38,7 +38,7 @@
 					aria-hidden="true"
 					@error="stopPreview" />
 				<span v-if="card.live" class="video-card__badge video-card__badge--live">{{ t('social', 'Live') }}</span>
-				<span v-else-if="card.duration" class="video-card__badge">{{ clock }}</span>
+				<span v-else-if="card.duration" class="video-card__badge" aria-hidden="true">{{ clock }}</span>
 				<span v-if="progress !== null" class="video-card__progress" aria-hidden="true">
 					<span class="video-card__progress-done" :style="{ inlineSize: `${Math.round(progress.fraction * 100)}%` }" />
 				</span>
@@ -55,6 +55,7 @@
 					<span class="video-card__title">{{ title }}</span>
 					<span v-if="!upright" class="video-card__channel">{{ channel }}</span>
 					<span class="video-card__facts">{{ facts }}</span>
+					<span v-if="!card.live && spokenDuration" class="hidden-visually">{{ spokenDuration }}</span>
 				</span>
 			</span>
 		</router-link>
@@ -189,22 +190,9 @@ export default {
 			return parts.join(' · ')
 		},
 
-		/** @return {string} what a screen reader is told the card is */
-		label() {
-			const parts = [this.title]
-			if (this.channel !== '' && !this.upright) {
-				parts.push(this.channel)
-			}
-			if (this.card.live) {
-				parts.push(t('social', 'Live'))
-			} else if (this.card.duration) {
-				parts.push(duration(this.card.duration))
-			}
-			if (this.facts !== '') {
-				parts.push(this.facts)
-			}
-
-			return parts.join(', ')
+		/** @return {string} how long it runs, in words */
+		spokenDuration() {
+			return this.card.duration ? duration(this.card.duration) : ''
 		},
 
 		/** @return {import('../services/videoProgress.js').VideoProgress|null} */

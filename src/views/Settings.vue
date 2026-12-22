@@ -27,7 +27,10 @@
 		<div class="settings__body">
 			<!-- the groups, with the sections of the open one under them; on a
 			     narrow screen the groups are tabs above the page -->
-			<nav class="settings__nav" :aria-label="t('social', 'Settings groups')">
+			<nav class="settings__nav" aria-labelledby="social-settings-groups">
+				<h2 id="social-settings-groups" class="hidden-visually">
+					{{ t('social', 'Settings groups') }}
+				</h2>
 				<ul class="settings__groups">
 					<li v-for="group in groups" :key="group.id" class="settings__group">
 						<a
@@ -67,6 +70,9 @@
 			</nav>
 
 			<div class="settings__sections">
+				<h3 v-if="searching" class="hidden-visually">
+					{{ t('social', 'Find a setting') }}
+				</h3>
 				<p v-if="searching" class="settings__results" role="status">
 					{{ matches.length === 0
 						? t('social', 'No setting matches “{query}”.', { query: query.trim() })

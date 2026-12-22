@@ -868,6 +868,12 @@ export default {
 			-webkit-line-clamp: 3;
 			line-clamp: 3;
 			color: var(--color-text-maxcontrast);
+
+			// told from the words around it by more than a shade of grey
+			a {
+				text-decoration: underline;
+				text-underline-offset: 2px;
+			}
 		}
 	}
 
