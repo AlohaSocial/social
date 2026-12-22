@@ -13,6 +13,7 @@ import DirectMessages from '../../../src/components/DirectMessages.vue'
 import { useNotificationsStore } from '../../../src/store/notifications.js'
 import { useSettingsStore } from '../../../src/store/settings.js'
 import { offTimelinePush, onTimelinePush } from '../../../src/services/timelinePush.js'
+import { showInfo } from '../../../src/services/toast.js'
 import { shortAgo } from '../../../src/utils/relativeTime.js'
 
 vi.mock('../../../src/services/timelinePush.js', () => ({
@@ -23,6 +24,8 @@ vi.mock('../../../src/services/timelinePush.js', () => ({
 	PUSH_NOTIFICATION: 'notification',
 	PUSH_KINDS: ['home', 'direct', 'notification'],
 }))
+
+vi.mock('../../../src/services/toast.js', () => ({ showError: vi.fn(), showInfo: vi.fn() }))
 
 const bob = { id: 'https://remote.example/users/bob', acct: 'bob@remote.example', display_name: 'Bob' }
 const carol = { id: 'https://remote.example/users/carol', acct: 'carol@remote.example', display_name: 'Carol' }
@@ -44,8 +47,9 @@ const stubs = {
 /** every pane mounted by a test, taken down after it so none keeps polling */
 const mounted = []
 
-function mountMessages(selectedConversationId = '') {
+function mountMessages(selectedConversationId = '', { attachTo } = {}) {
 	const wrapper = mount(DirectMessages, {
+		attachTo,
 		props: { selectedConversationId },
 		global: { stubs },
 	})
@@ -199,6 +203,130 @@ describe('DirectMessages', () => {
 		await wrapper.find('.direct-messages__message-form textarea').trigger('keydown.enter', { metaKey: true })
 		await flushPromises()
 		expect(post).toHaveBeenCalledWith('/index.php/apps/social/api/v1/statuses', expect.objectContaining({ status: '@bob@remote.example Again' }), { headers: { 'Idempotency-Key': expect.any(String) } })
+	})
+
+	describe('sending', () => {
+		const box = (wrapper) => wrapper.find('.direct-messages__message-form textarea')
+		const refuse = (status, data) => post.mockRejectedValueOnce({ response: { status, data } })
+		const send = async (wrapper, text) => {
+			await box(wrapper).setValue(text)
+			await box(wrapper).trigger('keydown.enter', { ctrlKey: true })
+			await flushPromises()
+		}
+
+		it('keeps the caret in the box, and what is typed while a message is on its way', async () => {
+			const wrapper = mountMessages('10', { attachTo: document.body })
+			await flushPromises()
+			let arrive
+			post.mockImplementationOnce(() => new Promise((resolve) => {
+				arrive = resolve
+			}))
+			await box(wrapper).setValue('First')
+			await wrapper.find('.direct-messages__message-form').trigger('submit')
+
+			expect(document.activeElement).toBe(box(wrapper).element)
+			expect(box(wrapper).attributes('disabled')).toBeUndefined()
+			await box(wrapper).setValue('First and the next')
+			arrive({ data: {} })
+			await flushPromises()
+
+			expect(document.activeElement).toBe(box(wrapper).element)
+			expect(box(wrapper).element.value).toBe('and the next')
+			wrapper.unmount()
+			const again = mountMessages('10')
+			await flushPromises()
+			expect(box(again).element.value).toBe('and the next')
+		})
+
+		it('goes on in the chat the first message started', async () => {
+			const wrapper = mountMessages('', { attachTo: document.body })
+			await flushPromises()
+			wrapper.vm.newMessageOpen = true
+			await flushPromises()
+			wrapper.vm.newRecipient = carol
+			await flushPromises()
+			get.mockImplementation(async (url) => (url.endsWith('/conversations')
+				? { data: [{ ...structuredClone(conversation), id: '20', accounts: [carol] }] }
+				: { data: context }))
+			await send(wrapper, 'Hello Carol')
+			expect(wrapper.emitted('select')).toEqual([['20']])
+			await wrapper.setProps({ selectedConversationId: '20' })
+			await flushPromises()
+
+			expect(wrapper.find('.direct-messages__new-chat').exists()).toBe(false)
+			expect(document.activeElement).toBe(box(wrapper).element)
+		})
+
+		it('says why the server refused a message, keeps it, and sends it again when asked', async () => {
+			const wrapper = mountMessages('10')
+			await flushPromises()
+			refuse(422, { error: 'Bob takes messages from people they follow only' })
+			await send(wrapper, 'Hello')
+
+			const error = wrapper.find('.direct-messages__send-error')
+			expect(error.find('[role="alert"]').text()).toBe('Bob takes messages from people they follow only')
+			expect(box(wrapper).element.value).toBe('Hello')
+
+			post.mockClear()
+			await error.find('button').trigger('click')
+			await flushPromises()
+			expect(post).toHaveBeenCalledWith('/index.php/apps/social/api/v1/statuses', expect.objectContaining({ status: '@bob@remote.example Hello' }), expect.anything())
+			expect(wrapper.find('.direct-messages__send-error').exists()).toBe(false)
+			expect(box(wrapper).element.value).toBe('')
+		})
+
+		it.each([
+			['a failure of the server itself', 500, { error: 'SQLSTATE[HY000]' }, 'Could not send the message. Please try again.'],
+			['a block', 403, { error: 'This account has blocked you' }, 'This account has blocked you'],
+		])('explains %s in its own words', async (_name, status, data, text) => {
+			const wrapper = mountMessages('10')
+			await flushPromises()
+			refuse(status, data)
+			await send(wrapper, 'Hello')
+
+			expect(wrapper.find('.direct-messages__send-error [role="alert"]').text()).toBe(text)
+		})
+
+		it('does not carry a refusal over to another chat', async () => {
+			const wrapper = mountMessages('10')
+			await flushPromises()
+			refuse(422, { error: 'No' })
+			await send(wrapper, 'Hello')
+			await wrapper.setProps({ selectedConversationId: '20' })
+			await wrapper.setProps({ selectedConversationId: '10' })
+			await flushPromises()
+
+			expect(wrapper.find('.direct-messages__send-error').exists()).toBe(false)
+			expect(box(wrapper).element.value).toBe('Hello')
+		})
+
+		it('takes a message kept for a moderator as sent', async () => {
+			const wrapper = mountMessages('10')
+			await flushPromises()
+			refuse(422, { error: 'This post is waiting', held_for_review: true })
+			await send(wrapper, 'Hello')
+
+			expect(showInfo).toHaveBeenCalled()
+			expect(wrapper.find('.direct-messages__send-error').exists()).toBe(false)
+			expect(box(wrapper).element.value).toBe('')
+		})
+
+		it('counts the characters only near the limit, and does not send past it', async () => {
+			const wrapper = mountMessages('10')
+			await flushPromises()
+			// the server counts the mention in front as "@bob"
+			const room = 500 - '@bob '.length
+			await box(wrapper).setValue('x'.repeat(room - 51))
+			expect(wrapper.find('.direct-messages__length').exists()).toBe(false)
+
+			await box(wrapper).setValue('x'.repeat(room - 50))
+			expect(wrapper.find('.direct-messages__length').text()).toBe('50 characters left')
+
+			post.mockClear()
+			await send(wrapper, 'x'.repeat(room + 1))
+			expect(wrapper.find('.direct-messages__length').text()).toBe('1 character too many')
+			expect(post).not.toHaveBeenCalled()
+		})
 	})
 
 	it('opens a recipient search with no social visibility controls', async () => {

@@ -260,10 +260,10 @@
 							class="direct-messages__message-input"
 							rows="1"
 							:aria-label="t('social', 'Write a message…')"
-							:disabled="sendingMessage"
 							:placeholder="t('social', 'Write a message…')"
 							@input="onMessageInput"
 							@keydown.enter="onMessageEnter" />
+						<span v-if="charsLeft <= 50" class="direct-messages__length" role="status">{{ charactersLeftLabel }}</span>
 						<NcButton
 							v-show="messageText.trim()"
 							class="direct-messages__send"
@@ -271,15 +271,22 @@
 							type="submit"
 							:aria-label="t('social', 'Send')"
 							:title="t('social', 'Send')"
-							:disabled="sendingMessage || !messageText.trim()">
+							:disabled="sendingMessage || !messageText.trim() || charsLeft < 0">
 							<template #icon>
 								<Send :size="18" />
 							</template>
 						</NcButton>
 					</div>
 				</form>
-				<p v-if="sendError" class="direct-messages__send-error" role="alert">
-					{{ t('social', 'Could not send the message. Please try again.') }}
+				<p v-if="sendError" class="direct-messages__send-error">
+					<span role="alert">{{ sendError }}</span>
+					<NcButton
+						variant="tertiary"
+						size="small"
+						:disabled="sendingMessage"
+						@click="sendMessage">
+						{{ t('social', 'Try again') }}
+					</NcButton>
 				</p>
 			</div>
 		</section>
@@ -368,10 +375,10 @@
 						class="direct-messages__message-input"
 						rows="1"
 						:aria-label="t('social', 'Write a message…')"
-						:disabled="sendingMessage"
 						:placeholder="t('social', 'Write a message…')"
 						@input="onMessageInput"
 						@keydown.enter="onMessageEnter" />
+					<span v-if="charsLeft <= 50" class="direct-messages__length" role="status">{{ charactersLeftLabel }}</span>
 					<NcButton
 						v-show="messageText.trim()"
 						class="direct-messages__send"
@@ -379,15 +386,22 @@
 						type="submit"
 						:aria-label="t('social', 'Send')"
 						:title="t('social', 'Send')"
-						:disabled="sendingMessage || !messageText.trim()">
+						:disabled="sendingMessage || !messageText.trim() || charsLeft < 0">
 						<template #icon>
 							<Send :size="18" />
 						</template>
 					</NcButton>
 				</div>
 			</form>
-			<p v-if="sendError" class="direct-messages__send-error" role="alert">
-				{{ t('social', 'Could not send the message. Please try again.') }}
+			<p v-if="sendError" class="direct-messages__send-error">
+				<span role="alert">{{ sendError }}</span>
+				<NcButton
+					variant="tertiary"
+					size="small"
+					:disabled="sendingMessage"
+					@click="sendMessage">
+					{{ t('social', 'Try again') }}
+				</NcButton>
 			</p>
 		</section>
 
@@ -401,7 +415,7 @@
 </template>
 
 <script>
-import { translate as t } from '@nextcloud/l10n'
+import { translate as t, translatePlural as n } from '@nextcloud/l10n'
 import { generateUrl } from '@nextcloud/router'
 import NcActionButton from '@nextcloud/vue/components/NcActionButton'
 import NcActions from '@nextcloud/vue/components/NcActions'
@@ -421,13 +435,18 @@ import TimelineEntry from './TimelineEntry.vue'
 import TimelineSwitcher from './TimelineSwitcher.vue'
 import { useAccountStore } from '../store/account.js'
 import { useCurrentUser } from '../composables/useCurrentUser.js'
+import { useInstanceStore } from '../store/instance.js'
 import { useNotificationsStore } from '../store/notifications.js'
 import { fullDateTime, shortAgo } from '../utils/relativeTime.js'
 import { nextCursor } from '../utils/linkHeader.js'
 import { idempotencyKeeper } from '../utils/idempotency.js'
 import { htmlToPlainText } from '../utils/plainText.js'
+import { countableLength } from '../utils/linkify.js'
+import { isBlockedBy } from '../utils/blockedBy.js'
+import { errorOf } from '../utils/serverError.js'
 import { addressFoundIn, completeAddress, isLocalAccount } from '../utils/accountLocality.js'
 import logger from '../services/logger.js'
+import { showError, showInfo } from '../services/toast.js'
 import { clearDraft, loadDraft, saveDraft } from '../services/draft.js'
 import { offTimelinePush, onTimelinePush, PUSH_DIRECT } from '../services/timelinePush.js'
 
@@ -541,7 +560,10 @@ export default {
 			newRecipient: null,
 			messageText: '',
 			sendingMessage: false,
-			sendError: false,
+			/** why the last message did not go out, '' when it did */
+			sendError: '',
+			/** whether the chat about to open is the one just started here */
+			continueWriting: false,
 			accountSearchTimer: null,
 			accountSearchRequest: 0,
 			/** whether the search in flight asks other servers */
@@ -802,6 +824,33 @@ export default {
 			return [...unique.values()].sort((left, right) => writtenAt(left) - writtenAt(right))
 		},
 
+		/**
+		 * How many characters the message may still have: the server counts
+		 * the mentions it is sent with, too.
+		 *
+		 * @return {number} negative once it is too long
+		 */
+		charsLeft() {
+			const recipient = this.recipient
+			const text = this.messageText.trim()
+			const sent = recipient?.acct ? `${this.routingMentions(recipient)} ${text}` : text
+
+			return useInstanceStore().maxCharacters - countableLength(sent)
+		},
+
+		/** @return {string} the same, in words */
+		charactersLeftLabel() {
+			return this.charsLeft < 0
+				? n('social', '%n character too many', '%n characters too many', -this.charsLeft)
+				: n('social', '%n character left', '%n characters left', this.charsLeft)
+		},
+
+		/** @return {object|null|undefined} who the message being written goes to first */
+		recipient() {
+			return (this.newMessageOpen ? this.newRecipient : null)
+				|| this.activeConversation?.accounts?.find((account) => !this.isOwnAccount(account))
+		},
+
 		threadLabel() {
 			return t('social', 'Conversation with {name}', { name: this.activeConversation ? this.conversationName(this.activeConversation) : '' })
 		},
@@ -840,6 +889,10 @@ export default {
 		},
 
 		selectedConversationId(id) {
+			if (this.continueWriting) {
+				this.continueWriting = false
+				this.$nextTick(() => this.focusMessageInput())
+			}
 			if (id !== '') {
 				this.loadThread(id)
 			} else {
@@ -853,6 +906,7 @@ export default {
 		messageDraftContext: {
 			immediate: true,
 			handler(context) {
+				this.sendError = ''
 				this.messageText = context === '' ? '' : (loadDraft(context)?.text ?? '')
 				this.$nextTick(() => this.fitMessageInput())
 			},
@@ -1173,7 +1227,7 @@ export default {
 				return
 			}
 			this.newRecipient = account
-			this.sendError = false
+			this.sendError = ''
 			this.accountResults = []
 			this.followedResults = []
 			this.recipientQuery = ''
@@ -1181,14 +1235,17 @@ export default {
 
 		async sendMessage() {
 			const newRecipient = this.newMessageOpen ? this.newRecipient : null
-			const recipient = newRecipient || this.activeConversation?.accounts?.find((account) => !this.isOwnAccount(account))
-			const text = this.messageText.trim()
-			if (!recipient?.acct || !text || this.sendingMessage) {
+			const recipient = this.recipient
+			const written = this.messageText
+			const text = written.trim()
+			if (!recipient?.acct || !text || this.sendingMessage || this.charsLeft < 0) {
 				return
 			}
+			// the send button, which may have had the focus, goes with the text
+			this.focusMessageInput()
 			const draftContext = this.messageDraftContext
 			this.sendingMessage = true
-			this.sendError = false
+			this.sendError = ''
 			try {
 				// a new-message composer can be open while another thread is still
 				// selected in the route; that thread is not the parent of this post
@@ -1198,13 +1255,26 @@ export default {
 					visibility: 'direct',
 					...(replyTo ? { in_reply_to_id: replyTo } : {}),
 				}
-				await axios.post(generateUrl('apps/social/api/v1/statuses'), body, {
-					headers: { 'Idempotency-Key': this.idempotency.keyFor(body) },
-				})
+				try {
+					await axios.post(generateUrl('apps/social/api/v1/statuses'), body, {
+						headers: { 'Idempotency-Key': this.idempotency.keyFor(body) },
+					})
+				} catch (error) {
+					// kept for a moderator, so it is not to be written again
+					if (error.response?.data?.held_for_review !== true) {
+						throw error
+					}
+					showInfo(t('social', 'Your post is waiting for a moderator to look at it. It has been kept — there is no need to write it again.'))
+				}
 				this.idempotency.sent()
 				clearDraft(draftContext)
 				if (this.messageDraftContext === draftContext) {
-					this.messageText = ''
+					// what was typed while it was on its way is the next message
+					this.messageText = this.messageText.startsWith(written) ? this.messageText.slice(written.length).trimStart() : ''
+					if (this.messageText !== '') {
+						saveDraft({ text: this.messageText }, draftContext)
+						this.$nextTick(() => this.fitMessageInput())
+					}
 				}
 				await this.refreshConversations()
 				if (newRecipient) {
@@ -1212,17 +1282,49 @@ export default {
 					this.newRecipient = null
 					this.newMessageOpen = false
 					if (conversation) {
+						const next = loadDraft(draftContext)?.text ?? ''
+						if (next !== '') {
+							saveDraft({ text: next }, `dm.${conversation.id}`)
+							clearDraft(draftContext)
+						}
+						this.continueWriting = true
 						this.$emit('select', String(conversation.id))
 					}
 				} else if (this.selectedConversationId) {
 					await this.loadThread(this.selectedConversationId, true)
 				}
 			} catch (error) {
-				this.sendError = true
+				if (this.messageDraftContext === draftContext) {
+					this.sendError = this.refusalOf(error)
+				} else {
+					// another chat is open; the words are in this one's draft
+					showError(this.refusalOf(error))
+				}
 				logger.error('Failed to send a direct message', { error })
 			} finally {
 				this.sendingMessage = false
 			}
+		},
+
+		/**
+		 * Why the server refused a message: the sentence for the code it sent,
+		 * else its own words, which a failure of the server itself does not have.
+		 *
+		 * @param {object} error what axios threw
+		 * @return {string}
+		 */
+		refusalOf(error) {
+			if (isBlockedBy(error)) {
+				return t('social', 'This account has blocked you')
+			}
+			const fallback = t('social', 'Could not send the message. Please try again.')
+			const { text, details } = errorOf(error, fallback)
+
+			return text === fallback && error?.response?.status < 500 && details !== '' ? details : text
+		},
+
+		focusMessageInput() {
+			/** @type {HTMLTextAreaElement|undefined} */ (this.$refs.messageInput)?.focus()
 		},
 
 		/**
@@ -1300,7 +1402,7 @@ export default {
 		selectConversation(id, event) {
 			event?.preventDefault?.()
 			this.newMessageOpen = false
-			this.sendError = false
+			this.sendError = ''
 			this.$emit('select', id)
 		},
 
@@ -2201,10 +2303,21 @@ export default {
 }
 
 .direct-messages__send-error {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: center;
+	gap: 4px;
 	margin: 0;
 	padding: 0 1rem 0.75rem;
-	color: var(--color-error);
-	text-align: center;
+	color: var(--color-error-text, var(--color-error));
+}
+
+.direct-messages__length {
+	flex: 0 0 auto;
+	padding-block: 10px;
+	color: var(--color-text-maxcontrast);
+	font-size: 12px;
 }
 
 .direct-messages__back {
