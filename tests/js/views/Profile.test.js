@@ -18,7 +18,7 @@ vi.hoisted(() => {
 	document.title = 'Aloha - Nextcloud'
 })
 
-const ProfileInfoStub = { name: 'ProfileInfo', props: ['uid'], template: '<section class="profile-info-stub" />' }
+const ProfileInfoStub = { name: 'ProfileInfo', props: ['uid', 'compact'], template: '<section class="profile-info-stub" />' }
 const ComposerStub = { name: 'Composer', props: ['initialMention', 'defaultVisibility', 'oneLine', 'listenForIntents'], template: '<div class="composer-stub" />' }
 const RouterViewStub = { name: 'RouterView', props: ['name'], template: '<div class="router-view-stub" :data-name="name" />' }
 
@@ -108,6 +108,27 @@ describe('Profile', () => {
 
 	afterEach(() => {
 		vi.restoreAllMocks()
+	})
+
+	it('opens the pages that are not about the person under one row of it', async () => {
+		const route = reactive({ name: 'profile', params: { account: 'carol' } })
+		const wrapper = mountProfile(route)
+		await flushPromises()
+		const info = wrapper.findComponent(ProfileInfoStub)
+		expect(info.props('compact')).toBe(false)
+
+		for (const name of ['profile.tagged', 'profile.collections', 'profile.saved', 'profile.drafts', 'profile.statistics']) {
+			route.name = name
+			await wrapper.vm.$nextTick()
+			expect(info.props('compact'), name).toBe(true)
+		}
+
+		// their counters are how the reader gets from one to the other
+		for (const name of ['profile.following', 'profile.followers']) {
+			route.name = name
+			await wrapper.vm.$nextTick()
+			expect(info.props('compact'), name).toBe(false)
+		}
 	})
 
 	it('loads the routed remote account, then its relationship, and shows the profile with the details view', async () => {

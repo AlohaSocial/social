@@ -3311,6 +3311,14 @@ editing chrome on a page whose job is to show somebody. Applying a banner from a
 URL leaves the dialog open, because the bio and the fields may still be being
 edited.
 
+The header has three sizes. In full it opens Posts, Photos, Videos and the
+follower lists. With `compact`, which `Profile.vue` sets for Tagged,
+Collections, Saved, Drafts and Statistics, it is one row (avatar, name,
+handle, and Follow with its menu for somebody else), so those pages start near
+the top; the name leads back to the posts. On a phone the full header has a
+lower banner and a smaller avatar and leaves out `ProfileHighlights`, which is
+then not fetched either, and the one row leaves out the buttons.
+
 Each field row in that dialog carries its verdict, because the one thing that
 makes a field worth filling in is invisible otherwise: a value naming a web page
 is verified by `ProfileLinkVerifier` fetching the page and looking for a link

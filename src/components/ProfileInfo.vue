@@ -5,9 +5,11 @@
 <template>
 	<div
 		v-if="profileAccount && accountInfo"
-		class="user-profile">
+		class="user-profile"
+		:class="{ 'user-profile--compact': compact }">
 		<!-- decorative: a pointer shortcut; the banner is changed from the Edit profile dialog -->
 		<div
+			v-if="!compact"
 			ref="bannerEl"
 			class="user-profile__banner"
 			aria-hidden="true"
@@ -30,25 +32,33 @@
 				:url="patternAvatarUrl(accountInfo)"
 				:disableMenu="true"
 				:disableTooltip="true"
-				:size="128" />
+				:size="avatarSize" />
 			<NcAvatar
 				v-else-if="nextcloudUserOf(accountInfo) !== ''"
 				:user="nextcloudUserOf(accountInfo)"
 				:disableMenu="true"
 				:disableTooltip="true"
-				:size="128" />
+				:size="avatarSize" />
 			<NcAvatar
 				v-else
 				:url="accountInfo.avatar"
 				:disableMenu="true"
 				:disableTooltip="true"
-				:size="128" />
+				:size="avatarSize" />
 			<h1 dir="auto">
-				{{ displayName }}
+				<router-link
+					v-if="compact"
+					class="user-profile__name-link"
+					:to="{ name: 'profile', params: { account: uid } }">
+					{{ displayName }}
+				</router-link>
+				<template v-else>
+					{{ displayName }}
+				</template>
 				<BlueskyBadge v-if="isBluesky" />
 				<VerifiedBadge :account="accountInfo" />
 				<!-- beside the name; still an ordinary profile field when federated -->
-				<span v-if="pronouns" class="user-profile__pronouns">{{ pronouns }}</span>
+				<span v-if="pronouns && !compact" class="user-profile__pronouns">{{ pronouns }}</span>
 			</h1>
 			<!-- the addresses this account answers to, each with a copy button; the
 			     Bluesky handle is the same person on that network -->
@@ -58,6 +68,7 @@
 				<span v-if="!isBluesky" class="user-profile__handle">
 					<code class="user-profile__handle-text">{{ fediverseHandle }}</code>
 					<NcButton
+						v-if="!compact"
 						variant="tertiary"
 						:title="copiedHandle === 'fediverse' ? t('social', 'Copied') : t('social', 'Copy')"
 						:aria-label="copiedHandle === 'fediverse' ? t('social', 'Copied') : t('social', 'Copy the fediverse handle')"
@@ -69,7 +80,7 @@
 					</NcButton>
 				</span>
 				<!-- a paused presence is not an address anybody can reach -->
-				<span v-if="accountInfo.bluesky && accountInfo.bluesky.active !== false" class="user-profile__handle">
+				<span v-if="accountInfo.bluesky && accountInfo.bluesky.active !== false && (isBluesky || !compact)" class="user-profile__handle">
 					<svg
 						class="user-profile__butterfly"
 						aria-hidden="true"
@@ -85,6 +96,7 @@
 						target="_blank"
 						rel="noopener">@{{ accountInfo.bluesky.handle }}</a>
 					<NcButton
+						v-if="!compact"
 						variant="tertiary"
 						:title="copiedHandle === 'bluesky' ? t('social', 'Copied') : t('social', 'Copy')"
 						:aria-label="copiedHandle === 'bluesky' ? t('social', 'Copied') : t('social', 'Copy the Bluesky handle')"
@@ -115,7 +127,7 @@
 					: t('social', 'Muted') }}
 			</span>
 			<!-- one pluralised string per counter -->
-			<ul class="user-profile__info user-profile__sections">
+			<ul v-if="!compact" class="user-profile__info user-profile__sections">
 				<li>
 					<router-link :to="{ name: 'profile', params: { account: uid } }">
 						{{ postsLabel }}
@@ -136,7 +148,8 @@
 					</router-link>
 				</li>
 			</ul>
-			<div class="user-profile__actions">
+			<!-- on a phone the one row is the name's: the rest is a tap on it away -->
+			<div v-if="!compact || !phone" class="user-profile__actions">
 				<FollowButton v-if="!relationship || !relationship.blocking" :uid="uid" />
 				<NcButton
 					v-if="serverData.public"
@@ -145,7 +158,7 @@
 					{{ t('social', 'Follow') }}
 				</NcButton>
 				<NcButton
-					v-if="isOwnProfile"
+					v-if="isOwnProfile && !compact"
 					variant="secondary"
 					:disabled="openingProfile"
 					@click="openProfileModal">
@@ -252,117 +265,119 @@
 					</NcActionButton>
 				</NcActions>
 			</div>
-			<!-- a private note: it never leaves this server and the account is never
-			     told. Folded away unless there is a note to read. -->
-			<details
-				v-if="canModerate"
-				class="user-profile__private-note-fold"
-				:open="hasNote">
-				<summary class="user-profile__private-note-summary">
-					{{ hasNote ? t('social', 'Your private note') : t('social', 'Add a private note') }}
-				</summary>
-				<form class="user-profile__private-note" @submit.prevent="saveNote">
-					<label class="user-profile__private-note-label" for="social-profile-private-note">
-						{{ t('social', 'Your private note about this account') }}
-					</label>
-					<textarea
-						id="social-profile-private-note"
-						v-model="noteDraft"
-						class="user-profile__private-note-input"
-						rows="2"
-						maxlength="2000"
-						:placeholder="t('social', 'Only you ever see this.')"
-						@keydown.esc.prevent="discardNote" />
-					<div class="user-profile__private-note-actions">
-						<span v-if="noteChanged && !savingNote" class="user-profile__private-note-state">
-							{{ t('social', 'Not saved') }}
-						</span>
-						<NcButton
-							v-if="noteChanged"
-							variant="tertiary"
-							type="button"
-							:disabled="savingNote"
-							@click="discardNote">
-							{{ t('social', 'Discard') }}
-						</NcButton>
-						<NcButton
-							variant="secondary"
-							type="submit"
-							:disabled="!noteChanged || savingNote">
-							{{ savingNote ? t('social', 'Saving…') : t('social', 'Save note') }}
-						</NcButton>
-					</div>
-				</form>
-			</details>
-			<!-- Sanitized: a bio is HTML, remote ones from anywhere, see sanitizeHtml.js -->
-			<template v-if="note">
-				<!-- eslint-disable-next-line vue/no-v-html -->
-				<div class="user-profile__note" dir="auto" v-html="note" />
-			</template>
-			<!-- the hashtags this account pins to itself, with the bio rather than among the numbers -->
-			<FeaturedTags :accountId="highlightsAccountId" :editable="isOwnProfile" />
-			<!-- the people the reader follows who follow this account -->
-			<p v-if="familiarLine" class="user-profile__familiar">
-				<span class="user-profile__familiar-faces">
-					<!-- plain images rather than `ActorAvatar`, whose hover card and
-					     popover wrapper break this inline row; the names are in the sentence -->
-					<img
-						v-for="account in familiar"
-						:key="account.id || account.acct"
-						class="user-profile__familiar-face"
-						:src="accountAvatarUrl(account, 20)"
-						alt=""
-						width="20"
-						height="20">
-				</span>
-				{{ familiarLine }}
-			</p>
-			<!-- what this account is like, over and above how much of it there
-			     is; renders nothing for a remote account, whose history this
-			     instance only ever holds a part of -->
-			<ProfileHighlights :accountId="highlightsAccountId" />
-			<ul v-if="blueskyProfileLinks.length" class="user-profile__links" :aria-label="t('social', 'Profile links')">
-				<li v-for="(link, index) in blueskyProfileLinks" :key="index">
-					<a :href="link.url" target="_blank" rel="nofollow noopener noreferrer">
-						{{ link.title }}
-					</a>
-				</li>
-			</ul>
-			<dl v-if="profileFields.length" class="user-profile__fields">
-				<div
-					v-for="(field, index) in profileFields"
-					:key="index"
-					class="user-profile__field"
-					:class="{ 'user-profile__field--verified': field.verified }">
-					<dt>{{ field.name }}</dt>
-					<dd>
-						<a
-							v-if="field.href"
-							:href="field.href"
-							:title="field.verified ? verifiedLinkTooltip(field.verifiedAt) : undefined"
-							target="_blank"
-							rel="nofollow noopener noreferrer">
-							<VerifiedCheck v-if="field.verified" :verifiedAt="field.verifiedAt" />
-							{{ field.text }}
+			<template v-if="!compact">
+				<!-- a private note: it never leaves this server and the account is never
+				     told. Folded away unless there is a note to read. -->
+				<details
+					v-if="canModerate"
+					class="user-profile__private-note-fold"
+					:open="hasNote">
+					<summary class="user-profile__private-note-summary">
+						{{ hasNote ? t('social', 'Your private note') : t('social', 'Add a private note') }}
+					</summary>
+					<form class="user-profile__private-note" @submit.prevent="saveNote">
+						<label class="user-profile__private-note-label" for="social-profile-private-note">
+							{{ t('social', 'Your private note about this account') }}
+						</label>
+						<textarea
+							id="social-profile-private-note"
+							v-model="noteDraft"
+							class="user-profile__private-note-input"
+							rows="2"
+							maxlength="2000"
+							:placeholder="t('social', 'Only you ever see this.')"
+							@keydown.esc.prevent="discardNote" />
+						<div class="user-profile__private-note-actions">
+							<span v-if="noteChanged && !savingNote" class="user-profile__private-note-state">
+								{{ t('social', 'Not saved') }}
+							</span>
+							<NcButton
+								v-if="noteChanged"
+								variant="tertiary"
+								type="button"
+								:disabled="savingNote"
+								@click="discardNote">
+								{{ t('social', 'Discard') }}
+							</NcButton>
+							<NcButton
+								variant="secondary"
+								type="submit"
+								:disabled="!noteChanged || savingNote">
+								{{ savingNote ? t('social', 'Saving…') : t('social', 'Save note') }}
+							</NcButton>
+						</div>
+					</form>
+				</details>
+				<!-- Sanitized: a bio is HTML, remote ones from anywhere, see sanitizeHtml.js -->
+				<template v-if="note">
+					<!-- eslint-disable-next-line vue/no-v-html -->
+					<div class="user-profile__note" dir="auto" v-html="note" />
+				</template>
+				<!-- the hashtags this account pins to itself, with the bio rather than among the numbers -->
+				<FeaturedTags :accountId="highlightsAccountId" :editable="isOwnProfile" />
+				<!-- the people the reader follows who follow this account -->
+				<p v-if="familiarLine" class="user-profile__familiar">
+					<span class="user-profile__familiar-faces">
+						<!-- plain images rather than `ActorAvatar`, whose hover card and
+						     popover wrapper break this inline row; the names are in the sentence -->
+						<img
+							v-for="account in familiar"
+							:key="account.id || account.acct"
+							class="user-profile__familiar-face"
+							:src="accountAvatarUrl(account, 20)"
+							alt=""
+							width="20"
+							height="20">
+					</span>
+					{{ familiarLine }}
+				</p>
+				<!-- what this account is like, over and above how much of it there
+				     is; renders nothing for a remote account, whose history this
+				     instance only ever holds a part of -->
+				<ProfileHighlights v-if="!phone" :accountId="highlightsAccountId" />
+				<ul v-if="blueskyProfileLinks.length" class="user-profile__links" :aria-label="t('social', 'Profile links')">
+					<li v-for="(link, index) in blueskyProfileLinks" :key="index">
+						<a :href="link.url" target="_blank" rel="nofollow noopener noreferrer">
+							{{ link.title }}
 						</a>
-						<template v-else>
-							{{ field.text }}
-						</template>
-					</dd>
-				</div>
-			</dl>
-			<!-- a row somebody wrote to be pressed, drawn as something pressable.
-			     Only ever an https address of the account's own profile — see
-			     `Person::getSupportLink()` -->
-			<a
-				v-if="supportLink"
-				class="user-profile__support button"
-				:href="supportLink"
-				target="_blank"
-				rel="nofollow noopener noreferrer">
-				<IconHeartOutline :size="20" />
-				{{ t('social', 'Support this account') }}
-			</a>
+					</li>
+				</ul>
+				<dl v-if="profileFields.length" class="user-profile__fields">
+					<div
+						v-for="(field, index) in profileFields"
+						:key="index"
+						class="user-profile__field"
+						:class="{ 'user-profile__field--verified': field.verified }">
+						<dt>{{ field.name }}</dt>
+						<dd>
+							<a
+								v-if="field.href"
+								:href="field.href"
+								:title="field.verified ? verifiedLinkTooltip(field.verifiedAt) : undefined"
+								target="_blank"
+								rel="nofollow noopener noreferrer">
+								<VerifiedCheck v-if="field.verified" :verifiedAt="field.verifiedAt" />
+								{{ field.text }}
+							</a>
+							<template v-else>
+								{{ field.text }}
+							</template>
+						</dd>
+					</div>
+				</dl>
+				<!-- a row somebody wrote to be pressed, drawn as something pressable.
+				     Only ever an https address of the account's own profile — see
+				     `Person::getSupportLink()` -->
+				<a
+					v-if="supportLink"
+					class="user-profile__support button"
+					:href="supportLink"
+					target="_blank"
+					rel="nofollow noopener noreferrer">
+					<IconHeartOutline :size="20" />
+					{{ t('social', 'Support this account') }}
+				</a>
+			</template>
 			<!-- labelled by its own heading rather than `name`: NcModal draws a
 			     name into the page header, above the mask, where it sat over
 			     Nextcloud's search box -->
@@ -573,6 +588,7 @@ import { formatCount } from '../utils/number.js'
 import { fieldLink, profileFields } from '../utils/profileFields.js'
 import { sanitizeHtml } from '../utils/sanitizeHtml.js'
 import logger from '../services/logger.js'
+import { isPhone, onPhoneChange } from '../services/phone.js'
 import { moderationUrl } from '../services/adminApi.js'
 import { showError, showSuccess } from '../services/toast.js'
 import { errorOf } from '../utils/serverError.js'
@@ -652,6 +668,15 @@ export default {
 			type: String,
 			default: '',
 		},
+
+		/**
+		 * One row of avatar, name and handle, for the pages of a profile that
+		 * are about something else than the person.
+		 */
+		compact: {
+			type: Boolean,
+			default: false,
+		},
 	},
 
 	setup(props) {
@@ -666,6 +691,10 @@ export default {
 		return {
 			followingText: t('social', 'Following'),
 			bannerUrl: null,
+			/** whether the screen is phone-sized, where the header is kept short */
+			phone: isPhone(),
+			/** @type {?(() => void)} */
+			stopPhone: null,
 			loading: false,
 			bannerUrlInput: '',
 			loadingUrl: false,
@@ -713,6 +742,15 @@ export default {
 	},
 
 	computed: {
+		/** @return {number} how wide the avatar is drawn, in pixels */
+		avatarSize() {
+			if (this.compact) {
+				return 40
+			}
+
+			return this.phone ? 88 : 128
+		},
+
 		...mapStores(useAccountStore),
 		localUid() {
 			return (this.uid.indexOf('@') === -1) ? this.uid : this.uid.slice(0, this.uid.indexOf('@'))
@@ -1050,9 +1088,17 @@ export default {
 
 			immediate: true,
 		},
+
+		// the banner is an element of the full header only
+		compact(compact) {
+			if (!compact) {
+				this.$nextTick(() => this.applyBanner(this.bannerStyle))
+			}
+		},
 	},
 
 	beforeUnmount() {
+		this.stopPhone?.()
 		window.clearTimeout(this.snippetCopyTimer)
 		window.clearTimeout(this.handleCopyTimer)
 	},
@@ -1060,6 +1106,9 @@ export default {
 	mounted() {
 		// the immediate watcher ran before the banner element existed
 		this.applyBanner(this.bannerStyle)
+		this.stopPhone = onPhoneChange((phone) => {
+			this.phone = phone
+		})
 		this.readFamiliar()
 	},
 

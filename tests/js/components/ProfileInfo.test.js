@@ -19,6 +19,15 @@ vi.hoisted(() => {
 	document.head.dataset.userDisplayname = 'Alice'
 })
 
+const phone = vi.hoisted(() => ({ now: false, changed: () => {} }))
+vi.mock('../../../src/services/phone.js', () => ({
+	isPhone: () => phone.now,
+	onPhoneChange: (callback) => {
+		phone.changed = callback
+		return () => {}
+	},
+}))
+
 vi.mock('../../../src/services/toast.js', async (importOriginal) => ({
 	...await importOriginal(),
 	showError: vi.fn(),
@@ -122,9 +131,9 @@ function makeStore(serverData = {}) {
 	return pinia
 }
 
-function mountProfile(uid, { attachTo } = {}) {
+function mountProfile(uid, { attachTo, compact = false } = {}) {
 	return mount(ProfileInfo, {
-		props: { uid },
+		props: { uid, compact },
 		attachTo,
 		global: {
 			plugins: [pinia],
@@ -1504,6 +1513,74 @@ describe('ProfileInfo', () => {
 			await flushPromises()
 
 			expect(showError).toHaveBeenCalledWith('Could not copy — select the address and copy it yourself')
+		})
+	})
+
+	describe('as one row', () => {
+		it('keeps the face, the name and the handle, and nothing about the person', async () => {
+			accountStore.addAccount({ actorId: bob.url, data: { ...bob, note: '<p>Bakes bread.</p>', fields: [{ name: 'Shop', value: 'Rye' }] } })
+			const wrapper = mountProfile('bob@remote.example')
+			expect(wrapper.find('.user-profile__banner').exists()).toBe(true)
+			expect(wrapper.text()).toContain('Bakes bread.')
+
+			await wrapper.setProps({ compact: true })
+
+			expect(wrapper.get('h1').text()).toContain('Bob')
+			expect(wrapper.get('.user-profile__handle-text').text()).toBe('@bob@remote.example')
+			expect(wrapper.findComponent(NcAvatarStub).exists()).toBe(true)
+			for (const part of ['.user-profile__banner', '.user-profile__info', '.user-profile__note', '.user-profile__fields', '.user-profile__private-note-fold', '.profile-highlights-stub']) {
+				expect(wrapper.find(part).exists(), part).toBe(false)
+			}
+			// what can be done about the account stays at the end of the row
+			expect(wrapper.findComponent(FollowButtonStub).exists()).toBe(true)
+		})
+
+		it('leads back to the posts from the name', () => {
+			const wrapper = mountProfile('bob@remote.example', { compact: true })
+
+			expect(wrapper.getComponent('.user-profile__name-link').props('to')).toEqual({ name: 'profile', params: { account: 'bob@remote.example' } })
+		})
+
+		it('draws the banner again when the full header comes back', async () => {
+			accountStore.addAccount({ actorId: bob.url, data: { ...bob, header: 'https://remote.example/banner.jpg' } })
+			const wrapper = mountProfile('bob@remote.example', { compact: true })
+
+			await wrapper.setProps({ compact: false })
+			await nextTick()
+
+			expect(wrapper.get('.user-profile__banner').element.style.backgroundImage).toContain('banner.jpg')
+		})
+	})
+
+	describe('on a phone', () => {
+		beforeEach(() => {
+			phone.now = true
+		})
+
+		afterEach(() => {
+			phone.now = false
+		})
+
+		it('leaves the posting activity out and draws a smaller face', () => {
+			const wrapper = mountProfile('bob@remote.example')
+
+			expect(wrapper.find('.profile-highlights-stub').exists()).toBe(false)
+			expect(wrapper.findComponent(NcAvatarStub).props('size')).toBe(88)
+		})
+
+		it('gives the one row to the name', () => {
+			const wrapper = mountProfile('bob@remote.example', { compact: true })
+
+			expect(wrapper.find('.user-profile__actions').exists()).toBe(false)
+		})
+
+		it('follows a window that is made wider', async () => {
+			const wrapper = mountProfile('bob@remote.example')
+
+			phone.changed(false)
+			await nextTick()
+
+			expect(wrapper.find('.profile-highlights-stub').exists()).toBe(true)
 		})
 	})
 })

@@ -6,7 +6,11 @@
 	<div :class="{ 'icon-loading': !accountLoaded && !awaitingLookUp && !lookupFinished }" class="social__wrapper">
 		<!-- one instance per account: a half-written note or an open dialog
 		     belongs to the account it was opened on -->
-		<ProfileInfo v-if="accountLoaded && accountInfo" :key="accountInfo.id || accountInfo.url" :uid="uid" />
+		<ProfileInfo
+			v-if="accountLoaded && accountInfo"
+			:key="accountInfo.id || accountInfo.url"
+			:uid="uid"
+			:compact="compactHeader" />
 
 		<div class="profile-sections">
 			<router-view v-if="accountLoaded && accountInfo" name="details" />
@@ -87,6 +91,13 @@ import { isBlueskyHandle } from '../utils/accountLocality.js'
 import { latestLoad } from '../utils/latestLoad.js'
 import { recordRecommendationProfileVisit } from '../services/interests.js'
 
+/**
+ * The pages of a profile that are about something else than the person, which
+ * open under one row of it. The counters of the full header are what leads
+ * between posts, following and followers, so those keep it.
+ */
+const COMPACT_ROUTES = ['profile.tagged', 'profile.collections', 'profile.saved', 'profile.drafts', 'profile.statistics']
+
 export default {
 	name: 'Profile',
 	components: {
@@ -145,6 +156,11 @@ export default {
 				&& !this.serverData.account
 				&& this.resolvedAccount === ''
 				&& !this.lookupFinished
+		},
+
+		/** @return {boolean} whether the page opens under one row of the profile */
+		compactHeader() {
+			return COMPACT_ROUTES.includes(String(this.$route.name ?? ''))
 		},
 
 		/** @return {string} what the tab calls this page */
