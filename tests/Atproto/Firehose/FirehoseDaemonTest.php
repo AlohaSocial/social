@@ -46,6 +46,10 @@ class FirehoseDaemonTest extends TestCase {
 	private string $bind = '';
 	private ?LoggerInterface $logger = null;
 	private int $calls = 0;
+	/** @var list<array{running: bool, subscribers: int}> what the daemon said about itself */
+	private array $reports = [];
+	/** the switch, as the database holds it */
+	private bool $enabled = true;
 	/** @var array<int, callable(): void> what happens at the n-th reading of the clock */
 	private array $script = [];
 
@@ -174,6 +178,53 @@ class FirehoseDaemonTest extends TestCase {
 	 * next one goes on: the process keeps running and the subscriber still
 	 * gets what is written after it.
 	 */
+	public function testItWaitsWhileBlueskyIsOffAndServesTheMomentItIsSwitchedOn(): void {
+		$this->enabled = false;
+		$early = $probe = null;
+		$this->script[3] = function () use (&$early): void {
+			$early = $this->connect('');
+		};
+		// the switch sets the value and probes the stream in the same breath,
+		// well before the daemon would have looked again by itself
+		$this->script[5] = function () use (&$probe): void {
+			$this->enabled = true;
+			$probe = $this->connect('');
+		};
+		$this->script[9] = function (): void {
+			$this->events->identity(self::DID, 'alice.example.org');
+		};
+		$said = [];
+
+		$this->daemon()->run($this->bind, 14, false, static function (string $line) use (&$said): void {
+			$said[] = $line;
+		});
+
+		$this->assertStringStartsWith('HTTP/1.1 503 ', (string)stream_get_contents($early));
+		$this->assertCount(1, self::seqs($this->framesOf($probe)));
+		$this->assertTrue($this->reports[0]['running'], 'what the switch asks for, before it is on');
+		$this->assertContains('Bluesky is switched off: waiting until it is switched on', $said);
+	}
+
+	public function testSwitchingOffClosesTheStreamAndKeepsTheProcess(): void {
+		$client = $late = null;
+		$this->script[3] = function () use (&$client): void {
+			$client = $this->connect('');
+		};
+		$this->script[5] = function (): void {
+			$this->enabled = false;
+		};
+		$this->script[14] = function () use (&$client, &$late): void {
+			$this->assertStringContainsString('switched off', (string)stream_get_contents($client));
+			$late = $this->connect('');
+		};
+
+		$this->daemon()->run($this->bind, 18, false, static function (): void {
+		});
+
+		$this->assertNotNull($late, 'it is still there');
+		$this->assertStringStartsWith('HTTP/1.1 503 ', (string)stream_get_contents($late));
+	}
+
 	public function testAFailedPassDoesNotEndTheStream(): void {
 		$this->store->next = 5;
 		$this->events->identity(self::DID, 'alice.social.example.com');
@@ -329,7 +380,22 @@ class FirehoseDaemonTest extends TestCase {
 			return self::T0 + $this->calls;
 		});
 
-		return new FirehoseDaemon($this->createMock(AtprotoConfig::class), $this->events, $this->createMock(ConfigService::class), $time, $this->logger ?? $this->createMock(LoggerInterface::class));
+		// as in a real process, what was read once is remembered until it is
+		// told to forget
+		$remembered = null;
+		$config = $this->createMock(AtprotoConfig::class);
+		$config->method('isEnabled')->willReturnCallback(function () use (&$remembered): bool {
+			return $remembered ??= $this->enabled;
+		});
+		$configService = $this->createMock(ConfigService::class);
+		$configService->method('forgetAppValues')->willReturnCallback(static function () use (&$remembered): void {
+			$remembered = null;
+		});
+		$configService->method('setAppValue')->willReturnCallback(function (string $key, string $value): void {
+			$this->reports[] = json_decode($value, true);
+		});
+
+		return new FirehoseDaemon($config, $this->events, $configService, $time, $this->logger ?? $this->createMock(LoggerInterface::class));
 	}
 
 	/**

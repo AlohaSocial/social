@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { blueskyCheckHelp } from '../../../src/utils/blueskyCheckHelp.js'
 
-const SERVER = { host: 'social.example.org', endpoint: 'https://cloud.example.org', enabled: true, webroot: '' }
+const SERVER = { host: 'social.example.org', endpoint: 'https://cloud.example.org', webroot: '' }
 const help = (id, overrides = {}) => blueskyCheckHelp(id, { ...SERVER, ...overrides })
 const code = (steps) => steps.map((step) => step.code ?? '').join('\n')
 const text = (steps) => steps.map((step) => step.text).join('\n')
@@ -43,10 +43,9 @@ describe('the help of the Bluesky checks', () => {
 		expect(rules.indexOf('subscribeRepos')).toBeLessThan(rules.indexOf('xrpc/(.*)'))
 	})
 
-	it('says how to switch on the first time, as the service does not run before', () => {
-		const command = 'php occ config:app:set social atproto_enabled --value 1'
-		expect(code(help('daemon', { enabled: false }))).toContain(command)
-		expect(code(help('daemon'))).not.toContain(command)
+	it('says how to start the service, which may run before Bluesky is on', () => {
+		expect(code(help('daemon'))).toContain('social:atproto:serve')
 		expect(code(help('daemon'))).toContain('systemctl enable --now')
+		expect(code(help('daemon'))).not.toContain('atproto_enabled')
 	})
 })

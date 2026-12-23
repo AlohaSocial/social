@@ -186,10 +186,19 @@ class AtprotoStatusService {
 		];
 	}
 
+	/**
+	 * Whether /xrpc/ reaches this app. Switched off, it answers nothing there
+	 * but its health, so that is what is asked for then.
+	 */
 	private function rootCheck(): array {
 		$endpoint = $this->safe(fn (): string => $this->config->pdsEndpoint());
-		$answer = $this->fetch($endpoint . '/xrpc/com.atproto.server.describeServer');
-		$ok = $answer !== null && isset($answer['did']);
+		if ($this->config->isEnabled()) {
+			$answer = $this->fetch($endpoint . '/xrpc/com.atproto.server.describeServer');
+			$ok = $answer !== null && isset($answer['did']);
+		} else {
+			$answer = $this->fetch($endpoint . '/xrpc/_health');
+			$ok = is_string($answer['version'] ?? null) && str_starts_with($answer['version'], 'aloha-social/');
+		}
 
 		return [
 			'id' => 'xrpc_root',
@@ -200,6 +209,9 @@ class AtprotoStatusService {
 
 	/** Verify the public OAuth discovery chain that Bluesky clients use to sign in. */
 	private function oauthReachabilityCheck(): array {
+		if (!$this->config->isEnabled()) {
+			return $this->askedWhenOn('oauth_discovery');
+		}
 		$endpoint = rtrim($this->safe(fn (): string => $this->config->pdsEndpoint()), '/');
 		$resource = $this->fetchOAuthMetadata($endpoint . '/.well-known/oauth-protected-resource');
 		if ($resource === null || ($resource['resource'] ?? null) !== $endpoint || ($resource['authorization_servers'] ?? null) !== [$endpoint]) {
@@ -262,10 +274,21 @@ class AtprotoStatusService {
 		return is_array($decoded) ? $decoded : null;
 	}
 
+	/**
+	 * A check of something this server only offers while Bluesky is on. The
+	 * switch asks for it; until then there is no answer to judge.
+	 */
+	private function askedWhenOn(string $id): array {
+		return ['id' => $id, 'state' => 'warning', 'detail' => 'This can only be checked with Bluesky switched on; the switch checks it'];
+	}
+
 	private function wellKnownCheck(): array {
 		$identities = $this->identities->getAll(1);
 		if ($identities === []) {
 			return ['id' => 'handle_host', 'state' => 'warning', 'detail' => 'No identity yet to resolve; run occ social:atproto:identities'];
+		}
+		if (!$this->config->isEnabled()) {
+			return $this->askedWhenOn('handle_host');
 		}
 		$identity = $identities[0];
 		$scheme = $this->safe(fn (): bool => $this->config->isSecure(), false) ? 'https' : 'http';
@@ -286,6 +309,9 @@ class AtprotoStatusService {
 	}
 
 	private function firehoseCheck(): array {
+		if (!$this->config->isEnabled()) {
+			return $this->askedWhenOn('firehose');
+		}
 		$endpoint = $this->safe(fn (): string => $this->config->pdsEndpoint());
 		$status = 0;
 		$upgraded = false;

@@ -155,7 +155,6 @@ jobs:
           ./occ config:app:set social atproto_relays --value '["http://127.0.0.1:2470"]'
           # the development network has no chat service: never Bluesky's own
           ./occ config:app:set social atproto_chat --value ''
-          ./occ config:app:set social atproto_enabled --value 1
           ./occ config:system:set auth.bruteforce.protection.enabled --value false --type boolean
           ./occ config:system:set ratelimit.protection.enabled --value false --type boolean
           ./occ log:manage --level=info
@@ -211,7 +210,7 @@ jobs:
           bash apps/social/.github/scripts/start-proxy.sh
           for attempt in $(seq 1 30); do
             curl -sf https://nextcloud.test/status.php \
-              && curl -sf https://nextcloud.test/xrpc/com.atproto.server.describeServer && exit 0
+              && curl -sf https://nextcloud.test/xrpc/_health && exit 0
             sleep 2
           done
           docker logs proxy
@@ -231,6 +230,24 @@ jobs:
           done
           cat /tmp/firehose.log
           exit 1
+
+      - name: Switch Bluesky on, as an administrator does
+        # with the daemon started before, as its unit does on a new server:
+        # the switch turns on only when every requirement is met
+        run: |
+          # the root rules are in place (the proxy above), so the OAuth
+          # discovery document names the root addresses Bluesky apps use
+          ./occ config:app:set social client_api_root --value 1
+          curl -s -u "$NEXTCLOUD_USER:$NEXTCLOUD_PASSWORD" -H 'OCS-APIRequest: true' \
+            -H 'Content-Type: application/json' -d '{"enabled":true}' \
+            https://nextcloud.test/index.php/apps/social/admin/bluesky > /tmp/switch.json
+          python3 - <<'PY'
+          import json
+          answer = json.load(open('/tmp/switch.json'))
+          for check in answer.get('checks', []):
+              print(check['state'], check['id'], check['detail'])
+          assert answer['settings']['enabled'] is True, answer.get('error')
+          PY
 
       - name: Start the Bluesky development network
         working-directory: apps/social/tests/Interop/atproto
@@ -269,9 +286,6 @@ jobs:
           # the network's stand-in for Bluesky's video service
           ./occ config:app:set social atproto_video_service --value http://127.0.0.1:2590
           ./occ config:app:set social atproto_video_service_did --value did:web:video.interop.test
-          # the root rules are in place (the proxy above), so the OAuth
-          # discovery document names the root addresses Bluesky apps use
-          ./occ config:app:set social client_api_root --value 1
 
       - name: Start the relay
         # The official relay, told to crawl this app. It verifies every
