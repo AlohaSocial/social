@@ -569,7 +569,6 @@ export default {
 			return blueskyCheckHelp(id, {
 				host: this.current.status.handle_host || window.location.hostname,
 				endpoint: this.current.status.pds_endpoint || window.location.origin,
-				enabled: this.current.settings.enabled === true,
 				webroot: getRootUrl(),
 			})
 		},

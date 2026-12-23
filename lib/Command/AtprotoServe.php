@@ -10,17 +10,16 @@ declare(strict_types=1);
 namespace OCA\Social\Command;
 
 use OCA\Social\Atproto\Firehose\FirehoseDaemon;
-use OCA\Social\Atproto\Service\AtprotoConfig;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Console\Output\OutputInterface;
 
 /**
- * `occ social:atproto:serve`: the firehose daemon.
+ * `occ social:atproto:serve`: the firehose daemon. It may be started before
+ * Bluesky is switched on, and waits until then.
  */
 class AtprotoServe extends SocialCommand {
 	public function __construct(
-		private AtprotoConfig $config,
 		private FirehoseDaemon $daemon,
 	) {
 		parent::__construct();
@@ -38,11 +37,6 @@ class AtprotoServe extends SocialCommand {
 
 	#[\Override]
 	protected function execute(InputInterface $input, OutputInterface $output): int {
-		if (!$this->config->isEnabled()) {
-			$output->writeln('<error>Bluesky is not enabled for this instance (atproto_enabled)</error>');
-
-			return 1;
-		}
 		$bind = (string)$input->getOption('bind');
 		if (preg_match('/^[a-zA-Z0-9.:\[\]-]+:\d+$/', $bind) !== 1) {
 			$output->writeln('<error>--bind must be address:port</error>');

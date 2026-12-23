@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace OCA\Social\Tests\Service;
 
 use Exception;
+use GuzzleHttp\Psr7\Response;
 use OCA\Social\AP;
 use OCA\Social\Exceptions\HostMetaException;
 use OCA\Social\Exceptions\InvalidOriginException;
@@ -1164,38 +1165,31 @@ class CurlServiceTest extends TestCase {
 		$this->assertSame(7, $sent()['options']['timeout']);
 	}
 
+	/**
+	 * A client that never returns from an accepted upgrade, as the real one:
+	 * the stream has no end, so all there is to go by is `on_headers`.
+	 *
+	 * @param callable(string): string $accept the accept header for a key
+	 */
+	private function upgradingClient(?array &$sent, callable $accept): void {
+		$this->client->method('request')->willReturnCallback(static function (string $method, string $url, array $options) use (&$sent, $accept): IResponse {
+			$sent = ['method' => $method, 'url' => $url, 'options' => $options];
+			try {
+				($options['on_headers'])(new Response(101, [
+					'Upgrade' => 'websocket',
+					'Connection' => 'keep-alive, Upgrade',
+					'Sec-WebSocket-Accept' => $accept($options['headers']['Sec-WebSocket-Key']),
+				]));
+			} catch (Exception $e) {
+				throw new Exception('An error was encountered during the on_headers event', 0, $e);
+			}
+			throw new Exception('cURL error 28: Operation timed out');
+		});
+	}
+
 	public function testWebSocketHandshakeUsesHttp11AndValidatesTheAcceptHeader(): void {
 		$sent = null;
-		$this->client->method('request')->willReturnCallback(static function (string $method, string $url, array $options) use (&$sent): IResponse {
-			$sent = ['method' => $method, 'url' => $url, 'options' => $options];
-			$key = $options['headers']['Sec-WebSocket-Key'];
-			$accept = base64_encode(sha1($key . '258EAFA5-E914-47DA-95CA-C5AB0DC85B11', true));
-			$response = new class($accept) implements IResponse {
-				public function __construct(
-					private string $accept,
-				) {
-				}
-				public function getBody() {
-					return '';
-				}
-				public function getStatusCode(): int {
-					return 101;
-				}
-				public function getHeader(string $key): string {
-					return match (strtolower($key)) {
-						'upgrade' => 'websocket',
-						'connection' => 'keep-alive, Upgrade',
-						'sec-websocket-accept' => $this->accept,
-						default => '',
-					};
-				}
-				public function getHeaders(): array {
-					return [];
-				}
-			};
-
-			return $response;
-		});
+		$this->upgradingClient($sent, static fn (string $key): string => base64_encode(sha1($key . '258EAFA5-E914-47DA-95CA-C5AB0DC85B11', true)));
 		$status = 0;
 
 		$this->assertTrue($this->service()->doWebSocketHandshake('https://' . self::PUBLIC_IP . '/xrpc/com.atproto.sync.subscribeRepos', $status));
@@ -1203,6 +1197,23 @@ class CurlServiceTest extends TestCase {
 		$this->assertSame('get', $sent['method']);
 		$this->assertSame(CURL_HTTP_VERSION_1_1, $sent['options']['curl'][CURLOPT_HTTP_VERSION]);
 		$this->assertFalse($sent['options']['allow_redirects']);
+	}
+
+	public function testAWebSocketUpgradeWithTheWrongAcceptHeaderIsNotOne(): void {
+		$sent = null;
+		$this->upgradingClient($sent, static fn (string $key): string => 'something else');
+		$status = 0;
+
+		$this->assertFalse($this->service()->doWebSocketHandshake('https://' . self::PUBLIC_IP . '/xrpc/com.atproto.sync.subscribeRepos', $status));
+		$this->assertSame(101, $status);
+	}
+
+	public function testARefusedWebSocketUpgradeHandsBackItsStatus(): void {
+		$this->captureRequest($this->answer('Service Unavailable', 503, 'text/plain'));
+		$status = 0;
+
+		$this->assertFalse($this->service()->doWebSocketHandshake('https://' . self::PUBLIC_IP . '/xrpc/com.atproto.sync.subscribeRepos', $status));
+		$this->assertSame(503, $status);
 	}
 
 	public function testTheStatusAndContentTypeAreHandedBackToTheCaller(): void {

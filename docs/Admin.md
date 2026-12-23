@@ -790,10 +790,11 @@ commands and rules for this server:
   Bluesky off, both here and in the apps.
 
 **Switching on.** The Bluesky card checks the requirements and flips the switch.
-The daemon does not run while Bluesky is off, and the switch refuses while the
-daemon is not running, so the first time, once everything else is met, switch it
-on with `php occ config:app:set social atproto_enabled --value 1` and start the
-daemon then.
+Start the daemon before: it waits until Bluesky is on, and the switch refuses
+while it is not running. While Bluesky is off, Re-check cannot judge what this
+server only offers with it on, and says so; the switch checks that too.
+The exception is the handle addresses: a new server has no identity to look up
+yet, so the switch only warns about them. Re-check once the identities exist.
 Then `php occ social:atproto:identities` gives every existing account its
 identity (new accounts, and any account the command missed, get one on their
 first public post), and `php occ social:atproto:crawl` tells the relays to
@@ -904,7 +905,7 @@ social:atproto:crawl` and the relays re-read every repository.
 one stays valid for the directory's 72-hour window.
 
 **Switching off** keeps every identity and repository and stops the daemon's
-work, the maintenance job and the publisher; the handles stop resolving until
+work (it closes its connections within a few seconds and waits), the maintenance job and the publisher; the handles stop resolving until
 it is switched on again.
 
 ## The administration page

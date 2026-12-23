@@ -389,7 +389,9 @@ php occ social:atproto:serve [--bind ADDRESS:PORT] [--max-seconds SECONDS] [--on
 **Why it matters:** a PDS is only a PDS while something serves its event stream. The
 web requests append frames to `social_atproto_event`; this process reads them in
 order and hands each to every connected relay, replaying from the cursor a relay
-reconnects with out of the 72-hour window the table keeps. Run it under systemd
+reconnects with out of the 72-hour window the table keeps. While Bluesky is
+switched off it waits and refuses connections, and it notices the switch by
+itself, so it can be started first and left running. Run it under systemd
 (see [Admin.md](Admin.md#bluesky)); the setup checks say when it is not running.
 
 ### `social:atproto:listen`

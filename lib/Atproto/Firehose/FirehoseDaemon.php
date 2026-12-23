@@ -34,6 +34,12 @@ use Psr\Log\LoggerInterface;
  * Sequence numbers are taken at insert and seen at commit, so a gap is
  * waited on for GAP_GRACE seconds before the stream moves past it (a rolled
  * back write).
+ *
+ * While Bluesky is switched off the process stays, answers 503 and holds
+ * nobody: the switch asks for a running daemon before it turns Bluesky on,
+ * so one that needs it on first could never be started. The setting is read
+ * again every LOOK_EVERY seconds, and, while it is off, for each connection:
+ * the switch probes the stream the moment it has set it.
  */
 class FirehoseDaemon {
 	public const DEFAULT_BIND = '127.0.0.1:8787';
@@ -50,8 +56,14 @@ class FirehoseDaemon {
 	private const IDLE_TIMEOUT = 120;
 	/** seconds the loop waits after a pass that failed, so a database that went away is not hammered */
 	private const ERROR_PAUSE = 1;
+	/** seconds after which the switch is read again */
+	private const LOOK_EVERY = 5;
 
 	private bool $stopping = false;
+	/** whether Bluesky was switched on when last looked at */
+	private bool $enabled = false;
+	/** the head at the moment Bluesky was last seen switched on */
+	private int $enabledFrom = 0;
 	/** the first sequence number of the gap being waited on, 0 when none */
 	private int $missing = 0;
 	private int $missingSince = 0;
@@ -79,12 +91,21 @@ class FirehoseDaemon {
 	 * @return int the exit code
 	 */
 	public function run(string $bind, int $maxSeconds, bool $once, callable $say): int {
-		$server = new WebSocketServer($bind, trustedProxy: $this->trustedProxyCheck());
+		$server = new WebSocketServer(
+			$bind,
+			trustedProxy: $this->trustedProxyCheck(),
+			available: fn (): bool => $this->enabled || $this->look(),
+		);
 		$this->listenForStop();
 		$started = $this->time->getTime();
 		$deadline = $maxSeconds > 0 ? $started + $maxSeconds : 0;
 		$head = $this->events->latestSeq();
+		$serving = $this->look();
+		$looked = $started;
 		$say('Firehose listening on ' . $bind . ', head seq ' . $head);
+		if (!$serving) {
+			$say('Bluesky is switched off: waiting until it is switched on');
+		}
 		$this->report($head, 0, $started);
 
 		while (!$this->stopping) {
@@ -95,8 +116,36 @@ class FirehoseDaemon {
 			// one failed pass, the database gone for a moment, must not end
 			// the process and drop every relay subscribed to it
 			try {
-				foreach ($server->serve($this->replayPending($server, $head) ? 0.0 : self::POLL_IDLE) as $subscriber) {
-					$this->welcome($server, $subscriber, $head, $now);
+				if ($now - $looked >= self::LOOK_EVERY) {
+					$looked = $now;
+					$this->look();
+				}
+				$arrived = $server->serve($this->replayPending($server, $head) ? 0.0 : self::POLL_IDLE);
+				if ($this->enabled !== $serving) {
+					if ($this->enabled) {
+						$head = $this->enabledFrom;
+					}
+					$serving = $this->enabled;
+					$say($serving ? 'Bluesky is switched on: serving from seq ' . $head : 'Bluesky is switched off: waiting until it is switched on');
+				}
+				// nothing that can fail may come before this: whoever arrived is
+				// only handed over once, and has no place in the stream yet
+				if ($serving) {
+					foreach ($arrived as $subscriber) {
+						$this->welcome($server, $subscriber, $head, $now);
+					}
+				}
+				if ($now % 15 === 0) {
+					$this->report($head, count($server->subscribers()), $started);
+				}
+				if (!$serving) {
+					foreach ($server->subscribers() as $subscriber) {
+						$server->close($subscriber, 'switched off');
+					}
+					if ($once) {
+						break;
+					}
+					continue;
 				}
 
 				$latest = $this->events->latestSeq();
@@ -110,9 +159,6 @@ class FirehoseDaemon {
 					}
 					$server->closeIdle(self::IDLE_TIMEOUT);
 					$this->lastPing = $now;
-				}
-				if ($now % 15 === 0) {
-					$this->report($head, count($server->subscribers()), $started);
 				}
 				if ($once && $latest <= $head && !$this->replayPending($server, $head)) {
 					break;
@@ -128,6 +174,22 @@ class FirehoseDaemon {
 		$say('Firehose stopped at seq ' . $head);
 
 		return 0;
+	}
+
+	/**
+	 * Reads the switch from the database, not from what this process
+	 * remembers. The head is taken before the first subscriber is let in, so
+	 * that everything written after that is new to it.
+	 */
+	private function look(): bool {
+		$this->configService->forgetAppValues();
+
+		$enabled = $this->config->isEnabled();
+		if ($enabled && !$this->enabled) {
+			$this->enabledFrom = $this->events->latestSeq();
+		}
+
+		return $this->enabled = $enabled;
 	}
 
 	/**

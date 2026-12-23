@@ -59,6 +59,7 @@ class WebSocketServer {
 		private readonly ?Closure $onMessage = null,
 		private readonly bool $eventStreams = false,
 		private readonly ?Closure $trustedProxy = null,
+		private readonly ?Closure $available = null,
 	) {
 		$this->dataOpcode = $binaryFrames ? self::OPCODE_BINARY : 0x1;
 		$socket = @stream_socket_server('tcp://' . $bind, $errno, $error);
@@ -405,6 +406,11 @@ class WebSocketServer {
 		$subscriber->eventStream = $isEventStream;
 		if ($isEventStream && ($headers['accept'] ?? '') !== '' && !str_contains($headers['accept'], 'text/event-stream')) {
 			$this->refuse($subscriber, 406, 'Not Acceptable');
+
+			return false;
+		}
+		if ($this->available !== null && !($this->available)()) {
+			$this->refuse($subscriber, 503, 'Service Unavailable');
 
 			return false;
 		}

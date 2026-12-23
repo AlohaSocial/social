@@ -37,10 +37,12 @@ class AtprotoStatusServiceTest extends TestCase {
 	private array $repoAnswers = [];
 	/** how many keys do not open with the instance secret */
 	private int $sealedKeys = 0;
+	/** what /xrpc/_health answers, '' for a page of the web server */
+	private string $health = '';
 
-	private function service(array $relays, bool $firehoseUpgraded = false, bool $oauthReachable = false, bool $oauthMissingRefreshGrant = false, ?Identity $identity = null, string $pdsEndpoint = 'https://social.example', array $configValues = []): AtprotoStatusService {
+	private function service(array $relays, bool $firehoseUpgraded = false, bool $oauthReachable = false, bool $oauthMissingRefreshGrant = false, ?Identity $identity = null, string $pdsEndpoint = 'https://social.example', array $configValues = [], bool $enabled = true): AtprotoStatusService {
 		$config = $this->createMock(AtprotoConfig::class);
-		$config->method('isEnabled')->willReturn(true);
+		$config->method('isEnabled')->willReturn($enabled);
 		$config->method('pdsEndpoint')->willReturn($pdsEndpoint);
 		$config->method('handleHost')->willReturn('social.example');
 		$config->method('relays')->willReturn($relays);
@@ -88,6 +90,11 @@ class AtprotoStatusServiceTest extends TestCase {
 				];
 
 				return json_encode($metadata);
+			}
+			if ($this->health !== '' && str_ends_with($url, '/xrpc/_health')) {
+				$status = 200;
+
+				return $this->health;
 			}
 			if (str_ends_with($url, '/xrpc/com.atproto.sync.subscribeRepos')) {
 				$status = 426;
@@ -186,6 +193,24 @@ class AtprotoStatusServiceTest extends TestCase {
 
 		$this->assertSame('warning', $check['state']);
 		$this->assertSame('bsky.network cannot crawl this PDS because 192.168.178.110 is a private or reserved IP address; configure public DNS, HTTPS and an externally reachable web server before requesting a crawl', $check['detail']);
+	}
+
+	/**
+	 * Switched off, the server offers neither the sign-in documents nor the
+	 * stream, and answers only its health under /xrpc/: none of that is a
+	 * failure of the web server, and Re-check must not say it is.
+	 */
+	public function testSwitchedOffOnlyWhatCanBeJudgedIsJudged(): void {
+		$this->health = '{"version":"aloha-social/1.0.0"}';
+		$checks = array_column($this->service([], enabled: false)->checks(true), null, 'id');
+		$this->assertSame('ok', $checks['xrpc_root']['state']);
+		$this->assertSame('warning', $checks['oauth_discovery']['state']);
+		$this->assertSame('warning', $checks['firehose']['state']);
+		$this->assertStringContainsString('the switch checks it', $checks['firehose']['detail']);
+
+		$this->health = '';
+		$checks = array_column($this->service([], enabled: false)->checks(true), null, 'id');
+		$this->assertSame('error', $checks['xrpc_root']['state'], 'a missing rule still shows');
 	}
 
 	public function testNoRelayIsAWarning(): void {

@@ -46,6 +46,12 @@ class FirehoseDaemonTest extends TestCase {
 	private string $bind = '';
 	private ?LoggerInterface $logger = null;
 	private int $calls = 0;
+	/** @var list<array{running: bool, subscribers: int}> what the daemon said about itself */
+	private array $reports = [];
+	/** what happens once, at the next report */
+	private ?\Closure $onReport = null;
+	/** the switch, as the database holds it */
+	private bool $enabled = true;
 	/** @var array<int, callable(): void> what happens at the n-th reading of the clock */
 	private array $script = [];
 
@@ -166,6 +172,99 @@ class FirehoseDaemonTest extends TestCase {
 		$this->daemon()->run($this->bind, 12, false, static function (): void {
 		});
 
+		$this->assertSame([7], self::seqs($this->framesOf($client)));
+	}
+
+	public function testItWaitsWhileBlueskyIsOffAndServesTheMomentItIsSwitchedOn(): void {
+		$this->enabled = false;
+		$early = $probe = null;
+		$this->script[3] = function () use (&$early): void {
+			$early = $this->connect('');
+		};
+		// the switch sets the value and probes the stream in the same breath,
+		// well before the daemon would have looked again by itself
+		$this->script[5] = function () use (&$probe): void {
+			$this->enabled = true;
+			$probe = $this->connect('');
+		};
+		$this->script[9] = function (): void {
+			$this->events->identity(self::DID, 'alice.example.org');
+		};
+		$said = [];
+
+		$this->daemon()->run($this->bind, 14, false, static function (string $line) use (&$said): void {
+			$said[] = $line;
+		});
+
+		$this->assertStringStartsWith('HTTP/1.1 503 ', (string)stream_get_contents($early));
+		$this->assertCount(1, self::seqs($this->framesOf($probe)));
+		$this->assertTrue($this->reports[0]['running'], 'what the switch asks for, before it is on');
+		$this->assertContains('Bluesky is switched off: waiting until it is switched on', $said);
+	}
+
+	public function testSwitchingOffClosesTheStreamAndKeepsTheProcess(): void {
+		$client = $late = null;
+		$this->script[3] = function () use (&$client): void {
+			$client = $this->connect('');
+		};
+		$this->script[5] = function (): void {
+			$this->enabled = false;
+		};
+		$this->script[14] = function () use (&$client, &$late): void {
+			$this->assertStringContainsString('switched off', (string)stream_get_contents($client));
+			$late = $this->connect('');
+		};
+
+		$this->daemon()->run($this->bind, 18, false, static function (): void {
+		});
+
+		$this->assertNotNull($late, 'it is still there');
+		$this->assertStringStartsWith('HTTP/1.1 503 ', (string)stream_get_contents($late));
+	}
+
+	/**
+	 * What is written right after the switch-on belongs to the stream of
+	 * whoever was let in by it, even before the loop has taken note of it.
+	 */
+	public function testNothingWrittenDuringTheSwitchOnIsMissed(): void {
+		$this->enabled = false;
+		$client = null;
+		$this->script[9] = function () use (&$client): void {
+			$this->enabled = true;
+			$client = $this->connect('');
+			$this->onReport = function (): void {
+				$this->events->identity(self::DID, 'alice.example.org');
+			};
+		};
+
+		$this->daemon()->run($this->bind, 20, false, static function (): void {
+		});
+
+		$this->assertNull($this->onReport, 'the report came while the client was let in');
+		$this->assertSame(['alice.example.org'], array_column(array_column($this->framesOf($client), 'body'), 'handle'));
+	}
+
+	/**
+	 * A failed report must not cost a subscriber that was just let in its
+	 * cursor.
+	 */
+	public function testAFailedReportLeavesANewSubscriberItsCursor(): void {
+		$this->store->next = 5;
+		$this->events->identity(self::DID, 'alice.social.example.com');
+		$this->events->account(self::DID, false, 'deactivated');
+		$this->events->account(self::DID, true);
+		$client = null;
+		$this->script[9] = function () use (&$client): void {
+			$client = $this->connect('?cursor=6');
+			$this->onReport = static function (): void {
+				throw new \RuntimeException('the database is gone');
+			};
+		};
+
+		$this->daemon()->run($this->bind, 20, false, static function (): void {
+		});
+
+		$this->assertNull($this->onReport, 'the report came while the client was let in');
 		$this->assertSame([7], self::seqs($this->framesOf($client)));
 	}
 
@@ -329,7 +428,27 @@ class FirehoseDaemonTest extends TestCase {
 			return self::T0 + $this->calls;
 		});
 
-		return new FirehoseDaemon($this->createMock(AtprotoConfig::class), $this->events, $this->createMock(ConfigService::class), $time, $this->logger ?? $this->createMock(LoggerInterface::class));
+		// as in a real process, what was read once is remembered until it is
+		// told to forget
+		$remembered = null;
+		$config = $this->createMock(AtprotoConfig::class);
+		$config->method('isEnabled')->willReturnCallback(function () use (&$remembered): bool {
+			return $remembered ??= $this->enabled;
+		});
+		$configService = $this->createMock(ConfigService::class);
+		$configService->method('forgetAppValues')->willReturnCallback(static function () use (&$remembered): void {
+			$remembered = null;
+		});
+		$configService->method('setAppValue')->willReturnCallback(function (string $key, string $value): void {
+			$this->reports[] = json_decode($value, true);
+			$once = $this->onReport;
+			$this->onReport = null;
+			if ($once !== null) {
+				$once();
+			}
+		});
+
+		return new FirehoseDaemon($config, $this->events, $configService, $time, $this->logger ?? $this->createMock(LoggerInterface::class));
 	}
 
 	/**

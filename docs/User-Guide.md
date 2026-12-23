@@ -1,6 +1,6 @@
 # User guide
 
-**Reviewed against:** Aloha Social **1.0.0-beta.1** on **2026-10-27**.
+**Reviewed against:** Aloha Social **1.0.0** on **2026-10-27**.
 
 How to use Aloha Social as a person with an account on this Nextcloud:
 getting onto the fediverse, following people, writing and reading posts, and

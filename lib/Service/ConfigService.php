@@ -752,6 +752,14 @@ class ConfigService {
 	}
 
 	/**
+	 * Forgets the app values read so far, so that the next one is read from
+	 * the database. A process that runs for days sees no change without it.
+	 */
+	public function forgetAppValues(): void {
+		$this->appConfig->clearCache();
+	}
+
+	/**
 	 * Set a value by key
 	 *
 	 * @param string $key

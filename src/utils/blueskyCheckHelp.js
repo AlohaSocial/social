@@ -1,5 +1,5 @@
 /*!
- * SPDX-FileCopyrightText: 2026 Nextcloud GmbH and Nextcloud contributors
+ * SPDX-FileCopyrightText: 2026 Aloha Social contributors
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 
@@ -15,7 +15,6 @@ import { translate as t } from '@nextcloud/l10n'
  * @typedef {object} HelpContext this server, as the Bluesky card knows it
  * @property {string} host - the host handles are made under
  * @property {string} endpoint - the address Bluesky reaches this server at
- * @property {boolean} enabled - whether Bluesky is switched on
  * @property {string} webroot - the folder Nextcloud is served from, '' at the root
  */
 
@@ -68,12 +67,9 @@ function restartApache() {
 	}
 }
 
-/**
- * @param {boolean} enabled whether Bluesky is switched on
- * @return {HelpStep[]} how the firehose service is set up and started
- */
-function daemonSteps(enabled) {
-	const steps = [{
+/** @return {HelpStep[]} how the firehose service is set up and started */
+function daemonSteps() {
+	return [{
 		text: t('social', 'A program that keeps running hands new posts to Bluesky. Set it up as a service, so that it is back after a restart. With systemd, save this as {file} and put in the folder of your Nextcloud, the user your web server runs as and the name of your database service:', { file: `/etc/systemd/system/${SERVICE}.service` }),
 		code: [
 			'[Unit]',
@@ -90,21 +86,10 @@ function daemonSteps(enabled) {
 			'[Install]',
 			'WantedBy=multi-user.target',
 		].join('\n'),
-	}]
-	if (!enabled) {
-		// the service refuses to run while Bluesky is off, and the switch
-		// refuses to turn it on while the service is not running
-		steps.push({
-			text: t('social', 'The service only runs while Bluesky is switched on, and the switch above only works while the service runs. So the first time, switch Bluesky on with this command, once nothing but the two firehose lines fails in this list:'),
-			code: 'php occ config:app:set social atproto_enabled --value 1',
-		})
-	}
-	steps.push({
-		text: t('social', 'Start the service, wait 15 seconds and press Re-check:'),
+	}, {
+		text: t('social', 'Start the service and press Re-check. It can run before Bluesky is switched on and waits until then:'),
 		code: `sudo systemctl daemon-reload\nsudo systemctl enable --now ${SERVICE}`,
-	})
-
-	return steps
+	}]
 }
 
 /**
@@ -116,7 +101,7 @@ function daemonSteps(enabled) {
  * @param {HelpContext} context this server
  * @return {HelpStep[]} empty for a check this has nothing to say about
  */
-export function blueskyCheckHelp(id, { host, endpoint, enabled, webroot }) {
+export function blueskyCheckHelp(id, { host, endpoint, webroot }) {
 	switch (id) {
 		case 'https':
 			return [
@@ -171,7 +156,7 @@ export function blueskyCheckHelp(id, { host, endpoint, enabled, webroot }) {
 				},
 			]
 		case 'daemon':
-			return daemonSteps(enabled)
+			return daemonSteps()
 		case 'firehose':
 			return [
 				{ text: t('social', 'Bluesky reads new posts over a connection that stays open. The firehose daemon has to be running for it, so see to that line first.') },
