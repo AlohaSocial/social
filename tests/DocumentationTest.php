@@ -1449,6 +1449,25 @@ class DocumentationTest extends TestCase {
 	}
 
 	/**
+	 * GitHub shows a file under `blob/HEAD/` as a fixed commit, without the
+	 * button to edit it, although its content is the newest.
+	 */
+	public function testDocumentationLinksNameTheMainBranch(): void {
+		foreach (['lib', 'src'] as $directory) {
+			$files = new \RecursiveIteratorIterator(
+				new \RecursiveDirectoryIterator(dirname(__DIR__) . '/' . $directory, \FilesystemIterator::SKIP_DOTS)
+			);
+			foreach ($files as $file) {
+				$this->assertStringNotContainsString(
+					'/blob/HEAD/',
+					(string)file_get_contents($file->getPathname()),
+					$file->getPathname() . ' links to documentation by commit; use blob/main'
+				);
+			}
+		}
+	}
+
+	/**
 	 * @param string[] $values
 	 * @return string[]
 	 */
