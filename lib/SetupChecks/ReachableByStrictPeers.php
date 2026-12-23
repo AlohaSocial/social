@@ -61,15 +61,15 @@ class ReachableByStrictPeers implements ISetupCheck {
 
 		$problems = [];
 		if (!$secure) {
-			$problems[] = $this->l10n->t('it is served over plain HTTP');
+			$problems[] = $this->l10n->t('it does not use HTTPS');
 		}
 		if ($private) {
-			$problems[] = $this->l10n->t('%1$s resolves to a private address, or to nothing a public resolver knows', [$host]);
+			$problems[] = $this->l10n->t('%1$s has no public IP address', [$host]);
 		}
 
 		return SetupResult::warning(
 			$this->l10n->t(
-				'Accounts here federate under %1$s, and %2$s. The stricter servers — Pixelfed among them — refuse a peer that is not HTTPS on a publicly resolvable name, before they check anything else, so posts to and from them are dropped without a word while other servers keep working. This is expected on a development or intranet instance, and has to be fixed before this one federates with everybody.',
+				'Some servers, such as Pixelfed, do not accept posts from %1$s: %2$s. They require HTTPS and a public domain name. This is fine for a test or internal server.',
 				[$url, implode($this->l10n->t(', and '), $problems)]
 			),
 			self::DOC

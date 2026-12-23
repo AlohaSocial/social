@@ -92,7 +92,7 @@ timings are in [Running a large instance](Admin.md#running-a-large-instance).
 2. **Look at Administration → Overview.** The setup checks whose name starts
    with "Aloha Social:" explain what is missing and link to
    [the setup checks](Admin.md#the-setup-checks). The ones added since 0.24.1
-   are *client API*, *the scheme behind the proxy*, *memory cache*, *video
+   are *client API*, *HTTPS behind the proxy*, *memory cache*, *video
    conversion*, *index repairs*, *table growth*, *ready to be public* and
    *Bluesky*. A warning there does not stop the app from working.
 3. **Look at Administration → Aloha Social.** *Needs attention* on the

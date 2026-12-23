@@ -691,7 +691,7 @@ class SetupChecksTest extends TestCase {
 		$result = $this->reachCheck('http://cloud.example.org/apps/social/')->run();
 
 		$this->assertSame(SetupResult::WARNING, $result->getSeverity());
-		$this->assertStringContainsString('plain HTTP', $result->getDescription());
+		$this->assertStringContainsString('does not use HTTPS', $result->getDescription());
 		$this->assertStringContainsString('Pixelfed', $result->getDescription());
 	}
 
@@ -699,7 +699,7 @@ class SetupChecksTest extends TestCase {
 		$result = $this->reachCheck('https://192.168.1.10/apps/social/')->run();
 
 		$this->assertSame(SetupResult::WARNING, $result->getSeverity());
-		$this->assertStringContainsString('private address', $result->getDescription());
+		$this->assertStringContainsString('no public IP address', $result->getDescription());
 	}
 
 	public function testAnInstanceThatHasNotBeenSetUpIsNotToldItIsBroken(): void {

@@ -40,7 +40,7 @@ class ProxyForwardsTheScheme implements ISetupCheck {
 
 	#[\Override]
 	public function getName(): string {
-		return $this->l10n->t('Aloha Social: the scheme behind the proxy');
+		return $this->l10n->t('Aloha Social: HTTPS behind the proxy');
 	}
 
 	#[\Override]
@@ -53,13 +53,7 @@ class ProxyForwardsTheScheme implements ISetupCheck {
 
 		return SetupResult::warning(
 			$this->l10n->t(
-				'The client API answers over HTTPS with addresses that begin http://, so the proxy '
-				. 'in front of it is not passing the scheme on. Every avatar, post and thumbnail a '
-				. 'client is handed then points at plain HTTP on a site that is not, and an iOS '
-				. 'client refuses them outright — its sign-in stops after registering, with nothing '
-				. 'in any log here to show for it. Apache needs '
-				. '"RequestHeader set X-Forwarded-Proto \\"https\\"" in the virtual host, and '
-				. 'mod_headers enabled; the nginx rules already set the equivalent.'
+				'The API sends http:// links over an https:// connection, so iOS apps cannot sign in. The proxy has to tell Nextcloud that it uses HTTPS. For Apache, enable mod_headers and add this to the virtual host: RequestHeader set X-Forwarded-Proto "https"'
 			),
 			self::DOC
 		);
