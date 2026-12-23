@@ -28,7 +28,7 @@
 
 Aloha Social implements ActivityPub, a large part of the Mastodon client API and the AT Protocol. It is not a drop-in replacement for a Mastodon server; the documentation lists what is supported.]]></description>
 	<version>1.0.0</version>
-	<licence>agpl</licence>
+	<licence>AGPL-3.0-or-later</licence>
 	<author mail="benedikt.schaechner@web.de" homepage="https://benedikt.xn--schchner-2za.de">Benedikt Schächner</author>
 	<namespace>Social</namespace>
 	<types>
