@@ -135,13 +135,36 @@ describe('the Bluesky card', () => {
 			global: { stubs },
 			attachTo: document.body,
 		})
-		const popover = wrapper.findComponent({ name: 'NcPopover' })
+		const shown = () => wrapper.findComponent({ name: 'NcPopover' }).props('shown')
+		const icon = wrapper.find('.check-help__trigger')
+		const settle = () => vi.advanceTimersByTimeAsync(500)
 		expect(document.querySelector('.check-help__body')).toBeNull()
 
-		await wrapper.find('.check-help__trigger').trigger('mouseenter')
-		await vi.advanceTimersByTimeAsync(500)
-		expect(popover.emitted('update:shown')?.at(-1)).toEqual([true])
+		await icon.trigger('pointerenter', { pointerType: 'mouse' })
+		await settle()
+		expect(shown()).toBe(true)
 		expect(document.querySelector('.check-help__body').textContent).toContain('curl https://cloud.example.org/xrpc/_health')
+		await icon.trigger('pointerleave', { pointerType: 'mouse' })
+		await settle()
+		expect(shown()).toBe(false)
+
+		// a finger leaves with the tap that opened it
+		await icon.trigger('click', { detail: 1 })
+		await icon.trigger('pointerleave', { pointerType: 'touch' })
+		await settle()
+		expect(shown()).toBe(true)
+		document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }))
+		await settle()
+		expect(shown()).toBe(false)
+
+		// opened with the keyboard, a passing pointer does not close it
+		await icon.trigger('click', { detail: 0 })
+		await icon.trigger('pointerleave', { pointerType: 'mouse' })
+		await settle()
+		expect(shown()).toBe(true)
+		document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+		await settle()
+		expect(shown()).toBe(false)
 		wrapper.unmount()
 		vi.useRealTimers()
 	})
