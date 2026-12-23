@@ -62,6 +62,8 @@ class FirehoseDaemon {
 	private bool $stopping = false;
 	/** whether Bluesky was switched on when last looked at */
 	private bool $enabled = false;
+	/** the head at the moment Bluesky was last seen switched on */
+	private int $enabledFrom = 0;
 	/** the first sequence number of the gap being waited on, 0 when none */
 	private int $missing = 0;
 	private int $missingSince = 0;
@@ -119,15 +121,22 @@ class FirehoseDaemon {
 					$this->look();
 				}
 				$arrived = $server->serve($this->replayPending($server, $head) ? 0.0 : self::POLL_IDLE);
-				if ($now % 15 === 0) {
-					$this->report($head, count($server->subscribers()), $started);
-				}
 				if ($this->enabled !== $serving) {
 					if ($this->enabled) {
-						$head = $this->events->latestSeq();
+						$head = $this->enabledFrom;
 					}
 					$serving = $this->enabled;
 					$say($serving ? 'Bluesky is switched on: serving from seq ' . $head : 'Bluesky is switched off: waiting until it is switched on');
+				}
+				// nothing that can fail may come before this: whoever arrived is
+				// only handed over once, and has no place in the stream yet
+				if ($serving) {
+					foreach ($arrived as $subscriber) {
+						$this->welcome($server, $subscriber, $head, $now);
+					}
+				}
+				if ($now % 15 === 0) {
+					$this->report($head, count($server->subscribers()), $started);
 				}
 				if (!$serving) {
 					foreach ($server->subscribers() as $subscriber) {
@@ -137,9 +146,6 @@ class FirehoseDaemon {
 						break;
 					}
 					continue;
-				}
-				foreach ($arrived as $subscriber) {
-					$this->welcome($server, $subscriber, $head, $now);
 				}
 
 				$latest = $this->events->latestSeq();
@@ -170,11 +176,20 @@ class FirehoseDaemon {
 		return 0;
 	}
 
-	/** Reads the switch from the database, not from what this process remembers. */
+	/**
+	 * Reads the switch from the database, not from what this process
+	 * remembers. The head is taken before the first subscriber is let in, so
+	 * that everything written after that is new to it.
+	 */
 	private function look(): bool {
 		$this->configService->forgetAppValues();
 
-		return $this->enabled = $this->config->isEnabled();
+		$enabled = $this->config->isEnabled();
+		if ($enabled && !$this->enabled) {
+			$this->enabledFrom = $this->events->latestSeq();
+		}
+
+		return $this->enabled = $enabled;
 	}
 
 	/**

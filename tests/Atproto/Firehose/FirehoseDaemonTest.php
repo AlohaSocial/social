@@ -48,6 +48,8 @@ class FirehoseDaemonTest extends TestCase {
 	private int $calls = 0;
 	/** @var list<array{running: bool, subscribers: int}> what the daemon said about itself */
 	private array $reports = [];
+	/** what happens once, at the next report */
+	private ?\Closure $onReport = null;
 	/** the switch, as the database holds it */
 	private bool $enabled = true;
 	/** @var array<int, callable(): void> what happens at the n-th reading of the clock */
@@ -173,11 +175,6 @@ class FirehoseDaemonTest extends TestCase {
 		$this->assertSame([7], self::seqs($this->framesOf($client)));
 	}
 
-	/**
-	 * A pass that fails, the database gone for a moment, is logged and the
-	 * next one goes on: the process keeps running and the subscriber still
-	 * gets what is written after it.
-	 */
 	public function testItWaitsWhileBlueskyIsOffAndServesTheMomentItIsSwitchedOn(): void {
 		$this->enabled = false;
 		$early = $probe = null;
@@ -225,6 +222,57 @@ class FirehoseDaemonTest extends TestCase {
 		$this->assertStringStartsWith('HTTP/1.1 503 ', (string)stream_get_contents($late));
 	}
 
+	/**
+	 * What is written right after the switch-on belongs to the stream of
+	 * whoever was let in by it, even before the loop has taken note of it.
+	 */
+	public function testNothingWrittenDuringTheSwitchOnIsMissed(): void {
+		$this->enabled = false;
+		$client = null;
+		$this->script[9] = function () use (&$client): void {
+			$this->enabled = true;
+			$client = $this->connect('');
+			$this->onReport = function (): void {
+				$this->events->identity(self::DID, 'alice.example.org');
+			};
+		};
+
+		$this->daemon()->run($this->bind, 20, false, static function (): void {
+		});
+
+		$this->assertNull($this->onReport, 'the report came while the client was let in');
+		$this->assertSame(['alice.example.org'], array_column(array_column($this->framesOf($client), 'body'), 'handle'));
+	}
+
+	/**
+	 * A failed report must not cost a subscriber that was just let in its
+	 * cursor.
+	 */
+	public function testAFailedReportLeavesANewSubscriberItsCursor(): void {
+		$this->store->next = 5;
+		$this->events->identity(self::DID, 'alice.social.example.com');
+		$this->events->account(self::DID, false, 'deactivated');
+		$this->events->account(self::DID, true);
+		$client = null;
+		$this->script[9] = function () use (&$client): void {
+			$client = $this->connect('?cursor=6');
+			$this->onReport = static function (): void {
+				throw new \RuntimeException('the database is gone');
+			};
+		};
+
+		$this->daemon()->run($this->bind, 20, false, static function (): void {
+		});
+
+		$this->assertNull($this->onReport, 'the report came while the client was let in');
+		$this->assertSame([7], self::seqs($this->framesOf($client)));
+	}
+
+	/**
+	 * A pass that fails, the database gone for a moment, is logged and the
+	 * next one goes on: the process keeps running and the subscriber still
+	 * gets what is written after it.
+	 */
 	public function testAFailedPassDoesNotEndTheStream(): void {
 		$this->store->next = 5;
 		$this->events->identity(self::DID, 'alice.social.example.com');
@@ -393,6 +441,11 @@ class FirehoseDaemonTest extends TestCase {
 		});
 		$configService->method('setAppValue')->willReturnCallback(function (string $key, string $value): void {
 			$this->reports[] = json_decode($value, true);
+			$once = $this->onReport;
+			$this->onReport = null;
+			if ($once !== null) {
+				$once();
+			}
 		});
 
 		return new FirehoseDaemon($config, $this->events, $configService, $time, $this->logger ?? $this->createMock(LoggerInterface::class));
