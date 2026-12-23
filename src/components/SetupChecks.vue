@@ -18,7 +18,24 @@
 			</p>
 		</template>
 
-		<template v-if="checks.clientApi === false">
+		<template v-if="checks.clientApi === false && aio">
+			<h3>{{ t('social', 'Mastodon apps cannot connect to this server') }}</h3>
+			<p v-if="clientApiFinding" class="setup-checks__finding">
+				{{ clientApiFinding }}
+			</p>
+			<p>
+				{{ t('social', 'On Nextcloud AIO, this needs extra rules in your own reverse proxy. The documentation has the rules to paste. The Aloha Social website and federation still work.') }}
+				<a
+					class="external_link"
+					:href="aioDocs"
+					target="_blank"
+					rel="noreferrer noopener">
+					{{ t('social', 'Open documentation') }} ↗
+				</a>
+			</p>
+		</template>
+
+		<template v-else-if="checks.clientApi === false">
 			<h3>{{ t('social', 'Mastodon apps cannot connect to this server') }}</h3>
 			<p>
 				{{ clientApiExplanation }}
@@ -64,6 +81,8 @@ import { translate as t } from '@nextcloud/l10n'
 
 /** Where the whole story lives, nginx included. */
 const CLIENT_API_DOCS = 'https://github.com/alohasocial/social/blob/HEAD/docs/Admin.md#mastodon-apps-cannot-connect'
+/** The rules for Nextcloud AIO, whose own web server cannot be configured. */
+const AIO_DOCS = 'https://github.com/alohasocial/social/blob/main/docs/Admin.md#mastodon-apps-on-nextcloud-aio'
 
 export default {
 	name: 'SetupChecks',
@@ -84,11 +103,15 @@ export default {
 			type: /** @type {import('vue').PropType<Array<{base: string, status: number, reason: string}>>} */ (Array),
 			default: () => [],
 		},
+
+		/** Whether this is Nextcloud AIO. */
+		aio: { type: Boolean, default: false },
 	},
 
 	data() {
 		return {
 			clientApiDocs: CLIENT_API_DOCS,
+			aioDocs: AIO_DOCS,
 		}
 	},
 

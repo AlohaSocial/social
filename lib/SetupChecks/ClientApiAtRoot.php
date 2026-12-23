@@ -22,6 +22,7 @@ use OCP\SetupCheck\SetupResult;
  */
 class ClientApiAtRoot implements ISetupCheck {
 	public const DOC = Docs::ADMIN_GUIDE . '#mastodon-apps-cannot-connect';
+	public const DOC_AIO = Docs::ADMIN_GUIDE . '#mastodon-apps-on-nextcloud-aio';
 
 	public function __construct(
 		private IL10N $l10n,
@@ -44,6 +45,13 @@ class ClientApiAtRoot implements ISetupCheck {
 		if ($this->checkService->checkClientApiRoot()) {
 			return SetupResult::success(
 				$this->l10n->t('Mastodon apps can reach this instance.')
+			);
+		}
+
+		if ($this->checkService->isAllInOne()) {
+			return SetupResult::warning(
+				$this->l10n->t('Mastodon apps cannot connect: /api/v1/instance is not working. On Nextcloud AIO, this needs extra rules in your own reverse proxy. The documentation has the rules to paste. The Aloha Social website and federation still work.'),
+				self::DOC_AIO
 			);
 		}
 

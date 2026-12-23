@@ -394,9 +394,18 @@ class CheckServiceTest extends TestCase {
 				],
 				// nothing to explain while the check passes
 				'clientApi' => [],
+				'aio' => false,
 			],
 			$this->service->checkDefault()
 		);
+	}
+
+	public function testNextcloudAioIsRecognisedByTheLinkItWrites(): void {
+		$this->config->method('getSystemValueString')->willReturnCallback(
+			static fn (string $key): string => $key === 'one-click-instance.link' ? 'https://nextcloud.com/all-in-one/' : ''
+		);
+
+		$this->assertTrue($this->service->isAllInOne());
 	}
 
 	public function testCheckDefaultFailsWhenACheckFails(): void {

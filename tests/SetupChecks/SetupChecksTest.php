@@ -125,6 +125,17 @@ class SetupChecksTest extends TestCase {
 		$this->assertSame(ClientApiAtRoot::DOC, $result->getLinkToDoc());
 	}
 
+	public function testNextcloudAioIsSentToItsOwnRules(): void {
+		$checkService = $this->checkService();
+		$checkService->method('checkClientApiRoot')->willReturn(false);
+		$checkService->method('isAllInOne')->willReturn(true);
+
+		$result = (new ClientApiAtRoot($this->l10n, $checkService))->run();
+
+		$this->assertSame(SetupResult::WARNING, $result->getSeverity());
+		$this->assertSame(ClientApiAtRoot::DOC_AIO, $result->getLinkToDoc());
+	}
+
 	/**
 	 * Invisible from inside: the app answers, the routes work, and the
 	 * addresses in the answers are wrong. It took a web server's access log to
@@ -549,6 +560,7 @@ class SetupChecksTest extends TestCase {
 
 		foreach ([
 			WebFingerReachable::DOC,
+			ClientApiAtRoot::DOC_AIO,
 			CloudAddressMatches::DOC,
 			CronRanRecently::DOC,
 			OutboundQueueNotStuck::DOC,
