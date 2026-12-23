@@ -134,12 +134,23 @@ appstore_files = \
 
 # Left out of the folders above: source maps, the README screenshots (the App
 # Store and the README load them from GitHub), a development probe, the
-# pseudo-locale the browser tests write, and version-control and OS clutter.
+# pseudo-locale the browser tests write, the behavioural contract harness only
+# the tests run, the Composer bin links the test dependencies leave behind,
+# the tests and tool configs some packages ship, and version-control and OS
+# clutter.
 appstore_excludes = \
 	/js/*.map \
 	/img/readme \
 	/contrib/atproto-live-probe.sh \
 	/l10n/en_XA.* \
+	/lib/Parity \
+	/vendor/bin \
+	/vendor/*/*/test \
+	/vendor/*/*/tests \
+	/vendor/*/*/phpunit.xml* \
+	/vendor/*/*/psalm.xml \
+	/vendor/*/*/.php-cs-fixer*.php \
+	/vendor/*/*/.coveralls.yml \
 	.git* \
 	.DS_Store
 

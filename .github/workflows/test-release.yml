@@ -196,10 +196,9 @@ jobs:
             echo '::error::Missing repository secret APP_PRIVATE_KEY'
             exit 1
           fi
-          umask 077
           key_dir="$(mktemp -d)"
           trap 'rm -rf "$key_dir"' EXIT
-          printf '%s\n' "$APP_PRIVATE_KEY" > "$key_dir/${APP_NAME}.key"
+          (umask 077 && printf '%s\n' "$APP_PRIVATE_KEY" > "$key_dir/${APP_NAME}.key")
           curl --fail --location --silent --show-error --retry 3 \
             "https://raw.githubusercontent.com/nextcloud/app-certificate-requests/master/${APP_NAME}/${APP_NAME}.crt" \
             -o "$key_dir/${APP_NAME}.crt"
