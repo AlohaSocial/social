@@ -23,7 +23,7 @@ class WebSocketBoundsTest extends TestCase {
 	private string $bind = '';
 
 	protected function setUp(): void {
-		$this->bind = '127.0.0.1:' . random_int(20000, 60000);
+		$this->bind = LoopbackPort::free();
 		$this->server = new WebSocketServer($this->bind);
 	}
 
