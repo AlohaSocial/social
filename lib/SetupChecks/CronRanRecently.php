@@ -47,7 +47,7 @@ class CronRanRecently implements ISetupCheck {
 
 	#[\Override]
 	public function getName(): string {
-		return $this->l10n->t('Aloha Social: delivery job');
+		return $this->l10n->t('Aloha Social: send job');
 	}
 
 	#[\Override]
@@ -55,7 +55,7 @@ class CronRanRecently implements ISetupCheck {
 		$jobs = $this->jobList->getJobs(Queue::class, 1, 0);
 		if ($jobs === []) {
 			return SetupResult::error(
-				$this->l10n->t('The job that delivers what this instance sends (%1$s) is not registered, so nothing posted here reaches another server. Disabling and enabling the app registers it again.', [Queue::class]),
+				$this->l10n->t('The send job for Aloha Social messages (%1$s) is not registered. Posts do not reach other servers. Disable and enable the app to fix this.', [Queue::class]),
 				self::DOC
 			);
 		}
@@ -64,12 +64,12 @@ class CronRanRecently implements ISetupCheck {
 		if ($lastRun === 0) {
 			if ($this->registeredRecently($jobs[0])) {
 				return SetupResult::success(
-					$this->l10n->t('The delivery job is waiting for its first run.')
+					$this->l10n->t('The send job is waiting for its first run.')
 				);
 			}
 
 			return SetupResult::warning(
-				$this->l10n->t('The job that delivers what this instance sends has never run. Check that background jobs are set to Cron and that the cron is running.'),
+				$this->l10n->t('The send job for Aloha Social messages has never run. Check that background jobs are set to Cron and that cron is running.'),
 				self::DOC
 			);
 		}
@@ -77,13 +77,13 @@ class CronRanRecently implements ISetupCheck {
 		$age = $this->timeFactory->getTime() - $lastRun;
 		if ($age > self::MAX_AGE) {
 			return SetupResult::warning(
-				$this->l10n->t('The job that delivers what this instance sends last ran %1$s minutes ago. It is meant to run every 12. Until it does, nothing posted here leaves the server.', [(string)intdiv($age, 60)]),
+				$this->l10n->t('The send job for Aloha Social messages last ran %1$s minutes ago. It should run every 12 minutes. New posts do not reach other servers until it runs again. Check that cron is running.', [(string)intdiv($age, 60)]),
 				self::DOC
 			);
 		}
 
 		return SetupResult::success(
-			$this->l10n->t('The delivery job last ran %1$s minutes ago.', [(string)intdiv(max(0, $age), 60)])
+			$this->l10n->t('The send job last ran %1$s minutes ago.', [(string)intdiv(max(0, $age), 60)])
 		);
 	}
 
