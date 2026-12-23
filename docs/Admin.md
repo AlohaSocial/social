@@ -418,6 +418,8 @@ there is nothing to reset.
 `Cron\Queue` is what sends. It is meant to run every 12 minutes; the check
 warns once an hour has passed without it, and errors if the job is not
 registered at all (disabling and re-enabling the app registers it again).
+Installing or updating the app registers the job anew, so the hour then counts
+from that moment.
 
 Nothing posted here leaves the server while it is not running, and nobody is
 told: the author sees their post in their own timeline and nowhere else. Check

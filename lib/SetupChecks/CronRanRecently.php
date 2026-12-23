@@ -11,6 +11,7 @@ namespace OCA\Social\SetupChecks;
 
 use OCA\Social\Cron\Queue;
 use OCP\AppFramework\Utility\ITimeFactory;
+use OCP\BackgroundJob\IJob;
 use OCP\BackgroundJob\IJobList;
 use OCP\IL10N;
 use OCP\SetupCheck\ISetupCheck;
@@ -61,6 +62,12 @@ class CronRanRecently implements ISetupCheck {
 
 		$lastRun = $jobs[0]->getLastRun();
 		if ($lastRun === 0) {
+			if ($this->registeredRecently($jobs[0])) {
+				return SetupResult::success(
+					$this->l10n->t('The delivery job is waiting for its first run.')
+				);
+			}
+
 			return SetupResult::warning(
 				$this->l10n->t('The job that delivers what this instance sends has never run. Check that background jobs are set to Cron and that the cron is running.'),
 				self::DOC
@@ -78,5 +85,17 @@ class CronRanRecently implements ISetupCheck {
 		return SetupResult::success(
 			$this->l10n->t('The delivery job last ran %1$s minutes ago.', [(string)intdiv(max(0, $age), 60)])
 		);
+	}
+
+	/**
+	 * Whether a job that never ran has been waiting for less than `MAX_AGE`.
+	 *
+	 * Nextcloud sets `last_run` back to 0 with every app update, and sets
+	 * `last_checked` to the moment it registered the job.
+	 */
+	private function registeredRecently(IJob $job): bool {
+		$registered = (int)($this->jobList->getDetailsById($job->getId())['last_checked'] ?? 0);
+
+		return $this->timeFactory->getTime() - $registered <= self::MAX_AGE;
 	}
 }

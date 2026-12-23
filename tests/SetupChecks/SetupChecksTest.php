@@ -277,11 +277,13 @@ class SetupChecksTest extends TestCase {
 		$this->assertStringContainsString('overwrite.cli.url', (string)$result->getDescription());
 	}
 
-	private function cron(int $lastRun, int $now = 1_757_548_800): CronRanRecently {
+	private function cron(int $lastRun, int $now = 1_757_548_800, int $registered = 0): CronRanRecently {
 		$job = $this->createStub(IJob::class);
+		$job->method('getId')->willReturn('42');
 		$job->method('getLastRun')->willReturn($lastRun);
 		$jobList = $this->createMock(IJobList::class);
 		$jobList->method('getJobs')->with(Queue::class, 1, 0)->willReturn($lastRun < 0 ? [] : [$job]);
+		$jobList->method('getDetailsById')->willReturnMap([['42', ['last_checked' => (string)$registered]]]);
 
 		$timeFactory = $this->createStub(ITimeFactory::class);
 		$timeFactory->method('getTime')->willReturn($now);
@@ -303,8 +305,15 @@ class SetupChecksTest extends TestCase {
 		$this->assertStringContainsString('120 minutes ago', (string)$result->getDescription());
 	}
 
+	/** Installing or updating the app registers the job with no last run. */
+	public function testADeliveryJobRegisteredThisHourIsGivenTimeToRun(): void {
+		$result = $this->cron(0, registered: 1_757_548_800 - 3600)->run();
+
+		$this->assertSame(SetupResult::SUCCESS, $result->getSeverity());
+	}
+
 	public function testADeliveryJobThatHasNeverRunIsAWarningAboutCron(): void {
-		$result = $this->cron(0)->run();
+		$result = $this->cron(0, registered: 1_757_548_800 - 3601)->run();
 
 		$this->assertSame(SetupResult::WARNING, $result->getSeverity());
 		$this->assertStringContainsString('never run', (string)$result->getDescription());
