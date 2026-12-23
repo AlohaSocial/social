@@ -1322,15 +1322,16 @@ class DocumentationTest extends TestCase {
 	}
 
 	/**
-	 * The web-server rules exist in three places: the file an administrator
+	 * The web-server rules exist in four places: the file an administrator
 	 * includes, the section of the admin guide that quotes it, and the warning
-	 * the app itself shows with the rules to paste. Two of those are copies,
+	 * and the Bluesky card's help, which show the rules to paste. Three of those are copies,
 	 * and a copy of a rule that answers 404 instead of serving the API is
 	 * worse than no rule at all, so they are pinned to the file.
 	 */
 	public static function quotedRuleSources(): iterable {
 		yield 'admin guide' => ['docs/Admin.md'];
 		yield 'in-app warning' => ['src/components/SetupChecks.vue'];
+		yield 'bluesky help' => ['src/utils/blueskyCheckHelp.js'];
 	}
 
 	#[DataProvider('quotedRuleSources')]
