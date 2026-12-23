@@ -42,12 +42,15 @@ Aloha Social implements ActivityPub, a large part of the Mastodon client API and
 	<website>https://github.com/alohasocial/social</website>
 	<bugs>https://github.com/alohasocial/social/issues</bugs>
 	<repository type="git">https://github.com/alohasocial/social.git</repository>
-	<screenshot>https://raw.githubusercontent.com/alohasocial/social/HEAD/img/readme/home.png</screenshot>
-	<screenshot>https://raw.githubusercontent.com/alohasocial/social/HEAD/img/readme/photos.jpg</screenshot>
-	<screenshot>https://raw.githubusercontent.com/alohasocial/social/HEAD/img/readme/composer.jpg</screenshot>
-	<screenshot>https://raw.githubusercontent.com/alohasocial/social/HEAD/img/readme/discover.png</screenshot>
-	<screenshot>https://raw.githubusercontent.com/alohasocial/social/HEAD/img/readme/thread.png</screenshot>
-	<screenshot>https://raw.githubusercontent.com/alohasocial/social/HEAD/img/readme/admin.png</screenshot>
+	<screenshot>https://raw.githubusercontent.com/alohasocial/social/HEAD/img/readme/store/feed.jpg</screenshot>
+	<screenshot>https://raw.githubusercontent.com/alohasocial/social/HEAD/img/readme/store/photos.jpg</screenshot>
+	<screenshot>https://raw.githubusercontent.com/alohasocial/social/HEAD/img/readme/store/shorts.jpg</screenshot>
+	<screenshot>https://raw.githubusercontent.com/alohasocial/social/HEAD/img/readme/store/composer.jpg</screenshot>
+	<screenshot>https://raw.githubusercontent.com/alohasocial/social/HEAD/img/readme/store/messages.jpg</screenshot>
+	<screenshot>https://raw.githubusercontent.com/alohasocial/social/HEAD/img/readme/store/conversation.jpg</screenshot>
+	<screenshot>https://raw.githubusercontent.com/alohasocial/social/HEAD/img/readme/store/profile.jpg</screenshot>
+	<screenshot>https://raw.githubusercontent.com/alohasocial/social/HEAD/img/readme/store/dark.jpg</screenshot>
+	<screenshot>https://raw.githubusercontent.com/alohasocial/social/HEAD/img/readme/store/admin.jpg</screenshot>
 	<dependencies>
 		<php min-version="8.3" max-version="8.5" />
 		<database>pgsql</database>
