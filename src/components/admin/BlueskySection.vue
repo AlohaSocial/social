@@ -39,6 +39,12 @@
 					<CloseCircleOutline v-else :size="18" :title="t('social', 'Failing')" />
 					<span class="bluesky__check-name">{{ checkName(check.id) }}</span>
 					<span v-if="check.detail" class="bluesky__check-detail">{{ check.detail }}</span>
+					<CheckHelp
+						v-if="check.state !== 'ok'"
+						class="bluesky__check-help"
+						:name="checkName(check.id)"
+						:steps="checkHelp(check.id)"
+						:docs="docs" />
 				</li>
 			</ul>
 			<NcButton :disabled="checking" @click="recheck">
@@ -273,6 +279,7 @@
 <script>
 import axios from '@nextcloud/axios'
 import { translate as t, translatePlural as n } from '@nextcloud/l10n'
+import { getRootUrl } from '@nextcloud/router'
 import NcButton from '@nextcloud/vue/components/NcButton'
 import NcCheckboxRadioSwitch from '@nextcloud/vue/components/NcCheckboxRadioSwitch'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
@@ -283,10 +290,15 @@ import AlertOutline from 'vue-material-design-icons/AlertOutline.vue'
 import CheckCircleOutline from 'vue-material-design-icons/CheckCircleOutline.vue'
 import CloseCircleOutline from 'vue-material-design-icons/CloseCircleOutline.vue'
 import { blueskyUrl } from '../../services/adminApi.js'
+import { blueskyCheckHelp } from '../../utils/blueskyCheckHelp.js'
 import { errorOf } from '../../utils/serverError.js'
 import ServerError from '../ServerError.vue'
+import CheckHelp from './CheckHelp.vue'
 import { showError, showSuccess } from '../../services/toast.js'
 import { duration } from '../../utils/duration.js'
+
+/** Where all of it is explained, nginx included. */
+const BLUESKY_DOCS = 'https://github.com/alohasocial/social/blob/HEAD/docs/Admin.md#bluesky'
 
 /**
  * @typedef {object} BlueskyAdmin what `AtprotoStatusService::current()` answers
@@ -342,6 +354,7 @@ export default {
 	components: {
 		AlertOutline,
 		CheckCircleOutline,
+		CheckHelp,
 		CloseCircleOutline,
 		NcButton,
 		NcCheckboxRadioSwitch,
@@ -362,6 +375,7 @@ export default {
 
 	data() {
 		return {
+			docs: BLUESKY_DOCS,
 			/** @type {BlueskyAdmin} what the server last said */
 			current: this.settings,
 			form: formOf(this.settings.settings),
@@ -522,6 +536,8 @@ export default {
 					return t('social', 'Wildcard trusted domain')
 				case 'xrpc_root':
 					return t('social', 'XRPC at the root')
+				case 'oauth_discovery':
+					return t('social', 'Bluesky apps can sign in')
 				case 'handle_host':
 					return t('social', 'Handle hosts resolve')
 				case 'daemon':
@@ -543,6 +559,19 @@ export default {
 				default:
 					return id
 			}
+		},
+
+		/**
+		 * @param {string} id a check's id, as the status service names it
+		 * @return {import('../../utils/blueskyCheckHelp.js').HelpStep[]} what to do when it is not fine
+		 */
+		checkHelp(id) {
+			return blueskyCheckHelp(id, {
+				host: this.current.status.handle_host || window.location.hostname,
+				endpoint: this.current.status.pds_endpoint || window.location.origin,
+				enabled: this.current.settings.enabled === true,
+				webroot: getRootUrl(),
+			})
 		},
 
 		duration,
@@ -739,6 +768,12 @@ export default {
 .bluesky__check-detail {
 	color: var(--color-text-maxcontrast);
 	overflow-wrap: anywhere;
+}
+
+/* level with the first line of the message, without making the row taller */
+.bluesky__check-help {
+	flex: none;
+	margin-block: -3px;
 }
 
 .bluesky__facts,

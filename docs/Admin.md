@@ -683,7 +683,9 @@ network can reach everything it needs, and
 [docs/Atproto-Live-Test.md](Atproto-Live-Test.md) goes through the rest by hand.
 
 **Requirements**, each a check on the Bluesky card and in the Overview's setup
-checks, and the card refuses to switch Bluesky on while one fails:
+checks, and the card refuses to switch Bluesky on while one fails. On the card,
+the (i) behind a check that is not fine says what to do about it, with the
+commands and rules for this server:
 
 - **https** on the instance host. A PDS is reached by relays and apps on the
   public network, and a plain-http one is not a PDS to them; the one exception is
@@ -709,6 +711,11 @@ checks, and the card refuses to switch Bluesky on while one fails:
   RewriteRule ^/?xrpc/(.*)$ http://127.0.0.1/index.php/apps/social/xrpc/$1 [P,QSA,L]
   RewriteRule ^/?\.well-known/did\.json$ http://127.0.0.1/index.php/apps/social/.well-known/did.json [P,QSA,L]
   ```
+
+  `curl https://<host>/xrpc/_health` answers with the app's version once they
+  work. "301 Moved Permanently" means the rules work but `http://127.0.0.1` only
+  redirects to https: point them at the address your `/api/` rule uses, or set up
+  the loopback listener the file describes.
 
   Apache needs `mod_proxy_wstunnel` for the first of them; nginx the
   `Upgrade`/`Connection` headers the shipped block sets, and
@@ -783,6 +790,10 @@ checks, and the card refuses to switch Bluesky on while one fails:
   Bluesky off, both here and in the apps.
 
 **Switching on.** The Bluesky card checks the requirements and flips the switch.
+The daemon does not run while Bluesky is off, and the switch refuses while the
+daemon is not running, so the first time, once everything else is met, switch it
+on with `php occ config:app:set social atproto_enabled --value 1` and start the
+daemon then.
 Then `php occ social:atproto:identities` gives every existing account its
 identity (new accounts, and any account the command missed, get one on their
 first public post), and `php occ social:atproto:crawl` tells the relays to

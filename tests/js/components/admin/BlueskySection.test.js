@@ -114,6 +114,38 @@ describe('the Bluesky card', () => {
 		expect(wrapper.text()).toContain('cannot prove the WebSocket upgrade reaches the daemon')
 	})
 
+	it('has help behind every check that is not fine, and behind none that is', () => {
+		const wrapper = mountCard(admin({
+			checks: [
+				{ id: 'https', state: 'ok', detail: '' },
+				{ id: 'xrpc_root', state: 'error', detail: 'does not reach the app' },
+				{ id: 'relay_host', state: 'warning', detail: 'has not crawled this server' },
+			],
+		}))
+		const icons = checks(wrapper).map((row) => row.find('.check-help__trigger'))
+
+		expect(icons.map((icon) => icon.exists())).toEqual([false, true, true])
+		expect(icons[1].attributes('aria-label')).toBe('What to do about “XRPC at the root”')
+	})
+
+	it('opens the help under the pointer and with a press, with this server in it', async () => {
+		vi.useFakeTimers()
+		const wrapper = mount(BlueskySection, {
+			props: { settings: admin({ checks: [{ id: 'xrpc_root', state: 'error', detail: 'does not reach the app' }] }) },
+			global: { stubs },
+			attachTo: document.body,
+		})
+		const popover = wrapper.findComponent({ name: 'NcPopover' })
+		expect(document.querySelector('.check-help__body')).toBeNull()
+
+		await wrapper.find('.check-help__trigger').trigger('mouseenter')
+		await vi.advanceTimersByTimeAsync(500)
+		expect(popover.emitted('update:shown')?.at(-1)).toEqual([true])
+		expect(document.querySelector('.check-help__body').textContent).toContain('curl https://cloud.example.org/xrpc/_health')
+		wrapper.unmount()
+		vi.useRealTimers()
+	})
+
 	it('says so when nothing has been checked yet', () => {
 		const wrapper = mountCard(admin({ checks: [] }))
 
