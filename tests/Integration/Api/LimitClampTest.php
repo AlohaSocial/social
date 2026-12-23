@@ -69,6 +69,8 @@ class LimitClampTest extends ReaderTestCase {
 
 	/** Routes whose page is not read by a query here, each with what bounds it instead. */
 	private const NOT_FROM_THE_DATABASE = [
+		'AdminApiController::trendLinks' => 'a slice of the ranking kept for five minutes, clamped to 1..100 in the controller and to 1..MAX_LIMIT (TrendService::limit)',
+		'AdminApiController::trendStatuses' => 'a slice of the ranking kept for five minutes, clamped to 1..100 in the controller and to 1..MAX_LIMIT (TrendService::limit)',
 		'AtprotoFeedsController::timeline' => 'the page is the Bluesky AppView\'s, asked over HTTP with the limit clamped to 1..100 (BlueskyFeeds::page)',
 		'DiscoveryController::searchDirectories' => 'asks remote directory servers over HTTP, the limit clamped to 1..MAX_LIMIT (FediverseDirectoryService::search)',
 		'DiscoveryController::searchHashtagDirectories' => 'asks peer instances over HTTP, the limit clamped to 1..MAX_LIMIT (PeerTrendService::tags)',
