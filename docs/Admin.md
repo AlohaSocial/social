@@ -1279,10 +1279,8 @@ are rows of this app.
 The [Aloha Directory](https://directory.aloha.social) is where the Aloha apps
 find a server to suggest to people who sign up. Curators review every server
 before it is listed and check it every hour afterwards. Taking part is
-optional. Reading its lists is on by default, but they are read and used only
-once a root key is pinned in the app or configured in `directory_root_keys`;
-until then nothing is fetched from the directory and no search goes to its
-providers.
+optional. Reading its lists is on by default: the server fetches them once a day
+and checks them against the directory's root key, which is pinned in the app.
 
 **Being listed.** Under *Administration → Aloha Social → Sign-ups → Aloha
 Directory*:
@@ -1333,10 +1331,11 @@ found and what is logged, and how many days searches stay in the logs, at most
 checks the signature against the directory's root key and refuses an older list
 than the one it has. A list counts only while a key that signed it is still
 trusted: when the directory revokes a list key, the server drops what only that
-key signed and accepts the next signed list. It reads nothing while no root key
-is configured. This version of the app pins none yet, because the directory
-does not publish a signed key set yet; the section says so under the search
-switch. `directory_root_keys` sets one for a staging directory.
+key signed and accepts the next signed list. The app pins the root key shown on
+[directory.aloha.social/keys](https://directory.aloha.social/keys).
+`directory_root_keys` replaces it for a staging directory; while that setting
+holds no usable key, nothing is read and the section says so under the search
+switch.
 
 ## Moderating
 
@@ -1689,7 +1688,7 @@ Set from the External users cards; these are the keys they write.
 |-----|---------|---------|
 | `directory_advertise` | `0` | Whether the server takes part: heartbeats are sent while it is on. Set by *Ask to be listed* and *Leave the directory*. |
 | `directory_advertised_accounts` | *(empty)* | The most free accounts the heartbeat reports. Empty reports all of them. |
-| `directory_aloha_list` | `1` | Whether search asks the curated providers of `search.json`. Has no effect until a root key is pinned or configured. |
+| `directory_aloha_list` | `1` | Whether search asks the curated providers of `search.json`. |
 | `directory_list_mirror` | *(empty)* | An `https://` address to read the lists from instead of the directory. |
 | `directory_url` | `https://directory.aloha.social` | The directory itself; change it only for a staging directory. |
 | `directory_root_keys` | *(empty)* | A JSON object of root key ids and base64url public keys, used instead of the keys the app pins. For a staging directory. |

@@ -1,0 +1,10 @@
+{
+    "payload": "eyJlbnRyaWVzIjpbeyJhdXRoZW50aWNhdGVkIjpmYWxzZSwiY2FwYWJpbGl0aWVzIjpbImFjY291bnRzIl0sImtpbmQiOiJhdHByb3RvX2FwcHZpZXciLCJtZXRob2RzIjpbImFwcC5ic2t5LmFjdG9yLnNlYXJjaEFjdG9yc1R5cGVhaGVhZCIsImFwcC5ic2t5LmFjdG9yLnNlYXJjaEFjdG9ycyJdLCJ1cmwiOiJodHRwczovL3B1YmxpYy5hcGkuYnNreS5hcHAifV0sImV4cGlyZXNfYXQiOiIyMDI3LTAxLTIyVDA5OjI3OjQ5WiIsImlzc3VlZF9hdCI6IjIwMjYtMTItMjNUMDk6Mjc6NDlaIiwibGlzdCI6InNlYXJjaCIsInNlcmlhbCI6MTc5ODAxODA2OSwidmVyc2lvbiI6MX0",
+    "signatures": [
+        {
+            "kid": "aloha-list-2026a",
+            "alg": "Ed25519",
+            "sig": "4tq_hzpvJh_zThwfDw8koxxrMFAHH7JGDf4EbbDzsM0iZ6JQ94obfr6IIYwi8imb4mJdmznwGPk_AE3_MFCgCA"
+        }
+    ]
+}

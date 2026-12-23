@@ -1,0 +1,10 @@
+{
+    "payload": "eyJleHBpcmVzX2F0IjoiMjAyNy0xMi0yM1QwOToyNzowMFoiLCJpc3N1ZWRfYXQiOiIyMDI2LTEyLTIzVDA5OjI3OjAwWiIsImtleXMiOlt7ImFsZyI6IkVkMjU1MTkiLCJraWQiOiJhbG9oYS1saXN0LTIwMjZhIiwicHVibGljX2tleSI6IjNnWU9NWHl5aGsySW83WlN2Q3RyZW94RWczSGZKeXUxLThITGZNcUlpOEEiLCJzdGF0dXMiOiJhY3RpdmUifV0sImxpc3QiOiJrZXlzIiwic2VyaWFsIjoxLCJ2ZXJzaW9uIjoxfQ",
+    "signatures": [
+        {
+            "kid": "aloha-root-2026",
+            "alg": "Ed25519",
+            "sig": "OEK5jfaqltulSJsIuE-W9o4OzyW627MMYaQsBnIABRLhW4D6-2u0Q1dTS8dq-Jh6fL8MtmjFeeUAlf5_sAC4DQ"
+        }
+    ]
+}

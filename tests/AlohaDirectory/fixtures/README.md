@@ -13,3 +13,7 @@ with the Aloha Directory's own code (`App\Lists\KeySetService::sign()` and
 The keys are test keys derived from fixed seeds, not keys of any directory:
 `meta.json` holds the root and list public keys and the secret key of a test
 server.
+
+`live-keys.json`, `live-servers.json` and `live-search.json` are the first lists
+https://directory.aloha.social published, on 23 December 2026. They hold the
+root key pinned in `DirectoryConfig` to the directory's real signatures.
