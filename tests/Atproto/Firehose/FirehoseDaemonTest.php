@@ -60,7 +60,7 @@ class FirehoseDaemonTest extends TestCase {
 		$eventTime = $this->createMock(ITimeFactory::class);
 		$eventTime->method('getTime')->willReturn(self::T0);
 		$this->events = new EventService($this->store, $eventTime);
-		$this->bind = '127.0.0.1:' . random_int(20000, 60000);
+		$this->bind = LoopbackPort::free();
 	}
 
 	protected function tearDown(): void {

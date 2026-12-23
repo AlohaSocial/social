@@ -404,7 +404,7 @@ class MastodonStreamingDaemonTest extends TestCase {
 			'listSince:5' => '40',
 			'listSince:9' => '80',
 		];
-		$server = new WebSocketServer('127.0.0.1:' . random_int(20000, 60000));
+		$server = new WebSocketServer('127.0.0.1:0');
 		try {
 			$this->invoke('poll', $server, $subscriber);
 		} finally {
@@ -547,7 +547,7 @@ class MastodonStreamingDaemonTest extends TestCase {
 		$subscriber = $this->subscriber();
 		$subscriber->eventStream = true;
 		$subscriber->context = ['deleteSince' => 12, 'subscriptions' => ['public:local' => true]];
-		$server = new WebSocketServer('127.0.0.1:' . random_int(20000, 60000));
+		$server = new WebSocketServer('127.0.0.1:0');
 		try {
 			$this->invoke('sendDeletedStatuses', $server, $subscriber);
 		} finally {
@@ -569,7 +569,7 @@ class MastodonStreamingDaemonTest extends TestCase {
 		$subscriber = $this->subscriber();
 		$subscriber->eventStream = true;
 		$subscriber->context = ['deleteSince' => 12, 'subscriptions' => ['public:local:media' => true]];
-		$server = new WebSocketServer('127.0.0.1:' . random_int(20000, 60000));
+		$server = new WebSocketServer('127.0.0.1:0');
 		try {
 			$this->invoke('sendDeletedStatuses', $server, $subscriber);
 		} finally {
