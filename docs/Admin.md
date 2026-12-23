@@ -187,6 +187,13 @@ it. Not one of them accepts a path, and Aloha Social's routes live under
 fails at its first request with nothing in the log to show for it. The web
 interface and federation with other servers are unaffected.
 
+What to paste depends on your setup:
+
+- **Nextcloud AIO:** see [Mastodon apps on Nextcloud AIO](#mastodon-apps-on-nextcloud-aio).
+- **nginx:** [`nginx-social-root.conf`](../contrib/webserver/nginx-social-root.conf).
+- **Apache:** the rules below, or
+  [`apache-social-root.conf`](../contrib/webserver/apache-social-root.conf).
+
 An administrator opening Aloha Social sees this at the top of the app, with the
 Apache rules to paste, until the web server answers; it is the same check as
 in **Administration → Overview**, and it goes quiet within five minutes of the
@@ -318,6 +325,68 @@ then at the host the request came in on, then at the server's base URL, and
 reads the answer rather than only its status, so a login page or a catch-all
 `index` at the root does not pass for a client API. A success is remembered for
 an hour and a failure for five minutes.
+
+### Mastodon apps on Nextcloud AIO
+
+Do you use your own reverse proxy in front of AIO?
+
+- **Yes:** paste the rules for your proxy below.
+- **No, AIO handles HTTPS itself:** Mastodon apps cannot connect yet. AIO has no
+  place to add these rules. You can wait for support in AIO, or
+  [set up a reverse proxy](https://github.com/nextcloud/all-in-one/blob/main/reverse-proxy.md)
+  first. Caddy is the easiest.
+- **No, I use the Caddy community container:** the same. It can add new
+  subdomains, but it cannot change the rules for Nextcloud itself.
+
+The Aloha Social website and federation work in all three cases.
+
+In the examples, replace `cloud.example.com` with your domain. Replace
+`localhost:11000` or `127.0.0.1:11000` with the address your proxy already uses
+for AIO.
+
+**Caddy.** Replace the block for your domain in the `Caddyfile`, then reload Caddy:
+
+```
+https://cloud.example.com:443 {
+    @social path /api/* /oauth/* /.well-known/oauth-authorization-server
+    rewrite @social /index.php/apps/social{uri}
+    reverse_proxy localhost:11000
+}
+```
+
+If your block has other lines, keep them and only add the `@social` and
+`rewrite` lines.
+
+**nginx.** Add this above `location / {`, then reload nginx. In Nginx Proxy
+Manager, paste it in the *Advanced* tab of the proxy host:
+
+```nginx
+location ~ ^/(api/|oauth/|\.well-known/oauth-authorization-server$) {
+    rewrite ^(.*)$ /index.php/apps/social$1 break;
+    proxy_pass http://127.0.0.1:11000;
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-Host $host;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Forwarded-For $remote_addr;
+}
+```
+
+**Apache.** Add this above the line that starts with `ProxyPass / `, then reload
+Apache:
+
+```apache
+ProxyPass /api/ http://localhost:11000/index.php/apps/social/api/ nocanon
+ProxyPass /oauth/ http://localhost:11000/index.php/apps/social/oauth/ nocanon
+ProxyPass /.well-known/oauth-authorization-server http://localhost:11000/index.php/apps/social/.well-known/oauth-authorization-server
+```
+
+**Test it.** Open `https://cloud.example.com/api/v1/instance` in your browser. You
+should see a page of data that starts with `{"uri":`. The warning in Aloha Social
+disappears within five minutes.
+
+**Bluesky** does not work on AIO yet. It also needs a service that is always
+running and a certificate for every account name.
 
 ### WebFinger does not answer
 
