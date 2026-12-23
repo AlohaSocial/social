@@ -4,6 +4,19 @@
 -->
 # Changelog
 
+## 1.0.0 (2026-12-23)
+
+### Features
+
+- **admin:** Say what to do about each failing Bluesky check ([203b20a4d](https://github.com/AlohaSocial/social/commit/203b20a4de134116d03a1e792ff0b1ee29eb4e9a))
+
+### Bug fixes
+
+- **atproto:** Lose no event while the firehose is switched on ([0108f148a](https://github.com/AlohaSocial/social/commit/0108f148a7cd077a81754cf150c032e54b19a7e5))
+- **admin:** Keep the check help open when it is asked for ([a4d163b92](https://github.com/AlohaSocial/social/commit/a4d163b928f56a05643d315cbc71aef915e957e3))
+- **atproto:** Recognise a working firehose route ([1967226cb](https://github.com/AlohaSocial/social/commit/1967226cbf98e41cff398e69db5848ce3a3d62c5))
+- **atproto:** Let the switch turn Bluesky on the first time ([1e4acb50a](https://github.com/AlohaSocial/social/commit/1e4acb50a1ae39d93aa01c8b0dc6fc604da4e6ec))
+
 ## 1.0.0-beta.1 (2026-12-22)
 
 ### Features
@@ -431,7 +444,6 @@
 - **directory:** Accept server lists of up to 8 MB ([38119d1c8](https://github.com/AlohaSocial/social/commit/38119d1c8726bf4643d17b2cb880e134fafeebd4))
 - **l10n:** Keep the reader's language ahead of the browser's ([21fb3fd5f](https://github.com/AlohaSocial/social/commit/21fb3fd5f4e421abbdbfef0083b09c12f47cecc8))
 - **ui:** Own view counts follow the hidden numbers, and none at zero ([f469f467d](https://github.com/AlohaSocial/social/commit/f469f467d0cfe691a2ad7166a36a03ad1031017a))
-- **federation:** Judge a delivery by its request when the document's signature fails ([af6f9b878](https://github.com/AlohaSocial/social/commit/af6f9b878639367e3a2bf3e74518efce96e0d610))
 - **federation:** Refuse follows from a server somebody has hidden ([57cbd6741](https://github.com/AlohaSocial/social/commit/57cbd67411c3f29af616a035194b7eacf1da5320))
 - **messages:** Open an unread chat at its newest message ([d777010a3](https://github.com/AlohaSocial/social/commit/d777010a3cc5c6f9524ccab3f17ae6fde440f328))
 - **messages:** Hide the reader's own handle at the start of a bubble ([d67fa5dad](https://github.com/AlohaSocial/social/commit/d67fa5dad0894c6c312bcfb3a2e28245e45039a1))
@@ -444,6 +456,8 @@
 - **composer:** Send on Cmd+Enter in macOS browsers ([2d4812828](https://github.com/AlohaSocial/social/commit/2d4812828dc7bdc30b968b43b55a362ca59daa1a))
 - **composer:** Insert a picked emoji at the caret ([745181394](https://github.com/AlohaSocial/social/commit/7451813946d36b0ff21104ad6b3d7f1f9d566d27))
 - **composer:** Put the caret in the text when the dialog opens ([1a85c7c7a](https://github.com/AlohaSocial/social/commit/1a85c7c7ada6f1075092c3d9f437b95769779421))
+- **webfinger:** Serve accounts named after another domain than the cloud host ([dd98e13dc](https://github.com/AlohaSocial/social/commit/dd98e13dc27230b3f4c299c2f7ac901447186c43))
+- **federation:** Judge a delivery by its request when the document's signature fails ([af6f9b878](https://github.com/AlohaSocial/social/commit/af6f9b878639367e3a2bf3e74518efce96e0d610))
 - **a11y:** Make the New heading of the activities readable ([00505cc53](https://github.com/AlohaSocial/social/commit/00505cc53883d68d78fc74fb9fba29a72bc0df36))
 - **a11y:** Headings without gaps, video cards named by their words ([a167715d5](https://github.com/AlohaSocial/social/commit/a167715d5cb23f19adc2c79c247409e7783747c7))
 - **style:** Keep room for a control on its own side in RTL ([cc1ed5a5e](https://github.com/AlohaSocial/social/commit/cc1ed5a5e5ff7fc8425ed7129a88f9689d07394e))
@@ -481,7 +495,6 @@
 - **migration:** Refuse to move to an account this server does not accept ([25789e251](https://github.com/AlohaSocial/social/commit/25789e25107b05251ff497e5900eb763237eabfc))
 - **migration:** Leave blocked followers out of an account's move ([e5be5cbf4](https://github.com/AlohaSocial/social/commit/e5be5cbf4008a03cb03257fb444bd294fadb87b4))
 - **federation:** Apply blocks and follow approval to an incoming Move ([10efd8058](https://github.com/AlohaSocial/social/commit/10efd8058719a656275d2ff8b5142b3d7fa11123))
-- **webfinger:** Serve accounts named after another domain than the cloud host ([dd98e13dc](https://github.com/AlohaSocial/social/commit/dd98e13dc27230b3f4c299c2f7ac901447186c43))
 - **oauth:** Open the device verification page without a CSRF token ([e6e96cd3e](https://github.com/AlohaSocial/social/commit/e6e96cd3ead5d7c1d50bd8e5d2d5f6f3d4cd8ba0))
 - **atproto:** Keep PDS blobs temporary until a record names them ([f661c9a30](https://github.com/AlohaSocial/social/commit/f661c9a30025d4bde2d860aff9f275264bd31ff8))
 - **emoji:** Serve other servers' custom emoji from this server ([54dbde3ff](https://github.com/AlohaSocial/social/commit/54dbde3ffd10b06a0e9c7060fc62421c6acbf1c1))
