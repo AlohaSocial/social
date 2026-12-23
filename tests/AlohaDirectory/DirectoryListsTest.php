@@ -72,8 +72,8 @@ class DirectoryListsTest extends TestCase {
 		$this->assertCount(2, $this->lists->servers());
 	}
 
-	public function testNothingIsReadWithoutARootKey(): void {
-		unset($this->store->values[DirectoryConfig::ROOT_KEYS]);
+	public function testNothingIsReadWithoutAUsableRootKey(): void {
+		$this->store->values[DirectoryConfig::ROOT_KEYS] = '{"broken":"not a key"}';
 
 		$result = $this->lists->refresh();
 		$this->assertFalse($result['ok']);
@@ -81,8 +81,8 @@ class DirectoryListsTest extends TestCase {
 		$this->assertFalse($this->lists->summary()['rootKeyConfigured']);
 	}
 
-	public function testTheCuratedSearchIsOnByDefaultAndAsksNobodyWithoutARootKey(): void {
-		unset($this->store->values[DirectoryConfig::ROOT_KEYS]);
+	public function testTheCuratedSearchIsOnByDefaultAndAsksNobodyWithoutAUsableRootKey(): void {
+		$this->store->values[DirectoryConfig::ROOT_KEYS] = '{"broken":"not a key"}';
 		$this->lists->refresh();
 
 		$this->assertSame([], $this->lists->curatedSearchProviders('cloud.example.com'));
@@ -92,6 +92,27 @@ class DirectoryListsTest extends TestCase {
 		$this->now += 86400;
 		$this->lists->refresh();
 		$this->assertNotSame([], $this->lists->curatedSearchProviders('cloud.example.com'));
+	}
+
+	public function testTheListsOfTheAlohaDirectoryAreReadWithThePinnedKey(): void {
+		unset($this->store->values[DirectoryConfig::ROOT_KEYS]);
+		$this->now = (int)strtotime('2026-12-23T12:00:00Z');
+		foreach (['keys', 'servers', 'search'] as $list) {
+			$this->curl->answer('GET', 'https://directory.aloha.social/lists/v1/' . $list . '.json', 200, (string)file_get_contents(__DIR__ . '/fixtures/live-' . $list . '.json'));
+		}
+
+		$result = $this->lists->refresh();
+		$this->assertTrue($result['ok'], $result['error']);
+		$this->assertSame(['keys', 'servers', 'search'], $result['changed']);
+		$this->assertTrue($this->lists->summary()['rootKeyConfigured']);
+		$this->assertSame([], $this->lists->curatedSearchProviders('cloud.example.com'), 'the Bluesky entry is not an Aloha server, so search keeps its built-in sources');
+	}
+
+	public function testListsOfAnotherDirectoryAreRefusedWithThePinnedKey(): void {
+		unset($this->store->values[DirectoryConfig::ROOT_KEYS]);
+
+		$this->assertFalse($this->lists->refresh()['ok']);
+		$this->assertSame([], $this->lists->servers());
 	}
 
 	public function testAMirrorIsReadInstead(): void {

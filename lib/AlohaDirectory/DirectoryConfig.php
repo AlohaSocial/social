@@ -48,11 +48,14 @@ class DirectoryConfig {
 	public const DEFAULT_URL = 'https://directory.aloha.social';
 
 	/**
-	 * The root keys apps and servers pin, kid => base64url public key. Lists
-	 * are not fetched while there is none, here or in `directory_root_keys`:
-	 * a list nobody can verify is not used.
+	 * The root keys apps and servers pin, kid => base64url public key, as shown
+	 * on https://directory.aloha.social/keys. Lists are not fetched while there
+	 * is no usable one, here or in `directory_root_keys`: a list nobody can
+	 * verify is not used.
 	 */
-	public const PINNED_ROOT_KEYS = [];
+	public const PINNED_ROOT_KEYS = [
+		'aloha-root-2026' => 'ZO7uwcJAyHOrjodIZ3YkovSB5XbcX4num7El5qkBe0o',
+	];
 
 	public function __construct(
 		private IAppConfig $appConfig,
