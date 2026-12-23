@@ -195,7 +195,8 @@ What to paste depends on your setup:
   [`apache-social-root.conf`](../contrib/webserver/apache-social-root.conf).
 
 An administrator opening Aloha Social sees this at the top of the app, with the
-Apache rules to paste, until the web server answers; it is the same check as
+Apache rules to paste (on AIO, a link to its section), until the web server
+answers; it is the same check as
 in **Administration → Overview**, and it goes quiet within five minutes of the
 rules being in place.
 

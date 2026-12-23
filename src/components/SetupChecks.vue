@@ -79,10 +79,11 @@
 <script>
 import { translate as t } from '@nextcloud/l10n'
 
-/** Where the whole story lives, nginx included. */
-const CLIENT_API_DOCS = 'https://github.com/alohasocial/social/blob/HEAD/docs/Admin.md#mastodon-apps-cannot-connect'
 /** The rules for Nextcloud AIO, whose own web server cannot be configured. */
 const AIO_DOCS = 'https://github.com/alohasocial/social/blob/main/docs/Admin.md#mastodon-apps-on-nextcloud-aio'
+
+/** Where the whole story lives, nginx included. */
+const CLIENT_API_DOCS = 'https://github.com/alohasocial/social/blob/HEAD/docs/Admin.md#mastodon-apps-cannot-connect'
 
 export default {
 	name: 'SetupChecks',
