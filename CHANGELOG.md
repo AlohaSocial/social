@@ -4,6 +4,20 @@
 -->
 # Changelog
 
+## 1.0.1 (2026-12-23)
+
+### Features
+
+- **directory:** Pin the root key of the Aloha Directory ([61d854b2d](https://github.com/AlohaSocial/social/commit/61d854b2d6eab7226ad77de1f41b80ac3e01229f))
+
+### Bug fixes
+
+- **release:** Keep development files out of the app tarball ([f729f7394](https://github.com/AlohaSocial/social/commit/f729f7394d8c15a876253864221e5a1adac9ddc7))
+
+### Documentation
+
+- **agents:** Update the Nextcloud contribution policy snippet ([b42a95e75](https://github.com/AlohaSocial/social/commit/b42a95e751f95ac90878bfcb5eb8913c30d55243))
+
 ## 1.0.0 (2026-12-23)
 
 ### Features
