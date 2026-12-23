@@ -43,6 +43,7 @@ use OCP\Http\Client\IResponse;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\StreamInterface;
 use Psr\Log\LoggerInterface;
+use RuntimeException;
 use Throwable;
 
 /**
@@ -1147,6 +1148,9 @@ class CurlService {
 	/**
 	 * Verifies a WebSocket upgrade without reading from the open event stream.
 	 * The normal address guard and pinned DNS result still apply to the endpoint.
+	 *
+	 * An accepted upgrade has no end the client could wait for, so the answer
+	 * is taken from its headers and the connection is dropped there.
 	 */
 	public function doWebSocketHandshake(string $url, int &$statusCode): bool {
 		$nonce = base64_encode(random_bytes(16));
@@ -1168,23 +1172,36 @@ class CurlService {
 		$clientOptions = $this->pinReachable($url, $clientOptions, '', false);
 		$clientOptions['curl'][CURLOPT_HTTP_VERSION] = CURL_HTTP_VERSION_1_1;
 
+		/** @var ResponseInterface|null $upgrade */
+		$upgrade = null;
+		$clientOptions['on_headers'] = static function (ResponseInterface $answer) use (&$upgrade): void {
+			if ($answer->getStatusCode() === 101) {
+				$upgrade = $answer;
+				throw new RuntimeException('the upgrade was answered');
+			}
+		};
+
 		try {
 			$response = $client->request('get', $url, $clientOptions);
 		} catch (Exception $e) {
-			throw new RequestNetworkException($e->getMessage() . ' - ' . $url, $e->getCode());
+			if ($upgrade === null) {
+				throw new RequestNetworkException($e->getMessage() . ' - ' . $url, $e->getCode());
+			}
+			$statusCode = 101;
+			$accept = base64_encode(sha1($nonce . '258EAFA5-E914-47DA-95CA-C5AB0DC85B11', true));
+
+			return strtolower($upgrade->getHeaderLine('Upgrade')) === 'websocket'
+				&& preg_match('/(?:^|,)\s*upgrade\s*(?:,|$)/i', $upgrade->getHeaderLine('Connection')) === 1
+				&& hash_equals($accept, $upgrade->getHeaderLine('Sec-WebSocket-Accept'));
 		}
 
 		$statusCode = $response->getStatusCode();
-		$accept = base64_encode(sha1($nonce . '258EAFA5-E914-47DA-95CA-C5AB0DC85B11', true));
 		$body = $response->getBody();
 		if (is_resource($body)) {
 			fclose($body);
 		}
 
-		return $statusCode === 101
-			&& strtolower($response->getHeader('Upgrade')) === 'websocket'
-			&& preg_match('/(?:^|,)\s*upgrade\s*(?:,|$)/i', $response->getHeader('Connection')) === 1
-			&& hash_equals($accept, $response->getHeader('Sec-WebSocket-Accept'));
+		return false;
 	}
 
 	/**
