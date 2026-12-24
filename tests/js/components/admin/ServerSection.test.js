@@ -61,7 +61,7 @@ describe('the server card', () => {
 	it('says what turning secure mode on costs, and that self-signed is for development', () => {
 		const wrapper = mountServer()
 
-		expect(wrapper.text()).toContain('Requests without a signature are refused.')
+		expect(wrapper.text()).toContain('ActivityPub requests without a signature are refused.')
 		expect(wrapper.text()).toContain('For development only.')
 	})
 

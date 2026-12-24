@@ -131,7 +131,7 @@ class AtprotoStatusService {
 		$checks[] = [
 			'id' => 'daemon',
 			'state' => ($daemon['running'] ?? false) ? 'ok' : 'error',
-			'detail' => ($daemon['running'] ?? false) ? '' : $this->l10n->t('The Bluesky service is not running. Start it with: occ social:atproto:serve'),
+			'detail' => ($daemon['running'] ?? false) ? '' : $this->l10n->t('The Bluesky service is not running. Start it with: occ social:atproto:serve.'),
 		];
 		$checks[] = $this->firehoseCheck();
 		$checks[] = $this->relayCheck();
@@ -288,7 +288,7 @@ class AtprotoStatusService {
 	private function wellKnownCheck(): array {
 		$identities = $this->identities->getAll(1);
 		if ($identities === []) {
-			return ['id' => 'handle_host', 'state' => 'warning', 'detail' => $this->l10n->t('No account has a Bluesky identity yet. To create them, run: occ social:atproto:identities')];
+			return ['id' => 'handle_host', 'state' => 'warning', 'detail' => $this->l10n->t('No account has a Bluesky identity yet. To create them, run: occ social:atproto:identities.')];
 		}
 		if (!$this->config->isEnabled()) {
 			return $this->askedWhenOn('handle_host');
@@ -359,7 +359,7 @@ class AtprotoStatusService {
 			$accounts = (int)($answer['accountCount'] ?? 0);
 			[$ok, $detail] = match (true) {
 				($answer['error'] ?? '') === 'HostNotFound' && $nonPublicReason !== null => [false, $this->l10n->t('%1$s cannot reach this server, because %2$s is %3$s. Bluesky needs a public domain name with HTTPS.', [$name, $host, $nonPublicReason])],
-				($answer['error'] ?? '') === 'HostNotFound' => [false, $this->l10n->t('%1$s does not know this server yet. Fix any other errors first, then run: occ social:atproto:crawl', [$name])],
+				($answer['error'] ?? '') === 'HostNotFound' => [false, $this->l10n->t('%1$s does not know this server yet. Fix any other errors first, then run: occ social:atproto:crawl.', [$name])],
 				$status === 'active', $status === 'idle' => [true, $this->l10n->n('%1$s: %2$s, %n account.', '%1$s: %2$s, %n accounts.', $accounts, [$name, $status])],
 				$status === 'throttled' => [false, $this->l10n->n('%1$s limits this server to %n account. Ask the relay operator for a higher limit.', '%1$s limits this server to %n accounts. Ask the relay operator for a higher limit.', $accounts, [$name])],
 				$status === 'banned' => [false, $this->l10n->t('%1$s has blocked this server. Posts do not reach Bluesky through this relay.', [$name])],

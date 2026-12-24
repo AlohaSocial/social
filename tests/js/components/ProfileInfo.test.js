@@ -1015,7 +1015,7 @@ describe('ProfileInfo', () => {
 				expect(card.find('code').text())
 					.toBe('<a rel="me" href="https://cloud.example.org/users/alice">Alice</a>')
 				expect(card.text()).toContain('rel words')
-				expect(card.text()).toContain('at most once a day')
+				expect(card.text()).toContain('first 512 KB of the page, at most once a day')
 			})
 
 			it('copies the line to paste', async () => {
