@@ -69,7 +69,7 @@ class RetentionBoundsTheTables implements ISetupCheck {
 
 		return SetupResult::warning(
 			ucfirst(implode('; ', $parts)) . '. '
-			. $this->l10n->t('Retention is off (retention_days is 0), so nothing removes the remote posts nobody here has interacted with, their recipient rows, their words or their cached media.'),
+			. $this->l10n->t('Automatic cleanup is off (retention_days is 0), so old posts from other servers are never removed. Set a retention period to save space.'),
 			self::DOC
 		);
 	}

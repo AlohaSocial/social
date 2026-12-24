@@ -46,14 +46,14 @@ class MemcacheConfigured implements ISetupCheck {
 	public function run(): SetupResult {
 		if (!$this->cacheFactory->isAvailable()) {
 			return SetupResult::warning(
-				$this->l10n->t('No memory cache is configured (memcache.local or memcache.distributed). Aloha Social counts its API rate limits, its inbox throttle, its record of signatures already accepted and its duplicate-post protection in the database instead, which costs queries on every API request. Configure APCu or Redis.'),
+				$this->l10n->t('No memory cache is configured. Aloha Social uses the database instead, which is slower. Configure APCu or Redis (memcache.local or memcache.distributed).'),
 				self::DOC
 			);
 		}
 
 		if (!$this->durableCache->isSharedMemcache()) {
 			return SetupResult::info(
-				$this->l10n->t('Only a local memory cache such as APCu is configured, which is enough on a single web server. With several web servers, each one counts the API rate limits and the inbox throttle and keeps the record of signatures already accepted and the duplicate-post protection on its own. Configure Redis as memcache.distributed if there are several web servers.'),
+				$this->l10n->t('Only a local memory cache (such as APCu) is configured. This is fine for a single web server. If you have several, configure Redis as memcache.distributed.'),
 				self::DOC
 			);
 		}

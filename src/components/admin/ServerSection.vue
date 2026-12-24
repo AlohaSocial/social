@@ -136,7 +136,7 @@
 				{{ t('social', 'Secure mode') }}
 			</NcCheckboxRadioSwitch>
 			<p class="social-admin__hint">
-				{{ t('social', 'Unsigned ActivityPub fetches are refused. Servers that do not sign what they ask for — and every anonymous reader — stop seeing anything from this one.') }}
+				{{ t('social', 'ActivityPub requests without a signature are refused. Servers that do not sign their requests no longer see anything from this server. Public web pages and RSS feeds still work.') }}
 			</p>
 
 			<NcCheckboxRadioSwitch v-model="form.publishBlocks" type="switch">

@@ -268,7 +268,7 @@
 					</li>
 				</ul>
 				<p class="stats__note">
-					{{ t('social', 'A floor rather than a total: a like on a server that never told this one about it cannot be counted anywhere. There are no impressions to divide by either, so the rate is against your follower count.') }}
+					{{ t('social', 'The real number may be higher, because other servers do not report every like. The rate is based on your number of followers.') }}
 				</p>
 			</section>
 

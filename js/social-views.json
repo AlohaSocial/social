@@ -4,7 +4,7 @@
 	],
 	"CollectionPage": [
 		"social-node_modules_babel-loader_lib_index_js_node_modules_vue-loader_dist_templateLoader_js_ruleSet-abf611.js?v=0304bbe6d706bf273799",
-		"social-profile.js?v=c873820a26efaf860b03",
+		"social-profile.js?v=98753bb9ea4be0910680",
 		"social-src_components_ActorAvatar_vue.js?v=3cb216178e2043533968",
 		"social-src_components_EmptyContent_vue.js?v=629609139bf2aa12afae",
 		"social-src_components_MediaAttachment_vue.js?v=1e0480bc56fc7e435436",
@@ -34,7 +34,7 @@
 	],
 	"PlacePage": [
 		"social-node_modules_babel-loader_lib_index_js_node_modules_vue-loader_dist_templateLoader_js_ruleSet-abf611.js?v=0304bbe6d706bf273799",
-		"social-profile.js?v=c873820a26efaf860b03",
+		"social-profile.js?v=98753bb9ea4be0910680",
 		"social-src_components_ActorAvatar_vue.js?v=3cb216178e2043533968",
 		"social-src_components_EmptyContent_vue.js?v=629609139bf2aa12afae",
 		"social-src_components_MediaAttachment_vue.js?v=1e0480bc56fc7e435436",
@@ -52,7 +52,7 @@
 	],
 	"Profile": [
 		"social-node_modules_babel-loader_lib_index_js_node_modules_vue-loader_dist_templateLoader_js_ruleSet-abf611.js?v=0304bbe6d706bf273799",
-		"social-profile.js?v=c873820a26efaf860b03",
+		"social-profile.js?v=98753bb9ea4be0910680",
 		"social-src_components_ActorAvatar_vue.js?v=3cb216178e2043533968",
 		"social-src_components_EmptyContent_vue.js?v=629609139bf2aa12afae",
 		"social-src_components_MediaAttachment_vue.js?v=1e0480bc56fc7e435436",
@@ -70,7 +70,7 @@
 	],
 	"ProfileCollections": [
 		"social-node_modules_babel-loader_lib_index_js_node_modules_vue-loader_dist_templateLoader_js_ruleSet-abf611.js?v=0304bbe6d706bf273799",
-		"social-profile.js?v=c873820a26efaf860b03",
+		"social-profile.js?v=98753bb9ea4be0910680",
 		"social-src_components_ActorAvatar_vue.js?v=3cb216178e2043533968",
 		"social-src_components_EmptyContent_vue.js?v=629609139bf2aa12afae",
 		"social-src_components_MediaAttachment_vue.js?v=1e0480bc56fc7e435436",
@@ -88,7 +88,7 @@
 	],
 	"ProfileDrafts": [
 		"social-node_modules_babel-loader_lib_index_js_node_modules_vue-loader_dist_templateLoader_js_ruleSet-abf611.js?v=0304bbe6d706bf273799",
-		"social-profile.js?v=c873820a26efaf860b03",
+		"social-profile.js?v=98753bb9ea4be0910680",
 		"social-src_components_ActorAvatar_vue.js?v=3cb216178e2043533968",
 		"social-src_components_EmptyContent_vue.js?v=629609139bf2aa12afae",
 		"social-src_components_MediaAttachment_vue.js?v=1e0480bc56fc7e435436",
@@ -106,7 +106,7 @@
 	],
 	"ProfileFollowers": [
 		"social-node_modules_babel-loader_lib_index_js_node_modules_vue-loader_dist_templateLoader_js_ruleSet-abf611.js?v=0304bbe6d706bf273799",
-		"social-profile.js?v=c873820a26efaf860b03",
+		"social-profile.js?v=98753bb9ea4be0910680",
 		"social-src_components_ActorAvatar_vue.js?v=3cb216178e2043533968",
 		"social-src_components_EmptyContent_vue.js?v=629609139bf2aa12afae",
 		"social-src_components_MediaAttachment_vue.js?v=1e0480bc56fc7e435436",
@@ -124,7 +124,7 @@
 	],
 	"ProfileSaved": [
 		"social-node_modules_babel-loader_lib_index_js_node_modules_vue-loader_dist_templateLoader_js_ruleSet-abf611.js?v=0304bbe6d706bf273799",
-		"social-profile.js?v=c873820a26efaf860b03",
+		"social-profile.js?v=98753bb9ea4be0910680",
 		"social-src_components_ActorAvatar_vue.js?v=3cb216178e2043533968",
 		"social-src_components_EmptyContent_vue.js?v=629609139bf2aa12afae",
 		"social-src_components_MediaAttachment_vue.js?v=1e0480bc56fc7e435436",
@@ -142,7 +142,7 @@
 	],
 	"ProfileStatistics": [
 		"social-node_modules_babel-loader_lib_index_js_node_modules_vue-loader_dist_templateLoader_js_ruleSet-abf611.js?v=0304bbe6d706bf273799",
-		"social-profile.js?v=c873820a26efaf860b03",
+		"social-profile.js?v=98753bb9ea4be0910680",
 		"social-src_components_ActorAvatar_vue.js?v=3cb216178e2043533968",
 		"social-src_components_EmptyContent_vue.js?v=629609139bf2aa12afae",
 		"social-src_components_MediaAttachment_vue.js?v=1e0480bc56fc7e435436",
@@ -160,7 +160,7 @@
 	],
 	"ProfileTagged": [
 		"social-node_modules_babel-loader_lib_index_js_node_modules_vue-loader_dist_templateLoader_js_ruleSet-abf611.js?v=0304bbe6d706bf273799",
-		"social-profile.js?v=c873820a26efaf860b03",
+		"social-profile.js?v=98753bb9ea4be0910680",
 		"social-src_components_ActorAvatar_vue.js?v=3cb216178e2043533968",
 		"social-src_components_EmptyContent_vue.js?v=629609139bf2aa12afae",
 		"social-src_components_MediaAttachment_vue.js?v=1e0480bc56fc7e435436",
@@ -178,7 +178,7 @@
 	],
 	"ProfileTimeline": [
 		"social-node_modules_babel-loader_lib_index_js_node_modules_vue-loader_dist_templateLoader_js_ruleSet-abf611.js?v=0304bbe6d706bf273799",
-		"social-profile.js?v=c873820a26efaf860b03",
+		"social-profile.js?v=98753bb9ea4be0910680",
 		"social-src_components_ActorAvatar_vue.js?v=3cb216178e2043533968",
 		"social-src_components_EmptyContent_vue.js?v=629609139bf2aa12afae",
 		"social-src_components_MediaAttachment_vue.js?v=1e0480bc56fc7e435436",
@@ -205,15 +205,15 @@
 		"social-vendors-node_modules_nextcloud_vue_dist_components_NcActionLink_index_mjs-node_modules_nextcl-7d0bab.js?v=b3bbdde952de4614b7e9"
 	],
 	"Settings": [
-		"social-settings.js?v=d4fd408874918e180bf9",
+		"social-settings.js?v=e32c857f14b0912bfb6a",
 		"social-src_components_ActorAvatar_vue.js?v=3cb216178e2043533968",
 		"social-src_components_EmptyContent_vue.js?v=629609139bf2aa12afae",
 		"social-vendors-node_modules_nextcloud_vue_dist_chunks_NcSelect_mjs.js?v=f3b5ec116f4264d3dced",
-		"social-vendors-node_modules_nextcloud_vue_dist_components_NcActions_index_mjs-node_modules_nextcloud-a8c8ca.js?v=cd8e6952284cb79f16e4"
+		"social-vendors-node_modules_nextcloud_vue_dist_components_NcActions_index_mjs-node_modules_nextcloud-a8c8ca.js?v=36fc0f3ce9ad5e8b5b82"
 	],
 	"StarterPack": [
 		"social-node_modules_babel-loader_lib_index_js_node_modules_vue-loader_dist_templateLoader_js_ruleSet-abf611.js?v=0304bbe6d706bf273799",
-		"social-profile.js?v=c873820a26efaf860b03",
+		"social-profile.js?v=98753bb9ea4be0910680",
 		"social-src_components_ActorAvatar_vue.js?v=3cb216178e2043533968",
 		"social-src_components_EmptyContent_vue.js?v=629609139bf2aa12afae",
 		"social-src_components_MediaAttachment_vue.js?v=1e0480bc56fc7e435436",
@@ -230,7 +230,7 @@
 		"social-vendors-node_modules_nextcloud_vue_dist_components_NcTextField_index_mjs-node_modules_vue-mat-91271e.js?v=b0c9e3dbda49e341d443"
 	],
 	"SwitchWizard": [
-		"social-switch.js?v=f6029ef1291fdfeeffa3"
+		"social-switch.js?v=df1f40095f7fa4e00cc3"
 	],
 	"Timeline": [
 		"social-node_modules_babel-loader_lib_index_js_node_modules_vue-loader_dist_templateLoader_js_ruleSet-abf611.js?v=0304bbe6d706bf273799",

@@ -46,14 +46,14 @@ class VideoConverter implements ISetupCheck {
 	public function run(): SetupResult {
 		if (!$this->videoTranscodeService->isAvailable()) {
 			return SetupResult::warning(
-				$this->l10n->t('ffmpeg was not found, so videos and sound files are stored as they were uploaded, including any location and device data in them. iPhone .mov videos and HEVC videos will not play on other servers — Pixelfed refuses anything that is not an MP4 — or in Chrome and Firefox. Install ffmpeg on this server and Aloha Social removes that data and converts them to H.264 in an MP4 by itself.'),
+				$this->l10n->t('ffmpeg was not found, so videos are not converted. iPhone (.mov) and HEVC videos may not play in Chrome, in Firefox or on other servers. Location and device data also stays in uploaded videos and sound files. Install ffmpeg to fix both.'),
 				self::DOC
 			);
 		}
 
 		if (!$this->configService->getAppValueBool(ConfigService::SOCIAL_VIDEO_TRANSCODE)) {
 			return SetupResult::info(
-				$this->l10n->t('ffmpeg is installed, but converting videos is switched off in Administration → Aloha Social → Server. iPhone .mov videos and HEVC videos are stored and sent as they were uploaded, and will not play on other servers or in Chrome and Firefox.'),
+				$this->l10n->t('Video conversion is switched off. iPhone (.mov) and HEVC videos may not play in Chrome, in Firefox or on other servers. Switch it on in Administration → Aloha Social → Server.'),
 				self::DOC
 			);
 		}

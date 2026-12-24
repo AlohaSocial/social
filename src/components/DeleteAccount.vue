@@ -5,7 +5,7 @@
 <template>
 	<div class="delete-account">
 		<p class="delete-account__what">
-			{{ t('social', 'Everything you posted from here is deleted, your followers and the people you follow are let go, and every server that knew this account is told it is gone. It cannot be undone, and there is no way to get any of it back afterwards — take an archive from the Export button above first if you might want one.') }}
+			{{ t('social', 'This deletes your posts, followers and follows, and tells other servers that the account is gone. You cannot undo this. If you want a copy, use the Export button above first.') }}
 		</p>
 		<p v-if="external" class="delete-account__what">
 			{{ t('social', 'Your account on this server was made for Aloha Social, so it is deleted too, and you are signed out. The handle you are deleting is held for an hour so that nobody else can take it the moment you let it go.') }}

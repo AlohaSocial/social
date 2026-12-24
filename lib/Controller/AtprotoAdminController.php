@@ -21,6 +21,7 @@ use OCP\AppFramework\Controller;
 use OCP\AppFramework\Http;
 use OCP\AppFramework\Http\Attribute\FrontpageRoute;
 use OCP\AppFramework\Http\DataResponse;
+use OCP\IL10N;
 use OCP\IRequest;
 use Throwable;
 
@@ -39,6 +40,7 @@ class AtprotoAdminController extends Controller {
 		private Blocklist $blocklist,
 		private BlocklistManager $blocklistManager,
 		private AtprotoFiguresService $figures,
+		private IL10N $l10n,
 	) {
 		parent::__construct(Application::APP_ID, $request);
 	}
@@ -131,7 +133,7 @@ class AtprotoAdminController extends Controller {
 					if (!$this->status->ready(true)) {
 						$this->config->setEnabled(false);
 
-						return new DataResponse($this->status->current() + ['error' => 'Not every requirement is met; see the checks'], Http::STATUS_UNPROCESSABLE_ENTITY);
+						return new DataResponse($this->status->current() + ['error' => $this->l10n->t('Bluesky cannot be switched on yet. Fix the errors in the list first.')], Http::STATUS_UNPROCESSABLE_ENTITY);
 					}
 				}
 				$this->config->setEnabled($enabled);

@@ -183,7 +183,7 @@ describe('BlueskySettings', () => {
 
 			expect(wrapper.text()).toContain('Be on Bluesky')
 			expect(presenceSwitch(wrapper).element.checked).toBe(true)
-			expect(wrapper.text()).toContain('Switched off, your Bluesky profile and posts are no longer shown there')
+			expect(wrapper.text()).toContain('If you switch this off, Bluesky no longer shows your profile and posts')
 			expect(wrapper.text()).not.toContain('You are not on Bluesky')
 		})
 

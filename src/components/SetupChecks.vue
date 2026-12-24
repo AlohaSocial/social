@@ -5,9 +5,9 @@
 <template>
 	<div class="setup-checks">
 		<template v-if="checks.wellknown === false">
-			<h3>{{ t('social', '.well-known/webfinger isn\'t properly set up!') }}</h3>
+			<h3>{{ t('social', '.well-known/webfinger is not set up correctly') }}</h3>
 			<p>
-				{{ t('social', 'Aloha Social needs the .well-known automatic discovery to be properly set up. If Nextcloud is not installed in the root of the domain, it is often the case that Nextcloud cannot configure this automatically. To use Aloha Social, the administrator of this Nextcloud instance needs to manually configure the .well-known redirects:') }}
+				{{ t('social', 'Other servers cannot find the accounts here, because the .well-known redirects do not work. This often happens when Nextcloud is not installed in the root of the domain. Add the redirects to your web server:') }}
 				<a
 					class="external_link"
 					href="https://docs.nextcloud.com/server/latest/go.php?to=admin-setup-well-known-URL"
@@ -29,14 +29,14 @@
 				{{ clientApiFinding }}
 			</p>
 			<p>
-				{{ t('social', 'The web server has to map /api, /oauth and two /.well-known paths onto Aloha Social. It has to do that as an internal proxy and not as a redirect: Nextcloud routes on the address a request arrived at, so a plain rewrite answers 404, and many clients drop their authorization when they follow a redirect. Inside the Apache virtual host that serves Nextcloud:') }}
+				{{ t('social', 'The web server has to pass /api, /oauth and two /.well-known addresses on to Aloha Social. Use proxy rules, not redirects. For Apache, add this to the virtual host that serves Nextcloud:') }}
 			</p>
 			<pre class="setup-checks__config"><code>{{ apacheRules }}</code></pre>
 			<p>
-				{{ t('social', 'Whatever the rules proxy to has to serve this Nextcloud itself. A host or port that serves a different document root — one with no virtual host for this domain, say — answers 404 for every proxied request, which looks exactly like having no rules at all. An Apache 404 page names the port it came from, which tells the two apart.') }}
+				{{ t('social', 'If you still get a 404, check that the address in the rules (here http://127.0.0.1) serves this Nextcloud.') }}
 			</p>
 			<p>
-				{{ t('social', 'The rules for nginx, what each one is for, and what else changes once requests arrive through a proxy are in the documentation. Nothing else is affected: the web interface and federation with other servers work without any of this.') }}
+				{{ t('social', 'See the documentation for nginx and more details. The web interface and federation work without these rules.') }}
 				<a
 					class="external_link"
 					:href="clientApiDocs"
@@ -53,7 +53,7 @@
 				{{ addressExplanation }}
 			</p>
 			<p>
-				{{ t('social', 'Changing it renames every account and post that already exists here, so Aloha Social will not do it on its own. Either point the server back at the address Aloha Social knows, or reset Aloha Social with "occ social:reset" — which deletes everything it holds.') }}
+				{{ t('social', 'Set the server address back to the one Aloha Social uses, or run "occ social:reset" to use the new address. Warning: the reset deletes all Aloha Social data.') }}
 			</p>
 		</template>
 	</div>
@@ -125,7 +125,7 @@ export default {
 			if (last.reason === 'status') {
 				return t(
 					'social',
-					'This server asked {base}/api/v1/instance and got {status}.',
+					'{base}/api/v1/instance answered {status}.',
 					{ base: last.base, status: String(last.status) },
 				)
 			}
@@ -133,7 +133,7 @@ export default {
 			if (last.reason === 'not-social') {
 				return t(
 					'social',
-					'This server asked {base}/api/v1/instance and something answered, but not this app — a login page or a catch-all index rather than an instance document.',
+					'{base}/api/v1/instance answered, but not with Aloha Social.',
 					{ base: last.base },
 				)
 			}
@@ -141,7 +141,7 @@ export default {
 			if (last.reason === 'unreachable') {
 				return t(
 					'social',
-					'This server could not reach {base} at all: the connection was refused, the name did not resolve, or the certificate was not accepted.',
+					'This server could not connect to {base}. Check DNS, the certificate and the firewall.',
 					{ base: last.base },
 				)
 			}
@@ -152,7 +152,7 @@ export default {
 		clientApiExplanation() {
 			return t(
 				'social',
-				'A Mastodon app is given a domain and builds {example} from it. None of them can be told the {prefix} prefix these routes live under, so adding this server to an app fails at its first request, with nothing in the log to show for it.',
+				'Mastodon apps connect to {example}, but that address is not working. They cannot use {prefix} instead.',
 				{ example: 'https://' + window.location.host + '/api/v1/instance', prefix: '/index.php/apps/social' },
 			)
 		},
@@ -160,7 +160,7 @@ export default {
 		addressExplanation() {
 			return t(
 				'social',
-				'Aloha Social builds every account and post address from {configured}, but this server now reports that it lives at {expected}. Nobody looking for an account here under the address the server advertises will find it.',
+				'Aloha Social uses the address {configured}, but this server uses {expected}. Other servers cannot find the accounts here.',
 				{ configured: this.addresses.configured, expected: this.addresses.expected },
 			)
 		},

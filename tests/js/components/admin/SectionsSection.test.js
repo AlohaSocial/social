@@ -74,7 +74,7 @@ describe('the sections card', () => {
 	it('calls the switch 24-hour shorts and says nothing of stories', () => {
 		const wrapper = mountCard()
 
-		expect(wrapper.text()).toContain('gone after 24 hours')
+		expect(wrapper.text()).toContain('disappears after 24 hours')
 		expect(wrapper.text()).not.toMatch(/stor(y|ies)/i)
 	})
 
@@ -146,7 +146,7 @@ describe('the sections card', () => {
 			const wrapper = mountCard()
 
 			expect(picker(wrapper).props('modelValue')).toEqual([])
-			expect(wrapper.text()).toContain('a group list tells everybody in the group who else is in it')
+			expect(wrapper.text()).toContain('Everyone in the group can see who else is in it')
 		})
 
 		it('shows the chosen groups by name', () => {
