@@ -55,7 +55,7 @@ class BlueskyReady implements ISetupCheck {
 		}
 
 		return SetupResult::error(
-			$this->l10n->t('Bluesky is switched on but not working: %1$s', [implode('; ', array_map(static fn (array $check): string => $check['detail'], $failing))]),
+			$this->l10n->t('Bluesky is switched on but not working: %1$s', [implode(' ', array_map(static fn (array $check): string => $check['detail'], $failing))]),
 			self::DOC,
 		);
 	}

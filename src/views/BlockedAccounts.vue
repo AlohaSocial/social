@@ -23,7 +23,7 @@
 				<span v-if="blocked.length" class="block-card__count">{{ blocked.length }}</span>
 			</header>
 			<p class="block-card__lede">
-				{{ t('social', 'They cannot see you and you cannot see them. Blocking severs the relationship in both directions, and the account knows.') }}
+				{{ t('social', 'You cannot see each other. You no longer follow each other, and the other account can notice this.') }}
 			</p>
 
 			<p v-if="!loading && blocked.length === 0" class="block-card__empty">

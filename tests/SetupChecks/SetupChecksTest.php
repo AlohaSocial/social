@@ -330,33 +330,27 @@ class SetupChecksTest extends TestCase {
 		$this->assertSame(SetupResult::SUCCESS, $this->memcache(true)->run()->getSeverity());
 	}
 
-	/**
-	 * Nextcloud's own check says a memcache would be faster. Here some of what
-	 * is lost without one is protection, and the warning has to say which, or
-	 * it reads like the one the administrator has already decided to ignore.
-	 */
-	public function testNoMemcacheIsAWarningThatNamesWhatIsOff(): void {
+	/** Without a memcache the database does the work: slower, but nothing is off. */
+	public function testNoMemcacheIsAWarningThatSaysWhatToConfigure(): void {
 		$result = $this->memcache(false)->run();
 		$description = (string)$result->getDescription();
 
 		$this->assertSame(SetupResult::WARNING, $result->getSeverity());
 		$this->assertStringContainsString('memcache.local', $description);
-		$this->assertStringContainsString('API rate limits', $description);
-		$this->assertStringContainsString('inbox throttle', $description);
-		$this->assertStringContainsString('duplicate-post protection', $description);
+		$this->assertStringContainsString('uses the database instead', $description);
 		// the breaker is in the database whether or not there is a memcache,
 		// so the warning must not say it is off
 		$this->assertStringNotContainsString('delivery breaker', $description);
 	}
 
 	/** APCu alone is per web server: fine for one, a budget per server for several. */
-	public function testALocalMemcacheSaysWhatIsKeptPerServer(): void {
+	public function testALocalMemcacheIsFineForOneWebServer(): void {
 		$result = $this->memcache(true, false)->run();
 		$description = (string)$result->getDescription();
 
 		$this->assertSame(SetupResult::INFO, $result->getSeverity());
 		$this->assertStringContainsString('single web server', $description);
-		$this->assertStringContainsString('API rate limits', $description);
+		$this->assertStringContainsString('fine for a single web server', $description);
 		$this->assertStringContainsString('memcache.distributed', $description);
 	}
 
@@ -377,7 +371,7 @@ class SetupChecksTest extends TestCase {
 
 		$this->assertSame(SetupResult::WARNING, $result->getSeverity());
 		$this->assertStringContainsString('1 delivery has been waiting for more than a day', $description);
-		$this->assertStringContainsString('3 deliveries were given up on', $description);
+		$this->assertStringContainsString('3 deliveries failed after all retries', $description);
 		$this->assertStringContainsString('occ social:queue:status', $description);
 	}
 
@@ -385,7 +379,7 @@ class SetupChecksTest extends TestCase {
 		$description = (string)$this->queue(2, 0)->run()->getDescription();
 
 		$this->assertStringNotContainsString('waiting for more than a day', $description);
-		$this->assertStringContainsString('2 deliveries were given up on', $description);
+		$this->assertStringContainsString('2 deliveries failed after all retries', $description);
 	}
 
 	// Social: table growth
@@ -475,7 +469,7 @@ class SetupChecksTest extends TestCase {
 		$description = (string)$result->getDescription();
 
 		$this->assertSame(SetupResult::WARNING, $result->getSeverity());
-		$this->assertStringContainsString('2 posts could not be given their timeline and hashtag rows', $description);
+		$this->assertStringContainsString('2 posts could not be added to timelines and hashtags', $description);
 		$this->assertStringContainsString('1 post could not be added to the content search', $description);
 		$this->assertStringContainsString('skipping stream', $description);
 		$this->assertSame(IndexRepairsComplete::DOC, $result->getLinkToDoc());
@@ -484,7 +478,7 @@ class SetupChecksTest extends TestCase {
 	public function testOnlyTheRepairThatSkippedSomethingIsMentioned(): void {
 		$description = (string)$this->repairs(0, 3)->run()->getDescription();
 
-		$this->assertStringNotContainsString('timeline and hashtag rows', $description);
+		$this->assertStringNotContainsString('timelines and hashtags', $description);
 		$this->assertStringContainsString('3 posts could not be added to the content search', $description);
 	}
 
@@ -505,7 +499,7 @@ class SetupChecksTest extends TestCase {
 
 		$this->assertSame(SetupResult::WARNING, $result->getSeverity());
 		$this->assertSame(
-			'People without a Nextcloud account can sign up here, so this server should say who runs it and on what terms.'
+			'People without a Nextcloud account can sign up here. They need to know who runs this server and what the rules are.'
 			. ' No contact address or account is set. No legal notice link is set.'
 			. ' Set the contact and the rules under Administration → Aloha Social → About this server.'
 			. ' Set the privacy policy and legal notice links under Administration → Theming.',
@@ -518,7 +512,7 @@ class SetupChecksTest extends TestCase {
 		$result = $this->publicReady(false, true, [AboutService::MISSING_RULES, AboutService::MISSING_PRIVACY]);
 
 		$this->assertSame(SetupResult::INFO, $result->getSeverity());
-		$this->assertStringStartsWith('This server federates with other servers, so it should say who runs it and on what terms. No server rules are written. No privacy policy link is set.', (string)$result->getDescription());
+		$this->assertStringStartsWith('This server connects to other servers. People there need to know who runs it and what the rules are. No server rules are written. No privacy policy link is set.', (string)$result->getDescription());
 	}
 
 	/** only the place that holds what is missing is named */
@@ -606,8 +600,8 @@ class SetupChecksTest extends TestCase {
 		$result = $this->videoCheck(false, true)->run();
 
 		$this->assertSame(SetupResult::WARNING, $result->getSeverity());
-		$this->assertStringContainsString('iPhone .mov videos and HEVC videos will not play on other servers', $result->getDescription());
-		$this->assertStringContainsString('Chrome and Firefox', $result->getDescription());
+		$this->assertStringContainsString('iPhone (.mov) and HEVC videos may not play', $result->getDescription());
+		$this->assertStringContainsString('Chrome, in Firefox or on other servers', $result->getDescription());
 		$this->assertSame(VideoConverter::DOC, $result->getLinkToDoc());
 	}
 
@@ -653,7 +647,7 @@ class SetupChecksTest extends TestCase {
 		$result = $this->uploadCheck((int)ceil($php / 1024 / 1024) + 64)->run();
 
 		$this->assertSame(SetupResult::WARNING, $result->getSeverity());
-		$this->assertStringContainsString('refused before this app can say why', $result->getDescription());
+		$this->assertStringContainsString('fail without a clear error', $result->getDescription());
 	}
 
 	public function testAgreeingLimitsAreQuiet(): void {

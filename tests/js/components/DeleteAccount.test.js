@@ -43,7 +43,7 @@ describe('deleting your own account', () => {
 	it('says what deleting takes with it before anything is offered', () => {
 		const wrapper = mountCard()
 
-		expect(wrapper.text()).toContain('It cannot be undone')
+		expect(wrapper.text()).toContain('You cannot undo this')
 		expect(wrapper.text()).toContain('Your Nextcloud account is not touched')
 	})
 

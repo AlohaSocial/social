@@ -22,7 +22,7 @@ describe('SetupChecks', () => {
 	it('explains a broken .well-known and links the documentation', () => {
 		const wrapper = mountChecks({ wellknown: false, cloudAddress: true })
 
-		expect(wrapper.text()).toContain('.well-known/webfinger isn\'t properly set up!')
+		expect(wrapper.text()).toContain('.well-known/webfinger is not set up correctly')
 		expect(wrapper.find('a').attributes('href')).toContain('admin-setup-well-known-URL')
 	})
 
@@ -111,7 +111,7 @@ describe('SetupChecks', () => {
 				{ base: 'https://cloud.example', status: 404, reason: 'status' },
 			])
 
-			expect(wrapper.text()).toContain('https://cloud.example/api/v1/instance and got 404')
+			expect(wrapper.text()).toContain('https://cloud.example/api/v1/instance answered 404')
 		})
 
 		/**
@@ -124,18 +124,17 @@ describe('SetupChecks', () => {
 				{ base: 'https://cloud.example', status: 404, reason: 'status' },
 			])
 
-			expect(wrapper.text()).toContain('has to serve this Nextcloud itself')
-			expect(wrapper.text()).toContain('names the port it came from')
+			expect(wrapper.text()).toContain('(here http://127.0.0.1) serves this Nextcloud')
 		})
 
 		it('tells a wrong answer apart from no answer', () => {
 			expect(mountChecks(failing, undefined, [
 				{ base: 'https://cloud.example', status: 200, reason: 'not-social' },
-			]).text()).toContain('not this app')
+			]).text()).toContain('but not with Aloha Social')
 
 			expect(mountChecks(failing, undefined, [
 				{ base: 'https://cloud.example', status: 0, reason: 'unreachable' },
-			]).text()).toContain('could not reach https://cloud.example at all')
+			]).text()).toContain('could not connect to https://cloud.example')
 		})
 
 		/**
@@ -149,7 +148,7 @@ describe('SetupChecks', () => {
 				{ base: 'https://fallback.example', status: 503, reason: 'status' },
 			])
 
-			expect(wrapper.text()).toContain('https://first.example/api/v1/instance and got 404')
+			expect(wrapper.text()).toContain('https://first.example/api/v1/instance answered 404')
 			expect(wrapper.text()).not.toContain('fallback.example')
 		})
 
