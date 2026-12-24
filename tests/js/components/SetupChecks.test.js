@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 
 import SetupChecks from '../../../src/components/SetupChecks.vue'
@@ -54,6 +54,17 @@ describe('SetupChecks', () => {
 		expect(text).toContain('[P,QSA,L]')
 		expect(text).toContain('ProxyPreserveHost On')
 		expect(wrapper.find('pre').exists()).toBe(true)
+	})
+
+	it('copies the rules exactly as shown', async () => {
+		const writeText = vi.fn().mockResolvedValue()
+		vi.stubGlobal('navigator', { clipboard: { writeText } })
+		const wrapper = mountChecks({ wellknown: true, cloudAddress: true, clientApi: false })
+
+		await wrapper.find('.setup-checks__copy').trigger('click')
+
+		expect(writeText).toHaveBeenCalledWith(wrapper.find('pre').text())
+		vi.unstubAllGlobals()
 	})
 
 	it('shows the address an app would actually build, not a placeholder', () => {

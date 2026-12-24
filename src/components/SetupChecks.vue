@@ -49,6 +49,12 @@
 				{{ t('social', 'The web server has to pass /api, /oauth and two /.well-known addresses on to Aloha Social. Use proxy rules, not redirects. For Apache, add this to the virtual host that serves Nextcloud:') }}
 			</p>
 			<pre class="setup-checks__config"><code>{{ apacheRules }}</code></pre>
+			<NcButton class="setup-checks__copy" @click="copyRules">
+				<template #icon>
+					<IconContentCopy :size="20" />
+				</template>
+				{{ t('social', 'Copy') }}
+			</NcButton>
 			<p>
 				{{ t('social', 'If you still get a 404, check that the address in the rules (here http://127.0.0.1) serves this Nextcloud.') }}
 			</p>
@@ -78,6 +84,9 @@
 
 <script>
 import { translate as t } from '@nextcloud/l10n'
+import NcButton from '@nextcloud/vue/components/NcButton'
+import IconContentCopy from 'vue-material-design-icons/ContentCopy.vue'
+import { showError, showSuccess } from '../services/toast.js'
 
 /** The rules for Nextcloud AIO, whose own web server cannot be configured. */
 const AIO_DOCS = 'https://github.com/alohasocial/social/blob/main/docs/Admin.md#mastodon-apps-on-nextcloud-aio'
@@ -87,6 +96,12 @@ const CLIENT_API_DOCS = 'https://github.com/alohasocial/social/blob/main/docs/Ad
 
 export default {
 	name: 'SetupChecks',
+
+	components: {
+		IconContentCopy,
+		NcButton,
+	},
+
 	props: {
 		checks: {
 			type: Object,
@@ -192,6 +207,15 @@ export default {
 
 	methods: {
 		t,
+
+		async copyRules() {
+			try {
+				await navigator.clipboard.writeText(this.apacheRules)
+				await showSuccess(t('social', 'Copied'))
+			} catch {
+				await showError(t('social', 'Could not copy. Select the text and copy it yourself.'))
+			}
+		},
 	},
 }
 </script>
@@ -228,6 +252,10 @@ export default {
 		font-family: var(--font-face-monospace, monospace);
 		font-size: 90%;
 		user-select: text;
+	}
+
+	&__copy {
+		margin-bottom: 8px;
 	}
 }
 </style>
