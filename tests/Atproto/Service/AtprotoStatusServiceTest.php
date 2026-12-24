@@ -26,6 +26,7 @@ use OCA\Social\Service\CurlService;
 use OCA\Social\Service\DurableCache;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\IConfig;
+use OCP\IL10N;
 use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
 use PHPUnit\Framework\TestCase;
 
@@ -40,7 +41,16 @@ class AtprotoStatusServiceTest extends TestCase {
 	/** what /xrpc/_health answers, '' for a page of the web server */
 	private string $health = '';
 
-	private function service(array $relays, bool $firehoseUpgraded = false, bool $oauthReachable = false, bool $oauthMissingRefreshGrant = false, ?Identity $identity = null, string $pdsEndpoint = 'https://social.example', array $configValues = [], bool $enabled = true): AtprotoStatusService {
+	private function l10n(): IL10N {
+		$l10n = $this->createStub(IL10N::class);
+		$l10n->method('getLanguageCode')->willReturn('en');
+		$l10n->method('t')->willReturnCallback(static fn (string $text, array $parameters = []): string => vsprintf($text, $parameters));
+		$l10n->method('n')->willReturnCallback(static fn (string $singular, string $plural, int $count, array $parameters = []): string => vsprintf(str_replace('%n', (string)$count, $count === 1 ? $singular : $plural), $parameters));
+
+		return $l10n;
+	}
+
+	private function service(array $relays, bool $firehoseUpgraded = false, bool $oauthReachable = false, bool $oauthMissingRefreshGrant = false, ?Identity $identity = null, string $pdsEndpoint = 'https://social.example', array $configValues = [], bool $enabled = true, ?DurableCache $cache = null): AtprotoStatusService {
 		$config = $this->createMock(AtprotoConfig::class);
 		$config->method('isEnabled')->willReturn($enabled);
 		$config->method('pdsEndpoint')->willReturn($pdsEndpoint);
@@ -130,7 +140,7 @@ class AtprotoStatusServiceTest extends TestCase {
 		$configService = $this->createMock(ConfigService::class);
 		$configService->method('getAppValue')->willReturnCallback(static fn (string $key): string => $configValues[$key] ?? '0');
 
-		return new AtprotoStatusService($config, $configService, $identities, $this->createMock(InstanceKeyService::class), $this->createMock(EventService::class), $daemon, $this->createMock(AtprotoRepoRequest::class), $curl, $this->createMock(IConfig::class), $this->createMock(DurableCache::class), $this->createMock(ITimeFactory::class), null, null, null, $keySeals);
+		return new AtprotoStatusService($config, $configService, $identities, $this->createMock(InstanceKeyService::class), $this->createMock(EventService::class), $daemon, $this->createMock(AtprotoRepoRequest::class), $curl, $this->createMock(IConfig::class), $cache ?? $this->createMock(DurableCache::class), $this->createMock(ITimeFactory::class), $this->l10n(), null, null, null, $keySeals);
 	}
 
 	public function testAdminStatusShowsAutomaticRelayCrawlTimesAndResults(): void {
@@ -141,6 +151,23 @@ class AtprotoStatusServiceTest extends TestCase {
 		])->current()['status']['relay_crawl'];
 
 		self::assertSame(['attempted_at' => 100, 'accepted_at' => 90, 'results' => ['https://bsky.network' => 'ok']], $status);
+	}
+
+	/** The details are translated, so a cached answer only serves its own language. */
+	public function testChecksCachedInAnotherLanguageAreRunAgain(): void {
+		$cached = [['id' => 'https', 'state' => 'ok', 'detail' => 'cached']];
+		$buffer = ['language' => 'en', 'checks' => $cached];
+		$cache = $this->createStub(DurableCache::class);
+		$cache->method('getBuffer')->willReturnCallback(static function () use (&$buffer): array {
+			return $buffer;
+		});
+		$service = $this->service([], cache: $cache);
+
+		$this->assertSame($cached, $service->checks());
+		$buffer['language'] = 'de';
+		$this->assertNotSame($cached, $service->checks());
+		$buffer = $cached;
+		$this->assertNotSame($cached, $service->checks(), 'cached before the language was kept');
 	}
 
 	private function keysCheck(): array {
@@ -158,7 +185,7 @@ class AtprotoStatusServiceTest extends TestCase {
 		$this->sealedKeys = 3;
 		$check = $this->keysCheck();
 		$this->assertSame('error', $check['state']);
-		$this->assertSame('3 keys cannot be opened with the current secret: run occ social:atproto:keys:reseal with the previous secret in OC_OLD_SECRET', $check['detail']);
+		$this->assertSame('3 keys cannot be read, because the secret in config.php has changed. Run occ social:atproto:keys:reseal with the old secret in OC_OLD_SECRET.', $check['detail']);
 	}
 
 	private function relayCheck(array $relays, string $pdsEndpoint = 'https://social.example'): array {
@@ -173,7 +200,7 @@ class AtprotoStatusServiceTest extends TestCase {
 	public function testARelayThatCarriesThisServerSaysHowMany(): void {
 		$this->relayAnswers['https://bsky.network'] = '{"hostname":"social.example","accountCount":42,"seq":7,"status":"active"}';
 
-		$this->assertSame(['id' => 'relay_host', 'state' => 'ok', 'detail' => 'bsky.network: active, 42 accounts'], $this->relayCheck(['https://bsky.network']));
+		$this->assertSame(['id' => 'relay_host', 'state' => 'ok', 'detail' => 'bsky.network: active, 42 accounts.'], $this->relayCheck(['https://bsky.network']));
 	}
 
 	public function testAThrottlingOrUnawareRelayIsAWarningWithWhatToDo(): void {
@@ -183,7 +210,7 @@ class AtprotoStatusServiceTest extends TestCase {
 		$check = $this->relayCheck(['https://bsky.network', 'https://relay.example']);
 
 		$this->assertSame('warning', $check['state'], 'never an error: the switch does not wait for a relay');
-		$this->assertSame('bsky.network throttles this server at 100 accounts: ask its operator to raise the limit for this host; relay.example cannot crawl this PDS because social.example is a local or reserved hostname; configure public DNS, HTTPS and an externally reachable web server before requesting a crawl', $check['detail']);
+		$this->assertSame('bsky.network limits this server to 100 accounts. Ask the relay operator for a higher limit. relay.example cannot reach this server, because social.example is a local or reserved hostname. Bluesky needs a public domain name with HTTPS.', $check['detail']);
 	}
 
 	public function testPrivatePdsAddressExplainsWhyRelayCrawlingCannotWork(): void {
@@ -192,7 +219,7 @@ class AtprotoStatusServiceTest extends TestCase {
 		$check = $this->relayCheck(['https://bsky.network'], 'http://192.168.178.110');
 
 		$this->assertSame('warning', $check['state']);
-		$this->assertSame('bsky.network cannot crawl this PDS because 192.168.178.110 is a private or reserved IP address; configure public DNS, HTTPS and an externally reachable web server before requesting a crawl', $check['detail']);
+		$this->assertSame('bsky.network cannot reach this server, because 192.168.178.110 is a private or reserved IP address. Bluesky needs a public domain name with HTTPS.', $check['detail']);
 	}
 
 	/**
@@ -206,7 +233,7 @@ class AtprotoStatusServiceTest extends TestCase {
 		$this->assertSame('ok', $checks['xrpc_root']['state']);
 		$this->assertSame('warning', $checks['oauth_discovery']['state']);
 		$this->assertSame('warning', $checks['firehose']['state']);
-		$this->assertStringContainsString('the switch checks it', $checks['firehose']['detail']);
+		$this->assertStringContainsString('when you switch Bluesky on', $checks['firehose']['detail']);
 
 		$this->health = '';
 		$checks = array_column($this->service([], enabled: false)->checks(true), null, 'id');
@@ -223,7 +250,7 @@ class AtprotoStatusServiceTest extends TestCase {
 
 		$check = array_column($this->service(['https://bsky.network'], identity: $identity)->checks(true), null, 'id')['relay_repo'];
 
-		$this->assertSame(['id' => 'relay_repo', 'state' => 'ok', 'detail' => 'bsky.network: repository active, revision 3kznmn7xqxl22'], $check);
+		$this->assertSame(['id' => 'relay_repo', 'state' => 'ok', 'detail' => 'bsky.network: repository active, revision 3kznmn7xqxl22.'], $check);
 	}
 
 	public function testRelayRepoCheckWarnsUntilTheRepositoryIsSynchronized(): void {
@@ -233,14 +260,14 @@ class AtprotoStatusServiceTest extends TestCase {
 		$check = array_column($this->service(['https://bsky.network'], identity: $identity)->checks(true), null, 'id')['relay_repo'];
 
 		$this->assertSame('warning', $check['state']);
-		$this->assertSame('bsky.network has not synchronized alice.social.example yet', $check['detail']);
+		$this->assertSame('bsky.network has not read the account alice.social.example yet.', $check['detail']);
 	}
 
 	public function testHttp426BlocksEnablingThePdsUntilTheFirehoseWebsocketIsProxied(): void {
 		$firehose = array_values(array_filter($this->service([])->checks(true), static fn (array $check): bool => $check['id'] === 'firehose'))[0];
 
 		$this->assertSame('error', $firehose['state']);
-		$this->assertStringContainsString('did not accept a WebSocket upgrade', $firehose['detail']);
+		$this->assertStringContainsString('WebSocket connection failed', $firehose['detail']);
 	}
 
 	public function testAValidFirehoseWebsocketUpgradeIsHealthy(): void {
@@ -266,7 +293,7 @@ class AtprotoStatusServiceTest extends TestCase {
 		$checks = array_column($this->service([], false, true, true)->checks(true), null, 'id');
 
 		$this->assertSame('error', $checks['oauth_discovery']['state']);
-		$this->assertStringContainsString('required AT Protocol OAuth metadata', $checks['oauth_discovery']['detail']);
+		$this->assertStringContainsString('oauth-authorization-server does not give a correct answer', $checks['oauth_discovery']['detail']);
 	}
 
 	public function testPublicDidProfileAndPostVisibilityAreChecked(): void {
@@ -301,7 +328,7 @@ class AtprotoStatusServiceTest extends TestCase {
 		});
 		$daemon = $this->createMock(FirehoseDaemon::class);
 		$daemon->method('status')->willReturn(['running' => true]);
-		$status = new AtprotoStatusService($config, $this->createMock(ConfigService::class), $identities, $this->createMock(InstanceKeyService::class), $this->createMock(EventService::class), $daemon, $records, $curl, $this->createMock(IConfig::class), $this->createMock(DurableCache::class), $this->createMock(ITimeFactory::class), null, null, null, null, $appView);
+		$status = new AtprotoStatusService($config, $this->createMock(ConfigService::class), $identities, $this->createMock(InstanceKeyService::class), $this->createMock(EventService::class), $daemon, $records, $curl, $this->createMock(IConfig::class), $this->createMock(DurableCache::class), $this->createMock(ITimeFactory::class), $this->l10n(), null, null, null, null, $appView);
 		$checks = array_column($status->checks(true), null, 'id');
 
 		$this->assertSame('ok', $checks['did_resolution']['state']);

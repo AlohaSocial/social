@@ -211,7 +211,7 @@
 					</p>
 				</template>
 				<p v-else class="bluesky-settings__hint">
-					{{ t('social', 'Switched off, your Bluesky profile and posts are no longer shown there and nothing new goes there. Your handle stays yours, and switching back on brings everything back except what you wrote while off.') }}
+					{{ t('social', 'If you switch this off, Bluesky no longer shows your profile and posts, and new posts are not sent there. You keep your handle. If you switch it on again, everything comes back except posts you wrote in between.') }}
 				</p>
 			</template>
 			<!-- on Bluesky a block is a public record, and only a published one

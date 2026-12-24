@@ -5,7 +5,7 @@
 <template>
 	<div>
 		<p class="social-admin__hint">
-			{{ t('social', 'What is shared is public posts and nothing else: a followers-only post has an audience that was chosen, and a relay is the opposite of a chosen audience. Nothing a person on this server writes privately ever reaches one.') }}
+			{{ t('social', 'Only public posts are shared with relays. Followers-only and private posts are never shared.') }}
 		</p>
 
 		<div class="relays__add">

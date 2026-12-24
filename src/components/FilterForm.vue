@@ -95,7 +95,7 @@
 				value="warn">
 				{{ t('social', 'Fold it away, with a way to read it anyway') }}
 				<span class="filter-form__hint filter-form__hint--inline">
-					{{ t('social', 'The post keeps its place in the timeline, folded behind the name of this filter, and nothing of it is on the page until you press “Show anyway”. Nothing is kept from you — you are asked whether you want it.') }}
+					{{ t('social', 'The post is hidden behind the name of this filter. Press “Show anyway” to read it.') }}
 				</span>
 			</NcCheckboxRadioSwitch>
 			<NcCheckboxRadioSwitch
@@ -106,7 +106,7 @@
 				value="hide">
 				{{ t('social', 'Take it out of the timeline') }}
 				<span class="filter-form__hint filter-form__hint--inline">
-					{{ t('social', 'The post is not sent to you at all, here or in any app, and a conversation containing one simply has a gap. Nothing is deleted and nobody is told: lift the filter and the post is back.') }}
+					{{ t('social', 'The post is not shown at all, here or in any app. Conversations may have gaps. If you remove the filter, the post is back.') }}
 				</span>
 			</NcCheckboxRadioSwitch>
 		</fieldset>

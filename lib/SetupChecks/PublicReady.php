@@ -54,8 +54,8 @@ class PublicReady implements ISetupCheck {
 		// whole sentences, one per gap: a list of translated fragments joined
 		// with commas cannot be put into every language's grammar
 		$sentences = [$signUp
-			? $this->l10n->t('People without a Nextcloud account can sign up here, so this server should say who runs it and on what terms.')
-			: $this->l10n->t('This server federates with other servers, so it should say who runs it and on what terms.')];
+			? $this->l10n->t('People without a Nextcloud account can sign up here. They need to know who runs this server and what the rules are.')
+			: $this->l10n->t('This server connects to other servers. People there need to know who runs it and what the rules are.')];
 		foreach ($missing as $basic) {
 			$sentences[] = match ($basic) {
 				AboutService::MISSING_CONTACT => $this->l10n->t('No contact address or account is set.'),

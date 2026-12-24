@@ -26,6 +26,7 @@ use OCA\Social\Service\CurlService;
 use OCA\Social\Service\DurableCache;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\IConfig;
+use OCP\IL10N;
 use Throwable;
 
 /**
@@ -51,6 +52,7 @@ class AtprotoStatusService {
 		private IConfig $systemConfig,
 		private DurableCache $durableCache,
 		private ITimeFactory $time,
+		private IL10N $l10n,
 		private ?AtprotoWatchRequest $watches = null,
 		private ?Blocklist $blocklist = null,
 		private ?JetstreamListener $listener = null,
@@ -108,8 +110,9 @@ class AtprotoStatusService {
 	public function checks(bool $fresh = false): array {
 		if (!$fresh) {
 			$cached = $this->durableCache->getBuffer(self::CACHE_KEY, 'checks');
-			if (is_array($cached)) {
-				return $cached;
+			// the details are translated: checks cached in another language are run again
+			if (is_array($cached) && ($cached['language'] ?? '') === $this->l10n->getLanguageCode()) {
+				return $cached['checks'];
 			}
 		}
 
@@ -119,7 +122,7 @@ class AtprotoStatusService {
 		}
 		$checks = [];
 		$secure = $this->safe(fn (): bool => $this->config->isSecure(), false);
-		$checks[] = ['id' => 'https', 'state' => $secure ? 'ok' : 'error', 'detail' => $secure ? '' : 'The instance is served over plain http; a PDS has to be https'];
+		$checks[] = ['id' => 'https', 'state' => $secure ? 'ok' : 'error', 'detail' => $secure ? '' : $this->l10n->t('This server does not use HTTPS. Bluesky requires it.')];
 		$checks[] = $this->trustedDomainCheck();
 		$checks[] = $this->rootCheck();
 		$checks[] = $this->oauthReachabilityCheck();
@@ -128,7 +131,7 @@ class AtprotoStatusService {
 		$checks[] = [
 			'id' => 'daemon',
 			'state' => ($daemon['running'] ?? false) ? 'ok' : 'error',
-			'detail' => ($daemon['running'] ?? false) ? '' : 'occ social:atproto:serve is not running',
+			'detail' => ($daemon['running'] ?? false) ? '' : $this->l10n->t('The Bluesky service is not running. Start it with: occ social:atproto:serve'),
 		];
 		$checks[] = $this->firehoseCheck();
 		$checks[] = $this->relayCheck();
@@ -142,7 +145,7 @@ class AtprotoStatusService {
 		}
 
 		$failed = count(array_filter($checks, static fn (array $check): bool => $check['state'] === 'error')) > 0;
-		$this->durableCache->setBuffer(self::CACHE_KEY, 'checks', $checks, $failed ? self::CACHE_FAILED : self::CACHE_OK);
+		$this->durableCache->setBuffer(self::CACHE_KEY, 'checks', ['language' => $this->l10n->getLanguageCode(), 'checks' => $checks], $failed ? self::CACHE_FAILED : self::CACHE_OK);
 
 		return $checks;
 	}
@@ -182,7 +185,7 @@ class AtprotoStatusService {
 		return [
 			'id' => 'trusted_domains',
 			'state' => $ok ? 'ok' : 'error',
-			'detail' => $ok ? '' : 'Add ' . $wanted . ' to trusted_domains, so a handle host like alice.' . $host . ' is served',
+			'detail' => $ok ? '' : $this->l10n->t('Add %1$s to trusted_domains, so that addresses like %2$s work.', [$wanted, 'alice.' . $host]),
 		];
 	}
 
@@ -203,7 +206,7 @@ class AtprotoStatusService {
 		return [
 			'id' => 'xrpc_root',
 			'state' => $ok ? 'ok' : 'error',
-			'detail' => $ok ? '' : $endpoint . '/xrpc/ does not reach the app: add the root rules from contrib/webserver',
+			'detail' => $ok ? '' : $this->l10n->t('%1$s does not reach Aloha Social. Add the proxy rules to your web server.', [$endpoint . '/xrpc/']),
 		];
 	}
 
@@ -215,7 +218,7 @@ class AtprotoStatusService {
 		$endpoint = rtrim($this->safe(fn (): string => $this->config->pdsEndpoint()), '/');
 		$resource = $this->fetchOAuthMetadata($endpoint . '/.well-known/oauth-protected-resource');
 		if ($resource === null || ($resource['resource'] ?? null) !== $endpoint || ($resource['authorization_servers'] ?? null) !== [$endpoint]) {
-			return ['id' => 'oauth_discovery', 'state' => 'error', 'detail' => $endpoint . '/.well-known/oauth-protected-resource does not identify this PDS and its authorization server; add the root rules from contrib/webserver'];
+			return ['id' => 'oauth_discovery', 'state' => 'error', 'detail' => $this->l10n->t('%1$s does not work. Bluesky apps need it to sign in. Add the proxy rules to your web server.', [$endpoint . '/.well-known/oauth-protected-resource'])];
 		}
 
 		$metadata = $this->fetchOAuthMetadata($endpoint . '/.well-known/oauth-authorization-server');
@@ -239,7 +242,7 @@ class AtprotoStatusService {
 		return [
 			'id' => 'oauth_discovery',
 			'state' => $valid ? 'ok' : 'error',
-			'detail' => $valid ? '' : $endpoint . '/.well-known/oauth-authorization-server is missing required AT Protocol OAuth metadata or is not served as JSON without redirects',
+			'detail' => $valid ? '' : $this->l10n->t('%1$s does not give a correct answer. Bluesky apps need it to sign in. Check the proxy rules. Redirects do not work here.', [$endpoint . '/.well-known/oauth-authorization-server']),
 		];
 	}
 
@@ -279,13 +282,13 @@ class AtprotoStatusService {
 	 * switch asks for it; until then there is no answer to judge.
 	 */
 	private function askedWhenOn(string $id): array {
-		return ['id' => $id, 'state' => 'warning', 'detail' => 'This can only be checked with Bluesky switched on; the switch checks it'];
+		return ['id' => $id, 'state' => 'warning', 'detail' => $this->l10n->t('This is checked when you switch Bluesky on.')];
 	}
 
 	private function wellKnownCheck(): array {
 		$identities = $this->identities->getAll(1);
 		if ($identities === []) {
-			return ['id' => 'handle_host', 'state' => 'warning', 'detail' => 'No identity yet to resolve; run occ social:atproto:identities'];
+			return ['id' => 'handle_host', 'state' => 'warning', 'detail' => $this->l10n->t('No account has a Bluesky identity yet. To create them, run: occ social:atproto:identities')];
 		}
 		if (!$this->config->isEnabled()) {
 			return $this->askedWhenOn('handle_host');
@@ -304,7 +307,7 @@ class AtprotoStatusService {
 		return [
 			'id' => 'handle_host',
 			'state' => $ok ? 'ok' : 'error',
-			'detail' => $ok ? '' : $url . ' does not answer the DID: the wildcard DNS record, certificate and web-server rule for *.' . $this->safe(fn (): string => $this->config->handleHost()) . ' are needed',
+			'detail' => $ok ? '' : $this->l10n->t('%1$s does not work. You need a wildcard DNS record, a wildcard certificate and a web server rule for %2$s.', [$url, '*.' . $this->safe(fn (): string => $this->config->handleHost())]),
 		];
 	}
 
@@ -328,8 +331,8 @@ class AtprotoStatusService {
 			'detail' => $upgraded
 				? ''
 				: ($status === 426
-					? 'The endpoint answers HTTP 426 but did not accept a WebSocket upgrade; verify the reverse proxy and firehose daemon'
-					: $endpoint . '/xrpc/com.atproto.sync.subscribeRepos is not served (' . $status . '): the web server must proxy the WebSocket to the daemon'
+					? $this->l10n->t('The WebSocket connection failed (HTTP 426). Check the proxy rule for WebSockets and that the Bluesky service is running.')
+					: $this->l10n->t('%1$s does not work (%2$s). The web server has to pass WebSocket connections on to the Bluesky service.', [$endpoint . '/xrpc/com.atproto.sync.subscribeRepos', (string)$status])
 				),
 		];
 	}
@@ -344,7 +347,7 @@ class AtprotoStatusService {
 		$host = (string)parse_url($this->safe(fn (): string => $this->config->pdsEndpoint()), PHP_URL_HOST);
 		$relays = $this->config->relays();
 		if ($host === '' || $relays === []) {
-			return ['id' => 'relay_host', 'state' => 'warning', 'detail' => 'No relay is configured, so nothing on Bluesky reads this server'];
+			return ['id' => 'relay_host', 'state' => 'warning', 'detail' => $this->l10n->t('No relay is configured, so posts do not reach Bluesky.')];
 		}
 		$nonPublicReason = $this->nonPublicHostReason($host);
 		$state = 'ok';
@@ -355,32 +358,32 @@ class AtprotoStatusService {
 			$status = (string)($answer['status'] ?? '');
 			$accounts = (int)($answer['accountCount'] ?? 0);
 			[$ok, $detail] = match (true) {
-				($answer['error'] ?? '') === 'HostNotFound' && $nonPublicReason !== null => [false, $name . ' cannot crawl this PDS because ' . $host . ' is ' . $nonPublicReason . '; configure public DNS, HTTPS and an externally reachable web server before requesting a crawl'],
-				($answer['error'] ?? '') === 'HostNotFound' => [false, $name . ' has not crawled this server: verify public DNS, HTTPS and firehose reachability, then run occ social:atproto:crawl'],
-				$status === 'active', $status === 'idle' => [true, $name . ': ' . $status . ', ' . $accounts . ' accounts'],
-				$status === 'throttled' => [false, $name . ' throttles this server at ' . $accounts . ' accounts: ask its operator to raise the limit for this host'],
-				$status === 'banned' => [false, $name . ' has banned this server: nothing it publishes reaches Bluesky through this relay'],
-				$status === 'offline' => [false, $name . ' finds this server offline: is the firehose reachable from outside?'],
-				default => [false, $name . ' did not say how it sees this server'],
+				($answer['error'] ?? '') === 'HostNotFound' && $nonPublicReason !== null => [false, $this->l10n->t('%1$s cannot reach this server, because %2$s is %3$s. Bluesky needs a public domain name with HTTPS.', [$name, $host, $nonPublicReason])],
+				($answer['error'] ?? '') === 'HostNotFound' => [false, $this->l10n->t('%1$s does not know this server yet. Fix any other errors first, then run: occ social:atproto:crawl', [$name])],
+				$status === 'active', $status === 'idle' => [true, $this->l10n->n('%1$s: %2$s, %n account.', '%1$s: %2$s, %n accounts.', $accounts, [$name, $status])],
+				$status === 'throttled' => [false, $this->l10n->n('%1$s limits this server to %n account. Ask the relay operator for a higher limit.', '%1$s limits this server to %n accounts. Ask the relay operator for a higher limit.', $accounts, [$name])],
+				$status === 'banned' => [false, $this->l10n->t('%1$s has blocked this server. Posts do not reach Bluesky through this relay.', [$name])],
+				$status === 'offline' => [false, $this->l10n->t('%1$s cannot connect to this server. Check that it can be reached from the internet.', [$name])],
+				default => [false, $this->l10n->t('%1$s did not give a clear answer about this server.', [$name])],
 			};
 			$state = $ok ? $state : 'warning';
 			$details[] = $detail;
 		}
 
-		return ['id' => 'relay_host', 'state' => $state, 'detail' => implode('; ', $details)];
+		return ['id' => 'relay_host', 'state' => $state, 'detail' => implode(' ', $details)];
 	}
 
 	private function nonPublicHostReason(string $host): ?string {
 		if (filter_var($host, FILTER_VALIDATE_IP) !== false
 			&& filter_var($host, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) === false) {
-			return 'a private or reserved IP address';
+			return $this->l10n->t('a private or reserved IP address');
 		}
 
 		$host = strtolower(rtrim($host, '.'));
 		if (in_array($host, ['localhost', 'ip6-localhost'], true)
 			|| preg_match('/\.(?:localhost|local|test|invalid|example|internal)$/D', $host) === 1
 			|| str_ends_with($host, '.home.arpa')) {
-			return 'a local or reserved hostname';
+			return $this->l10n->t('a local or reserved hostname');
 		}
 
 		return null;
@@ -388,7 +391,7 @@ class AtprotoStatusService {
 
 	private function didResolutionCheck(?Identity $identity): array {
 		if ($identity === null) {
-			return ['id' => 'did_resolution', 'state' => 'warning', 'detail' => 'No active identity is available for a public DID resolution check'];
+			return ['id' => 'did_resolution', 'state' => 'warning', 'detail' => $this->l10n->t('This cannot be checked yet, because no account is active on Bluesky.')];
 		}
 		$document = $this->fetch($this->config->plcDirectory() . '/' . rawurlencode($identity->did));
 		$services = is_array($document['service'] ?? null) ? $document['service'] : [];
@@ -401,17 +404,17 @@ class AtprotoStatusService {
 		}
 		$ok = ($document['id'] ?? '') === $identity->did && is_string($pds) && rtrim($pds, '/') === rtrim($this->config->pdsEndpoint(), '/');
 
-		return ['id' => 'did_resolution', 'state' => $ok ? 'ok' : 'warning', 'detail' => $ok ? '' : 'The public PLC directory did not resolve an active local DID to this PDS'];
+		return ['id' => 'did_resolution', 'state' => $ok ? 'ok' : 'warning', 'detail' => $ok ? '' : $this->l10n->t('The Bluesky directory does not list an account of this server yet.')];
 	}
 
 	/** Whether each configured relay has synchronized an actual local repository. */
 	private function relayRepoCheck(?Identity $identity): array {
 		if ($identity === null) {
-			return ['id' => 'relay_repo', 'state' => 'warning', 'detail' => 'No active identity is available to check repository visibility on relays'];
+			return ['id' => 'relay_repo', 'state' => 'warning', 'detail' => $this->l10n->t('This cannot be checked yet, because no account is active on Bluesky.')];
 		}
 		$relays = $this->config->relays();
 		if ($relays === []) {
-			return ['id' => 'relay_repo', 'state' => 'warning', 'detail' => 'No relay is configured to check repository visibility'];
+			return ['id' => 'relay_repo', 'state' => 'warning', 'detail' => $this->l10n->t('No relay is configured.')];
 		}
 
 		$state = 'ok';
@@ -420,26 +423,28 @@ class AtprotoStatusService {
 			$name = (string)parse_url($relay, PHP_URL_HOST);
 			$answer = $this->fetchAnswer($relay . '/xrpc/com.atproto.sync.getRepoStatus?did=' . rawurlencode($identity->did));
 			if (($answer['did'] ?? '') === $identity->did && ($answer['active'] ?? false) === true) {
-				$details[] = $name . ': repository active' . (isset($answer['rev']) && is_string($answer['rev']) ? ', revision ' . $answer['rev'] : '');
+				$details[] = isset($answer['rev']) && is_string($answer['rev'])
+					? $this->l10n->t('%1$s: repository active, revision %2$s.', [$name, $answer['rev']])
+					: $this->l10n->t('%1$s: repository active.', [$name]);
 				continue;
 			}
 
 			$state = 'warning';
 			if (($answer['error'] ?? '') === 'RepoNotFound') {
-				$details[] = $name . ' has not synchronized ' . $identity->handle . ' yet';
+				$details[] = $this->l10n->t('%1$s has not read the account %2$s yet.', [$name, $identity->handle]);
 			} elseif (($answer['did'] ?? '') === $identity->did && ($answer['active'] ?? null) === false) {
-				$details[] = $name . ' reports ' . ($answer['status'] ?? 'an inactive repository') . ' for ' . $identity->handle;
+				$details[] = $this->l10n->t('%1$s reports the account %2$s as %3$s.', [$name, $identity->handle, (string)($answer['status'] ?? 'inactive')]);
 			} else {
-				$details[] = $name . ' could not confirm repository visibility for ' . $identity->handle;
+				$details[] = $this->l10n->t('%1$s gave no clear answer about the account %2$s.', [$name, $identity->handle]);
 			}
 		}
 
-		return ['id' => 'relay_repo', 'state' => $state, 'detail' => implode('; ', $details)];
+		return ['id' => 'relay_repo', 'state' => $state, 'detail' => implode(' ', $details)];
 	}
 
 	private function appViewProfileCheck(?Identity $identity): array {
 		if ($identity === null || $this->appView === null) {
-			return ['id' => 'appview_profile', 'state' => 'warning', 'detail' => 'No active identity or public AppView client is available for this check'];
+			return ['id' => 'appview_profile', 'state' => 'warning', 'detail' => $this->l10n->t('This cannot be checked yet, because no account is active on Bluesky.')];
 		}
 		try {
 			$profile = $this->appView->query('app.bsky.actor.getProfile', ['actor' => $identity->did]);
@@ -448,13 +453,13 @@ class AtprotoStatusService {
 			$ok = false;
 		}
 
-		return ['id' => 'appview_profile', 'state' => $ok ? 'ok' : 'warning', 'detail' => $ok ? '' : 'The public AppView cannot currently resolve an active local profile; check relay crawling and allow indexing time'];
+		return ['id' => 'appview_profile', 'state' => $ok ? 'ok' : 'warning', 'detail' => $ok ? '' : $this->l10n->t('Bluesky does not show the profiles of this server yet. This can take a while. If it does not change, check the relay lines.')];
 	}
 
 	private function appViewPostCheck(): array {
 		$record = $this->repoRequest->latestActivePost();
 		if ($record === null || $this->appView === null) {
-			return ['id' => 'appview_post', 'state' => 'warning', 'detail' => 'No active local post or public AppView client is available to verify post indexing'];
+			return ['id' => 'appview_post', 'state' => 'warning', 'detail' => $this->l10n->t('This cannot be checked yet, because there is no post on Bluesky.')];
 		}
 		try {
 			$answer = $this->appView->query('app.bsky.feed.getPostThread', ['uri' => $record->uri(), 'depth' => 0]);
@@ -464,7 +469,7 @@ class AtprotoStatusService {
 			$ok = false;
 		}
 
-		return ['id' => 'appview_post', 'state' => $ok ? 'ok' : 'warning', 'detail' => $ok ? '' : 'The public AppView does not yet show the newest local post; check relay/firehose reachability and allow indexing time'];
+		return ['id' => 'appview_post', 'state' => $ok ? 'ok' : 'warning', 'detail' => $ok ? '' : $this->l10n->t('Bluesky does not show the newest post yet. This can take a while. If it does not change, check the relay and firehose lines.')];
 	}
 
 	/**
@@ -507,7 +512,7 @@ class AtprotoStatusService {
 		return [
 			'id' => 'keys',
 			'state' => $sealed === 0 ? 'ok' : 'error',
-			'detail' => $sealed === 0 ? '' : $sealed . ' keys cannot be opened with the current secret: run occ social:atproto:keys:reseal with the previous secret in OC_OLD_SECRET',
+			'detail' => $sealed === 0 ? '' : $this->l10n->n('%n key cannot be read, because the secret in config.php has changed. Run occ social:atproto:keys:reseal with the old secret in OC_OLD_SECRET.', '%n keys cannot be read, because the secret in config.php has changed. Run occ social:atproto:keys:reseal with the old secret in OC_OLD_SECRET.', $sealed),
 		];
 	}
 

@@ -904,7 +904,7 @@ export default {
 		 * @return {string}
 		 */
 		verificationSchedule() {
-			return t('social', 'This server fetches the page itself, in the background, at most once a day per account, over http or https only, and reads the first part of it. A page it cannot reach is left unverified and asked again later, and a page that stops linking back loses its tick.')
+			return t('social', 'This server checks the page at most once a day. If the page cannot be reached, it is checked again later. If the page no longer links back to you, the check mark is removed.')
 		},
 
 		/** @return {string} the bio to show, reduced to markup that is safe to inject */

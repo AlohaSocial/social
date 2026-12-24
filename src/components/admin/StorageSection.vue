@@ -80,7 +80,7 @@
 				</tbody>
 			</table>
 			<p class="social-admin__hint">
-				{{ t('social', 'Counted from the size recorded on each stored file. A video uploaded before this app recorded sizes counts as nothing until the background job has been past it, which it does once a day.') }}
+				{{ t('social', 'Based on the stored file sizes. Older videos are counted after the daily background job has checked them.') }}
 			</p>
 		</template>
 	</div>

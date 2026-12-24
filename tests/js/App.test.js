@@ -478,7 +478,7 @@ describe('App', () => {
 		// the setup screens are their own chunk
 		await vi.dynamicImportSettled()
 		await flushPromises()
-		expect(wrapper.find('.setup h3').text()).toBe('.well-known/webfinger isn\'t properly set up!')
+		expect(wrapper.find('.setup h3').text()).toBe('.well-known/webfinger is not set up correctly')
 		expect(wrapper.find('.setup a.external_link').attributes('href')).toContain('admin-setup-well-known-URL')
 		expect(wrapper.find('.router-view-stub').exists()).toBe(true)
 	})
@@ -813,7 +813,7 @@ describe('App', () => {
 			const wrapper = mountApp()
 			await vi.dynamicImportSettled()
 			await flushPromises()
-			expect(wrapper.find('form h3').text()).toBe('.well-known/webfinger isn\'t properly set up!')
+			expect(wrapper.find('form h3').text()).toBe('.well-known/webfinger is not set up correctly')
 		})
 
 		it('tells regular users to wait for the administrator', () => {
