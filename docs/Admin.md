@@ -127,7 +127,10 @@ common use is **Pixelfed**, which is also the network a photo server most wants
 to reach — it refuses any peer that is not HTTPS on a publicly resolvable name,
 before it checks a signature, from its inbox, its delivery and its actor fetch,
 with nothing to configure. This is expected on a development or intranet
-instance and is a warning rather than an error.
+instance and is a warning rather than an error. The check asks the server's own
+DNS. On a home network that often gives the local address, while public DNS
+gives a public one. The check then shows information instead of a warning: use a
+public DNS service to check that the name has a public address.
 
 **Aloha Social: client API.** Whether a Mastodon app can reach this instance at all.
 See below — this is the one check that is about apps rather than about
