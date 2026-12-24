@@ -391,6 +391,9 @@ ProxyPass /.well-known/oauth-authorization-server http://localhost:11000/index.p
 should see a page of data that starts with `{"uri":`. The warning in Aloha Social
 disappears within five minutes.
 
+**Live updates** do not work on AIO yet. Apps check for new posts regularly
+instead. Do not run `occ social:mastodon:stream` on AIO.
+
 **Bluesky** does not work on AIO yet. It also needs a service that is always
 running and a certificate for every account name.
 
