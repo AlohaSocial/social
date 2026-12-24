@@ -329,19 +329,21 @@ an hour and a failure for five minutes.
 
 ### Mastodon apps on Nextcloud AIO
 
-AIO always has a container called *Apache & Caddy*. It is the web server inside
-AIO, and you cannot add rules to it. What you can do depends on what is in front
-of AIO:
+The Aloha Social website, federation and Aloha Social's own apps (Android, Apple,
+desktop and command line) work on every AIO. You do not need to change anything
+for them.
 
-- **Nothing (the default).** Mastodon apps cannot connect yet. You can wait for
-  support in AIO, or first
+Other Mastodon apps, such as Tusky or Ivory, need extra rules in the web server.
+AIO always has a container called *Apache & Caddy*. That is its own web server,
+and you cannot add rules to it. So it depends on what you have in front of AIO:
+
+- **Nothing (the default).** Other Mastodon apps cannot connect. Use the Aloha
+  Social apps, wait for support in AIO, or
   [set up your own reverse proxy](https://github.com/nextcloud/all-in-one/blob/main/reverse-proxy.md).
-- **The *Caddy with geoblocking* community container.** The same. It can add new
-  subdomains, but it cannot change the rules for Nextcloud itself.
+- **The *Caddy with geoblocking* community container.** This does not help: it
+  cannot change the rules for Nextcloud either.
 - **Your own reverse proxy**, which you installed and set up outside AIO. Paste
   the rules below into its configuration.
-
-The Aloha Social website and federation work in all three cases.
 
 In the examples, replace `cloud.example.com` with your domain. Replace
 `localhost:11000` or `127.0.0.1:11000` with the address your proxy already uses
