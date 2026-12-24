@@ -329,15 +329,17 @@ an hour and a failure for five minutes.
 
 ### Mastodon apps on Nextcloud AIO
 
-Do you use your own reverse proxy in front of AIO?
+AIO always has a container called *Apache & Caddy*. It is the web server inside
+AIO, and you cannot add rules to it. What you can do depends on what is in front
+of AIO:
 
-- **Yes:** paste the rules for your proxy below.
-- **No, AIO handles HTTPS itself:** Mastodon apps cannot connect yet. AIO has no
-  place to add these rules. You can wait for support in AIO, or
-  [set up a reverse proxy](https://github.com/nextcloud/all-in-one/blob/main/reverse-proxy.md)
-  first. Caddy is the easiest.
-- **No, I use the Caddy community container:** the same. It can add new
+- **Nothing (the default).** Mastodon apps cannot connect yet. You can wait for
+  support in AIO, or first
+  [set up your own reverse proxy](https://github.com/nextcloud/all-in-one/blob/main/reverse-proxy.md).
+- **The *Caddy with geoblocking* community container.** The same. It can add new
   subdomains, but it cannot change the rules for Nextcloud itself.
+- **Your own reverse proxy**, which you installed and set up outside AIO. Paste
+  the rules below into its configuration.
 
 The Aloha Social website and federation work in all three cases.
 
@@ -345,7 +347,8 @@ In the examples, replace `cloud.example.com` with your domain. Replace
 `localhost:11000` or `127.0.0.1:11000` with the address your proxy already uses
 for AIO.
 
-**Caddy.** Replace the block for your domain in the `Caddyfile`, then reload Caddy:
+**Your own Caddy** (not the one inside AIO). Replace the block for your domain in
+the `Caddyfile`, then reload Caddy:
 
 ```
 https://cloud.example.com:443 {

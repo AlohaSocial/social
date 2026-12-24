@@ -50,7 +50,7 @@ class ClientApiAtRoot implements ISetupCheck {
 
 		if ($this->checkService->isAllInOne()) {
 			return SetupResult::warning(
-				$this->l10n->t('Mastodon apps cannot connect: /api/v1/instance is not working. On Nextcloud AIO, this needs extra rules in your own reverse proxy. The documentation has the rules to paste. The Aloha Social website and federation still work.'),
+				$this->l10n->t('Mastodon apps cannot connect: /api/v1/instance is not working. On Nextcloud AIO, this only works if you have your own reverse proxy in front of AIO. The documentation explains how. The Aloha Social website and federation still work.'),
 				self::DOC_AIO
 			);
 		}

@@ -24,7 +24,7 @@
 				{{ clientApiFinding }}
 			</p>
 			<p>
-				{{ t('social', 'On Nextcloud AIO, this needs extra rules in your own reverse proxy. The documentation has the rules to paste. The Aloha Social website and federation still work.') }}
+				{{ t('social', 'On Nextcloud AIO, this only works if you have your own reverse proxy in front of AIO. The documentation explains how. The Aloha Social website and federation still work.') }}
 				<a
 					class="external_link"
 					:href="aioDocs"
