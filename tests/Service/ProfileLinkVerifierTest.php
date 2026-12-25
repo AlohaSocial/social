@@ -106,6 +106,10 @@ class ProfileLinkVerifierTest extends TestCase {
 			'https://xn--fa-hia.example/',
 			ProfileLinkVerifier::linkOf('https://faß.example')
 		);
+		$this->assertSame(
+			'https://xn--fa-hia.example:8443/a?b=c#d',
+			ProfileLinkVerifier::linkOf('https://faß.example:8443/a?b=c#d')
+		);
 	}
 
 	public function testAPageThatLinksBackWithRelMeVerifies(): void {

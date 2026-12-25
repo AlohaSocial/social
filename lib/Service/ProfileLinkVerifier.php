@@ -82,30 +82,23 @@ class ProfileLinkVerifier {
 	 * and the only form `FILTER_VALIDATE_URL` accepts. The mapping is
 	 * nontransitional, so a character such as `ß` keeps its own code point
 	 * rather than being folded to `ss`. Everything outside the host is left
-	 * exactly as it was.
+	 * exactly as it was. `parse_url()` cannot find the host here: on macOS it
+	 * replaces bytes of `ß` and many other characters with `_`.
 	 */
 	private static function asciiHost(string $url): string {
 		if (preg_match('/[^\x20-\x7e]/', $url) !== 1 || function_exists('idn_to_ascii') === false) {
 			return $url;
 		}
 
-		$parsed = parse_url($url);
-		$host = is_array($parsed) ? ($parsed['host'] ?? '') : '';
-		if ($host === '') {
-			return $url;
-		}
-		$ascii = idn_to_ascii($host, IDNA_NONTRANSITIONAL_TO_ASCII, INTL_IDNA_VARIANT_UTS46);
-		if ($ascii === false || $ascii === $host) {
-			return $url;
-		}
+		return preg_replace_callback(
+			'~^([a-z][a-z0-9+.\-]*://(?:[^/?#]*@)?)([^/?#:]+)~i',
+			static function (array $match): string {
+				$ascii = idn_to_ascii($match[2], IDNA_NONTRANSITIONAL_TO_ASCII, INTL_IDNA_VARIANT_UTS46);
 
-		$authority = (isset($parsed['user']) ? $parsed['user'] . (isset($parsed['pass']) ? ':' . $parsed['pass'] : '') . '@' : '')
-			. $ascii . (isset($parsed['port']) ? ':' . $parsed['port'] : '');
-		$rest = ($parsed['path'] ?? '')
-			. (isset($parsed['query']) ? '?' . $parsed['query'] : '')
-			. (isset($parsed['fragment']) ? '#' . $parsed['fragment'] : '');
-
-		return (isset($parsed['scheme']) ? $parsed['scheme'] . ':' : '') . '//' . $authority . $rest;
+				return $match[1] . ($ascii === false ? $match[2] : $ascii);
+			},
+			$url
+		) ?? $url;
 	}
 
 	/**

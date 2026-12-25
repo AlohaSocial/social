@@ -71,7 +71,8 @@ class DomainBlockService {
 	public static function normalise(string $domain): string {
 		$domain = trim($domain);
 		if (str_contains($domain, '://')) {
-			$domain = (string)parse_url($domain, PHP_URL_HOST);
+			// not parse_url(), which damages an internationalised host on macOS
+			$domain = (string)preg_replace('~^[^/]*://([^/?#]*).*$~s', '$1', $domain);
 		}
 
 		// `@user@example.com` and `user@example.com` are both the handle of an
@@ -89,8 +90,9 @@ class DomainBlockService {
 
 		if ($domain !== '' && preg_match('/[^\x20-\x7e]/', $domain) === 1 && function_exists('idn_to_ascii')) {
 			// an internationalised domain is stored the way an actor id spells
-			// it, which is always its punycode form
-			$ascii = idn_to_ascii($domain, IDNA_DEFAULT, INTL_IDNA_VARIANT_UTS46);
+			// it, which is always its punycode form. Nontransitional, which
+			// is only the default since ICU 76: `faß` is not `fass`
+			$ascii = idn_to_ascii($domain, IDNA_NONTRANSITIONAL_TO_ASCII, INTL_IDNA_VARIANT_UTS46);
 			$domain = ($ascii === false) ? $domain : $ascii;
 		}
 

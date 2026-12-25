@@ -136,6 +136,17 @@ class DomainBlockServiceTest extends TestCase {
 		$this->assertSame('example.com', DomainBlockService::normalise('example.com:8080'));
 	}
 
+	/** `fass.example` is a different server. */
+	public function testAnInternationalisedDomainIsStoredAsDnsSpellsIt(): void {
+		if (function_exists('idn_to_ascii') === false) {
+			$this->markTestSkipped('the intl extension is required to spell a host the way DNS does');
+		}
+
+		$this->assertSame('xn--fa-hia.example', DomainBlockService::normalise('faß.example'));
+		$this->assertSame('xn--fa-hia.example', DomainBlockService::normalise('@user@faß.example'));
+		$this->assertSame('xn--fa-hia.example', DomainBlockService::normalise('https://faß.example:8443/@user?a#b'));
+	}
+
 	public function testTheInstanceInAHandleIsWhatIsBlocked(): void {
 		// a user types what they see, and what they see is the account
 		$this->assertSame('example.com', DomainBlockService::normalise('@user@example.com'));
