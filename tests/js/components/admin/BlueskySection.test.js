@@ -128,45 +128,40 @@ describe('the Bluesky card', () => {
 		expect(icons[1].attributes('aria-label')).toBe('What to do about “XRPC at the root”')
 	})
 
-	it('opens the help under the pointer and with a press, with this server in it', async () => {
-		vi.useFakeTimers()
+	it('opens the help with a press and copies a command or all of it', async () => {
+		const writeText = vi.fn().mockResolvedValue()
+		Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
 		const wrapper = mount(BlueskySection, {
-			props: { settings: admin({ checks: [{ id: 'xrpc_root', state: 'error', detail: 'does not reach the app' }] }) },
-			global: { stubs },
-			attachTo: document.body,
+			props: { settings: admin({ checks: [{ id: 'relay_host', state: 'warning', detail: 'has not crawled this server' }] }) },
+			global: {
+				stubs: {
+					...stubs,
+					NcDialog: { name: 'NcDialog', props: ['open', 'name'], template: '<div v-if="open"><slot /><slot name="actions" /></div>' },
+				},
+			},
 		})
-		const shown = () => wrapper.findComponent({ name: 'NcPopover' }).props('shown')
-		const icon = wrapper.find('.check-help__trigger')
-		const settle = () => vi.advanceTimersByTimeAsync(500)
-		expect(document.querySelector('.check-help__body')).toBeNull()
+		const help = wrapper.findComponent({ name: 'CheckHelp' })
+		expect(help.find('.check-help__body').exists()).toBe(false)
 
-		await icon.trigger('pointerenter', { pointerType: 'mouse' })
-		await settle()
-		expect(shown()).toBe(true)
-		expect(document.querySelector('.check-help__body').textContent).toContain('curl https://cloud.example.org/xrpc/_health')
-		await icon.trigger('pointerleave', { pointerType: 'mouse' })
-		await settle()
-		expect(shown()).toBe(false)
+		await help.find('.check-help__trigger').trigger('click')
+		expect(help.find('.check-help__body').text()).toContain('A relay carries the posts')
 
-		// a finger leaves with the tap that opened it
-		await icon.trigger('click', { detail: 1 })
-		await icon.trigger('pointerleave', { pointerType: 'touch' })
-		await settle()
-		expect(shown()).toBe(true)
-		document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }))
-		await settle()
-		expect(shown()).toBe(false)
+		await buttonByText(help, 'Copy').trigger('click')
+		await flushPromises()
+		expect(writeText).toHaveBeenLastCalledWith('php occ social:atproto:crawl')
+		expect(showSuccess).toHaveBeenCalledWith('Copied')
 
-		// opened with the keyboard, a passing pointer does not close it
-		await icon.trigger('click', { detail: 0 })
-		await icon.trigger('pointerleave', { pointerType: 'mouse' })
-		await settle()
-		expect(shown()).toBe(true)
-		document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
-		await settle()
-		expect(shown()).toBe(false)
-		wrapper.unmount()
-		vi.useRealTimers()
+		await buttonByText(help, 'Copy everything').trigger('click')
+		await flushPromises()
+		const everything = writeText.mock.lastCall[0]
+		expect(everything).toContain('A relay carries the posts')
+		expect(everything).toContain('php occ social:atproto:crawl')
+		expect(everything).toContain('docs/Admin.md#bluesky')
+
+		writeText.mockRejectedValueOnce(new Error('denied'))
+		await buttonByText(help, 'Copy').trigger('click')
+		await flushPromises()
+		expect(showError).toHaveBeenCalled()
 	})
 
 	it('says so when nothing has been checked yet', () => {

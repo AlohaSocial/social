@@ -764,8 +764,8 @@ network can reach everything it needs, and
 
 **Requirements**, each a check on the Bluesky card and in the Overview's setup
 checks, and the card refuses to switch Bluesky on while one fails. On the card,
-the (i) behind a check that is not fine says what to do about it, with the
-commands and rules for this server:
+the (i) behind a check that is not fine opens what to do about it, with the
+commands and rules for this server to copy:
 
 - **https** on the instance host. A PDS is reached by relays and apps on the
   public network, and a plain-http one is not a PDS to them; the one exception is
