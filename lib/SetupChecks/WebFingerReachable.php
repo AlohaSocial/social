@@ -52,7 +52,7 @@ class WebFingerReachable implements ISetupCheck {
 
 		if ($actor === null) {
 			return SetupResult::info(
-				$this->l10n->t('Aloha Social has no account yet, so its WebFinger answer cannot be probed. It will be once somebody sets one up.'),
+				$this->l10n->t('WebFinger cannot be checked yet, because there are no Aloha Social accounts.'),
 				self::DOC
 			);
 		}
@@ -64,7 +64,7 @@ class WebFingerReachable implements ISetupCheck {
 
 				return SetupResult::warning(
 					$this->l10n->t(
-						'Accounts here are named like %1$s, but %2$s did not answer at /.well-known/webfinger, so other servers may not find them. Redirect that address on %2$s to this Nextcloud.',
+						'Other servers may not find accounts like %1$s, because %2$s/.well-known/webfinger does not answer. Redirect that address to this Nextcloud.',
 						['@' . $actor->getPreferredUsername() . '@' . $domain, $domain]
 					),
 					self::DOC_DOMAIN
@@ -78,7 +78,7 @@ class WebFingerReachable implements ISetupCheck {
 
 		return SetupResult::error(
 			$this->l10n->t(
-				'Nothing answers for %1$s at /.well-known/webfinger, so other servers cannot find the accounts of this instance. Either the .well-known redirects are missing, or Aloha Social is set up for a different address than the server now uses.',
+				'Other servers cannot find the accounts here: /.well-known/webfinger does not answer for %1$s. Check the .well-known redirects, and check that Aloha Social is set up for the right address.',
 				['@' . $actor->getPreferredUsername()]
 			),
 			self::DOC
