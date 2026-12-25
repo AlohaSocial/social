@@ -8,8 +8,8 @@ import { mount } from '@vue/test-utils'
 
 import SetupChecks from '../../../src/components/SetupChecks.vue'
 
-function mountChecks(checks, addresses = { configured: '', expected: '' }, clientApi = []) {
-	return mount(SetupChecks, { props: { checks, addresses, clientApi } })
+function mountChecks(checks, addresses = { configured: '', expected: '' }, clientApi = [], aio = false) {
+	return mount(SetupChecks, { props: { checks, addresses, clientApi, aio } })
 }
 
 describe('SetupChecks', () => {
@@ -67,6 +67,16 @@ describe('SetupChecks', () => {
 
 		const href = wrapper.findAll('a').at(-1).attributes('href')
 		expect(href).toContain('Admin.md#mastodon-apps-cannot-connect')
+	})
+
+	it('sends an administrator of Nextcloud AIO to the rules for AIO', () => {
+		const wrapper = mountChecks({ wellknown: true, cloudAddress: true, clientApi: false }, undefined, [], true)
+
+		expect(wrapper.findAll('h3')).toHaveLength(1)
+		expect(wrapper.text()).toContain('Nextcloud AIO')
+		// AIO's own Apache cannot take these
+		expect(wrapper.find('pre').exists()).toBe(false)
+		expect(wrapper.find('a').attributes('href')).toContain('Admin.md#mastodon-apps-on-nextcloud-aio')
 	})
 
 	it('says nothing when the client API answers', () => {

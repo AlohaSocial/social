@@ -112,7 +112,16 @@ class CheckService {
 			// what the client-API probe actually saw, so a page can say why
 			// rather than only that. Empty where it succeeded.
 			'clientApi' => ($checks['clientApi'] === false) ? $this->clientApiDiagnosis() : [],
+			'aio' => $this->isAllInOne(),
 		];
+	}
+
+	/**
+	 * Whether this is Nextcloud AIO, whose own web server cannot be configured.
+	 * AIO writes this link to `config.php` on every start.
+	 */
+	public function isAllInOne(): bool {
+		return str_contains($this->config->getSystemValueString('one-click-instance.link'), 'nextcloud.com/all-in-one');
 	}
 
 	/**

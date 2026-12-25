@@ -22,6 +22,7 @@ use OCP\SetupCheck\SetupResult;
  */
 class ClientApiAtRoot implements ISetupCheck {
 	public const DOC = Docs::ADMIN_GUIDE . '#mastodon-apps-cannot-connect';
+	public const DOC_AIO = Docs::ADMIN_GUIDE . '#mastodon-apps-on-nextcloud-aio';
 
 	public function __construct(
 		private IL10N $l10n,
@@ -47,13 +48,16 @@ class ClientApiAtRoot implements ISetupCheck {
 			);
 		}
 
+		if ($this->checkService->isAllInOne()) {
+			return SetupResult::warning(
+				$this->l10n->t('Mastodon apps cannot connect: /api/v1/instance is not working. On Nextcloud AIO, this only works if you have your own reverse proxy in front of AIO. The documentation explains how. The Aloha Social website and federation still work.'),
+				self::DOC_AIO
+			);
+		}
+
 		return SetupResult::warning(
 			$this->l10n->t(
-				'Nothing usable answers at /api/v1/instance, so Mastodon apps cannot add an account '
-				. 'here: they build their addresses from the domain alone and never use the '
-				. '/index.php/apps/social prefix these routes live under. The web server has to map '
-				. '/api, /oauth and /.well-known/host-meta onto the app. %1$s Everything else — the '
-				. 'web interface and federation with other servers — works without this.',
+				'Mastodon apps cannot connect: /api/v1/instance is not working. The web server has to map /api, /oauth and /.well-known/host-meta onto the app. %1$s The web interface and federation still work.',
 				[$this->whatHappened()]
 			),
 			self::DOC
@@ -77,21 +81,15 @@ class ClientApiAtRoot implements ISetupCheck {
 
 		return match ((string)$first['reason']) {
 			'status' => $this->l10n->t(
-				'%1$s/api/v1/instance answered %2$d. If the rules are in place, check that what they '
-				. 'proxy to serves this Nextcloud: a rule pointing at a port or a host that serves a '
-				. 'different document root answers 404 exactly as a missing rule does. An Apache 404 '
-				. 'page names the port it came from, which tells the two apart.',
+				'%1$s/api/v1/instance answered %2$d. Check the proxy rules. They may be missing or incorrect.',
 				[$base, (int)$first['status']]
 			),
 			'not-social' => $this->l10n->t(
-				'%1$s/api/v1/instance answered, but with something that is not this app — a login '
-				. 'page or a catch-all index, rather than an instance document. The rules have to '
-				. 'reach /index.php/apps/social and not the server root.',
+				'%1$s/api/v1/instance gave an incorrect response, a login page or catch-all index perhaps. Check that the proxy rules point to /index.php/apps/social.',
 				[$base]
 			),
 			'unreachable' => $this->l10n->t(
-				'%1$s could not be reached at all from this server: the connection was refused, the '
-				. 'name did not resolve, or the certificate was not accepted.',
+				'This server could not connect to %1$s. The connection was refused, the name did not resolve, or the certificate was not accepted. Check DNS, the certificate and the firewall.',
 				[$base]
 			),
 			default => '',

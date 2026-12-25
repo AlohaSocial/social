@@ -15,6 +15,7 @@ import { useSettingsStore } from '../store/settings.js'
  * @property {{wellknown: ?boolean, cloudAddress: boolean, clientApi: boolean}} checks - Each check's result; null where there was nothing to check
  * @property {{configured: string, expected: string}} addresses - The address ids are built from, and the one the server reports
  * @property {Array<{base: string, status: number, reason: string}>} clientApi - What a failed client-API probe saw; empty where it passed
+ * @property {boolean} [aio] - Whether this is Nextcloud AIO
  */
 
 /**

@@ -187,8 +187,16 @@ it. Not one of them accepts a path, and Aloha Social's routes live under
 fails at its first request with nothing in the log to show for it. The web
 interface and federation with other servers are unaffected.
 
+What to paste depends on your setup:
+
+- **Nextcloud AIO:** see [Mastodon apps on Nextcloud AIO](#mastodon-apps-on-nextcloud-aio).
+- **nginx:** [`nginx-social-root.conf`](../contrib/webserver/nginx-social-root.conf).
+- **Apache:** the rules below, or
+  [`apache-social-root.conf`](../contrib/webserver/apache-social-root.conf).
+
 An administrator opening Aloha Social sees this at the top of the app, with the
-Apache rules to paste, until the web server answers; it is the same check as
+Apache rules to paste (on AIO, a link to its section), until the web server
+answers; it is the same check as
 in **Administration → Overview**, and it goes quiet within five minutes of the
 rules being in place.
 
@@ -318,6 +326,76 @@ then at the host the request came in on, then at the server's base URL, and
 reads the answer rather than only its status, so a login page or a catch-all
 `index` at the root does not pass for a client API. A success is remembered for
 an hour and a failure for five minutes.
+
+### Mastodon apps on Nextcloud AIO
+
+The Aloha Social website, federation and Aloha Social's own apps (Android, Apple,
+desktop and command line) work on every AIO. You do not need to change anything
+for them.
+
+Other Mastodon apps, such as Tusky or Ivory, need extra rules in the web server.
+AIO always has a container called *Apache & Caddy*. That is its own web server,
+and you cannot add rules to it. So it depends on what you have in front of AIO:
+
+- **Nothing (the default).** Other Mastodon apps cannot connect. Use the Aloha
+  Social apps, wait for support in AIO, or
+  [set up your own reverse proxy](https://github.com/nextcloud/all-in-one/blob/main/reverse-proxy.md).
+- **The *Caddy with geoblocking* community container.** This does not help: it
+  cannot change the rules for Nextcloud either.
+- **Your own reverse proxy**, which you installed and set up outside AIO. Paste
+  the rules below into its configuration.
+
+In the examples, replace `cloud.example.com` with your domain. Replace
+`localhost:11000` or `127.0.0.1:11000` with the address your proxy already uses
+for AIO.
+
+**Your own Caddy** (not the one inside AIO). Replace the block for your domain in
+the `Caddyfile`, then reload Caddy:
+
+```
+https://cloud.example.com:443 {
+    @social path /api/* /oauth/* /.well-known/oauth-authorization-server
+    rewrite @social /index.php/apps/social{uri}
+    reverse_proxy localhost:11000
+}
+```
+
+If your block has other lines, keep them and only add the `@social` and
+`rewrite` lines.
+
+**nginx.** Add this above `location / {`, then reload nginx. In Nginx Proxy
+Manager, paste it in the *Advanced* tab of the proxy host:
+
+```nginx
+location ~ ^/(api/|oauth/|\.well-known/oauth-authorization-server$) {
+    rewrite ^(.*)$ /index.php/apps/social$1 break;
+    proxy_pass http://127.0.0.1:11000;
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-Host $host;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Forwarded-For $remote_addr;
+}
+```
+
+**Apache.** Add this above the line that starts with `ProxyPass / `, then reload
+Apache:
+
+```apache
+ProxyPass /api/ http://localhost:11000/index.php/apps/social/api/ nocanon
+ProxyPass /oauth/ http://localhost:11000/index.php/apps/social/oauth/ nocanon
+ProxyPass /.well-known/oauth-authorization-server http://localhost:11000/index.php/apps/social/.well-known/oauth-authorization-server
+```
+
+**Test it.** Open `https://cloud.example.com/api/v1/instance` in your browser. You
+should see a page of data that starts with `{"uri":`. The warning in Aloha Social
+disappears within five minutes.
+
+**Live updates** do not work on AIO yet. Apps check for new posts regularly
+instead. Do not run `occ social:mastodon:stream` on AIO.
+
+**Bluesky** does not work on AIO yet. It also needs a service that is always
+running and a certificate for every account name.
 
 ### WebFinger does not answer
 

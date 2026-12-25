@@ -36,7 +36,8 @@
 				<SetupChecks
 					:checks="serverData.checks.checks"
 					:addresses="serverData.checks.addresses"
-					:clientApi="serverData.checks.clientApi || []" />
+					:clientApi="serverData.checks.clientApi || []"
+					:aio="serverData.checks.aio" />
 			</div>
 			<!-- not keyed on the full path, which would remount the view and lose
 			     the timeline's place on every route change. The views watch their
@@ -77,7 +78,8 @@
 					v-if="checksFailed"
 					:checks="serverData.checks.checks"
 					:addresses="serverData.checks.addresses"
-					:clientApi="serverData.checks.clientApi || []" />
+					:clientApi="serverData.checks.clientApi || []"
+					:aio="serverData.checks.aio" />
 			</CloudAddressSetup>
 		</NcAppContent>
 		<NcAppContent v-else class="setup">
