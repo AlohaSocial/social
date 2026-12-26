@@ -2607,7 +2607,7 @@ class Stream extends ACore implements IQueryRow, JsonSerializable {
 	 * local post, since a remote one's replies live under its server's ids.
 	 * `first` is a URL because the export has no database to build a page.
 	 *
-	 * @return array<string, array<string, string>>
+	 * @return array<string, array<string, string|int>>
 	 */
 	private function exportRepliesAsActivityPub(): array {
 		if (!$this->isLocal() || $this->getId() === '') {
@@ -2615,14 +2615,17 @@ class Stream extends ACore implements IQueryRow, JsonSerializable {
 		}
 
 		$id = $this->getId() . self::REPLIES_PATH;
-
-		return [
-			'replies' => [
-				'id' => $id,
-				'type' => OrderedCollection::TYPE,
-				'first' => $id . '?page=1',
-			],
+		$collection = [
+			'id' => $id,
+			'type' => OrderedCollection::TYPE,
+			'first' => $id . '?page=1',
 		];
+		$total = $this->getDetailInt(Details::REPLIES);
+		if ($total > 0) {
+			$collection['totalItems'] = $total;
+		}
+
+		return ['replies' => $collection];
 	}
 
 	/**

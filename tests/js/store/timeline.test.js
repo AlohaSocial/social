@@ -898,6 +898,22 @@ describe('timeline store actions', () => {
 			}
 		})
 
+		it('shares one request when the same post is opened twice at once', async () => {
+			let land
+			axios.get.mockReturnValue(new Promise((resolve) => {
+				land = resolve
+			}))
+
+			const first = store.fetchStatus('42')
+			const second = store.fetchStatus('42')
+			expect(axios.get).toHaveBeenCalledTimes(1)
+
+			land({ data: makeStatus('42') })
+
+			expect((await first).id).toBe('42')
+			expect((await second).id).toBe('42')
+		})
+
 		it.each([404, 410])('answers null for a post this server does not have (%i)', async (code) => {
 			// a deleted post and one that never arrived look the same from here
 			axios.get.mockRejectedValue(Object.assign(new Error('gone'), { response: { status: code } }))
@@ -942,6 +958,23 @@ describe('timeline store actions', () => {
 			// the boost shows the same post, so it shows the new number too
 			expect(store.getStatus('8').reblog.favourites_count).toBe(9)
 			expect(store.getStatus('99')).toBeUndefined()
+		})
+
+		it('shares one counts request between callers asking for the same posts at once', async () => {
+			store.addToStatuses(makeStatus('42'))
+			let land
+			axios.get.mockReturnValue(new Promise((resolve) => {
+				land = resolve
+			}))
+
+			const first = store.refreshCounts(['42'])
+			const second = store.refreshCounts(['42'])
+			expect(axios.get).toHaveBeenCalledTimes(1)
+
+			land({ data: [{ id: '42', favourites_count: 4 }] })
+			await Promise.all([first, second])
+
+			expect(store.getStatus('42').favourites_count).toBe(4)
 		})
 
 		it('asks for nothing when there is nothing on screen', async () => {

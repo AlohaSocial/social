@@ -36,6 +36,9 @@ final class JrdResponse implements IResponse {
 	/** @var mixed[] */
 	private array $links = [];
 
+	/** @var string[]|null rel values the answer is limited to, null for all */
+	private ?array $relFilter = null;
+
 	/** @var array<string, string> */
 	private array $headers = [];
 
@@ -153,17 +156,37 @@ final class JrdResponse implements IResponse {
 	}
 
 	/**
+	 * Limit the answer to links with one of these `rel` values (RFC 7033 §4.3).
+	 *
+	 * @param string[] $rels
+	 */
+	public function onlyLinks(array $rels): self {
+		$rels = array_values(array_filter(array_map('strval', $rels), static fn (string $rel): bool => $rel !== ''));
+		if ($rels !== []) {
+			$this->relFilter = array_map('strtolower', $rels);
+		}
+
+		return $this;
+	}
+
+	/**
 	 * @since 21.0.0
 	 */
 	#[\Override]
 	public function toHttpResponse(): Response {
+		$links = $this->links;
+		if ($this->relFilter !== null) {
+			$links = array_values(array_filter($links, function (array $link): bool {
+				return in_array(strtolower((string)($link['rel'] ?? '')), $this->relFilter, true);
+			}));
+		}
 		$data = array_filter(
 			[
 				'subject' => $this->subject,
 				'expires' => $this->expires,
 				'aliases' => $this->aliases,
 				'properties' => $this->properties,
-				'links' => $this->links,
+				'links' => $links,
 			]
 		);
 

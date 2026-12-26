@@ -527,10 +527,12 @@ class CacheActorService {
 			[$account, $instance] = explode('@', $account, 2);
 		}
 
-		// a host name is case-insensitive, as the account part already is
+		// A host name is case-insensitive and an internationalised domain may
+		// arrive in either Unicode or punycode; compare the normalized forms.
+		$normalizedInstance = FediverseService::normalizeHost($instance);
 		if ($instance !== ''
-			&& strcasecmp($this->configService->getCloudHost(), $instance) !== 0
-			&& strcasecmp($this->configService->getSocialAddress(), $instance) !== 0) {
+			&& $normalizedInstance !== FediverseService::normalizeHost($this->configService->getCloudHost())
+			&& $normalizedInstance !== FediverseService::normalizeHost($this->configService->getSocialAddress())) {
 			throw new CacheActorDoesNotExistException('Address is not local');
 		}
 

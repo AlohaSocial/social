@@ -830,14 +830,20 @@ class OAuthController extends Controller {
 			$client = $this->clientService->getFromClientId($client_id);
 			if ($grant_type === 'urn:ietf:params:oauth:grant-type:device_code') {
 				if ($device_code === '') {
-					return new DataResponse(['error' => 'invalid_request', 'error_description' => 'missing device_code'], Http::STATUS_BAD_REQUEST);
+					return $this->oauthTokenError('invalid_request', 'missing device_code', Http::STATUS_BAD_REQUEST);
 				}
 				if ($client_secret !== '' || $client->getAppClientSecret() !== '') {
 					$this->clientService->confirmData($client, ['client_secret' => $client_secret]);
 				}
 				$authorization = $this->deviceAuthorization->poll($device_code, $client_id);
 				if (isset($authorization['error'])) {
-					return new DataResponse(['error' => $authorization['error']], Http::STATUS_BAD_REQUEST);
+					$error = (string)$authorization['error'];
+					$response = new DataResponse(['error' => $error], Http::STATUS_BAD_REQUEST);
+					if (is_int($authorization['interval'] ?? null)) {
+						$response->setData(['error' => $error, 'interval' => $authorization['interval']]);
+					}
+
+					return $this->oauthTokenHeaders($response);
 				}
 				$account = $this->accountService->getActorFromUserId($authorization['user_id']);
 				$client->setAuthScopes($client->getScopesFromString($authorization['scopes']))
@@ -860,10 +866,7 @@ class OAuthController extends Controller {
 				// client matches on, and say in words what was wrong
 				if ($grant_type === 'authorization_code') {
 					if ($code === '') {
-						return new DataResponse(
-							['error' => 'invalid_request', 'error_description' => 'missing code'],
-							Http::STATUS_BAD_REQUEST
-						);
+						return $this->oauthTokenError('invalid_request', 'missing code', Http::STATUS_BAD_REQUEST);
 					}
 
 					// the code names the authorization, so the account is the one
@@ -871,10 +874,7 @@ class OAuthController extends Controller {
 					$client = $this->clientService->exchangeCode($client, $code, $code_verifier, $redirect_uri);
 				} elseif ($grant_type === 'refresh_token') {
 					if ($refresh_token === '') {
-						return new DataResponse(
-							['error' => 'invalid_request', 'error_description' => 'missing refresh_token'],
-							Http::STATUS_BAD_REQUEST
-						);
+						return $this->oauthTokenError('invalid_request', 'missing refresh_token', Http::STATUS_BAD_REQUEST);
 					}
 
 					// rotated: the refresh token presented is spent, and a
@@ -885,20 +885,16 @@ class OAuthController extends Controller {
 					// Mastodon's own apps take before anybody has signed in
 					$client = $this->clientService->issueAppToken($client);
 				} else {
-					return new DataResponse(
-						[
-							'error' => 'unsupported_grant_type',
-							'error_description' => 'grant_type must be authorization_code, refresh_token, client_credentials or urn:ietf:params:oauth:grant-type:device_code',
-						],
+					return $this->oauthTokenError(
+						'unsupported_grant_type',
+						'grant_type must be authorization_code, refresh_token, client_credentials or urn:ietf:params:oauth:grant-type:device_code',
 						Http::STATUS_BAD_REQUEST
 					);
 				}
 			}
 
 			if ($client->getToken() === '') {
-				return new DataResponse(
-					['error' => 'issue generating access_token'], Http::STATUS_BAD_REQUEST
-				);
+				return $this->oauthTokenError('server_error', 'issue generating access_token', Http::STATUS_INTERNAL_SERVER_ERROR);
 			}
 
 			$answer = [
@@ -918,37 +914,37 @@ class OAuthController extends Controller {
 				$answer['refresh_token'] = $client->getRefreshToken();
 			}
 
-			return new DataResponse($answer, Http::STATUS_OK);
+			return $this->oauthTokenHeaders(new DataResponse($answer, Http::STATUS_OK));
 		} catch (ClientNotFoundException $e) {
 			// A wrong client id / secret / code is a credential guess; throttle it so
 			// the public token endpoint cannot be brute-forced.
-			$response = new DataResponse(
-				['error' => 'invalid_client', 'error_description' => 'unknown client_id'],
-				Http::STATUS_UNAUTHORIZED
-			);
+			$response = $this->oauthTokenError('invalid_client', 'unknown client_id', Http::STATUS_UNAUTHORIZED);
 			$response->throttle(['action' => 'socialOauthToken']);
 
 			return $response;
 		} catch (InvalidScopeException $e) {
-			return new DataResponse(
-				['error' => 'invalid_scope', 'error_description' => $e->getMessage()],
-				Http::STATUS_BAD_REQUEST
-			);
+			return $this->oauthTokenError('invalid_scope', $e->getMessage(), Http::STATUS_BAD_REQUEST);
 		} catch (InvalidGrantException $e) {
 			// RFC 6749 §5.2: a code presented under another redirect_uri than
 			// the one it was issued for is a 400, and a guess at somebody's code,
 			// as is an unknown, spent or expired refresh token
-			$response = new DataResponse(
-				['error' => 'invalid_grant', 'error_description' => $e->getMessage()],
-				Http::STATUS_BAD_REQUEST
-			);
+			$response = $this->oauthTokenError('invalid_grant', $e->getMessage(), Http::STATUS_BAD_REQUEST);
 			$response->throttle(['action' => 'socialOauthToken']);
 
 			return $response;
 		} catch (ClientException $e) {
 			// the app's own refusals -- a wrong secret, an unknown redirect_uri,
 			// an expired code, a bad verifier -- are a credential guess too
-			$response = new DataResponse(['error' => $e->getMessage()], Http::STATUS_UNAUTHORIZED);
+			$message = $e->getMessage();
+			if (str_contains($message, 'client_secret')) {
+				$response = $this->oauthTokenError('invalid_client', $message, Http::STATUS_UNAUTHORIZED);
+			} elseif (str_contains($message, 'scope')) {
+				return $this->oauthTokenError('invalid_scope', $message, Http::STATUS_BAD_REQUEST);
+			} elseif (str_contains($message, 'code_verifier') || str_contains($message, 'redirect_uri') || str_contains($message, 'code expired')) {
+				$response = $this->oauthTokenError('invalid_grant', $message, Http::STATUS_BAD_REQUEST);
+			} else {
+				$response = $this->oauthTokenError('invalid_request', $message, Http::STATUS_BAD_REQUEST);
+			}
 			$response->throttle(['action' => 'socialOauthToken']);
 
 			return $response;
@@ -957,8 +953,33 @@ class OAuthController extends Controller {
 			// the log rather than for an anonymous caller
 			$this->logger->error('OAuth token exchange failed', ['exception' => $e]);
 
-			return new DataResponse(['error' => 'server_error'], Http::STATUS_INTERNAL_SERVER_ERROR);
+			return $this->oauthTokenError('server_error', '', Http::STATUS_INTERNAL_SERVER_ERROR);
 		}
+	}
+
+	/**
+	 * RFC 6749 §5.1/§5.2: token responses must never be cached, and a client
+	 * authentication failure carries a `WWW-Authenticate` challenge for the
+	 * Basic scheme this server accepts.
+	 */
+	private function oauthTokenHeaders(DataResponse $response): DataResponse {
+		$response->addHeader('Cache-Control', 'no-store');
+		$response->addHeader('Pragma', 'no-cache');
+
+		return $response;
+	}
+
+	private function oauthTokenError(string $error, string $description, int $status): DataResponse {
+		$data = ['error' => $error];
+		if ($description !== '') {
+			$data['error_description'] = $description;
+		}
+		$response = $this->oauthTokenHeaders(new DataResponse($data, $status));
+		if ($status === Http::STATUS_UNAUTHORIZED) {
+			$response->addHeader('WWW-Authenticate', 'Basic realm="Aloha Social"');
+		}
+
+		return $response;
 	}
 
 	/**
@@ -985,7 +1006,9 @@ class OAuthController extends Controller {
 			$client = $this->clientService->getFromClientId($client_id);
 			$this->clientService->confirmData($client, ['client_secret' => $client_secret]);
 		} catch (Exception $e) {
-			$response = new DataResponse(['error' => 'unknown client_id'], Http::STATUS_UNAUTHORIZED);
+			// RFC 7009 §2.2.1: client authentication failures use the token
+			// endpoint's `invalid_client`, with a challenge and no caching.
+			$response = $this->oauthTokenError('invalid_client', 'unknown or invalid client credentials', Http::STATUS_UNAUTHORIZED);
 			$response->throttle(['action' => 'socialOauthToken']);
 
 			return $response;
@@ -997,7 +1020,7 @@ class OAuthController extends Controller {
 			// RFC 7009: an unknown or already-revoked token is a success
 		}
 
-		return new DataResponse([], Http::STATUS_OK);
+		return $this->oauthTokenHeaders(new DataResponse([], Http::STATUS_OK));
 	}
 
 	/**

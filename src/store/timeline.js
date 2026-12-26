@@ -67,6 +67,7 @@ function abortRequests(identity) {
 }
 
 import logger from '../services/logger.js'
+import { dedupeRequest } from '../services/requestDedupe.js'
 import { nextCursor } from '../utils/linkHeader.js'
 import { isNewerId, newerId } from '../utils/snowflake.js'
 import { isBlockedBy } from '../utils/blockedBy.js'
@@ -1269,7 +1270,7 @@ export const useTimelineStore = defineStore('timeline', {
 			prefetching.add(identity)
 			let response
 			try {
-				response = await axios.get(url, { params: query })
+				response = await dedupeRequest(`prefetch:${identity}`, () => axios.get(url, { params: query }))
 			} catch (error) {
 				logger.debug('Could not fetch a timeline ahead', { identity, error })
 				return
@@ -1321,8 +1322,9 @@ export const useTimelineStore = defineStore('timeline', {
 		async fetchSideList({ type, params = {} }, limit = 12) {
 			const query = { limit }
 			const url = timelineRequest({ type, account: '', params }, query)
+			const key = `side:${type}:${JSON.stringify(params)}:${limit}`
 			try {
-				const { data } = await axios.get(url, { params: query })
+				const { data } = await dedupeRequest(key, () => axios.get(url, { params: query }))
 
 				return Array.isArray(data) ? data : (Array.isArray(data?.items) ? data.items : [])
 			} catch (error) {
@@ -1580,7 +1582,8 @@ export const useTimelineStore = defineStore('timeline', {
 				const get = (includeForceCounts = forceCounts) => includeForceCounts
 					? axios.get(url, { params: { force_counts: true } })
 					: axios.get(url)
-				const response = await get()
+				// opening the same post twice at once asks the server once
+				const response = await dedupeRequest(`status:${id}:${forceCounts ? '1' : '0'}`, () => get())
 				this.addToStatuses(response.data)
 				// its counts are being fetched from its origin: read again a little later
 				if (response.headers?.['x-social-filling'] === '1' && !this.statusRefetching[id]) {
@@ -1631,9 +1634,9 @@ export const useTimelineStore = defineStore('timeline', {
 			if (wanted.length === 0) {
 				return
 			}
-			const response = await axios.get(generateUrl('apps/social/api/v1/social/status_counts'), {
+			const response = await dedupeRequest(`counts:${wanted.join(',')}`, () => axios.get(generateUrl('apps/social/api/v1/social/status_counts'), {
 				params: { ids: wanted, _social_refresh: Date.now() },
-			})
+			}))
 			for (const counts of Array.isArray(response.data) ? response.data : []) {
 				const status = this.statuses[String(counts?.id)]
 				if (!status) {

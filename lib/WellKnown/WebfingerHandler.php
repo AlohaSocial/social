@@ -87,16 +87,18 @@ class WebfingerHandler implements IHandler {
 	 * @return IResponse|null
 	 */
 	public function handleWebfinger(IRequestContext $context, ?IResponse $previousResponse): ?IResponse {
-		$subject = $this->getSubjectFromRequest($context->getHttpRequest());
+		$request = $context->getHttpRequest();
+		$subject = $this->getSubjectFromRequest($request);
 		if ($subject === '') {
 			// RFC 7033, section 4.2: the resource parameter is required
-			return new JrdResponse('', Http::STATUS_BAD_REQUEST);
+			return $this->webfingerHeaders(new JrdResponse('', Http::STATUS_BAD_REQUEST));
 		}
 
 		$subjectAcct = $subject;
-		if (str_starts_with($subject, 'acct:')) {
+		if (strncasecmp($subject, 'acct:', 5) === 0) {
 			$subject = substr($subject, 5);
 		}
+		$subject = $this->normalizeAcctHost($subject);
 
 		if ($subject === Application::APP_SUBJECT) {
 			if ($previousResponse !== null && method_exists($previousResponse, 'addLink')) {
@@ -116,9 +118,10 @@ class WebfingerHandler implements IHandler {
 			return $previousResponse;
 		}
 
+		$rels = $this->getRelsFromRequest($request);
 		$instanceActor = $this->instanceActorResponse($subject);
 		if ($instanceActor !== null) {
-			return $instanceActor;
+			return $this->webfingerHeaders($instanceActor)->onlyLinks($rels);
 		}
 
 		$actor = null;
@@ -137,7 +140,7 @@ class WebfingerHandler implements IHandler {
 		}
 
 		if ($actor === null || !$actor->isLocal()) {
-			return new JrdResponse('', Http::STATUS_NOT_FOUND);
+			return $this->webfingerHeaders(new JrdResponse('', Http::STATUS_NOT_FOUND))->onlyLinks($rels);
 		}
 
 		// ActivityPub profile. The links name the actor exactly as its own
@@ -145,7 +148,7 @@ class WebfingerHandler implements IHandler {
 		// which may be another trusted domain.
 		$href = $actor->getId();
 		if ($href === '') {
-			return new JrdResponse('', Http::STATUS_NOT_FOUND);
+			return $this->webfingerHeaders(new JrdResponse('', Http::STATUS_NOT_FOUND))->onlyLinks($rels);
 		}
 
 		// The subject is the account's own handle, never the query echoed
@@ -181,7 +184,57 @@ class WebfingerHandler implements IHandler {
 		);
 		$this->addFollowIntent($response);
 
-		return $response;
+		return $this->webfingerHeaders($response)->onlyLinks($rels);
+	}
+
+	/** RFC 7033 §4.2: WebFinger answers are cross-origin readable, `application/jrd+json`, and cacheable for a short while. */
+	private function webfingerHeaders(JrdResponse $response): JrdResponse {
+		return $response
+			->addHeader('Content-Type', 'application/jrd+json; charset=utf-8')
+			->addHeader('Access-Control-Allow-Origin', '*')
+			->addHeader('Cache-Control', 'public, max-age=300');
+	}
+
+	/**
+	 * The domain part of `user@host` in the one form local lookups compare,
+	 * so an internationalised domain typed with umlauts finds the account.
+	 */
+	private function normalizeAcctHost(string $handle): string {
+		$at = strrpos($handle, '@');
+		if ($at === false || $at === 0 || $at === strlen($handle) - 1) {
+			return $handle;
+		}
+
+		return substr($handle, 0, $at + 1) . FediverseService::normalizeHost(substr($handle, $at + 1));
+	}
+
+	/**
+	 * The `rel` values the caller asked for (RFC 7033 §4.3), from the query
+	 * string, repeated parameters included.
+	 *
+	 * @return string[]
+	 */
+	private function getRelsFromRequest(IRequest $request): array {
+		$rels = [];
+		$params = $request->getParams();
+		if (array_key_exists('rel', $params)) {
+			foreach ((array)$params['rel'] as $rel) {
+				if (is_string($rel) && $rel !== '') {
+					$rels[] = $rel;
+				}
+			}
+		}
+		$query = (string)parse_url($request->getRequestUri(), PHP_URL_QUERY);
+		if ($query !== '' && preg_match_all('/(?:^|&)rel=([^&]*)/', $query, $matches) > 0) {
+			foreach ($matches[1] as $rel) {
+				$decoded = urldecode($rel);
+				if ($decoded !== '') {
+					$rels[] = $decoded;
+				}
+			}
+		}
+
+		return array_values(array_unique($rels));
 	}
 
 	/** FEP-3b86 advertises the existing confirmation flow to other services. */
@@ -201,9 +254,9 @@ class WebfingerHandler implements IHandler {
 	 * asks for `acct:<account domain>@<cloud host>`, the actor's name at the
 	 * host of its id, and is sent on to the handle by the subject.
 	 *
-	 * @return IResponse|null null when the subject is somebody else's
+	 * @return JrdResponse|null null when the subject is somebody else's
 	 */
-	private function instanceActorResponse(string $subject): ?IResponse {
+	private function instanceActorResponse(string $subject): ?JrdResponse {
 		try {
 			$address = $this->configService->getSocialAddress();
 			$cloudHost = $this->configService->getCloudHost();

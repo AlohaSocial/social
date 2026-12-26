@@ -58,6 +58,25 @@ class AvatarControllerTest extends TestCase {
 		// private: what a visitor is shown can differ from what a reader who
 		// is signed in is shown, so no shared cache may keep it
 		$this->assertSame('private, max-age=86400, immutable', $headers['Cache-Control']);
+		$this->assertArrayHasKey('ETag', $headers);
+	}
+
+	/** A client that holds the picture's ETag gets a 304 and no body. */
+	public function testAConditionalRequestForThePictureIs304(): void {
+		$file = $this->createStub(ISimpleFile::class);
+		$file->method('getMimeType')->willReturn('image/jpeg');
+		$file->method('getEtag')->willReturn('abc');
+		$avatarService = $this->createMock(AvatarService::class);
+		$avatarService->method('published')->with('sunflower', 512)->willReturn($file);
+
+		$first = $this->controller($avatarService)->avatar('sunflower', 128);
+		$etag = $first->getHeaders()['ETag'];
+		$this->request->method('getHeader')->with('If-None-Match')->willReturn($etag);
+
+		$again = $this->controller($avatarService)->avatar('sunflower', 128);
+
+		$this->assertSame(Http::STATUS_NOT_MODIFIED, $again->getStatus());
+		$this->assertSame($etag, $again->getHeaders()['ETag']);
 	}
 
 	public function testRoundsTheSizeToTheOnesNextcloudStores(): void {

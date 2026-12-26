@@ -83,6 +83,7 @@ use OCP\AppFramework\Http\Response;
 use OCP\IConfig;
 use OCP\IRequest;
 use Psr\Log\LoggerInterface;
+use Throwable;
 
 class ActivityPubController extends Controller {
 	use TNCDataResponse;
@@ -187,10 +188,10 @@ class ActivityPubController extends Controller {
 
 		try {
 			$this->assertReadable();
-			$actor = $this->cacheActorService->getFromLocalAccount($username);
+			$actor = $this->localActor($username);
 			$actor->setDisplayW3ContextSecurity(true);
 
-			return $this->activityPubSuccess($actor);
+			return $this->cachedActivityPubSuccess($actor);
 		} catch (SignatureException $e) {
 			return $this->fail($e, [], Http::STATUS_UNAUTHORIZED);
 		} catch (Exception $e) {
@@ -214,7 +215,7 @@ class ActivityPubController extends Controller {
 		// No secure-mode check: feed readers sign nothing, and secure mode refuses
 		// ActivityPub to strangers, not the public feeds.
 		try {
-			$actor = $this->cacheActorService->getFromLocalAccount($username);
+			$actor = $this->localActor($username);
 
 			$options = new ProbeOptions();
 			$options->setFormat(ACore::FORMAT_ACTIVITYPUB)
@@ -398,7 +399,7 @@ class ActivityPubController extends Controller {
 			$this->inboxLimiter->assertOriginAllowed($origin);
 
 			// throws for an inbox of an account this server does not have
-			$this->cacheActorService->getFromLocalAccount($username);
+			$this->localActor($username);
 
 			$activity = $this->importService->importFromJson($body);
 			$this->signatureService->assertRemoteActor($activity);
@@ -626,13 +627,13 @@ class ActivityPubController extends Controller {
 		}
 
 		try {
-			$actor = $this->cacheActorService->getFromLocalAccount($username);
+			$actor = $this->localActor($username);
 
 			$collection = new OrderedCollection();
 			$collection->setId($actor->getInbox());
 			$collection->setTotalItems(0);
 
-			return $this->activityPubSuccess($collection);
+			return $this->cachedActivityPubSuccess($collection);
 		} catch (Exception $e) {
 			return new DataResponse([], Http::STATUS_NOT_FOUND);
 		}
@@ -659,14 +660,14 @@ class ActivityPubController extends Controller {
 		}
 
 		try {
-			$actor = $this->cacheActorService->getFromLocalAccount($username);
+			$actor = $this->localActor($username);
 
 			$requested = OrderedCollectionPage::requestedPage($page);
 			if ($requested > 0 || $max_id !== '') {
-				return $this->activityPubSuccess($this->outboxPage($actor, max(1, $requested), $max_id));
+				return $this->cachedActivityPubSuccess($this->outboxPage($actor, max(1, $requested), $max_id));
 			}
 
-			return $this->activityPubSuccess($this->streamService->getOutboxCollection($actor));
+			return $this->cachedActivityPubSuccess($this->streamService->getOutboxCollection($actor));
 		} catch (Exception $e) {
 			return $this->fail($e);
 		}
@@ -740,7 +741,7 @@ class ActivityPubController extends Controller {
 		}
 
 		try {
-			$actor = $this->cacheActorService->getFromLocalAccount($username);
+			$actor = $this->localActor($username);
 			$posts = $this->pinService->getPinnedPosts($actor->getId());
 
 			$collection = new OrderedCollection();
@@ -758,7 +759,7 @@ class ActivityPubController extends Controller {
 				)
 			);
 
-			return $this->activityPubSuccess($collection);
+			return $this->cachedActivityPubSuccess($collection);
 		} catch (Exception $e) {
 			return $this->fail($e, [], 404);
 		}
@@ -788,7 +789,7 @@ class ActivityPubController extends Controller {
 		}
 
 		try {
-			$actor = $this->cacheActorService->getFromLocalAccount($username);
+			$actor = $this->localActor($username);
 
 			// the collection's `first` is `?page=1`, so a page number has to answer
 			// with a page, not the collection again
@@ -798,12 +799,12 @@ class ActivityPubController extends Controller {
 					return $this->hiddenListPage();
 				}
 
-				return $this->activityPubSuccess(
+				return $this->cachedActivityPubSuccess(
 					$this->followService->getFollowersPage($actor, max(1, $requested), $max_id)
 				);
 			}
 
-			return $this->activityPubSuccess($this->followService->getFollowersCollection($actor));
+			return $this->cachedActivityPubSuccess($this->followService->getFollowersCollection($actor));
 		} catch (Exception $e) {
 			return $this->fail($e);
 		}
@@ -833,7 +834,7 @@ class ActivityPubController extends Controller {
 		}
 
 		try {
-			$actor = $this->cacheActorService->getFromLocalAccount($username);
+			$actor = $this->localActor($username);
 
 			$requested = OrderedCollectionPage::requestedPage($page);
 			if ($requested > 0 || $max_id !== '') {
@@ -841,12 +842,12 @@ class ActivityPubController extends Controller {
 					return $this->hiddenListPage();
 				}
 
-				return $this->activityPubSuccess(
+				return $this->cachedActivityPubSuccess(
 					$this->followService->getFollowingPage($actor, max(1, $requested), $max_id)
 				);
 			}
 
-			return $this->activityPubSuccess($this->followService->getFollowingCollection($actor));
+			return $this->cachedActivityPubSuccess($this->followService->getFollowingCollection($actor));
 		} catch (Exception $e) {
 			return $this->fail($e);
 		}
@@ -1020,7 +1021,7 @@ class ActivityPubController extends Controller {
 	#[FrontpageRoute(verb: 'GET', url: '/actor')]
 	public function instanceActor(): Response {
 		try {
-			return $this->activityPubSuccess($this->instanceActorService->getActor());
+			return $this->cachedActivityPubSuccess($this->instanceActorService->getActor());
 		} catch (Exception $e) {
 			return $this->fail($e, [], Http::STATUS_NOT_FOUND);
 		}
@@ -1045,10 +1046,10 @@ class ActivityPubController extends Controller {
 
 		$requested = OrderedCollectionPage::requestedPage($page);
 		if ($requested > 0 || $min_id !== '') {
-			return $this->activityPubSuccess($this->streamService->getRepliesPage($post, max(1, $requested), $min_id));
+			return $this->cachedActivityPubSuccess($this->streamService->getRepliesPage($post, max(1, $requested), $min_id));
 		}
 
-		return $this->activityPubSuccess($this->streamService->getRepliesCollection($post));
+		return $this->cachedActivityPubSuccess($this->streamService->getRepliesCollection($post));
 	}
 
 	/**
@@ -1065,7 +1066,7 @@ class ActivityPubController extends Controller {
 			return $post;
 		}
 
-		return $this->activityPubSuccess($this->streamService->getRatesCollection($post, Stream::LIKES_PATH));
+		return $this->cachedActivityPubSuccess($this->streamService->getRatesCollection($post, Stream::LIKES_PATH));
 	}
 
 	/** The other of PeerTube's two counts; see likes(). */
@@ -1078,7 +1079,7 @@ class ActivityPubController extends Controller {
 			return $post;
 		}
 
-		return $this->activityPubSuccess($this->streamService->getRatesCollection($post, Stream::DISLIKES_PATH));
+		return $this->cachedActivityPubSuccess($this->streamService->getRatesCollection($post, Stream::DISLIKES_PATH));
 	}
 
 	/**
@@ -1135,7 +1136,7 @@ class ActivityPubController extends Controller {
 		}
 
 		try {
-			$author = $this->cacheActorService->getFromLocalAccount($username);
+			$author = $this->localActor($username);
 			$storyId = $this->storyService->idOf($author, $id);
 			$story = $this->storyService->bySourceId($storyId);
 
@@ -1216,7 +1217,9 @@ class ActivityPubController extends Controller {
 				$this->shapeVideoForReader($stream);
 			}
 
-			return $this->activityPubSuccess($stream);
+			return $this->isOpenToAnybody($stream)
+				? $this->cachedActivityPubSuccess($stream, 30)
+				: $this->activityPubSuccess($stream);
 		}
 
 		// a browser: who is reading decides between the app and the public page,
@@ -1279,20 +1282,47 @@ class ActivityPubController extends Controller {
 
 	/**
 	 * Whether the request asks for ActivityPub rather than a page to browse.
+	 * Parses the Accept header by media range and q-value: a range with `q=0`
+	 * is refused, while a positive q among other types is accepted, as peers
+	 * send `application/activity+json;q=0.9` or list `text/html` first.
 	 *
 	 * @return bool
 	 */
 	private function checkSourceActivityStreams(): bool {
-		$accepted = [
-			'application/ld+json',
-			'application/activity+json'
-		];
+		$header = trim($this->request->getHeader('Accept'));
+		if ($header === '') {
+			return false;
+		}
 
-		$accepts = explode(',', $this->request->getHeader('Accept'));
-		$accepts = array_map([$this, 'trimHeader'], $accepts);
+		preg_match_all('/(?:[^",]|"[^"]*")+/', $header, $matches);
+		foreach ($matches[0] as $range) {
+			$parts = array_map('trim', explode(';', $range));
+			$type = strtolower((string)array_shift($parts));
+			if ($type !== 'application/activity+json' && $type !== 'application/ld+json') {
+				continue;
+			}
 
-		foreach ($accepts as $accept) {
-			if (in_array($accept, $accepted, true)) {
+			$q = 1.0;
+			$profile = null;
+			foreach ($parts as $param) {
+				$pair = explode('=', $param, 2);
+				$name = strtolower(trim($pair[0]));
+				$value = trim(trim($pair[1] ?? ''), '"');
+				if ($name === 'q') {
+					$q = is_numeric($value) ? (float)$value : 0.0;
+				} elseif ($name === 'profile') {
+					$profile = strtolower($value);
+				}
+			}
+			if ($q <= 0) {
+				continue;
+			}
+			if ($type === 'application/activity+json') {
+				return true;
+			}
+			// JSON-LD is ActivityPub with the AS profile; without a profile some
+			// older peers still mean AS, but a different profile is not ours.
+			if ($profile === null || str_contains($profile, 'www.w3.org/ns/activitystreams')) {
 				return true;
 			}
 		}
@@ -1300,14 +1330,53 @@ class ActivityPubController extends Controller {
 		return false;
 	}
 
-	private function trimHeader(string $header) {
-		$header = trim($header);
+	/**
+	 * A local actor, rebuilding the actor cache when the cached row has gone
+	 * missing. A lost cache row is not a missing account: answering 404 to an
+	 * inbox delivery turns a transient cache state into lost federation.
+	 *
+	 * @throws CacheActorDoesNotExistException when the account does not exist
+	 */
+	private function localActor(string $username): Person {
+		try {
+			return $this->cacheActorService->getFromLocalAccount($username);
+		} catch (CacheActorDoesNotExistException|ActorDoesNotExistException $e) {
+			try {
+				$actor = $this->accountService->getCachedLocalActor($username);
+			} catch (Throwable) {
+				throw $e;
+			}
+			if ($actor->getId() === '') {
+				throw $e;
+			}
 
-		$pos = strpos($header, ';');
-		if ($pos === false) {
-			return $header;
+			return $actor;
+		}
+	}
+
+	/**
+	 * An ActivityPub answer of public data with an ETag and a short max-age,
+	 * answering a matching If-None-Match with 304 so crawlers and peers do not
+	 * download unchanged actors and collections again.
+	 */
+	private function cachedActivityPubSuccess(\JsonSerializable $result, int $maxAge = 60): Response {
+		$body = json_encode($result, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+		$etag = '"' . sha1((string)$body) . '"';
+		$cacheControl = 'public, max-age=' . $maxAge;
+		if (Revalidation::matches($this->request, $etag)) {
+			$response = new DataResponse([], Http::STATUS_NOT_MODIFIED);
+			$response->addHeader('ETag', $etag);
+			$response->addHeader('Cache-Control', $cacheControl);
+			$response->addHeader('Vary', 'Accept');
+
+			return $response;
 		}
 
-		return substr($header, 0, $pos);
+		$response = $this->activityPubSuccess($result);
+		$response->addHeader('ETag', $etag);
+		$response->addHeader('Cache-Control', $cacheControl);
+		$response->addHeader('Vary', 'Accept');
+
+		return $response;
 	}
 }

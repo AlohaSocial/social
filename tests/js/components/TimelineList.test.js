@@ -1776,6 +1776,25 @@ describe('TimelineList', () => {
 			expect(dispatch).toHaveBeenCalledWith({ min_id: '50' })
 		})
 
+		it('does not start a second catch-up while one is still in flight', async () => {
+			const { wrapper, dispatch } = mountList({ timeline: [status('30')] })
+			await flushPromises()
+			dispatch.mockClear()
+
+			let land
+			dispatch.mockReturnValueOnce(new Promise((resolve) => {
+				land = resolve
+			}))
+
+			const first = wrapper.vm.fetchNewStatuses()
+			await wrapper.vm.fetchNewStatuses()
+			expect(dispatch).toHaveBeenCalledTimes(1)
+
+			land([])
+			await first
+			expect(wrapper.vm.pollInFlight).toBe(false)
+		})
+
 		it('does not ask for a first page beside the one still loading', async () => {
 			// with nothing on screen the poll had no cursor, so it asked for
 			// a cursor-less first page beside the real one and counted the

@@ -214,4 +214,30 @@ class FederationHealthServiceTest extends TestCase {
 		$this->assertSame(2, $summary['failing'], 'it is still a failing delivery');
 		$this->assertSame(['slow.example'], array_column($summary['instances'], 'host'));
 	}
+
+	/**
+	 * Open breakers are the other half of why a peer seems unreachable: a
+	 * delivery breaker and a fetch breaker are separate rows, and a host
+	 * diagnostic names both and the queue rows that point at the host.
+	 */
+	public function testBreakersAndHostDiagnosticsAreReported(): void {
+		$breakers = $this->createMock(\OCA\Social\Db\HostBreakerRequest::class);
+		$breakers->method('failingSince')->willReturn([
+			'peer.example' => ['strikes' => 3, 'open_until' => time() + 600, 'last_failure' => time() - 10],
+			'fetch:peer.example' => ['strikes' => 1, 'open_until' => time() - 10, 'last_failure' => time() - 100],
+			'other.example' => ['strikes' => 2, 'open_until' => time() + 30, 'last_failure' => time() - 5],
+		]);
+		$this->queueHolds([], [$this->request('peer.example', 4, 1_700_000_000)]);
+		$service = new FederationHealthService($this->requestQueueRequest, $breakers);
+
+		$summary = $service->summary();
+		$this->assertCount(3, $summary['breakers']);
+		$this->assertTrue($summary['breakers'][0]['open']);
+
+		$diagnostics = $service->hostDiagnostics('peer.example');
+		$this->assertSame('peer.example', $diagnostics['host']);
+		$this->assertSame(['delivery', 'fetch'], array_column($diagnostics['breakers'], 'kind'));
+		$this->assertCount(1, $diagnostics['failing']);
+		$this->assertSame([], $diagnostics['givenUp']);
+	}
 }

@@ -154,9 +154,11 @@ class ActivityPubThreadSource implements ThreadSource {
 	private function collectionIds(string|array|null $collection, Stream $post, ?int $deadline, int $limit, bool $required): ?array {
 		$ids = [];
 		$seen = [];
+		$base = $post->getId();
 		for ($page = 0; $collection !== null && $page < self::PAGES;) {
 			if (is_array($collection) && !array_key_exists('orderedItems', $collection) && !array_key_exists('items', $collection)) {
-				$collection = self::collectionReference($collection['first'] ?? $collection['next'] ?? $collection['id'] ?? $collection['@id'] ?? $collection['href'] ?? null);
+				$reference = $collection['first'] ?? $collection['next'] ?? $collection['id'] ?? $collection['@id'] ?? $collection['href'] ?? $collection['url'] ?? null;
+				$collection = self::collectionReference($reference, $base);
 				continue;
 			}
 			if (is_string($collection)) {
@@ -168,6 +170,7 @@ class ActivityPubThreadSource implements ThreadSource {
 					break;
 				}
 				$seen[$collection] = true;
+				$base = $collection;
 				try {
 					$collection = $deadline === null
 						? $this->curl->retrieveObject($collection)
@@ -189,8 +192,8 @@ class ActivityPubThreadSource implements ThreadSource {
 				if (count($ids) >= $limit) {
 					break 2;
 				}
-				$id = self::idOf($item);
-				if (preg_match('#^https?://#i', $id) === 1) {
+				$id = self::idOf($item, $base);
+				if ($id !== '' && preg_match('#^https?://#i', $id) === 1) {
 					$ids[] = $id;
 				}
 			}
@@ -198,33 +201,73 @@ class ActivityPubThreadSource implements ThreadSource {
 			$next = array_key_exists('orderedItems', $collection) || array_key_exists('items', $collection)
 				? ($collection['next'] ?? null)
 				: ($collection['first'] ?? $collection['next'] ?? null);
-			$collection = self::collectionReference($next);
+			$collection = self::collectionReference($next, $base);
 		}
 
 		return array_values(array_unique($ids));
 	}
 
 	/**
-	 * A collection item's id: the item itself, or the object's `id`.
+	 * A collection item's id: the item itself, the object a Create wraps, or an
+	 * object's `id`; relative references resolve against the page they came from.
 	 */
-	private static function idOf(mixed $item): string {
+	private static function idOf(mixed $item, string $base = ''): string {
 		if (is_array($item)) {
-			return is_string($item['id'] ?? null) ? $item['id'] : '';
+			$id = $item['id'] ?? '';
+			$type = $item['type'] ?? '';
+			if ($type === 'Create' || $type === 'Announce') {
+				$object = $item['object'] ?? null;
+				$objectId = is_array($object) ? ($object['id'] ?? $object['@id'] ?? '') : $object;
+				if (is_string($objectId) && $objectId !== '') {
+					$id = $objectId;
+				}
+			}
+			$id = is_string($id) ? $id : '';
+		} else {
+			$id = is_string($item) ? $item : '';
 		}
 
-		return is_string($item) ? $item : '';
+		return self::resolveUrl($id, $base);
 	}
 
 	/** A page link or an embedded collection page; malformed references are ignored. */
-	private static function collectionReference(mixed $reference): string|array|null {
+	private static function collectionReference(mixed $reference, string $base = ''): string|array|null {
 		if (is_array($reference)) {
 			if (array_key_exists('orderedItems', $reference) || array_key_exists('items', $reference)) {
 				return $reference;
 			}
-			$reference = $reference['id'] ?? $reference['@id'] ?? $reference['href'] ?? null;
+			$reference = $reference['id'] ?? $reference['@id'] ?? $reference['href'] ?? $reference['url'] ?? null;
 		}
 
-		return is_string($reference) && preg_match('#^https?://#i', $reference) === 1 ? $reference : null;
+		$url = self::resolveUrl(is_string($reference) ? $reference : '', $base);
+
+		return preg_match('#^https?://#i', $url) === 1 ? $url : null;
+	}
+
+	/** Resolve a relative reference against a base URL; absolute URLs pass through. */
+	private static function resolveUrl(string $reference, string $base): string {
+		$reference = trim($reference);
+		if ($reference === '' || preg_match('#^https?://#i', $reference) === 1) {
+			return $reference;
+		}
+		if (preg_match('#^[a-z][a-z0-9+.\-]*:#i', $reference) === 1) {
+			return '';
+		}
+		$parts = parse_url($base);
+		if (!is_array($parts) || !isset($parts['scheme'], $parts['host'])) {
+			return '';
+		}
+		if (str_starts_with($reference, '//')) {
+			return $parts['scheme'] . ':' . $reference;
+		}
+		$origin = $parts['scheme'] . '://' . $parts['host'] . (isset($parts['port']) ? ':' . $parts['port'] : '');
+		if (str_starts_with($reference, '/')) {
+			return $origin . $reference;
+		}
+		$path = $parts['path'] ?? '/';
+		$dir = substr($path, 0, (int)strrpos($path, '/') + 1);
+
+		return $origin . $dir . $reference;
 	}
 
 	/**
@@ -289,10 +332,12 @@ class ActivityPubThreadSource implements ThreadSource {
 				|| array_key_exists('items', $context) || array_key_exists('orderedItems', $context))) {
 				return $context;
 			}
-			$context = $context['id'] ?? null;
+			$context = $context['id'] ?? $context['@id'] ?? $context['href'] ?? $context['url'] ?? null;
 		}
 
-		return is_string($context) && preg_match('#^https?://#i', $context) === 1 ? $context : null;
+		$url = is_string($context) ? self::resolveUrl($context, $post->getId()) : '';
+
+		return preg_match('#^https?://#i', $url) === 1 ? $url : null;
 	}
 
 	/**
@@ -302,8 +347,10 @@ class ActivityPubThreadSource implements ThreadSource {
 	private static function repliesOf(Stream $post): string|array|null {
 		$source = json_decode($post->getSource(), true);
 		$replies = is_array($source) ? ($source['replies'] ?? null) : null;
-		if (is_string($replies) && preg_match('#^https?://#i', $replies) === 1) {
-			return $replies;
+		if (is_string($replies)) {
+			$url = self::resolveUrl($replies, $post->getId());
+
+			return preg_match('#^https?://#i', $url) === 1 ? $url : null;
 		}
 
 		return is_array($replies) ? $replies : null;

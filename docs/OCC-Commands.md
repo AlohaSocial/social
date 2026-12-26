@@ -633,16 +633,17 @@ processable right now, and a `.` per processed item.
 
 ### `social:queue:status`
 
-Report the state of the outbound delivery queue, or dump the rows belonging to
-one request token.
+Report the state of the outbound delivery queue, dump the rows belonging to
+one request token, or diagnose one peer.
 
 ```
-php occ social:queue:status [-t|--token TOKEN]
+php occ social:queue:status [-t|--token TOKEN] [-H|--host HOST]
 ```
 
 | Option | Value | Description |
 |--------|-------|-------------|
 | `-t`, `--token` | optional | Token of the request; without it, the whole queue is summarised |
+| `-H`, `--host` | hostname | Diagnose one peer: its open delivery and fetch circuit breakers, and its failing or given-up deliveries |
 
 With a token, each matching row is printed as one line of JSON.
 
@@ -652,6 +653,10 @@ being abandoned (a delivery is dropped after 16 attempts), followed by the worst
 instances — how many deliveries are stacked up for each, the highest attempt
 count so far and when it was last tried. The same figures appear in the
 Deliveries section of the administration settings.
+
+`--host` answers the narrower question of why one peer is silent: whether the
+delivery or fetch circuit breaker holds it back, since when and until when, and
+which deliveries to it are failing or have been given up on.
 
 Then the half that matters most: what this instance has **given up on**. An
 abandoned delivery used to appear nowhere — it left the failing count the moment

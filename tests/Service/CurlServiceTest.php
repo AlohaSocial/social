@@ -151,6 +151,47 @@ class CurlServiceTest extends TestCase {
 		$this->assertSame('Aloha Social 0.9.1', $service->userAgent());
 	}
 
+	/**
+	 * CRS 942200 at paranoia level 2 treats a comma in a user agent as a SQL
+	 * injection attempt. The version is reduced to one product token, and no
+	 * second User-Agent (Nextcloud's own crawler) can be comma-joined to it.
+	 */
+	public function testTheUserAgentHasNoCommaAndIsTheOnlyUserAgentSent(): void {
+		$config = $this->createStub(ConfigService::class);
+		$config->method('getAppValue')->willReturnCallback(static fn (string $key): string => match ($key) {
+			ConfigService::SOCIAL_MAX_SIZE => '10',
+			'installed_version' => '1.0.0, Nextcloud-Server-Crawler/35.0.4',
+			default => '',
+		});
+		$config->method('requestOptions')->willReturn(['headers' => []]);
+		$config->method('activityPubHeaders')->willReturn([]);
+		$sent = $this->captureRequest($this->answer('{}'));
+		$service = new CurlService($config, $this->fediverseService, $this->clientService,
+			$this->httpSignatureService, new NullLogger(), $this->signer());
+
+		$service->doRequest('get', 'https://' . self::PUBLIC_IP . '/users/bob');
+
+		$headers = $sent()['options']['headers'];
+		$this->assertArrayHasKey('User-Agent', $headers);
+		$this->assertArrayNotHasKey('user-agent', $headers);
+		$this->assertSame('Aloha Social 1.0.0', $headers['User-Agent']);
+		$this->assertStringNotContainsString(',', $headers['User-Agent']);
+		$this->assertStringNotContainsString('Nextcloud-Server-Crawler', $headers['User-Agent']);
+	}
+
+	/** A caller's own User-Agent replaces the default instead of joining it with a comma. */
+	public function testACustomUserAgentReplacesTheDefault(): void {
+		$sent = $this->captureRequest($this->answer('{}'));
+
+		$this->service()->doRequest('get', 'https://' . self::PUBLIC_IP . '/users/bob', [
+			'headers' => ['user-agent' => 'CustomAgent/1.0'],
+		]);
+
+		$headers = $sent()['options']['headers'];
+		$this->assertSame('CustomAgent/1.0', $headers['User-Agent']);
+		$this->assertArrayNotHasKey('user-agent', $headers);
+	}
+
 	public function testNothingIsSentToABlockedInstance(): void {
 		$this->fediverseService->method('authorized')->willThrowException(new UnauthorizedFediverseException());
 		$this->client->expects($this->never())->method('request');
@@ -1161,7 +1202,7 @@ class CurlServiceTest extends TestCase {
 		$this->assertSame('get', $sent()['method']);
 		$this->assertSame('https://' . self::PUBLIC_IP . '/users/bob?page=2', $sent()['url']);
 		$this->assertSame('application/activity+json', $sent()['options']['headers']['Accept']);
-		$this->assertSame('Aloha Social 0.9.1', $sent()['options']['headers']['user-agent']);
+		$this->assertSame('Aloha Social 0.9.1', $sent()['options']['headers']['User-Agent']);
 		$this->assertSame(7, $sent()['options']['timeout']);
 	}
 

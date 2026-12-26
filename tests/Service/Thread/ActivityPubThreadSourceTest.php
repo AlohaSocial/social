@@ -227,6 +227,37 @@ class ActivityPubThreadSourceTest extends TestCase {
 		$this->assertSame(['https://a.example/notes/1', 'https://b.example/notes/2'], $this->fetched);
 	}
 
+	/**
+	 * Some servers write relative page and item links, and some wrap replies in
+	 * Create activities. Both are resolved against where they came from.
+	 */
+	public function testRelativeRepliesLinksAndCreateWrappedItemsAreFollowed(): void {
+		$post = $this->note('https://remote.example/users/bob/statuses/1', [
+			'replies' => ['type' => 'Collection', 'first' => '/users/bob/statuses/1/replies?page=1'],
+		]);
+		$this->remote['https://remote.example/users/bob/statuses/1/replies?page=1'] = [
+			'type' => 'CollectionPage',
+			'items' => [
+				['type' => 'Create', 'id' => '/activities/2', 'object' => ['id' => '/users/carol/statuses/2']],
+				'/users/dave/statuses/3',
+			],
+			'next' => 'replies?page=2',
+		];
+		$this->remote['https://remote.example/users/bob/statuses/1/replies?page=2'] = [
+			'type' => 'CollectionPage', 'items' => [['id' => 'https://other.example/notes/4']],
+		];
+		$this->remote['https://remote.example/users/carol/statuses/2'] = [];
+		$this->remote['https://remote.example/users/dave/statuses/3'] = [];
+		$this->remote['https://other.example/notes/4'] = [];
+
+		$this->assertSame(3, $this->source->fill($post, 10));
+		$this->assertSame([
+			'https://remote.example/users/carol/statuses/2',
+			'https://remote.example/users/dave/statuses/3',
+			'https://other.example/notes/4',
+		], $this->fetched);
+	}
+
 	public function testAPostWithoutARepliesCollectionOrOfThisServerIsNotAskedAbout(): void {
 		$this->assertFalse($this->source->supports($this->note('https://remote.example/notes/1')));
 		$this->assertFalse($this->source->supports($this->note('https://social.test/@alice/1', ['replies' => 'https://social.test/@alice/1/replies'], true)));

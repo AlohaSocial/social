@@ -395,6 +395,8 @@ export default {
 			pollEvery: 30000,
 			/** how long the poll is waiting after failures, 0 while the server answers */
 			pollWait: 0,
+			/** whether a catch-up is in flight, so a tick or push cannot start a second one */
+			pollInFlight: false,
 			/** how many ticks of the interval still pass before the next attempt */
 			pollSkip: 0,
 			/** when the tab was last hidden, so returning can catch up */
@@ -2079,6 +2081,10 @@ export default {
 			if (this.loading || (this.timeline.length === 0 && this.error !== null)) {
 				return
 			}
+			// a tick and a push arriving together must share one request
+			if (this.pollInFlight) {
+				return
+			}
 
 			// back at the top: show what was withheld
 			if (depth === 0 && this.withheld.length > 0 && scrollOffset() <= ANNOUNCE_BELOW) {
@@ -2096,6 +2102,7 @@ export default {
 			const holds = () => hold || scrollOffset() > ANNOUNCE_BELOW
 			const above = newest !== undefined && holds() ? String(newest) : ''
 			this.holdAbove = above
+			this.pollInFlight = true
 
 			try {
 				const response = await this.timelineStore.fetchTimeline({
@@ -2116,7 +2123,9 @@ export default {
 						this.withhold(fresh)
 					}
 					if (depth + 1 < MAX_CATCHUP_PAGES) {
-						this.fetchNewStatuses(depth + 1, hold)
+						// the follow-up page is this catch-up continuing, not a second one
+						this.pollInFlight = false
+						await this.fetchNewStatuses(depth + 1, hold)
 					} else {
 						logger.debug('Stopped catching up after the page cap', { pages: MAX_CATCHUP_PAGES })
 					}
@@ -2135,6 +2144,7 @@ export default {
 					showError(t('social', 'Could not load the newest posts'))
 				}
 			} finally {
+				this.pollInFlight = false
 				if (this.holdAbove === above) {
 					this.holdAbove = ''
 				}

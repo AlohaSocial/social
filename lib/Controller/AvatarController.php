@@ -17,6 +17,7 @@ use OCP\AppFramework\Http\Attribute\FrontpageRoute;
 use OCP\AppFramework\Http\Attribute\NoCSRFRequired;
 use OCP\AppFramework\Http\Attribute\PublicPage;
 use OCP\AppFramework\Http\Attribute\UserRateLimit;
+use OCP\AppFramework\Http\DataResponse;
 use OCP\AppFramework\Http\FileDisplayResponse;
 use OCP\AppFramework\Http\JSONResponse;
 use OCP\AppFramework\Http\Response;
@@ -72,7 +73,23 @@ class AvatarController extends Controller {
 			return new JSONResponse([], Http::STATUS_NOT_FOUND);
 		}
 
-		$response = new FileDisplayResponse($file, Http::STATUS_OK, ['Content-Type' => $file->getMimeType()]);
+		$version = method_exists($file, 'getEtag') ? $file->getEtag() : '';
+		if ($version === '' && method_exists($file, 'getId')) {
+			$version = (string)$file->getId();
+		}
+		$etag = '"' . sha1($username . '/' . $size . '/' . ($version !== '' ? $version : 'default')) . '"';
+		if (Revalidation::matches($this->request, $etag)) {
+			$notModified = new DataResponse([], Http::STATUS_NOT_MODIFIED);
+			$notModified->addHeader('ETag', $etag);
+			$notModified->addHeader('Cache-Control', 'private, max-age=' . self::CACHE_SECONDS . ', immutable');
+
+			return $notModified;
+		}
+
+		$response = new FileDisplayResponse($file, Http::STATUS_OK, [
+			'Content-Type' => $file->getMimeType(),
+			'ETag' => $etag,
+		]);
 		// private: a reader who is signed in may be shown a picture a visitor is not
 		$response->cacheFor(self::CACHE_SECONDS, false, true);
 
