@@ -298,7 +298,7 @@ import { showError, showSuccess } from '../../services/toast.js'
 import { duration } from '../../utils/duration.js'
 
 /** Where all of it is explained, nginx included. */
-const BLUESKY_DOCS = 'https://github.com/alohasocial/social/blob/HEAD/docs/Admin.md#bluesky'
+const BLUESKY_DOCS = 'https://github.com/alohasocial/social/blob/main/docs/Admin.md#bluesky'
 
 /**
  * @typedef {object} BlueskyAdmin what `AtprotoStatusService::current()` answers
