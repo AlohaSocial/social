@@ -20,6 +20,10 @@ use OCP\SetupCheck\SetupResult;
  * through DNS to a private address, before checking a signature; Mastodon
  * refuses plain HTTP in practice. Reported, not enforced: a LAN development
  * instance is fine, and this says what it costs.
+ *
+ * The lookup uses this server's own DNS, which on a home network often answers
+ * with the local address while public DNS gives a public one. A private answer
+ * therefore says nothing about what a peer sees, and is not called a problem.
  */
 class ReachableByStrictPeers implements ISetupCheck {
 	public const DOC = Docs::ADMIN_GUIDE . '#the-setup-checks';
@@ -51,11 +55,21 @@ class ReachableByStrictPeers implements ISetupCheck {
 
 		$host = (string)parse_url($url, PHP_URL_HOST);
 		$secure = str_starts_with(strtolower($url), 'https://');
-		$private = $host !== '' && $this->isPrivate($host);
+		$isIp = filter_var($host, FILTER_VALIDATE_IP) !== false;
+		$addresses = $isIp || $host === '' ? [$host] : $this->lookUp($host);
+		$public = $host === '' || array_filter($addresses, $this->isPublic(...)) !== [];
+		$onlyLocalAnswer = !$public && !$isIp && $addresses !== [];
 
-		if ($secure && !$private) {
+		if ($secure && $public) {
 			return SetupResult::success(
 				$this->l10n->t('This server is at %1$s, which every other fediverse server will accept.', [$host])
+			);
+		}
+
+		if ($secure && $onlyLocalAnswer) {
+			return SetupResult::info(
+				$this->l10n->t('The local DNS gives a private address for %1$s. This is normal for a server at home. Use a public DNS service to check that other servers get a public address.', [$host]),
+				self::DOC
 			);
 		}
 
@@ -63,7 +77,7 @@ class ReachableByStrictPeers implements ISetupCheck {
 		if (!$secure) {
 			$problems[] = $this->l10n->t('it does not use HTTPS');
 		}
-		if ($private) {
+		if (!$public && !$onlyLocalAnswer) {
 			$problems[] = $this->l10n->t('%1$s has no public IP address', [$host]);
 		}
 
@@ -76,35 +90,26 @@ class ReachableByStrictPeers implements ISetupCheck {
 		);
 	}
 
+	private function isPublic(string $ip): bool {
+		return filter_var(
+			$ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE
+		) !== false;
+	}
+
 	/**
-	 * Whether a name resolves only to addresses the internet does not route.
+	 * The addresses this server's own DNS gives for a name; empty when it has none.
 	 *
-	 * A name nothing resolves counts as private: what matters is whether a
-	 * peer looking it up gets something it will accept, and "no answer" is not.
+	 * @return list<string>
 	 */
-	private function isPrivate(string $host): bool {
-		if (filter_var($host, FILTER_VALIDATE_IP) !== false) {
-			return filter_var(
-				$host, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE
-			) === false;
-		}
-
+	protected function lookUp(string $host): array {
 		$records = @dns_get_record($host . '.', DNS_A | DNS_AAAA);
-		if (!is_array($records) || $records === []) {
-			return true;
+		if (!is_array($records)) {
+			return [];
 		}
 
-		foreach ($records as $record) {
-			$ip = $record['ip'] ?? $record['ipv6'] ?? null;
-			if (!is_string($ip) || $ip === '') {
-				continue;
-			}
-
-			if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) !== false) {
-				return false;
-			}
-		}
-
-		return true;
+		return array_values(array_filter(array_map(
+			static fn (array $record): string => (string)($record['ip'] ?? $record['ipv6'] ?? ''),
+			$records
+		)));
 	}
 }

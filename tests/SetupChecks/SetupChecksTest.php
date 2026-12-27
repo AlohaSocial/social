@@ -696,11 +696,20 @@ class SetupChecksTest extends TestCase {
 
 	// Social: reachable by other servers
 
-	private function reachCheck(string $socialUrl): ReachableByStrictPeers {
+	/**
+	 * @param list<string> $addresses what this server's own DNS answers
+	 */
+	private function reachCheck(string $socialUrl, array $addresses = []): ReachableByStrictPeers {
 		$config = $this->createStub(ConfigService::class);
 		$config->method('getAppValue')->willReturn($socialUrl);
 
-		return new ReachableByStrictPeers($this->l10n, $config);
+		$check = $this->getMockBuilder(ReachableByStrictPeers::class)
+			->setConstructorArgs([$this->l10n, $config])
+			->onlyMethods(['lookUp'])
+			->getMock();
+		$check->method('lookUp')->willReturn($addresses);
+
+		return $check;
 	}
 
 	/**
@@ -709,11 +718,12 @@ class SetupChecksTest extends TestCase {
 	 * which is the network a photo server most wants to reach.
 	 */
 	public function testPlainHttpIsAWarningThatNamesWhoRefusesIt(): void {
-		$result = $this->reachCheck('http://cloud.example.org/apps/social/')->run();
+		$result = $this->reachCheck('http://cloud.example.org/apps/social/', ['192.168.1.10'])->run();
 
 		$this->assertSame(SetupResult::WARNING, $result->getSeverity());
 		$this->assertStringContainsString('does not use HTTPS', $result->getDescription());
 		$this->assertStringContainsString('Pixelfed', $result->getDescription());
+		$this->assertStringNotContainsString('no public IP address', $result->getDescription());
 	}
 
 	public function testAPrivateAddressIsAWarningToo(): void {
@@ -721,6 +731,30 @@ class SetupChecksTest extends TestCase {
 
 		$this->assertSame(SetupResult::WARNING, $result->getSeverity());
 		$this->assertStringContainsString('no public IP address', $result->getDescription());
+	}
+
+	public function testANameThatDoesNotResolveIsAWarning(): void {
+		$result = $this->reachCheck('https://cloud.example.org/apps/social/', [])->run();
+
+		$this->assertSame(SetupResult::WARNING, $result->getSeverity());
+		$this->assertStringContainsString('no public IP address', $result->getDescription());
+	}
+
+	/**
+	 * A home router answers with the local address of a server that public DNS
+	 * knows by a public one, so this answer does not show a problem.
+	 */
+	public function testAPrivateAnswerFromTheLocalDnsIsNotAWarning(): void {
+		$result = $this->reachCheck('https://cloud.example.org/apps/social/', ['192.168.1.10', 'fd00::10'])->run();
+
+		$this->assertSame(SetupResult::INFO, $result->getSeverity());
+		$this->assertStringContainsString('public DNS service', $result->getDescription());
+	}
+
+	public function testOnePublicAddressIsEnough(): void {
+		$result = $this->reachCheck('https://cloud.example.org/apps/social/', ['192.168.1.10', '9.9.9.9'])->run();
+
+		$this->assertSame(SetupResult::SUCCESS, $result->getSeverity());
 	}
 
 	public function testAnInstanceThatHasNotBeenSetUpIsNotToldItIsBroken(): void {
