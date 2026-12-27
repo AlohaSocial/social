@@ -13,7 +13,7 @@
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
-declare function t(app: string, text: string, vars?: Record<string, unknown>, count?: number): string
+declare function t(app: string, text: string, vars?: Record<string, unknown>): string
 declare function n(app: string, singular: string, plural: string, count: number, vars?: Record<string, unknown>): string
 
 declare const appName: string
