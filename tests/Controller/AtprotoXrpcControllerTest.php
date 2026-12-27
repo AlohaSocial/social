@@ -183,6 +183,13 @@ class AtprotoXrpcControllerTest extends TestCase {
 		}
 	}
 
+	public function testAnUnlimitedRequestBodyCopyLengthDoesNotOverflow(): void {
+		$copyLength = new \ReflectionMethod(AtprotoXrpcController::class, 'copyLength');
+
+		$this->assertSame(129, $copyLength->invoke(null, 128));
+		$this->assertSame(PHP_INT_MAX, $copyLength->invoke(null, PHP_INT_MAX));
+	}
+
 	public function testAppViewRequestContextHeadersReachTheAuthenticatedProxy(): void {
 		$headers = [
 			'x-atproto-session-id' => 'session-123',
