@@ -85,7 +85,10 @@ class RequestQueueLifecycleTest extends TestCase {
 
 		$oldest = $this->request->oldestFailingAttempt();
 		$this->assertGreaterThan(0, $oldest, 'a failing delivery has been attempted');
-		$this->assertLessThanOrEqual(time() + 1, $oldest, 'an attempt cannot be in the future');
+		// `last` is the start of the retry wait; the first attempt's jitter adds
+		// up to a fifth of its delay, so it can sit a few seconds ahead.
+		$jitter = min(60, intdiv(RequestQueueService::retryDelay(1), 5));
+		$this->assertLessThanOrEqual(time() + $jitter + 1, $oldest, 'an attempt cannot be far in the future');
 
 		if ($baseline === 0) {
 			$this->assertGreaterThanOrEqual($before - 1, $oldest, 'ours is the only one failing');

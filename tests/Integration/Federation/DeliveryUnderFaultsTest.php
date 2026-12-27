@@ -186,9 +186,10 @@ class DeliveryUnderFaultsTest extends TestCase {
 	/**
 	 * A peer that never answers 4xx-for-good is retried on the schedule
 	 * `RequestQueueService` documents — 16 s after the first failure, 31 s
-	 * after the second, 96 s after the third — and not a moment earlier,
-	 * while the breaker doubles: 60 s, 120 s, 240 s. When the peer is back
-	 * the row is delivered and the breaker forgets the peer.
+	 * after the second, 96 s after the third, each plus up to a fifth jitter —
+	 * and not a moment earlier, while the breaker doubles: 60 s, 120 s,
+	 * 240 s. When the peer is back the row is delivered and the breaker
+	 * forgets the peer.
 	 */
 	public function testRetriesFollowTheDocumentedScheduleUntilThePeerIsBack(): void {
 		$this->queue('flaky', $this->name, 'only');
@@ -207,7 +208,8 @@ class DeliveryUnderFaultsTest extends TestCase {
 			$this->pass();
 			$this->assertCount($tries, self::$server->hitsOn('flaky', $this->name), 'a retry was made before its time');
 
-			$this->elapse(3);
+			// past the documented delay plus the bounded jitter
+			$this->elapse(min(60, intdiv($wait, 5)) + 3);
 		}
 
 		self::$server->bringUp('flaky', $this->name);
