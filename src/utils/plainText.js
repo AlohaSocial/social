@@ -9,9 +9,10 @@
  * its text, so a mention gives back its handle.
  *
  * @param {string} html the post's content
+ * @param {import('../types/Mastodon.js').StatusMention[]} [mentions] the post's mentions
  * @return {string} the words, without the markup
  */
-export function htmlToPlainText(html) {
+export function htmlToPlainText(html, mentions = []) {
 	const parser = new DOMParser()
 	const dom = parser.parseFromString(`<div id="rootwrapper">${html}</div>`, 'text/html')
 	const root = dom.getElementById('rootwrapper')
@@ -19,7 +20,7 @@ export function htmlToPlainText(html) {
 		return ''
 	}
 
-	return nodeToPlainText(root).trim()
+	return nodeToPlainText(root, mentions).trim()
 }
 
 /**
@@ -44,10 +45,44 @@ export function editableToPlainText(element) {
 }
 
 /**
+ * The full `@user@host` handle a mention link stands for. The visible label
+ * is only `@user`, as Mastodon renders it; the edit box needs the domain.
+ *
+ * @param {Element} element the mention link
+ * @param {import('../types/Mastodon.js').StatusMention[]} mentions the post's mentions
+ * @return {string}
+ */
+function mentionHandleOf(element, mentions) {
+	if (!element.classList.contains('mention')) {
+		return ''
+	}
+
+	const href = element.getAttribute('href') ?? ''
+	const text = (element.textContent ?? '').trim()
+	const list = Array.isArray(mentions) ? mentions : []
+	for (const mention of list) {
+		const acct = mention?.acct ?? ''
+		if (!acct) {
+			continue
+		}
+		const [name] = acct.split('@')
+		if (href !== '' && mention.url === href) {
+			return '@' + acct
+		}
+		if (text === '@' + acct || text === '@' + name) {
+			return '@' + acct
+		}
+	}
+
+	return ''
+}
+
+/**
  * @param {Node} node the element to read
+ * @param {import('../types/Mastodon.js').StatusMention[]} [mentions] the post's mentions
  * @return {string} its text, with the block structure as newlines
  */
-function nodeToPlainText(node) {
+function nodeToPlainText(node, mentions = []) {
 	let text = ''
 	for (const child of Array.from(node.childNodes)) {
 		if (child.nodeType === Node.TEXT_NODE) {
@@ -66,12 +101,20 @@ function nodeToPlainText(node) {
 			continue
 		}
 
+		if (element.tagName === 'A') {
+			const handle = mentionHandleOf(element, mentions)
+			if (handle !== '') {
+				text += handle
+				continue
+			}
+		}
+
 		const isBlock = ['DIV', 'P', 'LI', 'BLOCKQUOTE', 'PRE'].includes(element.tagName)
 		if (isBlock && text !== '' && !text.endsWith('\n')) {
 			text += '\n'
 		}
 
-		text += nodeToPlainText(element)
+		text += nodeToPlainText(element, mentions)
 		if (isBlock && !text.endsWith('\n')) {
 			text += '\n'
 		}

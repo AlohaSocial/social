@@ -72,9 +72,9 @@ class HostBreaker {
 	 * because what is addressed to the host is held back until then.
 	 */
 	public function openUntil(string $host): int {
-		$host = static::PREFIX . $host;
+		$host = static::PREFIX . strtolower($host);
 		if (isset($this->failing[$host])) {
-			return $this->failing[$host];
+			return ($this->failing[$host] > time()) ? $this->failing[$host] : 0;
 		}
 
 		$until = $this->state()[$host]['open_until'] ?? 0;
@@ -90,7 +90,7 @@ class HostBreaker {
 	 * @param int $atLeast the seconds the peer asked for, 0 where it did not
 	 */
 	public function open(string $host, int $atLeast = 0): void {
-		$host = static::PREFIX . $host;
+		$host = static::PREFIX . strtolower($host);
 		$now = time();
 		$state = $this->state();
 		$strikes = (($state[$host]['last_failure'] ?? 0) > $now - self::STRIKE_WINDOW)
@@ -112,12 +112,12 @@ class HostBreaker {
 	 * host this drain knows to have failed costs a write.
 	 */
 	public function close(string $host): void {
-		$host = static::PREFIX . $host;
+		$host = static::PREFIX . strtolower($host);
 		if (!isset($this->state()[$host])) {
 			return;
 		}
 
-		unset($this->state[$host]);
+		unset($this->failing[$host], $this->state[$host]);
 		try {
 			$this->hostBreakerRequest->close($host);
 		} catch (\Throwable $e) {
@@ -139,7 +139,12 @@ class HostBreaker {
 	private function state(): array {
 		if ($this->state === null) {
 			try {
-				$this->state = $this->hostBreakerRequest->failingSince(time() - self::STRIKE_WINDOW);
+				$hosts = $this->hostBreakerRequest->failingSince(time() - self::STRIKE_WINDOW);
+				$state = [];
+				foreach ($hosts as $host => $row) {
+					$state[strtolower((string)$host)] = $row;
+				}
+				$this->state = $state;
 			} catch (\Throwable $e) {
 				// the table not there yet (an upgrade not run) or the database
 				// having a moment: the per-drain list is the fallback

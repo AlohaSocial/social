@@ -109,6 +109,12 @@ it on screen.
   can still show stale remote data when cron, a poller, relay or remote server is
   delayed. Diagnose queue and synchronization health before attributing that
   symptom to SQL.
+- **Parallel remote fetch depends on the Nextcloud HTTP client API.** The app
+  supports Nextcloud 34, while `IClientService::newClient($handler)` was added
+  in 35. The batched `CurlService` paths therefore use Nextcloud's default
+  client on 34 and can run serially there. Any alternative must preserve the
+  server's proxy, TLS, federation and local-address protections; replacing it
+  with an unconfigured HTTP client is not a safe optimization.
 - **Large multi-protocol reads have external dependencies.** Bluesky AppView,
   Chat, PLC and relay calls and ActivityPub remote imports must be timed and
   reported separately from local DB response time.

@@ -759,6 +759,20 @@ class LocalControllerTest extends TestCase {
 		$this->assertSame($actor, $this->controller(null)->globalAccountInfo('bob@social.example')->getData());
 	}
 
+	public function testGlobalAccountInfoTreatsAnInternationalizedLocalDomainAsLocal(): void {
+		$this->configService->method('getCloudHost')->willReturn('cloud.example');
+		$this->configService->method('getSocialAddress')->willReturn('bücher.example');
+		$actor = $this->createStub(Person::class);
+		$actor->method('isLocal')->willReturn(true);
+		$this->accountService->method('getCachedLocalActor')->with('bob')->willReturn($actor);
+		$this->cacheActorService->expects($this->never())->method('getFromAccount');
+
+		$this->assertSame(
+			$actor,
+			$this->controller(null)->globalAccountInfo('bob@BÜCHER.example')->getData()
+		);
+	}
+
 	public function testGlobalAccountInfoFetchesRemoteActorsWithTheirCounters(): void {
 		$this->request->method('passesCSRFCheck')->willReturn(true);
 		$this->configService->method('getCloudHost')->willReturn('cloud.example');

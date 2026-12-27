@@ -14,6 +14,7 @@ use OCA\Social\Db\StreamRequest;
 use OCA\Social\Exceptions\StreamNotFoundException;
 use OCA\Social\Model\ActivityPub\Stream;
 use OCA\Social\Service\CurlService;
+use OCA\Social\Service\HttpUrl;
 use OCA\Social\Service\StreamQueueService;
 use Psr\Log\LoggerInterface;
 use Throwable;
@@ -32,8 +33,8 @@ class ActivityPubThreadSource implements ThreadSource {
 	private const VISIBLE_TIMEOUT = 3;
 	/** the most collection pages read for one post */
 	private const PAGES = 4;
-	/** the most posts of a `context` collection looked at for one fill */
-	private const CONTEXT_ITEMS = 150;
+	/** Bound traversal even when every linked post is already local. */
+	private const MAX_ITEMS = 150;
 	private bool $readIncomplete = false;
 
 	public function __construct(
@@ -68,36 +69,55 @@ class ActivityPubThreadSource implements ThreadSource {
 	}
 
 	private function fillWithin(Stream $post, int $budget, int $depthLimit, ?int $deadline): int {
-		$context = self::contextOf($post);
-		if ($context !== null) {
-			// the conversation lists what is held here too, which costs no fetch
-			$ids = $this->collectionIds($context, $post, $deadline, self::CONTEXT_ITEMS, false);
-			if ($ids !== null) {
-				return $this->storeAll($ids, $budget, $deadline);
-			}
+		if ($budget <= 0) {
+			return 0;
 		}
 
+		$context = self::contextOf($post);
+		$visited = [$post->getId() => true];
 		$stored = 0;
+		$attempts = 0;
 		$level = [$post];
-		for ($depth = 0; $depth < $depthLimit && $level !== [] && $stored < $budget; $depth++) {
+		// A context lookup does not consume a level of the reply tree.
+		for ($depth = $context === null ? 0 : -1; $depth < $depthLimit && $level !== []; $depth++) {
 			$next = [];
 			foreach ($level as $parent) {
-				foreach ($this->replyIds($parent, $deadline, $budget - $stored) as $id) {
-					if ($stored >= $budget) {
-						break 3;
-					}
-					if ($deadline !== null && self::remaining($deadline) < 1) {
-						$this->readIncomplete = true;
-						break 3;
-					}
-					$reply = $this->known($id) ?? $this->fetch($id, $deadline);
-					if ($reply === null) {
+				$collection = $context ?? self::repliesOf($parent);
+				$ids = $this->collectionIds($collection, $parent, $deadline, $context === null);
+				foreach ($ids as $id) {
+					if (isset($visited[$id])) {
 						continue;
 					}
-					if ($reply['new']) {
-						$stored++;
+					if (count($visited) > self::MAX_ITEMS) {
+						return $stored;
 					}
-					$next[] = $reply['post'];
+					$visited[$id] = true;
+					if ($deadline !== null && self::remaining($deadline) < 1) {
+						$this->readIncomplete = true;
+						return $stored;
+					}
+					$reply = $this->known($id);
+					if ($reply === null) {
+						$attempts++;
+						$reply = $this->fetch($id, $deadline);
+						if ($reply !== null) {
+							$stored++;
+						}
+						if ($attempts >= $budget) {
+							return $stored;
+						}
+					}
+					if ($context === null && $reply !== null) {
+						$next[] = $reply;
+					}
+				}
+				if ($context !== null) {
+					if ($ids->getReturn()) {
+						return $stored;
+					}
+					// Some servers use a non-dereferenceable conversation ID.
+					$context = null;
+					$next[] = $post;
 				}
 			}
 			$level = $next;
@@ -107,56 +127,19 @@ class ActivityPubThreadSource implements ThreadSource {
 	}
 
 	/**
-	 * Stores the posts of a conversation's collection that are not held here.
+	 * Yield unique references on demand so the final item in the budget
+	 * never triggers a request for the next page.
 	 *
-	 * @param list<string> $ids
+	 * @return \Generator<int, string, mixed, bool> false for a non-collection context
 	 */
-	private function storeAll(array $ids, int $budget, ?int $deadline): int {
-		$stored = 0;
-		foreach ($ids as $id) {
-			if ($stored >= $budget) {
-				break;
-			}
-			if ($deadline !== null && self::remaining($deadline) < 1) {
-				$this->readIncomplete = true;
-				break;
-			}
-			if ($this->known($id) !== null) {
-				continue;
-			}
-			if ($this->fetch($id, $deadline) !== null) {
-				$stored++;
-			}
-		}
-
-		return $stored;
-	}
-
-	/**
-	 * The ids the post's `replies` collection lists, its first pages.
-	 *
-	 * @return list<string>
-	 */
-	private function replyIds(Stream $post, ?int $deadline = null, int $limit = 150): array {
-		return $this->collectionIds(self::repliesOf($post), $post, $deadline, $limit, true) ?? [];
-	}
-
-	/**
-	 * The ids a collection lists, its first pages.
-	 *
-	 * @param bool $required whether a collection that cannot be read makes the
-	 *                       read incomplete; a `context` is not always one
-	 *                       (Pleroma's and older servers' name a conversation
-	 *                       nothing serves), and `replies` are then read instead
-	 *
-	 * @return ?list<string> null when the collection could not be read
-	 */
-	private function collectionIds(string|array|null $collection, Stream $post, ?int $deadline, int $limit, bool $required): ?array {
+	private function collectionIds(string|array|null $collection, Stream $post, ?int $deadline, bool $required): \Generator {
 		$ids = [];
 		$seen = [];
+		$base = $post->getId();
 		for ($page = 0; $collection !== null && $page < self::PAGES;) {
 			if (is_array($collection) && !array_key_exists('orderedItems', $collection) && !array_key_exists('items', $collection)) {
-				$collection = self::collectionReference($collection['first'] ?? $collection['next'] ?? $collection['id'] ?? $collection['@id'] ?? $collection['href'] ?? null);
+				$reference = $collection['first'] ?? $collection['next'] ?? $collection['id'] ?? $collection['@id'] ?? $collection['href'] ?? $collection['url'] ?? null;
+				$collection = self::collectionReference($reference, $base);
 				continue;
 			}
 			if (is_string($collection)) {
@@ -168,6 +151,7 @@ class ActivityPubThreadSource implements ThreadSource {
 					break;
 				}
 				$seen[$collection] = true;
+				$base = $collection;
 				try {
 					$collection = $deadline === null
 						? $this->curl->retrieveObject($collection)
@@ -175,73 +159,82 @@ class ActivityPubThreadSource implements ThreadSource {
 				} catch (Throwable $e) {
 					$this->logger->info('A collection of a conversation was not read', ['post' => $post->getId(), 'exception' => $e]);
 					if ($page === 0 && !$required) {
-						return null;
+						return false;
 					}
 					$this->readIncomplete = true;
 					break;
 				}
 				if ($page === 0 && !$required && !self::isCollection($collection)) {
-					return null;
+					return false;
 				}
 			}
 			$items = $collection['orderedItems'] ?? $collection['items'] ?? [];
 			foreach (is_array($items) ? $items : [] as $item) {
-				if (count($ids) >= $limit) {
-					break 2;
-				}
-				$id = self::idOf($item);
-				if (preg_match('#^https?://#i', $id) === 1) {
-					$ids[] = $id;
+				$id = self::idOf($item, $base);
+				if ($id !== '' && !isset($ids[$id])) {
+					$ids[$id] = true;
+					yield $id;
+					if (count($ids) >= self::MAX_ITEMS) {
+						return true;
+					}
 				}
 			}
 			$page++;
 			$next = array_key_exists('orderedItems', $collection) || array_key_exists('items', $collection)
 				? ($collection['next'] ?? null)
 				: ($collection['first'] ?? $collection['next'] ?? null);
-			$collection = self::collectionReference($next);
+			$collection = self::collectionReference($next, $base);
 		}
 
-		return array_values(array_unique($ids));
+		return true;
 	}
 
 	/**
-	 * A collection item's id: the item itself, or the object's `id`.
+	 * A collection item's id: the item itself, the object a Create wraps, or an
+	 * object's `id`; relative references resolve against the page they came from.
 	 */
-	private static function idOf(mixed $item): string {
+	private static function idOf(mixed $item, string $base = ''): string {
 		if (is_array($item)) {
-			return is_string($item['id'] ?? null) ? $item['id'] : '';
+			$id = $item['id'] ?? '';
+			$type = $item['type'] ?? '';
+			if ($type === 'Create' || $type === 'Announce') {
+				$object = $item['object'] ?? null;
+				$objectId = is_array($object) ? ($object['id'] ?? $object['@id'] ?? '') : $object;
+				if (is_string($objectId) && $objectId !== '') {
+					$id = $objectId;
+				}
+			}
+			$id = is_string($id) ? $id : '';
+		} else {
+			$id = is_string($item) ? $item : '';
 		}
 
-		return is_string($item) ? $item : '';
+		return HttpUrl::resolve($id, $base);
 	}
 
 	/** A page link or an embedded collection page; malformed references are ignored. */
-	private static function collectionReference(mixed $reference): string|array|null {
+	private static function collectionReference(mixed $reference, string $base = ''): string|array|null {
 		if (is_array($reference)) {
 			if (array_key_exists('orderedItems', $reference) || array_key_exists('items', $reference)) {
 				return $reference;
 			}
-			$reference = $reference['id'] ?? $reference['@id'] ?? $reference['href'] ?? null;
+			$reference = $reference['id'] ?? $reference['@id'] ?? $reference['href'] ?? $reference['url'] ?? null;
 		}
 
-		return is_string($reference) && preg_match('#^https?://#i', $reference) === 1 ? $reference : null;
+		$url = HttpUrl::resolve(is_string($reference) ? $reference : '', $base);
+
+		return preg_match('#^https?://#i', $url) === 1 ? $url : null;
 	}
 
-	/**
-	 * @return array{post: Stream, new: bool}|null
-	 */
-	private function known(string $id): ?array {
+	private function known(string $id): ?Stream {
 		try {
-			return ['post' => $this->streams->getStreamById($id), 'new' => false];
+			return $this->streams->getStreamById($id);
 		} catch (StreamNotFoundException) {
 			return null;
 		}
 	}
 
-	/**
-	 * @return array{post: Stream, new: bool}|null
-	 */
-	private function fetch(string $id, ?int $deadline = null): ?array {
+	private function fetch(string $id, ?int $deadline = null): ?Stream {
 		try {
 			if ($deadline === null) {
 				$this->queue->fetchNow($id);
@@ -249,7 +242,7 @@ class ActivityPubThreadSource implements ThreadSource {
 				$this->queue->fetchNow($id, self::remaining($deadline));
 			}
 
-			return ['post' => $this->streams->getStreamById($id), 'new' => true];
+			return $this->streams->getStreamById($id);
 		} catch (Throwable $e) {
 			$this->readIncomplete = true;
 			$this->logger->info('A reply was not fetched', ['id' => $id, 'exception' => $e]);
@@ -289,10 +282,12 @@ class ActivityPubThreadSource implements ThreadSource {
 				|| array_key_exists('items', $context) || array_key_exists('orderedItems', $context))) {
 				return $context;
 			}
-			$context = $context['id'] ?? null;
+			$context = $context['id'] ?? $context['@id'] ?? $context['href'] ?? $context['url'] ?? null;
 		}
 
-		return is_string($context) && preg_match('#^https?://#i', $context) === 1 ? $context : null;
+		$url = is_string($context) ? HttpUrl::resolve($context, $post->getId()) : '';
+
+		return preg_match('#^https?://#i', $url) === 1 ? $url : null;
 	}
 
 	/**
@@ -302,8 +297,10 @@ class ActivityPubThreadSource implements ThreadSource {
 	private static function repliesOf(Stream $post): string|array|null {
 		$source = json_decode($post->getSource(), true);
 		$replies = is_array($source) ? ($source['replies'] ?? null) : null;
-		if (is_string($replies) && preg_match('#^https?://#i', $replies) === 1) {
-			return $replies;
+		if (is_string($replies)) {
+			$url = HttpUrl::resolve($replies, $post->getId());
+
+			return preg_match('#^https?://#i', $url) === 1 ? $url : null;
 		}
 
 		return is_array($replies) ? $replies : null;

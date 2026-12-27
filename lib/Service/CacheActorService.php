@@ -527,10 +527,12 @@ class CacheActorService {
 			[$account, $instance] = explode('@', $account, 2);
 		}
 
-		// a host name is case-insensitive, as the account part already is
+		// A host name is case-insensitive and an internationalised domain may
+		// arrive in either Unicode or punycode; compare the normalized forms.
+		$normalizedInstance = FediverseService::normalizeHost($instance);
 		if ($instance !== ''
-			&& strcasecmp($this->configService->getCloudHost(), $instance) !== 0
-			&& strcasecmp($this->configService->getSocialAddress(), $instance) !== 0) {
+			&& $normalizedInstance !== FediverseService::normalizeHost($this->configService->getCloudHost())
+			&& $normalizedInstance !== FediverseService::normalizeHost($this->configService->getSocialAddress())) {
 			throw new CacheActorDoesNotExistException('Address is not local');
 		}
 
@@ -609,6 +611,11 @@ class CacheActorService {
 	 * @throws UnauthorizedFediverseException
 	 */
 	public function getFromAccount(string $account, bool $retrieve = true): Person {
+		$account = ltrim(trim($account), '@');
+		$at = strrpos($account, '@');
+		if ($at !== false && $at > 0 && $at < strlen($account) - 1) {
+			$account = substr($account, 0, $at + 1) . FediverseService::normalizeHost(substr($account, $at + 1));
+		}
 		if (BlueskyIds::isHandle($account)) {
 			return $this->blueskyAccount(strtolower($account), $retrieve);
 		}
@@ -836,20 +843,50 @@ class CacheActorService {
 			// a Bluesky account's counts come with its profile; it has no collections
 			return;
 		}
-		try {
-			$followers = $this->getCollectionFromId($actor->getFollowers());
-			$following = $this->getCollectionFromId($actor->getFollowing());
-			$outbox = $this->getCollectionFromId($actor->getOutbox());
-		} catch (InvalidResourceException $e) {
+
+		$collections = [
+			'followers' => $actor->getFollowers(),
+			'following' => $actor->getFollowing(),
+			'post' => $actor->getOutbox(),
+		];
+		$urls = [];
+		foreach ($collections as $key => $url) {
+			if ($url !== '') {
+				$urls[$key] = $url;
+			}
+		}
+		if ($urls === []) {
 			return;
 		}
 
-		$count = [
-			'followers' => $followers->getTotalItems(),
-			'following' => $following->getTotalItems(),
-			'post' => $outbox->getTotalItems()
-		];
-		$actor->setDetailArray(Details::COUNT, $count);
+		try {
+			$documents = $this->curlService->retrieveObjectsMany(array_values(array_unique($urls)));
+		} catch (Exception $e) {
+			return;
+		}
+
+		$count = $actor->getDetails(Details::COUNT);
+		$changed = false;
+		foreach ($urls as $key => $url) {
+			$data = $documents[$url] ?? null;
+			if (!is_array($data)) {
+				continue;
+			}
+			try {
+				$collection = AP::instance()->getItemFromData($data);
+			} catch (Exception $e) {
+				continue;
+			}
+			if (!$collection instanceof OrderedCollection || $collection->getType() !== OrderedCollection::TYPE) {
+				continue;
+			}
+			$count[$key] = $collection->getTotalItems();
+			$changed = true;
+		}
+
+		if ($changed) {
+			$actor->setDetailArray(Details::COUNT, $count);
+		}
 	}
 
 	/**
@@ -924,28 +961,6 @@ class CacheActorService {
 			$this->logger->info('could not refresh the Bluesky account ' . $item->getId() . ': ' . $e->getMessage(), ['actor' => $item->getId(), 'exception' => $e]);
 			$this->cacheActorsRequest->recordSyncAttempt($item->getId(), false, $this->now());
 		}
-	}
-
-	/**
-	 * @param string $id
-	 *
-	 * @return OrderedCollection
-	 * @throws InvalidResourceException
-	 */
-	private function getCollectionFromId(string $id): OrderedCollection {
-		try {
-			$object = $this->curlService->retrieveObject($id);
-			/** @var OrderedCollection $collection */
-			$collection = AP::instance()->getItemFromData($object);
-		} catch (Exception $e) {
-			throw new InvalidResourceException();
-		}
-
-		if ($collection->getType() !== OrderedCollection::TYPE) {
-			throw new InvalidResourceException();
-		}
-
-		return $collection;
 	}
 
 	/**

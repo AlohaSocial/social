@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace OCA\Social\Service;
 
+use OCA\Social\Db\HostBreakerRequest;
 use OCA\Social\Db\RequestQueueRequest;
 use OCA\Social\Model\RequestQueue;
 
@@ -31,7 +32,62 @@ class FederationHealthService {
 
 	public function __construct(
 		private RequestQueueRequest $requestQueueRequest,
+		private ?HostBreakerRequest $hostBreakers = null,
 	) {
+	}
+
+	/**
+	 * The circuit breakers this instance has open: deliveries and fetches are
+	 * held separately, so both are reported with the host they name.
+	 *
+	 * @return list<array{host: string, kind: string, strikes: int, openUntil: int, open: bool, lastFailure: int}>
+	 */
+	public function breakers(): array {
+		if ($this->hostBreakers === null) {
+			return [];
+		}
+
+		try {
+			$rows = $this->hostBreakers->failingSince(time() - HostBreaker::STRIKE_WINDOW);
+		} catch (\Throwable) {
+			return [];
+		}
+
+		$now = time();
+		$breakers = [];
+		foreach ($rows as $key => $row) {
+			$fetch = str_starts_with($key, 'fetch:');
+			$breakers[] = [
+				'host' => $fetch ? substr($key, strlen('fetch:')) : $key,
+				'kind' => $fetch ? 'fetch' : 'delivery',
+				'strikes' => (int)$row['strikes'],
+				'openUntil' => (int)$row['open_until'],
+				'open' => (int)$row['open_until'] > $now,
+				'lastFailure' => (int)$row['last_failure'],
+			];
+		}
+		usort($breakers, static fn (array $a, array $b): int => [$b['open'], $b['strikes'], $b['lastFailure']] <=> [$a['open'], $a['strikes'], $a['lastFailure']]);
+
+		return $breakers;
+	}
+
+	/**
+	 * Everything known about one peer: its breaker state for deliveries and
+	 * fetches, and the deliveries still failing or already given up on.
+	 *
+	 * @return array{host: string, breakers: list<array{host: string, kind: string, strikes: int, openUntil: int, open: bool, lastFailure: int}>, failing: list<array{host: string, requests: int, tries: int, last: int}>, givenUp: list<array{host: string, requests: int, tries: int, last: int}>}
+	 */
+	public function hostDiagnostics(string $host): array {
+		$host = FediverseService::normalizeHost($host);
+		$summary = $this->summary();
+		$has = static fn (array $row): bool => $row['host'] === $host;
+
+		return [
+			'host' => $host,
+			'breakers' => array_values(array_filter($summary['breakers'], $has)),
+			'failing' => array_values(array_filter($summary['instances'], $has)),
+			'givenUp' => array_values(array_filter($summary['givenUp'], $has)),
+		];
 	}
 
 	/**
@@ -46,7 +102,8 @@ class FederationHealthService {
 	 *     abandonedTruncated: bool,
 	 *     retentionDays: int,
 	 *     instances: list<array{host: string, requests: int, tries: int, last: int}>,
-	 *     givenUp: list<array{host: string, requests: int, tries: int, last: int}>
+	 *     givenUp: list<array{host: string, requests: int, tries: int, last: int}>,
+	 *     breakers: list<array{host: string, kind: string, strikes: int, openUntil: int, open: bool, lastFailure: int}>
 	 * }
 	 */
 	public function summary(): array {
@@ -75,6 +132,7 @@ class FederationHealthService {
 			'stuckSince' => $this->requestQueueRequest->oldestFailingAttempt(),
 			'instances' => $this->byInstance($failing),
 			'givenUp' => $this->byInstance($abandoned),
+			'breakers' => $this->breakers(),
 		];
 	}
 

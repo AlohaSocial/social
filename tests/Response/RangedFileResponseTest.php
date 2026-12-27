@@ -38,9 +38,10 @@ class RangedFileResponseTest extends TestCase {
 		\OC::$server->reset();
 	}
 
-	private function file(string $content = self::BODY): ISimpleFile {
+	private function file(string $content = self::BODY, int $mtime = 1_760_000_000): ISimpleFile {
 		$file = $this->createMock(ISimpleFile::class);
 		$file->method('getSize')->willReturn(strlen($content));
+		$file->method('getMTime')->willReturn($mtime);
 		$file->method('read')->willReturnCallback(static function () use ($content) {
 			$stream = fopen('php://temp', 'r+');
 			fwrite($stream, $content);
@@ -72,6 +73,7 @@ class RangedFileResponseTest extends TestCase {
 		$response = new RangedFileResponse($this->file(), 'video/mp4');
 
 		$this->assertSame(Http::STATUS_OK, $response->getStatus());
+		$this->assertSame('Thu, 09 Oct 2025 08:53:20 GMT', $response->getHeaders()['Last-Modified']);
 		$this->assertSame('bytes', $response->getHeaders()['Accept-Ranges']);
 		$this->assertSame('10', $response->getHeaders()['Content-Length']);
 		$this->assertArrayNotHasKey('Content-Range', $response->getHeaders());
@@ -166,6 +168,49 @@ class RangedFileResponseTest extends TestCase {
 		$this->assertSame(Http::STATUS_REQUEST_RANGE_NOT_SATISFIABLE, $response->getStatus());
 		$this->assertSame('bytes */10', $response->getHeaders()['Content-Range']);
 		$this->assertSame('', $this->body($response));
+	}
+
+	public function testAConditionalRequestSinceTheLastModificationIs304(): void {
+		$response = new RangedFileResponse(
+			$this->file(),
+			'video/mp4',
+			'',
+			'',
+			gmdate('D, d M Y H:i:s', 1_760_000_000) . ' GMT'
+		);
+
+		$this->assertSame(Http::STATUS_NOT_MODIFIED, $response->getStatus());
+		$this->assertSame('Thu, 09 Oct 2025 08:53:20 GMT', $response->getHeaders()['Last-Modified']);
+		$this->assertArrayHasKey('ETag', $response->getHeaders());
+		$this->assertSame('', $this->body($response));
+	}
+
+	public function testAnOlderModificationTimeIsServedAgain(): void {
+		$response = new RangedFileResponse(
+			$this->file(),
+			'video/mp4',
+			'',
+			'',
+			gmdate('D, d M Y H:i:s', 1_759_999_999) . ' GMT'
+		);
+
+		$this->assertSame(Http::STATUS_OK, $response->getStatus());
+		$this->assertSame(self::BODY, $this->body($response));
+	}
+
+	public function testAnUnmatchedETagOverridesAMatchingModificationTime(): void {
+		$file = $this->file();
+		$file->method('getETag')->willReturn('current');
+		$response = new RangedFileResponse(
+			$file,
+			'video/mp4',
+			'',
+			'"other"',
+			gmdate('D, d M Y H:i:s', 1_760_000_000) . ' GMT'
+		);
+
+		$this->assertSame(Http::STATUS_OK, $response->getStatus());
+		$this->assertSame(self::BODY, $this->body($response));
 	}
 
 	/**

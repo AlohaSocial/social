@@ -50,7 +50,7 @@ class StreamQueueService {
 
 	/**
 	 * Detail stamped on every ancestor fetched for a reply: how many levels up
-	 * the climb already is. NoteInterface::save() stops queueing parents at
+	 * the climb already is. markUnknownReferences() stops queueing parents at
 	 * MAX_ANCESTOR_DEPTH, as Mastodon bounds the same climb.
 	 */
 	public const MAX_ANCESTOR_DEPTH = 8;
@@ -144,6 +144,39 @@ class StreamQueueService {
 		$this->generateStreamQueue($token, StreamQueue::TYPE_QUOTE_AUTHORIZATION, $streamId);
 
 		return true;
+	}
+
+	/** Mark a missing reply parent or quote for the bounded cache queue. */
+	public function markUnknownReferences(Note $note): bool {
+		if ($note->getDetailInt(Details::ANCESTOR_DEPTH) >= self::MAX_ANCESTOR_DEPTH) {
+			return false;
+		}
+
+		$cache = $note->hasCache() ? $note->getCache() : null;
+		$references = [];
+		foreach ([$note->getInReplyTo(), $note->getQuote()] as $id) {
+			if ($id === '' || isset($references[$id])
+				|| ($cache !== null && $cache->hasItem($id))) {
+				continue;
+			}
+
+			$references[$id] = true;
+		}
+		if ($references === []) {
+			return false;
+		}
+
+		$known = array_fill_keys($this->streamRequest->getExistingIds(array_keys($references)), true);
+		$marked = false;
+		foreach (array_keys($references) as $id) {
+			if (isset($known[$id])) {
+				continue;
+			}
+			$note->addCacheItem($id);
+			$marked = true;
+		}
+
+		return $marked;
 	}
 
 	/**

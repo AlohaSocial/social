@@ -290,6 +290,52 @@ class StreamRequest extends StreamRequestBuilder {
 		);
 	}
 
+	/**
+	 * Only read source documents for a bounded outbox batch whose media is
+	 * missing locally. A replay is never authoritative for an existing post.
+	 *
+	 * @param list<string> $ids
+	 * @return array<string, string>
+	 */
+	public function missingMediaSources(array $ids, string $author): array {
+		$prims = $this->primsOf($ids);
+		if ($prims === []) {
+			return [];
+		}
+		$qb = $this->getStreamNidsSelectSql(false);
+		$qb->addSelect('s.id', 's.source');
+		$qb->andWhere($qb->expr()->in('s.id_prim', $qb->createNamedParameter($prims, IQueryBuilder::PARAM_STR_ARRAY)));
+		$qb->andWhere($qb->expr()->eq('s.attributed_to_prim', $qb->createNamedParameter($qb->prim($author))));
+		$qb->andWhere($qb->expr()->eq('s.local', $qb->createNamedParameter(false, IQueryBuilder::PARAM_BOOL)));
+		$qb->andWhere($qb->expr()->eq('s.attachments', $qb->createNamedParameter('[]')));
+		$cursor = $qb->executeQuery();
+		$sources = [];
+		while ($row = $cursor->fetch()) {
+			$sources[(string)$row['id']] = (string)$row['source'];
+		}
+		$cursor->closeCursor();
+
+		return $sources;
+	}
+
+	/** A concurrent edit or another worker wins over a repair. */
+	public function restoreMissingMedia(Note $note, string $source): bool {
+		$encoded = self::attachmentsColumn($note->getAttachments());
+		if ($encoded === '[]' || $encoded === '' || $source === '') {
+			return false;
+		}
+		$qb = $this->getStreamUpdateSql();
+		$qb->limitToIdPrim($qb->prim($note->getId()));
+		$qb->andWhere($qb->expr()->eq('local', $qb->createNamedParameter(false, IQueryBuilder::PARAM_BOOL)));
+		$qb->andWhere($qb->expr()->eq('source', $qb->createNamedParameter($source)));
+		$qb->andWhere($qb->expr()->eq('attachments', $qb->createNamedParameter('[]')));
+		$qb->set('attachments', $qb->createNamedParameter($encoded));
+		$qb->set('media_kind', $qb->createNamedParameter(Stream::mediaKindOf($encoded, $note->getSubType())));
+		$qb->set('short_kind', $qb->createNamedParameter(Stream::shortKindOf($encoded)));
+
+		return $qb->executeStatement() === 1;
+	}
+
 	public function update(Stream $stream, bool $generateDest = false): void {
 		if ($stream->isSourceOmitted()) {
 			// a narrow read's copy: writing it back would empty `source`

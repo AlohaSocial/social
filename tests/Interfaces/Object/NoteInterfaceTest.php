@@ -552,6 +552,12 @@ class NoteInterfaceTest extends ActivityPubTestCase {
 		$this->nothingStored();
 		$note = $this->incomingNote();
 		$note->setInReplyTo(self::PARENT);
+		$this->streamQueueService->expects($this->once())->method('markUnknownReferences')
+			->with($note)->willReturnCallback(static function (Note $saved): bool {
+				$saved->addCacheItem(self::PARENT);
+
+				return true;
+			});
 
 		$this->streamRequest->expects($this->once())->method('save')
 			->with($this->callback(static fn (Note $saved): bool => $saved->hasCache() && $saved->getCache()->hasItem(self::PARENT)));

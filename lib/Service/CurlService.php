@@ -101,12 +101,17 @@ class CurlService {
 		$this->logger->debug('[CurlService] webfinger', ['account' => $account]);
 		$account = $this->withoutBeginAt($account);
 
-		$exploded = explode('@', $account);
+		$exploded = explode('@', $account, 2);
 
-		if (count($exploded) < 2) {
+		if (count($exploded) < 2 || $exploded[0] === '' || trim($exploded[1]) === '') {
 			throw new InvalidResourceException();
 		}
-		[, $host] = $exploded;
+		[$username, $host] = $exploded;
+		$host = FediverseService::normalizeHost($host);
+		if ($host === '') {
+			throw new InvalidResourceException();
+		}
+		$account = $username . '@' . $host;
 		// hostMeta() rewrites $host to whatever the host-meta names, so the
 		// host that was asked is kept here
 		$queried = $host;
@@ -127,9 +132,9 @@ class CurlService {
 		// spelling, and may only name a handle on the host that was asked, or
 		// `bob@evil.example` could claim to be `Gargron@mastodon.social`.
 		$subject = $this->get('subject', $result, '');
-		if (str_starts_with($subject, 'acct:')) {
-			$claimed = substr($subject, strlen('acct:'));
-			if ($this->handleHost($claimed) === strtolower($queried)) {
+		if (strncasecmp($subject, 'acct:', 5) === 0) {
+			$claimed = substr($subject, 5);
+			if ($this->handleHost($claimed) === FediverseService::normalizeHost($queried)) {
 				$account = $claimed;
 			} else {
 				$this->logger->notice('a webfinger answer claims a handle on another host', [
@@ -148,7 +153,7 @@ class CurlService {
 			return '';
 		}
 
-		return strtolower(substr($account, $at + 1));
+		return FediverseService::normalizeHost(substr($account, $at + 1));
 	}
 
 	/**
@@ -163,6 +168,7 @@ class CurlService {
 	 */
 	public function hostMeta(string &$host, array &$protocols): string {
 		$this->logger->debug('hostMeta', ['host' => $host, 'protocols' => $protocols]);
+		$host = FediverseService::normalizeHost($host);
 
 		$urls = $this->candidateUrls($protocols, $host, '/.well-known/host-meta');
 		try {
@@ -183,7 +189,7 @@ class CurlService {
 		}
 
 		// parse_url() answers false or null for the parts it cannot find
-		$host = parse_url($url, PHP_URL_HOST) ?: '';
+		$host = FediverseService::normalizeHost(parse_url($url, PHP_URL_HOST) ?: '');
 		$protocols = [$scheme];
 
 		return parse_url($url, PHP_URL_PATH) ?: '';
@@ -209,7 +215,7 @@ class CurlService {
 		$result = $this->webfingerAccount($account);
 
 		try {
-			$link = $this->extractArray('rel', 'self', $this->getArray('links', $result));
+			$link = $this->activityPubSelfLink($this->getArray('links', $result));
 		} catch (ArrayNotFoundException $e) {
 			throw new RetrieveAccountFormatException();
 		}
@@ -228,14 +234,74 @@ class CurlService {
 		}
 
 		if (strtolower($actor->getId()) !== strtolower($id)) {
-			throw new InvalidOriginException(
-				'CurlService::retrieveAccount - id: ' . $id . ' - actorId: ' . $actor->getId()
-			);
+			$actor = $this->sameHostActor($id, $actor);
 		}
 
 		$account = $this->confirmedAccount($account, $actor);
 
 		return $actor;
+	}
+
+	/**
+	 * The `self` link that names the actor document: one whose media type is
+	 * ActivityPub wins over an HTML or profile `self` link listed before it.
+	 *
+	 * @param array<int, mixed> $links
+	 * @return array<string, mixed>
+	 * @throws ArrayNotFoundException
+	 */
+	private function activityPubSelfLink(array $links): array {
+		$fallback = null;
+		foreach ($links as $link) {
+			if (!is_array($link) || strtolower((string)($link['rel'] ?? '')) !== 'self') {
+				continue;
+			}
+			if ($fallback === null) {
+				$fallback = $link;
+			}
+			if (self::isActivityPubMediaType((string)($link['type'] ?? ''))) {
+				return $link;
+			}
+		}
+
+		if ($fallback === null) {
+			throw new ArrayNotFoundException();
+		}
+
+		return $fallback;
+	}
+
+	/**
+	 * A document fetched from a profile URL may name its canonical actor id
+	 * elsewhere on the same host, as WordPress in a subdirectory does when
+	 * its permalink and its `?author=` id differ. The id the actor claims is
+	 * fetched and must serve that actor, and an id on another host is refused.
+	 *
+	 * @throws InvalidOriginException
+	 * @throws Exception
+	 */
+	private function sameHostActor(string $id, Person $actor): Person {
+		$actorId = $actor->getId();
+		$idHost = strtolower((string)parse_url($id, PHP_URL_HOST));
+		$actorHost = strtolower((string)parse_url($actorId, PHP_URL_HOST));
+		if ($idHost === '' || $actorHost !== $idHost) {
+			throw new InvalidOriginException(
+				'CurlService::retrieveAccount - id: ' . $id . ' - actorId: ' . $actorId
+			);
+		}
+
+		$data = self::servedAsActivityPub($this->retrieveObject($actorId), $actorId);
+		/** @var Person $served */
+		$served = AP::instance()->getItemFromData($data);
+		if (!AP::instance()->isActor($served)
+			|| strtolower($served->getId()) !== strtolower($actorId)) {
+			throw new InvalidOriginException(
+				'CurlService::retrieveAccount - id: ' . $id . ' - actorId: ' . $actorId
+				. ' - serves: ' . $served->getId()
+			);
+		}
+
+		return $served;
 	}
 
 	/**
@@ -265,7 +331,7 @@ class CurlService {
 		try {
 			$asked = $canonical;
 			$result = $this->webfingerAccount($asked);
-			$self = $this->get('href', $this->extractArray('rel', 'self', $this->getArray('links', $result)), '');
+			$self = $this->get('href', $this->activityPubSelfLink($this->getArray('links', $result)), '');
 			if (strtolower($self) === strtolower($actor->getId())
 				&& strtolower($this->get('subject', $result, '')) === 'acct:' . strtolower($account)) {
 				return $account;
@@ -298,6 +364,7 @@ class CurlService {
 	 */
 	public function retrieveObject(string $id, bool $acceptActivityJson = true, ?int $timeout = null): array {
 		$this->logger->debug('retrieveObject id=' . $id);
+		$id = self::asciiUrl($id);
 
 		$parsed = parse_url($id);
 		$this->mustContains(['path', 'host', 'scheme'], is_array($parsed) ? $parsed : []);
@@ -1084,7 +1151,10 @@ class CurlService {
 			$options['timeout'] ?? ConfigService::DEFAULT_REQUEST_TIMEOUT
 		);
 
-		$headers = ['user-agent' => $this->userAgent()];
+		// `User-Agent` is capitalized exactly: Nextcloud's client sets its own
+		// `User-Agent` header whenever this key is absent, and Guzzle joins the
+		// two with a comma, which a WAF rightly mistakes for an attack.
+		$headers = ['User-Agent' => $this->userAgent()];
 		$headers = $this->mergeHeaders($headers, $options['headers'] ?? []);
 		if ($options['json_headers'] ?? true) {
 			$headers = $this->mergeHeaders($headers, $this->configService->activityPubHeaders($method));
@@ -1135,14 +1205,34 @@ class CurlService {
 	 */
 	private function mergeHeaders(array $headers, array $extra): array {
 		foreach ($extra as $key => $value) {
-			$headers[$key] = isset($headers[$key]) ? $headers[$key] . ', ' . $value : $value;
+			$existing = null;
+			foreach (array_keys($headers) as $name) {
+				if (strcasecmp((string)$name, $key) === 0) {
+					$existing = $name;
+					break;
+				}
+			}
+			// Never comma-join a User-Agent: the header names one product, and
+			// `, ` in it triggers CRS rule 942200 at paranoia level 2.
+			if ($existing !== null && strcasecmp($key, 'User-Agent') === 0) {
+				$headers[$existing] = $value;
+				continue;
+			}
+			$headers[$existing ?? $key] = ($existing !== null) ? $headers[$existing] . ', ' . $value : $value;
 		}
 
 		return $headers;
 	}
 
 	public function userAgent(): string {
-		return self::USER_AGENT . ' ' . $this->configService->getAppValue('installed_version');
+		$version = trim((string)$this->configService->getAppValue('installed_version'));
+		// A user agent is a list of product tokens separated by spaces. Keep the
+		// version to one: a comma or parenthesis there is read as an injection
+		// attempt by common WAF rule sets (CRS 942200).
+		$version = preg_split('/[\s,;()\/]+/', $version)[0] ?? '';
+		$version = trim((string)(preg_replace('/[^0-9A-Za-z._+-]+/', '.', $version) ?? ''), '.');
+
+		return ($version === '') ? self::USER_AGENT : self::USER_AGENT . ' ' . $version;
 	}
 
 	/**
@@ -1308,7 +1398,7 @@ class CurlService {
 			return '';
 		}
 
-		$target = $this->absoluteUrl($from, $location);
+		$target = HttpUrl::resolve($location, $from);
 		if (!self::isHttpScheme(strtolower((string)parse_url($target, PHP_URL_SCHEME)))) {
 			throw new RequestServerException('redirect to a non-http location: ' . $target);
 		}
@@ -1421,31 +1511,6 @@ class CurlService {
 	}
 
 	/**
-	 * A `Location` resolved against the URL it came from, which is allowed to
-	 * be absolute, protocol-relative, root-relative or relative.
-	 */
-	private function absoluteUrl(string $base, string $location): string {
-		if (preg_match('#^[a-z][a-z0-9+.-]*://#i', $location) === 1) {
-			return $location;
-		}
-
-		$parsed = parse_url($base);
-		$scheme = $parsed['scheme'] ?? 'https';
-		if (str_starts_with($location, '//')) {
-			return $scheme . ':' . $location;
-		}
-
-		$authority = ($parsed['host'] ?? '') . (isset($parsed['port']) ? ':' . $parsed['port'] : '');
-		if (str_starts_with($location, '/')) {
-			return $scheme . '://' . $authority . $location;
-		}
-
-		$path = $parsed['path'] ?? '/';
-
-		return $scheme . '://' . $authority . substr($path, 0, (int)strrpos($path, '/') + 1) . $location;
-	}
-
-	/**
 	 * `scheme://host/path?query` for every scheme in $protocols, which is how
 	 * an instance reachable over http only is still found.
 	 *
@@ -1455,12 +1520,33 @@ class CurlService {
 	 * @return string[]
 	 */
 	private function candidateUrls(array $protocols, string $host, string $path, array $params = []): array {
+		$host = FediverseService::normalizeHost($host);
 		$query = ($params === []) ? '' : '?' . http_build_query($params);
 
 		return array_map(
 			static fn (string $protocol): string => $protocol . '://' . $host . $path . $query,
 			$protocols
 		);
+	}
+
+	/**
+	 * An address with an internationalised host in punycode, which is what DNS
+	 * and the HTTP client need. ASCII addresses are left exactly as written.
+	 */
+	private static function asciiUrl(string $url): string {
+		if (preg_match('/[^\x20-\x7e]/', $url) !== 1 || function_exists('idn_to_ascii') === false) {
+			return $url;
+		}
+
+		return preg_replace_callback(
+			'~^([a-z][a-z0-9+.\-]*://(?:[^/?#]*@)?)([^/?#:]+)~i',
+			static function (array $match): string {
+				$host = idn_to_ascii($match[2], IDNA_NONTRANSITIONAL_TO_ASCII, INTL_IDNA_VARIANT_UTS46);
+
+				return $match[1] . ($host === false ? $match[2] : strtolower($host));
+			},
+			$url
+		) ?? $url;
 	}
 
 	/**

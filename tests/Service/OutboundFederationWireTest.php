@@ -306,11 +306,11 @@ class OutboundFederationWireTest extends TestCase {
 		// the four signed ones in the order of the signed header list, then the
 		// signature itself, then the content type added by ConfigService
 		$this->assertSame(
-			['user-agent', 'content-length', 'date', 'host', 'digest', 'Signature', 'Content-Type'],
+			['User-Agent', 'content-length', 'date', 'host', 'digest', 'Signature', 'Content-Type'],
 			array_keys($headers)
 		);
 
-		$this->assertSame('Aloha Social 0.17.0', $headers['user-agent']);
+		$this->assertSame('Aloha Social 0.17.0', $headers['User-Agent']);
 		$this->assertSame((string)strlen($body), $headers['content-length']);
 		$this->assertRfc1123($headers['date']);
 		$this->assertSame(self::REMOTE, $headers['host']);
@@ -381,7 +381,7 @@ class OutboundFederationWireTest extends TestCase {
 		$this->assertSame('https://' . self::REMOTE . '/users/bob/outbox?page=2', $sent['url']);
 		$this->assertArrayNotHasKey('body', $sent['options'], 'a GET carries no body');
 
-		$this->assertSame(['user-agent', 'Accept', 'host', 'date', 'Signature'], array_keys($headers));
+		$this->assertSame(['User-Agent', 'Accept', 'host', 'date', 'Signature'], array_keys($headers));
 		$this->assertSame(self::REMOTE, $headers['host']);
 		$this->assertRfc1123($headers['date']);
 
@@ -440,7 +440,7 @@ class OutboundFederationWireTest extends TestCase {
 
 		$headers = $this->onlyRequest()['options']['headers'];
 		$this->assertArrayNotHasKey('Signature', $headers);
-		$this->assertSame(['user-agent', 'Accept'], array_keys($headers));
+		$this->assertSame(['User-Agent', 'Accept'], array_keys($headers));
 	}
 
 	// ------------------------------------------------------------ report forward
@@ -477,7 +477,7 @@ class OutboundFederationWireTest extends TestCase {
 		$this->assertSame('post', $sent['method']);
 		$this->assertSame('https://' . self::REMOTE . '/users/bob/inbox', $sent['url']);
 		$this->assertSame(
-			['user-agent', 'content-length', 'date', 'host', 'digest', 'Signature', 'Content-Type'],
+			['User-Agent', 'content-length', 'date', 'host', 'digest', 'Signature', 'Content-Type'],
 			array_keys($headers)
 		);
 		$this->assertSame(self::INSTANCE_ACTOR, $this->flagOf($sent['options']['body'])['actor']);
@@ -545,7 +545,7 @@ class OutboundFederationWireTest extends TestCase {
 		$account = 'bob@' . self::REMOTE;
 		$this->curlService()->webfingerAccount($account);
 
-		$this->assertSame(['user-agent'], array_keys($this->sent[0]['options']['headers']));
+		$this->assertSame(['User-Agent'], array_keys($this->sent[0]['options']['headers']));
 	}
 
 	/** A local address is refused before anything leaves the server. */
@@ -668,7 +668,7 @@ class OutboundFederationWireTest extends TestCase {
 
 		$sent = $this->onlyRequest();
 		$this->assertSame('https://' . self::REMOTE . '/media/1.png?sig=abc', $sent['url']);
-		$this->assertSame(['user-agent'], array_keys($sent['options']['headers']));
+		$this->assertSame(['User-Agent'], array_keys($sent['options']['headers']));
 	}
 
 	/** No per-domain media quota, which is what an instance has by default. */

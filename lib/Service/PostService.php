@@ -210,6 +210,9 @@ class PostService {
 		}
 		$quotedAuthor = $this->applyQuote($note, $post->getQuotedId(), $post->getActor());
 		$this->streamService->addRecipients($note, $post->getType(), $post->getTo());
+		if ($post->getType() === Stream::TYPE_DIRECT && $post->getTo() !== [] && $note->getToArray() === [] && $note->getTo() === '') {
+			throw new InvalidActionException('No direct message recipient could be resolved');
+		}
 		$this->streamService->addChannelFollowers($note);
 		$this->streamService->addHashtags($note, $post->getHashtags());
 		$this->streamService->addCustomEmojis(
@@ -219,7 +222,9 @@ class PostService {
 
 		// last, because the links are built from the `tag` array assembled
 		// above: only a mention the tags vouch for is linked
-		$note->setContent($this->linkifyService->toHtml($post->getContent(), $note->getTags()));
+		$note->setContent($this->linkifyService->toHtml(
+			$post->getContent(), $note->getTags(), $note->getDetails(Details::MENTIONS)
+		));
 
 		// the stored source is what federates on Update, and for a poll the
 		// only place the options and counts are kept. The language, tags and
@@ -557,7 +562,9 @@ class PostService {
 		// the tags first: they are what the markup below may link, and an edit
 		// is a fresh parse of the text
 		$this->reapplyEntities($stream, $content);
-		$stream->setContent($this->linkifyService->toHtml($content, $stream->getTags()));
+		$stream->setContent($this->linkifyService->toHtml(
+			$content, $stream->getTags(), $stream->getDetails(Details::MENTIONS)
+		));
 		if ($spoilerText !== null) {
 			$stream->setSpoilerText(ACore::withoutMarkup($spoilerText));
 		}
@@ -962,9 +969,18 @@ class PostService {
 	 * named, so a removed mention keeps its tag but leaves `mentions`.
 	 */
 	private function reapplyEntities(Stream $stream, string $content): void {
-		$linkedBefore = $this->linkifyService->mentionedHrefs(
-			FileCommentsService::plainText($stream->getContent()), $stream->getTags()
+		// Local h-cards show only @username. The href retains the remote identity.
+		preg_match_all('/<a href="([^"]+)" class="u-url mention"/', $stream->getContent(), $links);
+		$linkedBefore = array_map(
+			static fn (string $href): string => html_entity_decode($href, ENT_QUOTES | ENT_HTML5, 'UTF-8'),
+			$links[1]
 		);
+		if ($linkedBefore === []) {
+			$linkedBefore = $this->linkifyService->mentionedHrefs(
+				FileCommentsService::plainText($stream->getContent()), $stream->getTags(),
+				$stream->getDetails(Details::MENTIONS)
+			);
+		}
 		$hashtags = [];
 		$mentions = [];
 		foreach ($this->linkifyService->entitiesIn($content) as $entity) {
@@ -987,19 +1003,34 @@ class PostService {
 
 		$named = [];
 		foreach ($stream->getTags('Mention') as $tag) {
-			$named[strtolower(ltrim((string)($tag['name'] ?? ''), '@'))] = true;
+			$named[mb_strtolower(ltrim((string)($tag['name'] ?? ''), '@'))] = (string)($tag['href'] ?? '');
 		}
 
-		$this->streamService->addRecipients(
-			$stream,
-			$stream->getVisibility(),
-			array_values(array_filter(
-				array_unique($mentions),
-				static fn (string $mention): bool => !isset($named[strtolower($mention)])
-			))
-		);
+		$new = [];
+		$restore = [];
+		$known = [];
+		foreach ($stream->getDetails(Details::MENTIONS) as $entry) {
+			if (is_array($entry)) {
+				$known[mb_strtolower((string)($entry['acct'] ?? ''))] = true;
+			}
+		}
+		foreach (array_unique($mentions) as $mention) {
+			$key = mb_strtolower($mention);
+			if (!isset($named[$key])) {
+				$new[] = $mention;
+			} elseif (!isset($known[$key]) && $named[$key] !== '') {
+				$restore[] = $named[$key];
+			}
+		}
+		if ($stream instanceof Note && $restore !== []) {
+			$this->streamService->restoreMentions($stream, $restore);
+		}
+		$this->streamService->addRecipients($stream, $stream->getVisibility(), $new);
 
-		$gone = array_diff($linkedBefore, $this->linkifyService->mentionedHrefs($content, $stream->getTags()));
+		$gone = array_diff(
+			$linkedBefore,
+			$this->linkifyService->mentionedHrefs($content, $stream->getTags(), $stream->getDetails(Details::MENTIONS))
+		);
 		if ($stream instanceof Note && $gone !== []) {
 			$stream->setDetailArray(Details::MENTIONS, array_values(array_filter(
 				$stream->getDetails(Details::MENTIONS),

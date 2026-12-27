@@ -131,7 +131,7 @@
             }
         ],
         "local": true,
-        "content": "<p><a href=\"https://remote.example/users/bob\" class=\"u-url mention\" rel=\"nofollow noopener noreferrer\">@bob@remote.example</a> look at this <a href=\"https://cloud.example/apps/social/timeline/tags/gardening\" class=\"mention hashtag\" rel=\"tag\">#Gardening</a> :blobcat:</p>",
+        "content": "<p><span class=\"h-card\" translate=\"no\"><a href=\"https://remote.example/@bob\" class=\"u-url mention\" rel=\"nofollow noopener noreferrer\">@<span>bob</span></a></span> look at this <a href=\"https://cloud.example/apps/social/timeline/tags/gardening\" class=\"mention hashtag\" rel=\"tag\">#Gardening</a> :blobcat:</p>",
         "attributedTo": "https://cloud.example/apps/social/@alice",
         "sensitive": false,
         "replies": {
@@ -166,7 +166,7 @@
             }
         },
         "contentMap": {
-            "en": "<p><a href=\"https://remote.example/users/bob\" class=\"u-url mention\" rel=\"nofollow noopener noreferrer\">@bob@remote.example</a> look at this <a href=\"https://cloud.example/apps/social/timeline/tags/gardening\" class=\"mention hashtag\" rel=\"tag\">#Gardening</a> :blobcat:</p>"
+            "en": "<p><span class=\"h-card\" translate=\"no\"><a href=\"https://remote.example/@bob\" class=\"u-url mention\" rel=\"nofollow noopener noreferrer\">@<span>bob</span></a></span> look at this <a href=\"https://cloud.example/apps/social/timeline/tags/gardening\" class=\"mention hashtag\" rel=\"tag\">#Gardening</a> :blobcat:</p>"
         },
         "url": "https://cloud.example/apps/social/@alice/<stamp:1>"
     },

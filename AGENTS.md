@@ -31,6 +31,7 @@ composer run test:unit -- --filter TranslatableStringsTest  # one test class or 
 composer run test:mutation                                  # Infection, needs pcov or Xdebug
 ```
 
+- **Documentation-only changes:** for changes limited to Markdown or other documentation text, skip full PHP/JavaScript suites, builds, linters and type checks; run `git diff --check`. Run a focused check only for machine-checked contracts, such as `composer run test:unit -- --filter DocumentationTest` when changing `docs/API.md` or route/command documentation. If source code or generated bundles are also changed, use the normal checks for those files.
 - `composer install` also installs the development tools that bring their own dependency tree, Psalm (as `psalm/phar`) and Infection, into `vendor-bin/<tool>/` through `bamarni/composer-bin-plugin`, and links their commands into `vendor/bin`. Their packages stay out of `vendor/autoload.php`, which Nextcloud loads at runtime: Psalm's Amp 3 there redeclares `Amp\delay()` next to Mail's Amp 2 and takes the whole instance down. Add such a tool with `composer bin <tool> require <package>`, never to the root `require-dev`.
 - The unit suite (`tests/phpunit.xml`) runs standalone: OCP comes from the `nextcloud/ocp` dev dependency and anything needing a booted server is mocked.
 - `composer run test:integration` boots a real Nextcloud. The app must live at `apps/social` inside an installed server checkout, which is what the `phpunit-*` workflows set up.

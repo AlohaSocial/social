@@ -138,10 +138,58 @@ class LinkifyServiceTest extends TestCase {
 
 	public function testAMentionTheTagsVouchForBecomesALink(): void {
 		$this->assertSame(
-			'<p>hi <a href="' . self::BOB . '" class="u-url mention" rel="nofollow noopener noreferrer">'
-			. '@bob@remote.example</a></p>',
+			'<p>hi <span class="h-card" translate="no"><a href="' . self::BOB
+			. '" class="u-url mention" rel="nofollow noopener noreferrer">@<span>bob</span></a></span></p>',
 			$this->service->toHtml('hi @bob@remote.example', $this->tags())
 		);
+	}
+
+	/**
+	 * Mastodon shows a mention as `@username` and links it to the public
+	 * profile; the actor id stays the tag's href for delivery and validation.
+	 */
+	public function testAmbiguousBareMentionKeepsItsTaggedActor(): void {
+		$tags = [['type' => 'Mention', 'name' => '@bob', 'href' => 'https://one.example/users/bob']];
+		$mentions = [
+			['acct' => 'bob@one.example', 'url' => 'https://one.example/@bob'],
+			['acct' => 'bob@two.example', 'url' => 'https://two.example/@bob'],
+		];
+
+		$this->assertSame(['https://one.example/users/bob'], $this->service->mentionedHrefs('@bob', $tags, $mentions));
+	}
+
+	public function testAMentionLinksToThePublicProfileTheMentionsKnow(): void {
+		$mentions = [[
+			'id' => '9',
+			'username' => 'bob',
+			'url' => 'https://remote.example/@bob',
+			'acct' => 'bob@remote.example',
+		]];
+
+		$this->assertSame(
+			'<p>hi <span class="h-card" translate="no"><a href="https://remote.example/@bob"'
+			. ' class="u-url mention" rel="nofollow noopener noreferrer">@<span>bob</span></a></span></p>',
+			$this->service->toHtml('hi @bob@remote.example', $this->tags(), $mentions)
+		);
+		$this->assertSame(
+			['https://remote.example/@bob'],
+			$this->service->mentionedHrefs('hi @bob@remote.example', $this->tags(), $mentions)
+		);
+	}
+
+	public function testAWordPressMentionKeepsItsSubdirectoryProfileUrl(): void {
+		$tags = [['type' => 'Mention', 'href' => 'https://blog.example/blog/?author=1', 'name' => '@author@blog.example']];
+		$mentions = [[
+			'id' => '12',
+			'username' => 'author',
+			'url' => 'https://blog.example/blog/author/author/',
+			'acct' => 'author@blog.example',
+		]];
+
+		$html = $this->service->toHtml('hi @author@blog.example', $tags, $mentions);
+
+		$this->assertStringContainsString('href="https://blog.example/blog/author/author/"', $html);
+		$this->assertStringContainsString('>@<span>author</span></a>', $html);
 	}
 
 	/**
@@ -270,8 +318,8 @@ class LinkifyServiceTest extends TestCase {
 		);
 
 		$this->assertSame(
-			'<p><a href="' . self::BOB . '" class="u-url mention" rel="nofollow noopener noreferrer">'
-			. '@bob@remote.example</a> look:<br />'
+			'<p><span class="h-card" translate="no"><a href="' . self::BOB
+			. '" class="u-url mention" rel="nofollow noopener noreferrer">@<span>bob</span></a></span> look:<br />'
 			. '<a href="https://example.invalid/a" rel="nofollow noopener noreferrer">https://example.invalid/a</a> '
 			. '<a href="' . self::TAG_URL . '" class="mention hashtag" rel="tag">#Nextcloud</a></p>',
 			$html

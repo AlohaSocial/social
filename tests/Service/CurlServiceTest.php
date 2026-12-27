@@ -151,6 +151,47 @@ class CurlServiceTest extends TestCase {
 		$this->assertSame('Aloha Social 0.9.1', $service->userAgent());
 	}
 
+	/**
+	 * CRS 942200 at paranoia level 2 treats a comma in a user agent as a SQL
+	 * injection attempt. The version is reduced to one product token, and no
+	 * second User-Agent (Nextcloud's own crawler) can be comma-joined to it.
+	 */
+	public function testTheUserAgentHasNoCommaAndIsTheOnlyUserAgentSent(): void {
+		$config = $this->createStub(ConfigService::class);
+		$config->method('getAppValue')->willReturnCallback(static fn (string $key): string => match ($key) {
+			ConfigService::SOCIAL_MAX_SIZE => '10',
+			'installed_version' => '1.0.0, Nextcloud-Server-Crawler/35.0.4',
+			default => '',
+		});
+		$config->method('requestOptions')->willReturn(['headers' => []]);
+		$config->method('activityPubHeaders')->willReturn([]);
+		$sent = $this->captureRequest($this->answer('{}'));
+		$service = new CurlService($config, $this->fediverseService, $this->clientService,
+			$this->httpSignatureService, new NullLogger(), $this->signer());
+
+		$service->doRequest('get', 'https://' . self::PUBLIC_IP . '/users/bob');
+
+		$headers = $sent()['options']['headers'];
+		$this->assertArrayHasKey('User-Agent', $headers);
+		$this->assertArrayNotHasKey('user-agent', $headers);
+		$this->assertSame('Aloha Social 1.0.0', $headers['User-Agent']);
+		$this->assertStringNotContainsString(',', $headers['User-Agent']);
+		$this->assertStringNotContainsString('Nextcloud-Server-Crawler', $headers['User-Agent']);
+	}
+
+	/** A caller's own User-Agent replaces the default instead of joining it with a comma. */
+	public function testACustomUserAgentReplacesTheDefault(): void {
+		$sent = $this->captureRequest($this->answer('{}'));
+
+		$this->service()->doRequest('get', 'https://' . self::PUBLIC_IP . '/users/bob', [
+			'headers' => ['user-agent' => 'CustomAgent/1.0'],
+		]);
+
+		$headers = $sent()['options']['headers'];
+		$this->assertSame('CustomAgent/1.0', $headers['User-Agent']);
+		$this->assertArrayNotHasKey('user-agent', $headers);
+	}
+
 	public function testNothingIsSentToABlockedInstance(): void {
 		$this->fediverseService->method('authorized')->willThrowException(new UnauthorizedFediverseException());
 		$this->client->expects($this->never())->method('request');
@@ -462,6 +503,63 @@ class CurlServiceTest extends TestCase {
 		$account = 'bob@mastodon.example';
 
 		$this->assertSame($bob, $service->retrieveAccount($account));
+	}
+
+	/**
+	 * WordPress in a subdirectory can name its profile URL in WebFinger while
+	 * the actor document's own id is its `?author=` URL (or the other way
+	 * around). Both are on the same host; the claimed id is fetched and must
+	 * serve that actor.
+	 */
+	public function testRetrieveAccountFollowsASameHostCanonicalActorId(): void {
+		$profile = 'https://blog.example/blog/author/author/';
+		$canonical = 'https://blog.example/blog/?author=1';
+		$service = $this->answeringByUrl([
+			'https://blog.example/.well-known/webfinger' => $this->jrd('acct:author@blog.example', $profile),
+			$profile => json_encode(['id' => $canonical, 'type' => 'Person', 'url' => $profile]),
+			$canonical => json_encode(['id' => $canonical, 'type' => 'Person', 'url' => $profile]),
+		]);
+		$ap = $this->createStub(AP::class);
+		$ap->method('getItemFromData')->willReturnCallback(static function (array $data): Person {
+			$actor = new Person();
+			$actor->setId($data['id'])->setUrl($data['url'] ?? '')->setPreferredUsername('author');
+
+			return $actor;
+		});
+		$ap->method('isActor')->willReturn(true);
+		AP::set($ap);
+		$account = 'author@blog.example';
+
+		$actor = $service->retrieveAccount($account);
+
+		$this->assertSame($canonical, $actor->getId());
+		$this->assertSame($profile, $actor->getUrl());
+		$this->assertSame('author@blog.example', $account);
+		$this->assertSame($canonical, end($this->requests)['url']);
+	}
+
+	/**
+	 * Some servers list an HTML profile `self` link before the ActivityPub
+	 * one. The actor document is the ActivityPub link, not the first `self`.
+	 */
+	public function testRetrieveAccountSelectsTheActivityPubSelfLink(): void {
+		$service = $this->answeringByUrl([
+			'https://mastodon.example/.well-known/webfinger' => json_encode([
+				'subject' => 'acct:bob@mastodon.example',
+				'links' => [
+					['rel' => 'self', 'type' => 'text/html', 'href' => 'https://mastodon.example/@bob'],
+					['rel' => 'self', 'type' => 'application/activity+json', 'href' => self::BOB],
+				],
+			]),
+			self::BOB => json_encode(['id' => self::BOB, 'type' => 'Person']),
+		]);
+		$bob = new Person();
+		$bob->setId(self::BOB)->setPreferredUsername('bob');
+		$this->useActivityPubReturning($bob);
+		$account = 'bob@mastodon.example';
+
+		$this->assertSame($bob, $service->retrieveAccount($account));
+		$this->assertSame(self::BOB, end($this->requests)['url']);
 	}
 
 	public function testRetrieveAccountRejectsAnActorClaimingAnotherId(): void {
@@ -1161,7 +1259,7 @@ class CurlServiceTest extends TestCase {
 		$this->assertSame('get', $sent()['method']);
 		$this->assertSame('https://' . self::PUBLIC_IP . '/users/bob?page=2', $sent()['url']);
 		$this->assertSame('application/activity+json', $sent()['options']['headers']['Accept']);
-		$this->assertSame('Aloha Social 0.9.1', $sent()['options']['headers']['user-agent']);
+		$this->assertSame('Aloha Social 0.9.1', $sent()['options']['headers']['User-Agent']);
 		$this->assertSame(7, $sent()['options']['timeout']);
 	}
 

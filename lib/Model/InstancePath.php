@@ -104,7 +104,7 @@ class InstancePath implements JsonSerializable {
 	public function getAddress(): string {
 		$info = parse_url($this->getUri());
 
-		return $this->get('host', $info, '');
+		return strtolower($this->get('host', $info, ''));
 	}
 
 	/**

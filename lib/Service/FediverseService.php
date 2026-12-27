@@ -340,7 +340,21 @@ class FediverseService {
 	}
 
 	public static function normalizeHost(string $address): string {
-		return rtrim(strtolower(trim($address)), '.');
+		$address = rtrim(strtolower(trim($address)), '.');
+		if ($address === '' || preg_match('/[^\x20-\x7e]/', $address) !== 1 || function_exists('idn_to_ascii') === false) {
+			return $address;
+		}
+
+		$port = '';
+		if (preg_match('/^(.+)(:\d+)$/', $address, $match) === 1) {
+			$address = $match[1];
+			$port = $match[2];
+		}
+		// Nontransitional, so `ß` keeps its own code point rather than being
+		// folded to `ss`; the result is the form DNS queries.
+		$ascii = idn_to_ascii($address, IDNA_NONTRANSITIONAL_TO_ASCII, INTL_IDNA_VARIANT_UTS46);
+
+		return ($ascii === false ? $address : strtolower($ascii)) . $port;
 	}
 
 	/**

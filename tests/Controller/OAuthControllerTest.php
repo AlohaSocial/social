@@ -1410,7 +1410,34 @@ class OAuthControllerTest extends TestCase {
 		$response = $this->controller->token(self::OOB, 'authorization_code', 'client-1', 'wrong', 'c');
 
 		$this->assertSame(Http::STATUS_UNAUTHORIZED, $response->getStatus());
-		$this->assertSame(['error' => 'wrong client_secret'], $response->getData());
+		$this->assertSame(['error' => 'invalid_client', 'error_description' => 'wrong client_secret'], $response->getData());
+		$headers = $this->headersOf($response);
+		$this->assertSame('Basic realm="Aloha Social"', $headers['WWW-Authenticate']);
+		$this->assertSame('no-store', $headers['Cache-Control']);
+		$this->assertSame('no-cache', $headers['Pragma']);
+	}
+
+	/** RFC 6749 §5.1: a token answer is never stored by a cache or proxy. */
+	public function testTokenResponsesAreNeverCached(): void {
+		$client = $this->knownClient();
+		$client->setAuthScopes(['read'])->setCreation(1700000000);
+		$this->clientService->method('exchangeCode')->willReturnCallback(
+			static fn (SocialClient $c): SocialClient => $c->setToken('bearer-token')
+		);
+
+		$headers = $this->headersOf($this->controller->token(self::OOB, 'authorization_code', 'client-1', 'secret', 'code'));
+
+		$this->assertSame('no-store', $headers['Cache-Control']);
+		$this->assertSame('no-cache', $headers['Pragma']);
+	}
+
+	/** @return array<string, string> the headers set on a response, without the server's defaults */
+	private function headersOf(DataResponse $response): array {
+		$property = new \ReflectionProperty(\OCP\AppFramework\Http\Response::class, 'headers');
+		/** @var array<string, string> $headers */
+		$headers = $property->getValue($response);
+
+		return $headers;
 	}
 
 	/**

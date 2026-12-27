@@ -163,17 +163,43 @@ class RequestQueueService {
 		$unique = [];
 		foreach ($instancePaths as $instancePath) {
 			$uri = $instancePath->getUri();
-			if (!array_key_exists($uri, $unique)) {
-				$unique[$uri] = $instancePath;
+			$key = self::inboxKey($uri);
+			if (!array_key_exists($key, $unique)) {
+				$unique[$key] = $instancePath;
 				continue;
 			}
 
-			if ($instancePath->getPriority() > $unique[$uri]->getPriority()) {
-				$unique[$uri] = $instancePath;
+			if ($instancePath->getPriority() > $unique[$key]->getPriority()) {
+				$unique[$key] = $instancePath;
 			}
 		}
 
 		return array_values($unique);
+	}
+
+	/**
+	 * The part of an inbox address that names the endpoint: scheme and host
+	 * are case-insensitive and a default port is the same endpoint, so paths
+	 * to one inbox spelled differently fold into one delivery.
+	 */
+	private static function inboxKey(string $uri): string {
+		$parts = parse_url($uri);
+		if (!is_array($parts) || ($parts['host'] ?? '') === '' || ($parts['scheme'] ?? '') === '') {
+			return $uri;
+		}
+
+		$scheme = strtolower($parts['scheme']);
+		$host = strtolower($parts['host']);
+		$port = $parts['port'] ?? null;
+		$default = ($scheme === 'https') ? 443 : (($scheme === 'http') ? 80 : null);
+		$authority = $host . (($port !== null && $port !== $default) ? ':' . $port : '');
+		$user = isset($parts['user'])
+			? $parts['user'] . (isset($parts['pass']) ? ':' . $parts['pass'] : '') . '@'
+			: '';
+		$path = $parts['path'] ?? '';
+		$query = (isset($parts['query']) && $parts['query'] !== '') ? '?' . $parts['query'] : '';
+
+		return $scheme . '://' . $user . $authority . $path . $query;
 	}
 
 	/**

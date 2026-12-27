@@ -112,7 +112,7 @@
             }
         ],
         "local": true,
-        "content": "<p><a href=\"https://remote.example/users/bob\" class=\"u-url mention\" rel=\"nofollow noopener noreferrer\">@bob@remote.example</a> are you coming tomorrow?</p>",
+        "content": "<p><span class=\"h-card\" translate=\"no\"><a href=\"https://remote.example/@bob\" class=\"u-url mention\" rel=\"nofollow noopener noreferrer\">@<span>bob</span></a></span> are you coming tomorrow?</p>",
         "attributedTo": "https://cloud.example/apps/social/@alice",
         "sensitive": false,
         "replies": {
@@ -145,7 +145,7 @@
             }
         },
         "contentMap": {
-            "en": "<p><a href=\"https://remote.example/users/bob\" class=\"u-url mention\" rel=\"nofollow noopener noreferrer\">@bob@remote.example</a> are you coming tomorrow?</p>"
+            "en": "<p><span class=\"h-card\" translate=\"no\"><a href=\"https://remote.example/@bob\" class=\"u-url mention\" rel=\"nofollow noopener noreferrer\">@<span>bob</span></a></span> are you coming tomorrow?</p>"
         },
         "url": "https://cloud.example/apps/social/@alice/<stamp:1>"
     }

@@ -47,7 +47,7 @@ class AvatarControllerTest extends TestCase {
 		$file = $this->createStub(ISimpleFile::class);
 		$file->method('getMimeType')->willReturn('image/jpeg');
 		$avatarService = $this->createMock(AvatarService::class);
-		$avatarService->expects($this->once())->method('published')->with('sunflower', 512)->willReturn($file);
+		$avatarService->expects($this->once())->method('published')->with('sunflower', 128)->willReturn($file);
 
 		$response = $this->controller($avatarService)->avatar('sunflower', 128);
 
@@ -58,17 +58,45 @@ class AvatarControllerTest extends TestCase {
 		// private: what a visitor is shown can differ from what a reader who
 		// is signed in is shown, so no shared cache may keep it
 		$this->assertSame('private, max-age=86400, immutable', $headers['Cache-Control']);
+		$this->assertArrayHasKey('ETag', $headers);
 	}
 
-	public function testRoundsTheSizeToTheOnesNextcloudStores(): void {
+	/** A client that holds the picture's ETag gets a 304 and no body. */
+	public function testAConditionalRequestForThePictureIs304(): void {
+		$file = $this->createStub(ISimpleFile::class);
+		$file->method('getMimeType')->willReturn('image/jpeg');
+		$file->method('getEtag')->willReturn('abc');
+		$avatarService = $this->createMock(AvatarService::class);
+		$avatarService->method('published')->with('sunflower', 128)->willReturn($file);
+
+		$first = $this->controller($avatarService)->avatar('sunflower', 128);
+		$etag = $first->getHeaders()['ETag'];
+		$this->request->method('getHeader')->with('If-None-Match')->willReturn($etag);
+
+		$again = $this->controller($avatarService)->avatar('sunflower', 128);
+
+		$this->assertSame(Http::STATUS_NOT_MODIFIED, $again->getStatus());
+		$this->assertSame($etag, $again->getHeaders()['ETag']);
+	}
+
+	public function testRoundsTheSizeToAStandardVariant(): void {
 		$file = $this->createStub(ISimpleFile::class);
 		$file->method('getMimeType')->willReturn('image/png');
 		$avatarService = $this->createMock(AvatarService::class);
-		$avatarService->expects($this->exactly(2))->method('published')
-			->with('sunflower', $this->logicalOr(64, 512))->willReturn($file);
+		$sizes = [];
+		$avatarService->method('published')->willReturnCallback(function (string $username, int $size) use (&$sizes, $file): ISimpleFile {
+			$sizes[] = $size;
 
-		$this->controller($avatarService)->avatar('sunflower', 32);
-		$this->controller($avatarService)->avatar('sunflower', 9000);
+			return $file;
+		});
+
+		$controller = $this->controller($avatarService);
+		$controller->avatar('sunflower', 32);
+		$controller->avatar('sunflower', 128);
+		$controller->avatar('sunflower', 200);
+		$controller->avatar('sunflower', 9000);
+
+		$this->assertSame([64, 128, 256, 512], $sizes);
 	}
 
 	public function testAnAccountWithoutAPictureIsNotFound(): void {

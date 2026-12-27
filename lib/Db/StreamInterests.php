@@ -104,6 +104,32 @@ trait StreamInterests {
 	}
 
 	/**
+	 * The non-archived posts among these ids, including those whose author is
+	 * not cached here.
+	 *
+	 * @param string[] $ids
+	 * @return string[]
+	 */
+	public function getExistingIds(array $ids): array {
+		$existing = [];
+		foreach (array_chunk($this->primsOf($ids), self::IDS_IN_A_QUERY) as $prims) {
+			$qb = $this->getStreamNidsSelectSql(false);
+			$qb->addSelect('s.id');
+			$qb->andWhere(
+				$qb->expr()->in('s.id_prim', $qb->createNamedParameter($prims, IQueryBuilder::PARAM_STR_ARRAY))
+			);
+
+			$cursor = $qb->executeQuery();
+			while ($row = $cursor->fetch()) {
+				$existing[(string)$row['id']] = true;
+			}
+			$cursor->closeCursor();
+		}
+
+		return array_keys($existing);
+	}
+
+	/**
 	 * @param string[] $ids
 	 *
 	 * @return string[] the key of each, without what is no address and so has none

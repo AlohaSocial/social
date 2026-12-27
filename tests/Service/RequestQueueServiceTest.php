@@ -187,6 +187,28 @@ class RequestQueueServiceTest extends TestCase {
 	}
 
 	/**
+	 * Host names are case-insensitive and a default port names the same
+	 * endpoint: the same inbox spelled two ways must not get two POSTs.
+	 */
+	public function testInboxAddressesDifferingInHostCaseOrDefaultPortAreOneDelivery(): void {
+		$first = 'https://Remote.Example/inbox';
+		$stored = $this->captureQueued();
+
+		$this->service->generateRequestQueueFromSource(
+			[
+				new InstancePath($first, InstancePath::TYPE_INBOX, InstancePath::PRIORITY_LOW),
+				new InstancePath('https://remote.example:443/inbox', InstancePath::TYPE_GLOBAL, InstancePath::PRIORITY_HIGH),
+			],
+			'{}',
+			self::AUTHOR
+		);
+
+		$this->assertCount(1, $stored->requests);
+		$this->assertSame('https://remote.example:443/inbox', $stored->requests[0]->getInstance()->getUri());
+		$this->assertSame(InstancePath::PRIORITY_HIGH, $stored->requests[0]->getPriority());
+	}
+
+	/**
 	 * `endpoints.sharedInbox` is optional: an instance that publishes none is
 	 * addressed by one personal inbox per account, and those are different
 	 * inboxes — uniquing them away would silently stop delivering to everybody

@@ -238,6 +238,48 @@ class NoteTest extends TestCase {
 		);
 	}
 
+	/** A WordPress actor's public profile is not its `?author=` id. */
+	public function testMentionOfAKnownAccountUsesItsPublicProfileUrl(): void {
+		$author = new Person();
+		$author->setNid(12)
+			->setId('https://blog.example/blog/?author=1')
+			->setUrl('https://blog.example/blog/author/author/')
+			->setPreferredUsername('author')
+			->setAccount('author@blog.example');
+
+		$this->assertSame(
+			[
+				'id' => '12',
+				'username' => 'author',
+				'url' => 'https://blog.example/blog/author/author/',
+				'acct' => 'author@blog.example',
+			],
+			Note::mentionOf($author, 'https://blog.example/blog/?author=1')
+		);
+	}
+
+	/** The tag names only `@author`; its actor URL still carries the host. */
+	public function testFillMentionsDerivesTheHostOfAWordPressMentionFromItsActorUrl(): void {
+		$this->nobodyIsKnown();
+		$note = new Note();
+		$note->setTags([[
+			'type' => 'Mention',
+			'href' => 'https://blog.example/blog/?author=1',
+			'name' => '@author',
+		]]);
+
+		$note->fillMentions();
+
+		$this->assertSame([
+			[
+				'id' => 0,
+				'username' => 'author',
+				'url' => 'https://blog.example/blog/?author=1',
+				'acct' => 'author@blog.example',
+			],
+		], $note->getDetails('mentions'));
+	}
+
 	/** The list a post written here is given as its Mention tags are added: each account once. */
 	public function testAddMentionListsAnAccountOnce(): void {
 		$bob = new Person();
@@ -251,6 +293,22 @@ class NoteTest extends TestCase {
 
 		$this->assertSame([
 			['id' => '77', 'username' => 'bob', 'url' => 'https://remote.example/users/bob', 'acct' => 'bob@remote.example'],
+		], $note->getDetails('mentions'));
+	}
+
+	public function testAddMentionDeduplicatesByAccountForAProfileUrl(): void {
+		$bob = new Person();
+		$bob->setNid(77)
+			->setPreferredUsername('bob')
+			->setUrl('https://remote.example/@bob')
+			->setAccount('bob@remote.example');
+		$note = new Note();
+
+		$note->addMention($bob, 'https://remote.example/users/bob');
+		$note->addMention($bob, 'https://remote.example/users/bob');
+
+		$this->assertSame([
+			['id' => '77', 'username' => 'bob', 'url' => 'https://remote.example/@bob', 'acct' => 'bob@remote.example'],
 		], $note->getDetails('mentions'));
 	}
 

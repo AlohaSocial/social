@@ -38,6 +38,20 @@ class RemoteOutboxPageReaderTest extends TestCase {
 		self::assertSame(self::OUTBOX . '?page=2', $page['nextUrl']);
 	}
 
+	public function testAPageWithItemsDoesNotRefetchItsFirstPage(): void {
+		$curl = $this->createMock(CurlService::class);
+		$curl->expects(self::once())->method('retrieveObject')->willReturn([
+			'first' => '?page=1',
+			'items' => [['type' => 'Note', 'id' => 'https://remote.example/status/2']],
+			'next' => '?page=3',
+		]);
+
+		$page = (new RemoteOutboxPageReader($curl, new NullLogger()))->read($this->actor(), self::OUTBOX . '?page=2');
+
+		self::assertSame('https://remote.example/status/2', $page['items'][0]['id']);
+		self::assertSame(self::OUTBOX . '?page=3', $page['nextUrl']);
+	}
+
 	public function testAnEmbeddedPageDefinesTheBaseForItsRelativeContinuation(): void {
 		$curl = $this->createMock(CurlService::class);
 		$curl->expects(self::once())->method('retrieveObject')->willReturn([
@@ -45,7 +59,7 @@ class RemoteOutboxPageReaderTest extends TestCase {
 				'id' => 'https://remote.example/collections/alice/page/1',
 				'type' => 'OrderedCollectionPage',
 				'orderedItems' => [['type' => 'Note']],
-				'next' => '2',
+				'next' => '../page/2',
 			],
 		]);
 
@@ -94,6 +108,23 @@ class RemoteOutboxPageReaderTest extends TestCase {
 		self::assertSame($note, $reader->resolveEntry($this->actor(), $create, $remaining)['item']['object']);
 		self::assertSame(0, $remaining);
 		self::assertTrue($reader->resolveEntry($this->actor(), $url, $remaining)['deferred']);
+	}
+
+	public function testReferencesUseThePageAndThenTheFetchedActivityAsTheirBase(): void {
+		$create = 'https://remote.example/activities/42';
+		$note = 'https://remote.example/activities/posts/42';
+		$curl = $this->createMock(CurlService::class);
+		$curl->expects(self::exactly(2))->method('retrieveObject')->willReturnMap([
+			[$create, true, 3, ['id' => $create, 'type' => 'Create', 'actor' => $this->actor()->getId(),
+				'object' => ['type' => 'Link', 'href' => 'posts/42'], '_contentType' => 'application/activity+json']],
+			[$note, true, 3, ['id' => $note, 'type' => 'Note', '_contentType' => 'application/activity+json']],
+		]);
+		$reader = new RemoteOutboxPageReader($curl, new NullLogger());
+		$remaining = 2;
+		$result = $reader->resolveEntry($this->actor(), '../activities/42', $remaining, 'https://remote.example/pages/1');
+
+		self::assertSame($note, $result['item']['object']['id']);
+		self::assertSame(0, $remaining);
 	}
 
 	public function testReferencesCannotImportForeignOrSubstitutedObjects(): void {

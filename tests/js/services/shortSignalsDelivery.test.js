@@ -6,7 +6,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import axios from '@nextcloud/axios'
 import { createShortSignals } from '../../../src/services/shortSignals.js'
-import { sendSignals } from '../../../src/services/interests.js'
+import { invalidateRecommendationPreferences, sendSignals } from '../../../src/services/interests.js'
 
 vi.mock('@nextcloud/axios', () => ({
 	default: { get: vi.fn(), post: vi.fn() },
@@ -41,6 +41,7 @@ function reportOneVideo({ generation = null, legacy = false } = {}) {
 
 describe('Shorts signal delivery through the real signal sender', () => {
 	beforeEach(() => {
+		invalidateRecommendationPreferences()
 		axios.get.mockReset().mockImplementation(async (url) => ({
 			data: url.includes('/recommendations/preferences')
 				? { learning_active: true, generation: 7 }

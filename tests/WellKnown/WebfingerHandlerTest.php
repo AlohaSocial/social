@@ -200,7 +200,11 @@ class WebfingerHandlerTest extends TestCase {
 		$this->assertSame(Http::STATUS_OK, $http->getStatus());
 		$this->assertSame([
 			'subject' => 'acct:alice@cloud.example',
-			'aliases' => [self::ACTOR_URL, 'https://cloud.example/index.php/u/alice'],
+			'aliases' => [
+				self::ACTOR_URL,
+				'https://cloud.example/index.php/apps/social/users/alice',
+				'https://cloud.example/index.php/u/alice',
+			],
 			'links' => [
 				['rel' => 'self', 'type' => 'application/activity+json', 'href' => self::ACTOR_URL],
 				// the *social* profile: this is where a peer sends a reader who
@@ -248,6 +252,30 @@ class WebfingerHandlerTest extends TestCase {
 		$json = $this->jsonOf($this->handler->handleWebfinger($this->context, null));
 
 		$this->assertSame('acct:alice@cloud.example', $json['subject']);
+	}
+
+	/** @return array<string, array{string}> */
+	public static function profileAliases(): array {
+		return [
+			'with index.php' => ['https://cloud.example/index.php/u/alice'],
+			'without index.php' => ['https://cloud.example/u/alice'],
+			'social users alias' => ['https://cloud.example/index.php/apps/social/users/alice'],
+			'social users alias without index.php' => ['https://cloud.example/apps/social/users/alice'],
+			'social users alias with trailing slash' => ['https://cloud.example/apps/social/users/alice/'],
+			'social actor alias without index.php' => ['https://cloud.example/apps/social/@alice'],
+		];
+	}
+
+	#[DataProvider('profileAliases')]
+	public function testAnAdvertisedProfileAliasResolvesToTheLocalAccount(string $resource): void {
+		$this->resource($resource);
+		$this->cacheActorService->expects($this->once())->method('getFromLocalAccount')
+			->with('alice')->willReturn($this->localActor('alice'));
+
+		$json = $this->jsonOf($this->handler->handleWebfinger($this->context, null));
+
+		$this->assertSame('acct:alice@cloud.example', $json['subject']);
+		$this->assertSame(self::ACTOR_URL, $json['links'][0]['href']);
 	}
 
 	public function testAMissingResourceParameterIsABadRequest(): void {
@@ -445,6 +473,53 @@ class WebfingerHandlerTest extends TestCase {
 		$this->cacheActorService->expects($this->once())
 			->method('getFromLocalAccount')
 			->willReturn($this->localActor('alice'));
+
+		$json = $this->jsonOf($this->handler->handleWebfinger($this->context, null));
+
+		$this->assertSame(self::ACTOR_URL, $json['links'][0]['href']);
+	}
+
+	/** RFC 7033 §4.2: the WebFinger answer has its own media type, is cross-origin readable and cacheable. */
+	public function testWebfingerResponseHeadersAreStandardCompliant(): void {
+		$this->resource('acct:alice@cloud.example');
+		$this->cacheActorService->method('getFromLocalAccount')->willReturn($this->localActor('alice'));
+
+		$headers = $this->handler->handleWebfinger($this->context, null)->toHttpResponse()->getHeaders();
+
+		$this->assertSame('application/jrd+json; charset=utf-8', $headers['Content-Type']);
+		$this->assertSame('*', $headers['Access-Control-Allow-Origin']);
+		$this->assertSame('public, max-age=300', $headers['Cache-Control']);
+	}
+
+	public function testWebfingerAcctSchemeIsCaseInsensitive(): void {
+		$this->resource('ACCT:alice@cloud.example');
+		$this->cacheActorService->expects($this->once())->method('getFromLocalAccount')
+			->with('alice@cloud.example')->willReturn($this->localActor('alice'));
+
+		$json = $this->jsonOf($this->handler->handleWebfinger($this->context, null));
+
+		$this->assertSame('acct:alice@cloud.example', $json['subject']);
+	}
+
+	/** A peer asking for one relation gets only that link, as RFC 7033 §4.3 allows. */
+	public function testWebfingerFiltersLinksByRequestedRel(): void {
+		$this->resource('acct:alice@cloud.example');
+		$this->request->method('getRequestUri')
+			->willReturn('/.well-known/webfinger?resource=acct%3Aalice%40cloud.example&rel=self');
+		$this->cacheActorService->method('getFromLocalAccount')->willReturn($this->localActor('alice'));
+
+		$json = $this->jsonOf($this->handler->handleWebfinger($this->context, null));
+
+		$this->assertSame(['self'], array_column($json['links'], 'rel'));
+	}
+
+	public function testWebfingerNormalisesAnInternationalisedHostToPunycode(): void {
+		if (!function_exists('idn_to_ascii')) {
+			$this->markTestSkipped('intl is not installed');
+		}
+		$this->resource('acct:alice@bücher.example');
+		$this->cacheActorService->expects($this->once())->method('getFromLocalAccount')
+			->with('alice@xn--bcher-kva.example')->willReturn($this->localActor('alice'));
 
 		$json = $this->jsonOf($this->handler->handleWebfinger($this->context, null));
 

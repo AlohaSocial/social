@@ -470,8 +470,13 @@ class RequestQueueRequest extends RequestQueueRequestBuilder {
 		$func = $qb->func();
 		$expr = $qb->expr();
 
+		$tries = $queue->getTries() + 1;
 		$qb->set('status', $qb->createNamedParameter(RequestQueue::STATUS_STANDBY))
-			->set('tries', $func->add('tries', $expr->literal(1)));
+			->set('tries', $func->add('tries', $expr->literal(1)))
+			->set('last', $qb->createNamedParameter(
+				new DateTime('@' . (time() + Backoff::outbound()->jitter($tries))),
+				IQueryBuilder::PARAM_DATE
+			));
 		$qb->limitToId($queue->getId());
 		$qb->limitToStatus(RequestQueue::STATUS_RUNNING);
 

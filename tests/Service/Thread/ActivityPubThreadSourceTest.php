@@ -144,6 +144,32 @@ class ActivityPubThreadSourceTest extends TestCase {
 		$this->assertFalse($this->source->hasReadFailures());
 	}
 
+	public function testRepeatedAndKnownRepliesDoNotHideLaterRepliesOrFetchAnExtraPage(): void {
+		$known = 'https://remote.example/notes/known';
+		$new = 'https://remote.example/notes/new';
+		$this->held[$known] = $this->note($known);
+		$this->remote[$new] = [];
+		$post = $this->note('https://remote.example/notes/1', ['replies' => [
+			'items' => array_merge(array_fill(0, 1000, $known), [$new]),
+			'next' => 'https://remote.example/must-not-fetch',
+		]]);
+
+		self::assertSame(1, $this->source->fill($post, 1));
+		self::assertSame([$new], $this->fetched);
+		self::assertFalse($this->source->hasReadFailures());
+	}
+
+	public function testAnExactPageBoundaryDoesNotFetchTheNextPage(): void {
+		$id = 'https://remote.example/notes/new';
+		$this->remote[$id] = [];
+		$post = $this->note('https://remote.example/notes/1', ['replies' => [
+			'items' => [$id], 'next' => 'https://remote.example/must-not-fetch',
+		]]);
+
+		self::assertSame(1, $this->source->fill($post, 1));
+		self::assertFalse($this->source->hasReadFailures());
+	}
+
 	public function testNoMoreThanTheBudgetIsFetched(): void {
 		$post = $this->note('https://remote.example/notes/1', ['replies' => ['type' => 'Collection', 'items' => ['https://a.example/1', 'https://a.example/2', 'https://a.example/3']]]);
 		$this->remote = ['https://a.example/1' => [], 'https://a.example/2' => [], 'https://a.example/3' => []];
@@ -225,6 +251,38 @@ class ActivityPubThreadSourceTest extends TestCase {
 
 		$this->assertSame(2, $this->source->fill($post, 10));
 		$this->assertSame(['https://a.example/notes/1', 'https://b.example/notes/2'], $this->fetched);
+	}
+
+	/**
+	 * Some servers write relative page and item links, and some wrap replies in
+	 * Create activities. Both are resolved against where they came from.
+	 */
+	public function testRelativeRepliesLinksAndCreateWrappedItemsAreFollowed(): void {
+		$post = $this->note('https://remote.example/users/bob/statuses/1', [
+			'replies' => ['type' => 'Collection', 'first' => '/users/bob/statuses/1/replies?page=1'],
+		]);
+		$this->remote['https://remote.example/users/bob/statuses/1/replies?page=1'] = [
+			'type' => 'CollectionPage',
+			'items' => [
+				['type' => 'Create', 'id' => '/activities/2', 'object' => ['id' => '/users/carol/statuses/2']],
+				'../../../dave/statuses/3',
+				'/users/dave/statuses/3',
+			],
+			'next' => '?page=2',
+		];
+		$this->remote['https://remote.example/users/bob/statuses/1/replies?page=2'] = [
+			'type' => 'CollectionPage', 'items' => [['id' => 'https://other.example/notes/4']],
+		];
+		$this->remote['https://remote.example/users/carol/statuses/2'] = [];
+		$this->remote['https://remote.example/users/dave/statuses/3'] = [];
+		$this->remote['https://other.example/notes/4'] = [];
+
+		$this->assertSame(3, $this->source->fill($post, 3));
+		$this->assertSame([
+			'https://remote.example/users/carol/statuses/2',
+			'https://remote.example/users/dave/statuses/3',
+			'https://other.example/notes/4',
+		], $this->fetched);
 	}
 
 	public function testAPostWithoutARepliesCollectionOrOfThisServerIsNotAskedAbout(): void {

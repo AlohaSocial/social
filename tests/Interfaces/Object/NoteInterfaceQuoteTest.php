@@ -73,6 +73,12 @@ class NoteInterfaceQuoteTest extends ActivityPubTestCase {
 	public function testAQuoteOfAPostWeDoNotHoldIsQueuedForFetching(): void {
 		$this->streamRequest->method('getStreamById')->willThrowException(new StreamNotFoundException());
 		$note = $this->quotingNote();
+		$this->streamQueueService->expects($this->once())->method('markUnknownReferences')
+			->with($note)->willReturnCallback(static function (Note $saved): bool {
+				$saved->addCacheItem(self::QUOTED);
+
+				return true;
+			});
 
 		$this->streamRequest->expects($this->once())->method('save')
 			->with($this->callback(
@@ -122,6 +128,13 @@ class NoteInterfaceQuoteTest extends ActivityPubTestCase {
 		$this->streamRequest->method('getStreamById')->willThrowException(new StreamNotFoundException());
 		$note = $this->quotingNote();
 		$note->setInReplyTo(self::REMOTE_URL . '/notes/parent');
+		$this->streamQueueService->expects($this->once())->method('markUnknownReferences')
+			->with($note)->willReturnCallback(static function (Note $saved): bool {
+				$saved->addCacheItem(self::QUOTED);
+				$saved->addCacheItem(self::REMOTE_URL . '/notes/parent');
+
+				return true;
+			});
 
 		$this->streamRequest->expects($this->once())->method('save')
 			->with($this->callback(static function (Note $saved): bool {

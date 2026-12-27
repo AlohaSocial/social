@@ -898,6 +898,22 @@ describe('timeline store actions', () => {
 			}
 		})
 
+		it('shares one request when the same post is opened twice at once', async () => {
+			let land
+			axios.get.mockReturnValue(new Promise((resolve) => {
+				land = resolve
+			}))
+
+			const first = store.fetchStatus('42')
+			const second = store.fetchStatus('42')
+			expect(axios.get).toHaveBeenCalledTimes(1)
+
+			land({ data: makeStatus('42') })
+
+			expect((await first).id).toBe('42')
+			expect((await second).id).toBe('42')
+		})
+
 		it.each([404, 410])('answers null for a post this server does not have (%i)', async (code) => {
 			// a deleted post and one that never arrived look the same from here
 			axios.get.mockRejectedValue(Object.assign(new Error('gone'), { response: { status: code } }))
@@ -935,13 +951,30 @@ describe('timeline store actions', () => {
 
 			expect(axios.get).toHaveBeenCalledTimes(1)
 			expect(axios.get).toHaveBeenCalledWith(`${API}/social/status_counts`, {
-				params: { ids: ['42', '7'], _social_refresh: expect.any(Number) },
+				params: { ids: ['42', '7'] },
 			})
 			expect(store.getStatus('42')).toMatchObject({ favourites_count: 5, reblogs_count: 2, replies_count: 3, quotes_count: 1 })
 			expect(store.getStatus('42').content).toBe('<p>post 42</p>')
 			// the boost shows the same post, so it shows the new number too
 			expect(store.getStatus('8').reblog.favourites_count).toBe(9)
 			expect(store.getStatus('99')).toBeUndefined()
+		})
+
+		it('shares one counts request between callers asking for the same posts at once', async () => {
+			store.addToStatuses(makeStatus('42'))
+			let land
+			axios.get.mockReturnValue(new Promise((resolve) => {
+				land = resolve
+			}))
+
+			const first = store.refreshCounts(['42'])
+			const second = store.refreshCounts(['42'])
+			expect(axios.get).toHaveBeenCalledTimes(1)
+
+			land({ data: [{ id: '42', favourites_count: 4 }] })
+			await Promise.all([first, second])
+
+			expect(store.getStatus('42').favourites_count).toBe(4)
 		})
 
 		it('asks for nothing when there is nothing on screen', async () => {
@@ -1738,6 +1771,25 @@ describe('timeline store actions', () => {
 		 * video in it, long and landscape ones included. It asks for shorts
 		 * now, and the Videos grid still asks for every video.
 		 */
+		it('shares one initial For You request between concurrent callers', async () => {
+			await store.changeTimelineType({ type: 'interests', params: {} })
+			let resolve
+			axios.get.mockReturnValue(new Promise((settle) => {
+				resolve = settle
+			}))
+
+			const first = store.fetchTimeline()
+			const second = store.fetchTimeline()
+			expect(axios.get).toHaveBeenCalledTimes(1)
+
+			resolve({ data: { items: [makeStatus('1')], next_cursor: null }, headers: {} })
+			const [one, two] = await Promise.all([first, second])
+
+			expect(one).toEqual([expect.objectContaining({ id: '1' })])
+			expect(two).toEqual(one)
+			expect(store.timeline).toEqual(['1'])
+		})
+
 		it('asks Shorts for shorts and Videos for every video', async () => {
 			await store.changeTimelineType({ type: 'shorts', params: {} })
 			await store.fetchTimeline()

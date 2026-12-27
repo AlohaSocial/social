@@ -1405,7 +1405,7 @@ export default {
 
 		restoreEdit() {
 			const post = this.editItem
-			this.replaceText(htmlToPlainText(post.content || ''))
+			this.replaceText(htmlToPlainText(post.content || '', post.mentions || []))
 			this.updateStatusContent()
 			this.spoilerText = post.spoiler_text || ''
 			this.showWarning = this.spoilerText !== ''

@@ -32,7 +32,7 @@ class StreamInterestsTest extends TestCase {
 	private const SOCIAL_AUTHOR = 'https://remote.example/stream-interests/users/graph-author';
 	private const PENDING_ACTOR = self::BASE . '/users/pending-graph';
 	private const PENDING_AUTHOR = 'https://remote.example/stream-interests/users/pending-author';
-	private const NOTES = ['jazz', 'jazz-german', 'climbing', 'own', 'private', 'jazz-photo', 'jazz-video', 'jazz-both', 'social-public', 'social-private', 'social-pending'];
+	private const NOTES = ['jazz', 'jazz-german', 'climbing', 'own', 'private', 'jazz-photo', 'jazz-video', 'jazz-both', 'social-public', 'social-private', 'social-pending', 'uncached-author'];
 
 	private StreamRequest $streamRequest;
 	private CacheActorsRequest $cacheActorsRequest;
@@ -81,7 +81,7 @@ class StreamInterestsTest extends TestCase {
 	}
 
 	/** @param string[] $hashtags */
-	private function note(string $suffix, array $hashtags, string $author = self::AUTHOR, bool $public = true, string $language = '', int $ago = 0, array $media = []): Note {
+	private function note(string $suffix, array $hashtags, string $author = self::AUTHOR, bool $public = true, string $language = '', int $ago = 0, array $media = [], bool $local = false): Note {
 		$note = new Note();
 		$note->setAttachments(array_map(function (string $type) use ($suffix): MediaAttachment {
 			$attachment = new MediaAttachment();
@@ -98,6 +98,7 @@ class StreamInterestsTest extends TestCase {
 		$note->setContent('<p>' . $suffix . '</p>');
 		$note->setHashtags($hashtags);
 		$note->setLanguage($language);
+		$note->setLocal($local);
 		$note->setPublishedTime(time() - $ago);
 		$note->setPublished(gmdate('Y-m-d\TH:i:s\Z', time() - $ago));
 		$this->streamRequest->save($note);
@@ -168,6 +169,18 @@ class StreamInterestsTest extends TestCase {
 
 		$this->assertEqualsCanonicalizing(['jazz', 'music'], $tags[$jazz] ?? []);
 		$this->assertSame([], $this->streamRequest->hashtagsOfStreams([]));
+	}
+
+	public function testExistingIdsIncludePostsWithoutCachedAuthorsAndExcludeArchivedPosts(): void {
+		$id = self::BASE . '/notes/uncached-author';
+		$author = self::BASE . '/users/uncached-author';
+		$note = $this->note('uncached-author', [], author: $author, local: true);
+
+		$this->assertSame([$id], $this->streamRequest->getExistingIds([$id]));
+
+		$this->assertTrue($this->streamRequest->setArchived($note->getNid(), $author, true));
+
+		$this->assertSame([], $this->streamRequest->getExistingIds([$id]));
 	}
 
 	public function testOnlyThePostsTheViewerMaySeeAreFetched(): void {

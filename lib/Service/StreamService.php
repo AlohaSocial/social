@@ -33,6 +33,7 @@ use OCA\Social\Model\ActivityPub\Stream;
 use OCA\Social\Model\Client\Options\ProbeOptions;
 use OCA\Social\Model\Details;
 use OCA\Social\Model\InstancePath;
+use OCA\Social\Model\StreamQueue;
 use OCA\Social\Service\Counts\CountService;
 use OCA\Social\Service\Thread\ThreadService;
 use OCA\Social\Tools\Exceptions\DateTimeException;
@@ -46,6 +47,7 @@ use OCA\Social\Tools\Nid;
 use OCA\Social\Tools\Traits\TArrayTools;
 use OCP\EventDispatcher\IEventDispatcher;
 use OCP\IURLGenerator;
+use Psr\Container\ContainerInterface;
 use Psr\Log\LoggerInterface;
 use Throwable;
 
@@ -94,6 +96,7 @@ class StreamService {
 		private ?CountService $countService = null,
 		private ?ThreadService $threadService = null,
 		?RemoteOutboxPageReader $remoteOutboxPageReader = null,
+		private ?ContainerInterface $container = null,
 	) {
 		$this->remoteOutboxPageReader = $remoteOutboxPageReader ?? new RemoteOutboxPageReader($curlService, $logger);
 	}
@@ -398,7 +401,13 @@ class StreamService {
 	 * @param array $accounts
 	 */
 	public function addRecipients(Stream $stream, string $type, array $accounts) {
+		$seen = [];
 		foreach ($accounts as $account) {
+			$account = ltrim(trim($account), '@');
+			if ($account === '' || isset($seen[$account])) {
+				continue;
+			}
+			$seen[$account] = true;
 			$this->addRecipient($stream, $type, $account);
 		}
 	}
@@ -461,6 +470,7 @@ class StreamService {
 		if ($author->getId() !== $note->getAttributedTo()) {
 			if ($note->getVisibility() === Stream::TYPE_DIRECT) {
 				$note->addToArray($author->getId());
+				$note->setFilterDuplicate(true);
 				// a direct message is seen by whom it mentions, not by whom it
 				// is addressed to: GoToSocial stores a direct reply that names
 				// its addressee in `to` alone and shows it to nobody
@@ -493,6 +503,15 @@ class StreamService {
 		$note->addInstancePath(
 			new InstancePath($inbox, InstancePath::TYPE_INBOX, InstancePath::PRIORITY_HIGH)
 		);
+	}
+
+	/** Restore client metadata for reintroduced tags without changing delivery targets.
+	 * @param string[] $ids
+	 */
+	public function restoreMentions(Note $note, array $ids): void {
+		foreach ($this->cacheActorService->getCachedFromIds($ids) as $actor) {
+			$note->addMention($actor, $actor->getId());
+		}
 	}
 
 	/**
@@ -1050,6 +1069,111 @@ class StreamService {
 	}
 
 	/**
+	 * Only immutable creates and standalone posts may be skipped. Updates and
+	 * deletes must reach their handlers even if the object is already stored.
+	 */
+	private static function outboxPostId(mixed $entry): string {
+		if (!is_array($entry)) {
+			return '';
+		}
+		if (($entry['type'] ?? '') === 'Create') {
+			$object = $entry['object'] ?? null;
+			$id = is_array($object) ? ($object['id'] ?? '') : $object;
+		} elseif (in_array($entry['type'] ?? '', array_merge(['Note', 'Question'], AP::NOTE_LIKE_TYPES), true)) {
+			$id = $entry['id'] ?? '';
+		} else {
+			return '';
+		}
+
+		return is_string($id) ? $id : '';
+	}
+
+	/** Retry document metadata from our stored copy, never from a replayed Create. */
+	private function restoreOutboxMedia(string $id, string $source, Person $actor): void {
+		$data = json_decode($source, true);
+		if (!is_array($data) || ($data['id'] ?? '') !== $id || empty($data['attachment'])
+			|| ($data['attributedTo'] ?? '') !== $actor->getId()
+			|| !in_array($data['type'] ?? '', ['Note', 'Question', 'Article', 'Page'], true)) {
+			return;
+		}
+
+		$note = AP::instance()->getItemFromData($data, deferAttachmentDownloads: true);
+		if ($note instanceof Note && $this->streamRequest->restoreMissingMedia($note, $source) && $note->hasPendingMedia()) {
+			$this->queueMedia($note->getRequestToken(), $id);
+		}
+	}
+
+	/**
+	 * Resolved through the container at call time: injecting
+	 * StreamQueueService would close a dependency cycle through ImportService
+	 * and ModerationService.
+	 */
+	private function queueMedia(string $token, string $id): void {
+		$queue = $this->streamQueueService();
+		if ($queue !== null) {
+			$queue->queueMedia($token, $id);
+		}
+	}
+
+	private function streamQueueService(): ?StreamQueueService {
+		try {
+			$queue = $this->container?->get(StreamQueueService::class);
+		} catch (\Throwable) {
+			return null;
+		}
+
+		return $queue instanceof StreamQueueService ? $queue : null;
+	}
+
+	private static function outboxMayContainReferences(mixed $entry): bool {
+		if (!is_array($entry)) {
+			return false;
+		}
+
+		$object = $entry;
+		if (($entry['type'] ?? '') === 'Create') {
+			$object = $entry['object'] ?? null;
+			if (is_string($object)) {
+				return true;
+			}
+		}
+		if (!is_array($object)) {
+			return false;
+		}
+
+		foreach (['inReplyTo', 'quote', 'quoteUri', 'quoteUrl', '_misskey_quote'] as $key) {
+			if (!empty($object[$key])) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	private function queueStoredOutboxReferences(string $id, Person $actor): void {
+		try {
+			$stream = $this->streamRequest->getStreamById($id);
+		} catch (StreamNotFoundException) {
+			return;
+		}
+
+		$this->queueOutboxReferences($stream, $actor);
+	}
+
+	private function queueOutboxReferences(Stream $stream, Person $actor): void {
+		if (!$stream instanceof Note || $stream->getAttributedTo() !== $actor->getId()) {
+			return;
+		}
+		$queue = $this->streamQueueService();
+		if ($queue === null || !$queue->markUnknownReferences($stream) || !$stream->hasCache()) {
+			return;
+		}
+
+		$this->streamRequest->updateCache($stream, $stream->getCache());
+		$queue->generateStreamQueue($stream->getRequestToken(), StreamQueue::TYPE_CACHE, $stream->getId());
+	}
+
+	/**
 	 * Read one bounded page of a remote outbox and return its continuation.
 	 *
 	 * @return array{synced: int, next: array{url: string, offset: int}|null, success: bool}
@@ -1071,12 +1195,31 @@ class StreamService {
 
 			$offset = max(0, $offset);
 			$batch = array_slice($items, $offset, self::SYNC_ITEM_LIMIT);
+			$ids = array_map(self::outboxPostId(...), $batch);
+			$candidates = array_values(array_unique(array_filter($ids)));
+			$candidateIds = array_fill_keys($candidates, true);
+			$known = $candidates === [] ? [] : array_fill_keys($this->streamRequest->getExistingIds($candidates), true);
+			$repairs = $known === [] ? [] : $this->streamRequest->missingMediaSources(array_keys($known), $actor->getId());
+			$checkedMediaSources = $known;
 			$remainingFetches = 6;
 			$consumed = 0;
-			foreach ($batch as $itemData) {
+			foreach ($batch as $index => $itemData) {
 				$resolved = null;
 				try {
-					$resolved = $this->remoteOutboxPageReader->resolveEntry($actor, $itemData, $remainingFetches);
+					$id = $ids[$index];
+					if (isset($known[$id])) {
+						if (self::outboxMayContainReferences($itemData)) {
+							$this->queueStoredOutboxReferences($id, $actor);
+						}
+						if (isset($repairs[$id])) {
+							$source = $repairs[$id];
+							unset($repairs[$id]);
+							$this->restoreOutboxMedia($id, $source, $actor);
+						}
+						$consumed++;
+						continue;
+					}
+					$resolved = $this->remoteOutboxPageReader->resolveEntry($actor, $itemData, $remainingFetches, $pageUrl);
 					if ($resolved['deferred']) {
 						break;
 					}
@@ -1167,21 +1310,32 @@ class StreamService {
 						continue;
 					}
 
-					try {
-						$this->streamRequest->getStreamById($noteId);
-						if ($itemType === 'Update') {
-							$update = AP::instance()->getItemFromData($itemData, deferAttachmentDownloads: true);
-							if ($update->getType() !== 'Update' || $update->getActorId() !== $actor->getId()) {
-								continue;
+					if (!isset($candidateIds[$noteId])) {
+						try {
+							$existing = $this->streamRequest->getStreamById($noteId);
+							if ($itemType === 'Update') {
+								$update = AP::instance()->getItemFromData($itemData, deferAttachmentDownloads: true);
+								if ($update->getType() !== 'Update' || $update->getActorId() !== $actor->getId()) {
+									continue;
+								}
+								// The document was fetched from this actor's own outbox.
+								// The inbox handler still checks the stored author and edit time.
+								$update->setOrigin(ConfigService::authorityOf($actor->getId()), SignatureService::ORIGIN_REQUEST, time());
+								AP::instance()->getInterfaceForItem($update)->processIncomingRequest($update);
+								$synced++;
+							} else {
+								$this->queueOutboxReferences($existing, $actor);
+								if (!isset($checkedMediaSources[$noteId])) {
+									$source = $this->streamRequest->missingMediaSources([$noteId], $actor->getId())[$noteId] ?? '';
+									$checkedMediaSources[$noteId] = true;
+									if ($source !== '') {
+										$this->restoreOutboxMedia($noteId, $source, $actor);
+									}
+								}
 							}
-							// The document was fetched from this actor's own outbox.
-							// The inbox handler still checks the stored author and edit time.
-							$update->setOrigin(ConfigService::authorityOf($actor->getId()), SignatureService::ORIGIN_REQUEST, time());
-							AP::instance()->getInterfaceForItem($update)->processIncomingRequest($update);
-							$synced++;
+							continue;
+						} catch (StreamNotFoundException) {
 						}
-						continue;
-					} catch (StreamNotFoundException) {
 					}
 
 					// The inbox's object parser, which knows polls, article titles, Lemmy
@@ -1206,14 +1360,32 @@ class StreamService {
 					// the audience the peer's `to`/`cc` give: the row must not export
 					// as public while the timelines leave it out
 					$note->setVisibility($this->visibilityOf($note) ?: Stream::TYPE_DIRECT);
+					$referenceQueue = $this->streamQueueService();
+					$fetchReferences = false;
+					try {
+						$fetchReferences = $referenceQueue?->markUnknownReferences($note) ?? false;
+					} catch (\Throwable $e) {
+						$this->logger->debug('[syncRemoteTimeline] Could not mark post references', [
+							'id' => $noteId,
+							'error' => $e->getMessage(),
+						]);
+					}
 
 					// Save without generating a new inbox delivery or forwarding it.
-					$this->streamRequest->save($note);
-					// and so without NoteInterface::updateDetails(), which tells the
-					// parent it has one more reply
+					if (!$this->streamRequest->save($note)) {
+						continue;
+					}
+					$known[$noteId] = true;
+					$synced++;
+					if ($fetchReferences) {
+						$referenceQueue?->generateStreamQueue($note->getRequestToken(), StreamQueue::TYPE_CACHE, $noteId);
+					}
+					if ($note->hasPendingMedia()) {
+						$this->queueMedia($note->getRequestToken(), $noteId);
+					}
+					// Outbox imports bypass NoteInterface::updateDetails().
 					$this->streamRequest->recountReplies($note->getInReplyTo());
 					$this->streamRequest->recountQuotes($note->getQuote());
-					$synced++;
 					$this->logger->debug('[syncRemoteTimeline] Saved post', ['id' => $note->getId()]);
 				} catch (Throwable $e) {
 					// A failed reference still consumes this entry; the next profile
@@ -1234,6 +1406,7 @@ class StreamService {
 				$result['next'] = ['url' => $page['nextUrl'], 'offset' => 0];
 			}
 		} catch (Exception $e) {
+			$result['success'] = false;
 			$this->logger->warning('[syncRemoteTimeline] Failed to process outbox page', [
 				'actor' => $actor->getId(),
 				'error' => $e->getMessage()

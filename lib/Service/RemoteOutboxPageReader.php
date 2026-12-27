@@ -44,21 +44,21 @@ class RemoteOutboxPageReader {
 			$outboxData = $this->curlService->retrieveObject($pageUrl);
 			$pageData = $outboxData;
 
-			if (isset($outboxData['first'])) {
+			if (isset($outboxData['first']) && empty($outboxData['items']) && empty($outboxData['orderedItems'])) {
 				$first = $outboxData['first'];
 				if (is_array($first) && (array_key_exists('items', $first) || array_key_exists('orderedItems', $first)
 					|| in_array($first['type'] ?? '', ['CollectionPage', 'OrderedCollectionPage'], true))) {
 					$pageData = $first;
 					$id = $this->collectionPageLink($first);
 					if ($id !== '') {
-						$pageUrl = $this->resolvePageUrl($id, $pageUrl);
+						$pageUrl = HttpUrl::resolve($id, $pageUrl);
 						if (!$this->isOutboxPageUrl($pageUrl, $outboxUrl)) {
 							return $result;
 						}
 					}
 				} else {
-					$firstPage = $this->resolvePageUrl($this->collectionPageLink($first), $pageUrl);
-					if ($firstPage === '' || !$this->isOutboxPageUrl($firstPage, $outboxUrl)) {
+					$firstPage = HttpUrl::resolve($this->collectionPageLink($first), $pageUrl);
+					if ($firstPage === '' || $firstPage === $pageUrl || !$this->isOutboxPageUrl($firstPage, $outboxUrl)) {
 						return $result;
 					}
 					$this->logger->debug('[RemoteOutboxPageReader] Following first page', ['url' => $firstPage]);
@@ -74,7 +74,7 @@ class RemoteOutboxPageReader {
 
 			$nextUrl = $this->collectionPageLink($pageData['next'] ?? null);
 			if ($nextUrl !== '') {
-				$nextUrl = $this->resolvePageUrl($nextUrl, $pageUrl);
+				$nextUrl = HttpUrl::resolve($nextUrl, $pageUrl);
 				if ($nextUrl === '' || $nextUrl === $pageUrl || !$this->isOutboxPageUrl($nextUrl, $outboxUrl)) {
 					$this->logger->warning('[RemoteOutboxPageReader] Rejected an outbox page outside the actor server', [
 						'actor' => $actor->getId(),
@@ -101,21 +101,22 @@ class RemoteOutboxPageReader {
 	 *
 	 * @return array{item: ?array, deferred: bool}
 	 */
-	public function resolveEntry(Person $actor, mixed $entry, int &$remaining): array {
-		$result = $this->resolveReference($actor, $entry, $remaining);
+	public function resolveEntry(Person $actor, mixed $entry, int &$remaining, string $pageUrl = ''): array {
+		$base = $pageUrl !== '' ? $pageUrl : $actor->getOutbox();
+		$result = $this->resolveReference($actor, $entry, $remaining, $base);
 		$entry = $result['item'];
 		if ($entry === null) {
 			return $result;
 		}
 		if (in_array($entry['type'] ?? '', ['Create', 'Update'], true)
 			&& (is_string($entry['object'] ?? null)
-				|| (is_array($entry['object'] ?? null) && !isset($entry['object']['type'])))) {
+				|| (is_array($entry['object'] ?? null) && (!isset($entry['object']['type']) || $entry['object']['type'] === 'Link')))) {
 			$activityActor = $entry['actor'] ?? '';
 			$activityActor = is_array($activityActor) ? ($activityActor['id'] ?? '') : $activityActor;
 			if ($activityActor !== $actor->getId()) {
 				return ['item' => null, 'deferred' => false];
 			}
-			$object = $this->resolveReference($actor, $entry['object'], $remaining);
+			$object = $this->resolveReference($actor, $entry['object'], $remaining, $base);
 			if ($object['item'] === null) {
 				return $object;
 			}
@@ -130,11 +131,11 @@ class RemoteOutboxPageReader {
 	}
 
 	/** @return array{item: ?array, deferred: bool} */
-	private function resolveReference(Person $actor, mixed $entry, int &$remaining): array {
+	private function resolveReference(Person $actor, mixed $entry, int &$remaining, string &$base): array {
 		$isReference = is_string($entry) || (is_array($entry)
 			&& (!isset($entry['type']) || $entry['type'] === 'Link'));
 		if ($isReference) {
-			$url = $this->collectionPageLink($entry);
+			$url = HttpUrl::resolve($this->collectionPageLink($entry), $base);
 			if ($url === '' || !$this->isOutboxPageUrl($url, $actor->getId())) {
 				return ['item' => null, 'deferred' => false];
 			}
@@ -142,6 +143,7 @@ class RemoteOutboxPageReader {
 				return ['item' => null, 'deferred' => true];
 			}
 			$remaining--;
+			$base = $url;
 			$entry = CurlService::servedAsActivityPub($this->curlService->retrieveObject($url, true, 3), $url);
 			if (($entry['id'] ?? '') !== $url) {
 				return ['item' => null, 'deferred' => false];
@@ -161,33 +163,6 @@ class RemoteOutboxPageReader {
 		}
 
 		return '';
-	}
-
-	private function resolvePageUrl(string $link, string $baseUrl): string {
-		if ($link === '') {
-			return '';
-		}
-		if (preg_match('#^https?://#i', $link) === 1) {
-			return $link;
-		}
-		$base = parse_url($baseUrl);
-		if (!is_array($base) || !isset($base['scheme'], $base['host'])) {
-			return '';
-		}
-		$origin = $base['scheme'] . '://' . $base['host'] . (isset($base['port']) ? ':' . $base['port'] : '');
-		if (str_starts_with($link, '//')) {
-			return $base['scheme'] . ':' . $link;
-		}
-		if (str_starts_with($link, '/')) {
-			return $origin . $link;
-		}
-		if (str_starts_with($link, '?')) {
-			return $origin . ($base['path'] ?? '/') . $link;
-		}
-
-		$path = $base['path'] ?? '/';
-		$directory = substr($path, 0, strrpos($path, '/') + 1);
-		return $origin . $directory . $link;
 	}
 
 	private function isOutboxPageUrl(string $url, string $outboxUrl): bool {

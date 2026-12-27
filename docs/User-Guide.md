@@ -164,9 +164,18 @@ account for Aloha Social only cannot invite people.
   it: everybody you do not follow yet has a **Follow** of their own, and one
   button follows them all, counting as it goes, asking first when that is more
   than ten people, and saying how many could not be followed. Once you follow
-  everybody it says so. Two ship with the app — the projects behind the
-  network, and photography — and an administrator can curate more. The
-  collections curators publish on Mastodon and the starter packs Bluesky
+  everybody it says so. Curated packs ship with the app: the projects behind
+  the network and photography (English); news, weather and civil protection,
+  science and space, and digital security (German); and international news,
+  science and space, weather and climate, and global health (English). The
+  international packs appear only when the administrator has enabled Bluesky,
+  and an administrator can curate more or replace a shipped pack. Built-in
+  packs identify English or German as their intended language; this is not a
+  filter or a guarantee about every post, and collections from other servers
+  may use other languages. The news packs use official publishers and
+  institutions, but cannot ensure that every post avoids disputed or sensitive
+  topics. The collections
+  curators publish on Mastodon and the starter packs Bluesky
   suggests are starter packs here too, and open the same way: they say who
   curated them, link to where they live, and are read again every day. An
   opened pack shows the people this server already knows; anybody it has not

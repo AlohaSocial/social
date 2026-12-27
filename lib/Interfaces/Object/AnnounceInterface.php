@@ -174,6 +174,8 @@ class AnnounceInterface extends AbstractActivityPubInterface implements IActivit
 
 		try {
 			$this->actionsRequest->getActionFromItem($item);
+			// Outbox polls can replay the same boost long after inbox delivery.
+			return;
 		} catch (ActionDoesNotExistException $e) {
 			// A concurrent redelivery is refused by the database; the first copy counts
 			// and notifies.

@@ -17,6 +17,7 @@ use OCP\AppFramework\Http\Attribute\FrontpageRoute;
 use OCP\AppFramework\Http\Attribute\NoCSRFRequired;
 use OCP\AppFramework\Http\Attribute\PublicPage;
 use OCP\AppFramework\Http\Attribute\UserRateLimit;
+use OCP\AppFramework\Http\DataResponse;
 use OCP\AppFramework\Http\FileDisplayResponse;
 use OCP\AppFramework\Http\JSONResponse;
 use OCP\AppFramework\Http\Response;
@@ -40,6 +41,9 @@ class AvatarController extends Controller {
 	 */
 	private const CACHE_SECONDS = 86400;
 
+	/** Standard variants served, smallest first; core scales the stored picture to the chosen one. */
+	private const SIZES = [64, 128, 256, 512];
+
 	public function __construct(
 		IRequest $request,
 		private AvatarService $avatarService,
@@ -59,8 +63,7 @@ class AvatarController extends Controller {
 	#[UserRateLimit(limit: 3000, period: 60)]
 	#[FrontpageRoute(verb: 'GET', url: '/avatar/{username}/{size}', requirements: ['size' => '\d+'])]
 	public function avatar(string $username, int $size): Response {
-		// the two sizes Nextcloud stores, as its own route rounds them
-		$size = ($size <= 64) ? 64 : 512;
+		$size = $this->sizeVariant($size);
 
 		try {
 			$file = $this->avatarService->published($username, $size);
@@ -72,10 +75,36 @@ class AvatarController extends Controller {
 			return new JSONResponse([], Http::STATUS_NOT_FOUND);
 		}
 
-		$response = new FileDisplayResponse($file, Http::STATUS_OK, ['Content-Type' => $file->getMimeType()]);
+		$version = method_exists($file, 'getEtag') ? $file->getEtag() : '';
+		if ($version === '' && method_exists($file, 'getId')) {
+			$version = (string)$file->getId();
+		}
+		$etag = '"' . sha1($username . '/' . $size . '/' . ($version !== '' ? $version : 'default')) . '"';
+		if (Revalidation::matches($this->request, $etag)) {
+			$notModified = new DataResponse([], Http::STATUS_NOT_MODIFIED);
+			$notModified->addHeader('ETag', $etag);
+			$notModified->addHeader('Cache-Control', 'private, max-age=' . self::CACHE_SECONDS . ', immutable');
+
+			return $notModified;
+		}
+
+		$response = new FileDisplayResponse($file, Http::STATUS_OK, [
+			'Content-Type' => $file->getMimeType(),
+			'ETag' => $etag,
+		]);
 		// private: a reader who is signed in may be shown a picture a visitor is not
 		$response->cacheFor(self::CACHE_SECONDS, false, true);
 
 		return $response;
+	}
+
+	private function sizeVariant(int $requested): int {
+		foreach (self::SIZES as $size) {
+			if ($requested <= $size) {
+				return $size;
+			}
+		}
+
+		return self::SIZES[array_key_last(self::SIZES)];
 	}
 }
