@@ -155,6 +155,34 @@ class JetstreamListenerTest extends TestCase {
 		$this->assertArrayNotHasKey('cursor', $this->shared);
 	}
 
+	public function testMalformedEnvelopeDoesNotAdvanceCursor(): void {
+		$timestamp = self::START * 1000000 + 1;
+		$event = '{"did":42,"time_us":' . $timestamp . ',"witnessed_at_us":' . $timestamp . ',"kind":"commit"}';
+		$this->connected([[$event], []]);
+		$this->events->expects($this->never())->method('handle');
+
+		$this->listener->listen(static fn (): null => null, 0, true);
+
+		$this->assertArrayNotHasKey('cursor', $this->shared);
+	}
+
+	public function testFutureCursorTimestampDoesNotAdvanceTheCursor(): void {
+		$timestamp = self::START * 1000000 + 1;
+		$event = '{"did":"did:plc:a","time_us":' . $timestamp
+			. ',"witnessed_at_us":' . PHP_INT_MAX . ',"kind":"commit"}';
+		$this->connected([[$event], []]);
+		$this->events->expects($this->once())->method('handle')->with([
+			'did' => 'did:plc:a',
+			'time_us' => $timestamp,
+			'witnessed_at_us' => PHP_INT_MAX,
+			'kind' => 'commit',
+		]);
+
+		$this->listener->listen(static fn (): null => null, 0, true);
+
+		$this->assertArrayNotHasKey('cursor', $this->shared);
+	}
+
 	public function testTheCursorIsKeptEveryFewSecondsAndWhenTheConnectionIsLost(): void {
 		$this->connected([[self::event(1)], [self::event(2)], [self::event(3)], null], 3);
 

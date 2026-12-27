@@ -44,6 +44,8 @@ class JetstreamListener {
 	public const REPORT_EVERY = 15;
 	private const READ_TIMEOUT = 0.5;
 	private const MAX_BACKOFF = 60;
+	/** ITimeFactory exposes seconds, so allow one second of clock precision. */
+	private const FUTURE_CURSOR_TOLERANCE = 1;
 
 	private bool $stopping = false;
 
@@ -150,11 +152,17 @@ class JetstreamListener {
 				if (!is_array($event)) {
 					continue;
 				}
-				$eventCursor = $event['witnessed_at_us'] ?? $event['time_us'] ?? null;
-				if (is_int($eventCursor) && $eventCursor >= 0) {
-					$cursor = max($cursor, $eventCursor);
+				$did = $event['did'] ?? null;
+				$kind = $event['kind'] ?? null;
+				if (!is_string($did) || $did === '' || !is_string($kind) || $kind === '') {
+					continue;
 				}
 				$lastEvent = $this->time->getTime();
+				$latestCursor = ($lastEvent + self::FUTURE_CURSOR_TOLERANCE) * 1000000;
+				$eventCursor = $event['witnessed_at_us'] ?? $event['time_us'] ?? null;
+				if (is_int($eventCursor) && $eventCursor >= 0 && $eventCursor <= $latestCursor) {
+					$cursor = max($cursor, $eventCursor);
+				}
 				$unkept++;
 				$this->events->handle($event);
 			}
