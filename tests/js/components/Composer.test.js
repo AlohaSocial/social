@@ -3378,7 +3378,7 @@ describe('Composer', () => {
 
 	describe('opening and closing', () => {
 		const collapsed = (wrapper) => wrapper.find('.new-post').classes().includes('new-post--collapsed')
-		// jsdom has no PointerEvent; what the composer listens for is the type
+		// what the composer listens for is the type
 		const clickOutside = async (wrapper, target = document.body) => {
 			target.dispatchEvent(new Event('pointerdown', { bubbles: true }))
 			await wrapper.vm.$nextTick()

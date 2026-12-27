@@ -45,9 +45,8 @@ async function focusing(focus) {
 }
 
 /**
- * A pointer event on the pad. jsdom has no PointerEvent and refuses to let
- * `trigger` write `clientX` onto a MouseEvent, so the event is built with the
- * position in it and dispatched by hand.
+ * A pointer event on the pad. `trigger` cannot write `clientX` onto an event,
+ * so the event is built with the position in it and dispatched by hand.
  *
  * @param {object} wrapper the mounted item
  * @param {string} type the event to send
