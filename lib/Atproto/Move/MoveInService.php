@@ -486,8 +486,8 @@ class MoveInService {
 	/**
 	 * @throws AtprotoException
 	 */
-	private function copyRepository(Move $move): void {
-		if ($this->repositories->getHead($move->did) !== null) {
+	private function copyRepository(Move $move, bool $replace = false): void {
+		if (!$replace && $this->repositories->getHead($move->did) !== null) {
 			return;
 		}
 		$signing = (string)($this->didState($move->did)['verificationMethods']['atproto'] ?? '');
@@ -506,7 +506,11 @@ class MoveInService {
 				@unlink($car['path']);
 			}
 		}
-		$this->repositories->import($move->did, $this->key($move), $archive['records'], $archive['rev']);
+		if ($replace) {
+			$this->repositories->replace($move->did, $this->key($move), $archive['records'], $archive['rev']);
+		} else {
+			$this->repositories->import($move->did, $this->key($move), $archive['records'], $archive['rev']);
+		}
 		$move->progress = ['records' => count($archive['records']), 'rev' => $archive['rev']] + $move->progress;
 	}
 
@@ -608,8 +612,7 @@ class MoveInService {
 			return true;
 		}
 		$this->logger->info('Bluesky account moving here changed since it was copied; copying it again', ['did' => $move->did, 'copied' => $copied, 'latest' => $rev]);
-		$this->repositories->delete($move->did);
-		$this->copyRepository($move);
+		$this->copyRepository($move, true);
 		$this->copyBlobs($move);
 		$this->moves->update($move);
 

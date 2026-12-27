@@ -135,7 +135,7 @@ class InboundMoveServiceTest extends TestCase {
 		$this->identities->method('getByDid')->willThrowException(new AtprotoIdentityNotFoundException());
 		$this->identities->method('forActor')->willReturnCallback(fn (): Identity => $this->current);
 		$this->repositories = $this->createMock(RepositoryService::class);
-		$this->repositories->method('import')->willReturnCallback(function (string $did, PrivateKey $key, array $records): Cid {
+		$this->repositories->method('replace')->willReturnCallback(function (string $did, PrivateKey $key, array $records): Cid {
 			$this->records = $records;
 
 			return Cid::forRaw('a commit');
@@ -394,6 +394,10 @@ class InboundMoveServiceTest extends TestCase {
 
 	public function testTheRepositoryIsTakenOnlyAsTheDidSignedIt(): void {
 		$auth = 'Bearer ' . $this->made()['accessJwt'];
+		$this->repositories->expects($this->once())->method('replace')
+			->with(self::DID, $this->isInstanceOf(PrivateKey::class), $this->anything(), $this->anything())
+			->willReturn(Cid::forRaw('a commit'));
+		$this->repositories->expects($this->never())->method('delete');
 
 		$this->assertSame('InvalidRequest', $this->refused(fn () => $this->moves->importRepo($this->file($this->oldRepository(PrivateKey::generate(Curve::K256))), $auth))->error);
 		$this->moves->importRepo($this->file($this->oldRepository($this->oldKey)), $auth);

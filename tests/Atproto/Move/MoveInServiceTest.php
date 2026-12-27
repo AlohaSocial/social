@@ -191,6 +191,7 @@ class MoveInServiceTest extends TestCase {
 		$keys->method('rotationKey')->willReturn($this->rotation);
 		$this->repositories = $this->createMock(RepositoryService::class);
 		$this->repositories->method('import')->willReturn(Cid::forRaw('the new commit'));
+		$this->repositories->method('replace')->willReturn(Cid::forRaw('the new commit'));
 		$this->repositories->method('listRecords')->willReturn([
 			new StoredRecord(self::DID, 'app.bsky.graph.follow', '3kfollow', Cid::forRaw('f'), DagCbor::encode(['$type' => 'app.bsky.graph.follow', 'subject' => self::FOLLOWED, 'createdAt' => '2026-01-01T00:00:00.000Z']), '', 0),
 		]);
@@ -745,11 +746,13 @@ class MoveInServiceTest extends TestCase {
 	/** A post written on the old server while the move waited for the code comes along. */
 	public function testPostsWrittenDuringTheMoveAreCopiedBeforeTheSignature(): void {
 		$imported = [];
-		$this->repositories->method('import')->willReturnCallback(function (string $did, PrivateKey $key, array $records) use (&$imported): Cid {
+		$recordImport = function (string $did, PrivateKey $key, array $records) use (&$imported): Cid {
 			$imported[] = count($records);
 
 			return Cid::forRaw('a commit');
-		});
+		};
+		$this->repositories->method('import')->willReturnCallback($recordImport);
+		$this->repositories->method('replace')->willReturnCallback($recordImport);
 		$this->identities->method('adopt')->willReturn($this->current);
 		$this->moves->start('alice', 'alice.bsky.social', 'pw');
 		$this->moves->run($this->rows[1]);
@@ -757,7 +760,13 @@ class MoveInServiceTest extends TestCase {
 
 		$this->car = $this->oldRepository(['from Bluesky', 'written while the move waited']);
 		$this->answers['com.atproto.sync.getLatestCommit'] = [['status' => 200, 'body' => ['cid' => 'bafy', 'rev' => $this->oldRev]]];
-		$this->repositories->expects($this->once())->method('delete')->with(self::DID);
+		$this->repositories->expects($this->never())->method('delete');
+		$this->repositories->expects($this->once())->method('replace')->with(
+			self::DID,
+			$this->isInstanceOf(PrivateKey::class),
+			$this->callback(static fn (array $records): bool => count($records) === 2),
+			$this->anything(),
+		)->willReturn(Cid::forRaw('replacement commit'));
 		$this->moves->code('alice', '12345');
 		$this->moves->run($this->rows[1]);
 

@@ -207,7 +207,7 @@ class InMemoryRepoRequest extends AtprotoRepoRequest {
 
 	#[\Override]
 	public function deleteRepository(string $did): void {
-		unset($this->heads[$did], $this->records[$did], $this->blocks[$did]);
+		unset($this->heads[$did], $this->records[$did], $this->blocks[$did], $this->recordRevs[$did]);
 		if ($this->blobs !== null) {
 			unset($this->blobs->refs[$did]);
 		}

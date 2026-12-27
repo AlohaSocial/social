@@ -432,11 +432,31 @@ class RepositoryService {
 	 * @throws AtprotoException when the repository is not empty or a path is not one
 	 */
 	public function import(string $did, PrivateKey $signingKey, array $records, string $afterRev = ''): Cid {
-		if ($this->repoRequest->getHead($did) !== null) {
+		return $this->importRepository($did, $signingKey, $records, $afterRev, false);
+	}
+
+	/**
+	 * Replaces a repository as part of one transaction, so an import failure
+	 * leaves the repository that was there before intact.
+	 *
+	 * @param array<string, string> $records path => record bytes (DAG-CBOR)
+	 */
+	public function replace(string $did, PrivateKey $signingKey, array $records, string $afterRev = ''): Cid {
+		return $this->importRepository($did, $signingKey, $records, $afterRev, true);
+	}
+
+	/**
+	 * @param array<string, string> $records path => record bytes (DAG-CBOR)
+	 */
+	private function importRepository(string $did, PrivateKey $signingKey, array $records, string $afterRev, bool $replace): Cid {
+		if (!$replace && $this->repoRequest->getHead($did) !== null) {
 			throw new AtprotoException('A repository for ' . $did . ' is here already');
 		}
 		$this->connection->beginTransaction();
 		try {
+			if ($replace) {
+				$this->repoRequest->deleteRepository($did);
+			}
 			$follows = Tid::isValid($afterRev) && Tid::decode($afterRev)[0] <= (time() + self::REV_AHEAD) * 1000000;
 			$rev = Tid::after($follows ? $afterRev : '');
 			$leaves = [];

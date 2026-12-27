@@ -787,6 +787,9 @@ upload of bytes already registered restarts a temporary blob's grace period
 account archive) lists only permanent blobs; a temporary blob is
 `404 BlobNotFound` to everyone, its owner included. Deleting a repository
 deletes its references; deleting an identity also deletes its blob rows.
+`RepositoryService::replace()` performs that deletion and the new repository
+import in one transaction during moves; a failed replacement leaves previous
+records, blob references, blocks and head intact.
 
 Repository writes for social collections are projected through their native
 Social services. The Bluesky posts a write replies to, quotes, likes or reposts
