@@ -1608,6 +1608,8 @@ class StreamServiceTest extends TestCase {
 			'orderedItems' => [
 				['type' => 'Create', 'object' => $noteData],
 				['type' => 'Note', 'id' => 'https://remote.example/notes/known', 'content' => 'already here'],
+				['type' => 'Create', 'actor' => $bob->getId(), 'object' => 'https://remote.example/notes/known'],
+				['type' => 'Create', 'object' => $noteData],
 				['type' => 'Announce', 'object' => 'https://other.example/notes/1'],
 				['type' => 'Note', 'content' => 'no id'],
 			],
@@ -1619,12 +1621,11 @@ class StreamServiceTest extends TestCase {
 				[$bob->getOutbox(), true, ['type' => 'OrderedCollection', 'first' => $bob->getOutbox() . '?page=true']],
 				[$bob->getOutbox() . '?page=true', true, $page],
 			]);
-		$this->streamRequest->method('getStreamById')->willReturnCallback(function (string $id): Stream {
-			if ($id === 'https://remote.example/notes/known') {
-				return $this->note($id);
-			}
-			throw new StreamNotFoundException();
-		});
+		$this->streamRequest->expects(self::once())->method('getNidsOf')
+			->with(['https://remote.example/notes/new', 'https://remote.example/notes/known'])
+			->willReturn(['https://remote.example/notes/known' => ['1', '2']]);
+		$this->streamRequest->expects(self::once())->method('getStreamById')
+			->with('https://remote.example/notes/new')->willThrowException(new StreamNotFoundException());
 
 		$saved = null;
 		$this->streamRequest->expects($this->once())

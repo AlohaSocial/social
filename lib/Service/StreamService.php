@@ -1066,6 +1066,26 @@ class StreamService {
 	}
 
 	/**
+	 * Only immutable creates and standalone posts may be skipped. Updates and
+	 * deletes must reach their handlers even if the object is already stored.
+	 */
+	private static function outboxPostId(mixed $entry): string {
+		if (!is_array($entry)) {
+			return '';
+		}
+		if (($entry['type'] ?? '') === 'Create') {
+			$object = $entry['object'] ?? null;
+			$id = is_array($object) ? ($object['id'] ?? '') : $object;
+		} elseif (in_array($entry['type'] ?? '', array_merge(['Note', 'Question'], AP::NOTE_LIKE_TYPES), true)) {
+			$id = $entry['id'] ?? '';
+		} else {
+			return '';
+		}
+
+		return is_string($id) ? $id : '';
+	}
+
+	/**
 	 * Read one bounded page of a remote outbox and return its continuation.
 	 *
 	 * @return array{synced: int, next: array{url: string, offset: int}|null, success: bool}
@@ -1087,9 +1107,16 @@ class StreamService {
 
 			$offset = max(0, $offset);
 			$batch = array_slice($items, $offset, self::SYNC_ITEM_LIMIT);
+			$ids = array_map(self::outboxPostId(...), $batch);
+			$candidates = array_values(array_unique(array_filter($ids)));
+			$known = $candidates === [] ? [] : array_fill_keys(array_keys($this->streamRequest->getNidsOf($candidates)), true);
 			$remainingFetches = 6;
 			$consumed = 0;
-			foreach ($batch as $itemData) {
+			foreach ($batch as $index => $itemData) {
+				if (isset($known[$ids[$index]])) {
+					$consumed++;
+					continue;
+				}
 				$resolved = null;
 				try {
 					$resolved = $this->remoteOutboxPageReader->resolveEntry($actor, $itemData, $remainingFetches);
@@ -1225,6 +1252,7 @@ class StreamService {
 
 					// Save without generating a new inbox delivery or forwarding it.
 					$this->streamRequest->save($note);
+					$known[$noteId] = true;
 					// and so without NoteInterface::updateDetails(), which tells the
 					// parent it has one more reply
 					$this->streamRequest->recountReplies($note->getInReplyTo());
@@ -1250,6 +1278,7 @@ class StreamService {
 				$result['next'] = ['url' => $page['nextUrl'], 'offset' => 0];
 			}
 		} catch (Exception $e) {
+			$result['success'] = false;
 			$this->logger->warning('[syncRemoteTimeline] Failed to process outbox page', [
 				'actor' => $actor->getId(),
 				'error' => $e->getMessage()

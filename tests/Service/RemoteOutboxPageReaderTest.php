@@ -38,6 +38,20 @@ class RemoteOutboxPageReaderTest extends TestCase {
 		self::assertSame(self::OUTBOX . '?page=2', $page['nextUrl']);
 	}
 
+	public function testAPageWithItemsDoesNotRefetchItsFirstPage(): void {
+		$curl = $this->createMock(CurlService::class);
+		$curl->expects(self::once())->method('retrieveObject')->willReturn([
+			'first' => '?page=1',
+			'items' => [['type' => 'Note', 'id' => 'https://remote.example/status/2']],
+			'next' => '?page=3',
+		]);
+
+		$page = (new RemoteOutboxPageReader($curl, new NullLogger()))->read($this->actor(), self::OUTBOX . '?page=2');
+
+		self::assertSame('https://remote.example/status/2', $page['items'][0]['id']);
+		self::assertSame(self::OUTBOX . '?page=3', $page['nextUrl']);
+	}
+
 	public function testAnEmbeddedPageDefinesTheBaseForItsRelativeContinuation(): void {
 		$curl = $this->createMock(CurlService::class);
 		$curl->expects(self::once())->method('retrieveObject')->willReturn([
@@ -45,7 +59,7 @@ class RemoteOutboxPageReaderTest extends TestCase {
 				'id' => 'https://remote.example/collections/alice/page/1',
 				'type' => 'OrderedCollectionPage',
 				'orderedItems' => [['type' => 'Note']],
-				'next' => '2',
+				'next' => '../page/2',
 			],
 		]);
 

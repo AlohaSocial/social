@@ -323,14 +323,19 @@ class AnnounceInterfaceTest extends ActivityPubTestCase {
 		$this->handler->processIncomingRequest($this->incomingAnnounce());
 	}
 
-	public function testBoostAlreadyCountedIsNotCountedTwice(): void {
-		$this->storedStreamsByType([]);
+	public function testReplayedBoostDoesNotRecountOrNotifyAgain(): void {
+		$this->storedStreamsByType([
+			Announce::TYPE => $this->knownAnnounce($this->bob),
+			SocialAppNotification::TYPE => $this->boostNotification($this->bob->getAccount()),
+		]);
 		$announce = $this->incomingAnnounce();
 		$this->actionsRequest->method('getActionFromItem')->willReturn($announce);
 		$this->streamRequest->method('getStreamById')->willReturn($this->post());
 
 		$this->actionsRequest->expects($this->never())->method('save');
-		$this->streamRequest->expects($this->once())->method('recount');
+		$this->streamRequest->expects($this->never())->method('recount');
+		$this->notificationInterface->expects($this->never())->method('update');
+		$this->notificationInterface->expects($this->never())->method('save');
 
 		$this->handler->processIncomingRequest($announce);
 	}

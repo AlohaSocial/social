@@ -971,6 +971,8 @@ Every local note carries a `replies` collection at `<post id>/replies`, served p
 
 `HttpUrl::resolve()` resolves relative redirects, thread pages, reply IDs and preview images against their source URL. Absolute HTTP(S) identifiers retain their original spelling. Repeated reply IDs consume one slot in the fetch budget. Direct replies address and tag the parent author even without an inline mention. When explicit direct recipients all fail to resolve and the reply has no addressee, creation fails before publication.
 
+Remote outbox sync looks up known post IDs once per batch before spending its fetch budget. Updates and deletes still pass through their handlers. Replaying a recorded boost skips both the recount and the notification. A boost by another account or a new boost after Undo can still notify.
+
 **Federated events.** A locally authored event is serialized as an ActivityStreams
 `Event`, with normalized UTC `startTime`/`endTime` and a structured `Place` when
 available. Mastodon turns an `Event` into an ordinary status and uses `content`
