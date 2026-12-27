@@ -75,11 +75,10 @@ import NcDialog from '@nextcloud/vue/components/NcDialog'
 import NcSelect from '@nextcloud/vue/components/NcSelect'
 import IconRestore from 'vue-material-design-icons/Restore.vue'
 import logger from '../services/logger.js'
-import { fetchInterests, resetInterests, saveInterestSettings } from '../services/interests.js'
+import { fetchInterests, fetchRecommendationPreferences, invalidateRecommendationPreferences, resetInterests, saveInterestSettings } from '../services/interests.js'
 import { showError, showSuccess } from '../services/toast.js'
 import { POST_LANGUAGES, languageName } from '../utils/postLanguage.js'
 
-const preferencesUrl = () => generateUrl('apps/social/api/v1/recommendations/preferences')
 const learningUrl = () => generateUrl('apps/social/api/v1/recommendations/learning')
 const resetUrl = () => generateUrl('apps/social/api/v1/recommendations/reset')
 
@@ -177,7 +176,7 @@ export default {
 			try {
 				const [interests, preferences] = await Promise.all([
 					fetchInterests(),
-					axios.get(preferencesUrl()).then(({ data }) => data),
+					fetchRecommendationPreferences(),
 				])
 				this.interests = interests
 				this.applyPreferences(preferences)
@@ -229,6 +228,7 @@ export default {
 				}
 				if (activity !== null && activity !== this.activityMode) {
 					const { data } = await axios.put(learningUrl(), { if_revision: this.revision, mode: activity })
+					invalidateRecommendationPreferences()
 					this.applyPreferences(data)
 				}
 			} catch (error) {
@@ -237,6 +237,7 @@ export default {
 				this.interests = previous
 				const current = error?.response?.data?.current
 				if (error?.response?.status === 409 && current) {
+					invalidateRecommendationPreferences()
 					this.applyPreferences(current)
 				}
 			} finally {
@@ -250,6 +251,7 @@ export default {
 			try {
 				this.interests = await resetInterests()
 				const { data } = await axios.post(resetUrl(), { if_revision: this.revision, scope: 'learning' })
+				invalidateRecommendationPreferences()
 				this.applyPreferences(data)
 				showSuccess(t('social', 'For you starts again'))
 			} catch (error) {

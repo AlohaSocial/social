@@ -951,7 +951,7 @@ describe('timeline store actions', () => {
 
 			expect(axios.get).toHaveBeenCalledTimes(1)
 			expect(axios.get).toHaveBeenCalledWith(`${API}/social/status_counts`, {
-				params: { ids: ['42', '7'], _social_refresh: expect.any(Number) },
+				params: { ids: ['42', '7'] },
 			})
 			expect(store.getStatus('42')).toMatchObject({ favourites_count: 5, reblogs_count: 2, replies_count: 3, quotes_count: 1 })
 			expect(store.getStatus('42').content).toBe('<p>post 42</p>')
@@ -1771,6 +1771,25 @@ describe('timeline store actions', () => {
 		 * video in it, long and landscape ones included. It asks for shorts
 		 * now, and the Videos grid still asks for every video.
 		 */
+		it('shares one initial For You request between concurrent callers', async () => {
+			await store.changeTimelineType({ type: 'interests', params: {} })
+			let resolve
+			axios.get.mockReturnValue(new Promise((settle) => {
+				resolve = settle
+			}))
+
+			const first = store.fetchTimeline()
+			const second = store.fetchTimeline()
+			expect(axios.get).toHaveBeenCalledTimes(1)
+
+			resolve({ data: { items: [makeStatus('1')], next_cursor: null }, headers: {} })
+			const [one, two] = await Promise.all([first, second])
+
+			expect(one).toEqual([expect.objectContaining({ id: '1' })])
+			expect(two).toEqual(one)
+			expect(store.timeline).toEqual(['1'])
+		})
+
 		it('asks Shorts for shorts and Videos for every video', async () => {
 			await store.changeTimelineType({ type: 'shorts', params: {} })
 			await store.fetchTimeline()

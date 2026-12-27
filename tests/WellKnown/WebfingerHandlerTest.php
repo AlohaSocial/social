@@ -250,6 +250,26 @@ class WebfingerHandlerTest extends TestCase {
 		$this->assertSame('acct:alice@cloud.example', $json['subject']);
 	}
 
+	/** @return array<string, array{string}> */
+	public static function profileAliases(): array {
+		return [
+			'with index.php' => ['https://cloud.example/index.php/u/alice'],
+			'without index.php' => ['https://cloud.example/u/alice'],
+		];
+	}
+
+	#[DataProvider('profileAliases')]
+	public function testAnAdvertisedProfileAliasResolvesToTheLocalAccount(string $resource): void {
+		$this->resource($resource);
+		$this->cacheActorService->expects($this->once())->method('getFromLocalAccount')
+			->with('alice')->willReturn($this->localActor('alice'));
+
+		$json = $this->jsonOf($this->handler->handleWebfinger($this->context, null));
+
+		$this->assertSame('acct:alice@cloud.example', $json['subject']);
+		$this->assertSame(self::ACTOR_URL, $json['links'][0]['href']);
+	}
+
 	public function testAMissingResourceParameterIsABadRequest(): void {
 		// RFC 7033, section 4.2: the resource parameter is required
 		$this->resource('');

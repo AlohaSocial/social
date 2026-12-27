@@ -7,7 +7,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import axios from '@nextcloud/axios'
 import {
 	fetchInterests,
+	fetchRecommendationPreferences,
 	hasInterestsFeed,
+	invalidateRecommendationPreferences,
 	isRecommendationLearningActive,
 	isTracking,
 	lessLikeThis,
@@ -30,6 +32,7 @@ const makeEvents = () => [{ status_id: '1789344497747043682', kind: 'dwell', ms:
 
 describe('the interests API', () => {
 	beforeEach(() => {
+		invalidateRecommendationPreferences()
 		for (const method of ['get', 'post', 'put', 'delete']) {
 			axios[method].mockReset().mockResolvedValue({ data: { thin: true } })
 		}
@@ -68,6 +71,24 @@ describe('the interests API', () => {
 
 		expect(axios.get).toHaveBeenCalledOnce()
 		expect(axios.post).not.toHaveBeenCalled()
+	})
+
+	it('shares recommendation preferences between concurrent callers and reuses them briefly', async () => {
+		axios.get.mockResolvedValue({ data: { learning_active: true, generation: 7 } })
+
+		const [first, second] = await Promise.all([
+			fetchRecommendationPreferences(),
+			fetchRecommendationPreferences(),
+		])
+		await fetchRecommendationPreferences()
+
+		expect(first).toEqual({ learning_active: true, generation: 7 })
+		expect(second).toEqual(first)
+		expect(axios.get).toHaveBeenCalledTimes(1)
+
+		invalidateRecommendationPreferences()
+		await fetchRecommendationPreferences()
+		expect(axios.get).toHaveBeenCalledTimes(2)
 	})
 
 	it('reads and saves the state', async () => {

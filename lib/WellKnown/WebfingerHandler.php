@@ -124,9 +124,10 @@ class WebfingerHandler implements IHandler {
 			return $this->webfingerHeaders($instanceActor)->onlyLinks($rels);
 		}
 
+		$lookup = $this->localAliasAccount($subject) ?? $subject;
 		$actor = null;
 		try {
-			$actor = $this->cacheActorService->getFromLocalAccount($subject);
+			$actor = $this->cacheActorService->getFromLocalAccount($lookup);
 		} catch (ActorDoesNotExistException|SocialAppConfigException $e) {
 			return null;
 		} catch (CacheActorDoesNotExistException $e) {
@@ -193,6 +194,33 @@ class WebfingerHandler implements IHandler {
 			->addHeader('Content-Type', 'application/jrd+json; charset=utf-8')
 			->addHeader('Access-Control-Allow-Origin', '*')
 			->addHeader('Cache-Control', 'public, max-age=300');
+	}
+
+	/**
+	 * The account a Nextcloud profile alias such as the advertised
+	 * `<cloud>/u/<username>` names, or null when the resource is not one.
+	 */
+	private function localAliasAccount(string $subject): ?string {
+		try {
+			$prefixes = array_unique([
+				rtrim($this->configService->getCloudUrl(), '/') . '/u/',
+				rtrim($this->configService->getCloudUrl(true), '/') . '/u/',
+			]);
+		} catch (SocialAppConfigException $e) {
+			return null;
+		}
+
+		foreach ($prefixes as $prefix) {
+			if (strncasecmp($subject, $prefix, strlen($prefix)) !== 0) {
+				continue;
+			}
+			$username = rawurldecode(substr($subject, strlen($prefix)));
+			if (preg_match('/^[a-zA-Z0-9_]+([a-zA-Z0-9_.-]*[a-zA-Z0-9_])?$/', $username) === 1) {
+				return $username;
+			}
+		}
+
+		return null;
 	}
 
 	/**

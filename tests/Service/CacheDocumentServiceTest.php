@@ -293,18 +293,27 @@ class CacheDocumentServiceTest extends TestCase {
 		});
 	}
 
-	private function captureWrites(array &$written): void {
+	/**
+	 * @param array<string, array<string, string>> $written filled with what is written
+	 * @param bool $keepContent whether to keep the written bytes in $written
+	 */
+	private function captureWrites(array &$written, bool $keepContent = true): void {
 		$this->appData->method('getFolder')->willThrowException(new NotFoundException());
-		$this->appData->method('newFolder')->willReturnCallback(function (string $path) use (&$written) {
+		$this->appData->method('newFolder')->willReturnCallback(function (string $path) use (&$written, $keepContent) {
 			$folder = $this->createMock(ISimpleFolder::class);
-			$folder->method('newFile')->willReturnCallback(function (string $name) use ($path, &$written) {
+			$folder->method('newFile')->willReturnCallback(function (string $name) use ($path, &$written, $keepContent) {
 				$file = $this->createMock(ISimpleFile::class);
-				$file->method('putContent')->willReturnCallback(function (string $content) use ($path, $name, &$written) {
-					$written[$path][$name] = $content;
+				$file->method('putContent')->willReturnCallback(function (string $content) use ($path, $name, &$written, $keepContent) {
+					if ($keepContent) {
+						$written[$path][$name] = $content;
+					}
 				});
 				// the streaming path asks for a handle rather than handing over
 				// a string; what lands in storage has to be the same either way
-				$file->method('write')->willReturnCallback(function () use ($path, $name, &$written) {
+				$file->method('write')->willReturnCallback(function () use ($path, $name, &$written, $keepContent) {
+					if (!$keepContent) {
+						return fopen('php://temp', 'r+');
+					}
 					$written[$path][$name] = '';
 					$stream = fopen('php://temp', 'r+');
 					stream_filter_register('socialcapture', StreamCapture::class);
@@ -1390,7 +1399,7 @@ class CacheDocumentServiceTest extends TestCase {
 		$body = $this->mp4Bytes(12 * 1048576);
 		$this->origin($body);
 		$written = [];
-		$this->captureWrites($written);
+		$this->captureWrites($written, false);
 
 		$document = new Document();
 		$document->setUrl('https://remote.example/files/clip.mp4');

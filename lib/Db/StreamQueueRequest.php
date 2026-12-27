@@ -166,8 +166,13 @@ class StreamQueueRequest extends StreamQueueRequestBuilder {
 		$func = $qb->func();
 		$expr = $qb->expr();
 
+		$tries = $queue->getTries() + 1;
 		$qb->set('status', $qb->createNamedParameter(StreamQueue::STATUS_STANDBY))
-			->set('tries', $func->add('tries', $expr->literal(1)));
+			->set('tries', $func->add('tries', $expr->literal(1)))
+			->set('last', $qb->createNamedParameter(
+				new DateTime('@' . (time() + Backoff::inbound()->jitter($tries))),
+				IQueryBuilder::PARAM_DATE
+			));
 		$qb->limitToId($queue->getId());
 		$qb->limitToStatus(StreamQueue::STATUS_RUNNING);
 

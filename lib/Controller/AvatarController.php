@@ -41,6 +41,9 @@ class AvatarController extends Controller {
 	 */
 	private const CACHE_SECONDS = 86400;
 
+	/** Standard variants served, smallest first; core scales the stored picture to the chosen one. */
+	private const SIZES = [64, 128, 256, 512];
+
 	public function __construct(
 		IRequest $request,
 		private AvatarService $avatarService,
@@ -60,8 +63,7 @@ class AvatarController extends Controller {
 	#[UserRateLimit(limit: 3000, period: 60)]
 	#[FrontpageRoute(verb: 'GET', url: '/avatar/{username}/{size}', requirements: ['size' => '\d+'])]
 	public function avatar(string $username, int $size): Response {
-		// the two sizes Nextcloud stores, as its own route rounds them
-		$size = ($size <= 64) ? 64 : 512;
+		$size = $this->sizeVariant($size);
 
 		try {
 			$file = $this->avatarService->published($username, $size);
@@ -94,5 +96,15 @@ class AvatarController extends Controller {
 		$response->cacheFor(self::CACHE_SECONDS, false, true);
 
 		return $response;
+	}
+
+	private function sizeVariant(int $requested): int {
+		foreach (self::SIZES as $size) {
+			if ($requested <= $size) {
+				return $size;
+			}
+		}
+
+		return self::SIZES[array_key_last(self::SIZES)];
 	}
 }

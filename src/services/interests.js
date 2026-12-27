@@ -6,8 +6,11 @@
 import axios from '@nextcloud/axios'
 import { getRequestToken } from '@nextcloud/auth'
 import { generateUrl } from '@nextcloud/router'
+import { clearRequestCache, dedupeRequest } from './requestDedupe.js'
 import { uuid } from '../utils/uuid.js'
 
+const PREFERENCES_KEY = 'recommendations:preferences'
+const PREFERENCES_TTL = 30_000
 const LEGACY_SIGNAL_KINDS = new Set(['dwell', 'skip', 'open', 'media', 'link', 'mute'])
 const signalDelivery = new WeakMap()
 
@@ -100,9 +103,21 @@ export async function saveInterestSettings(settings) {
 	return data
 }
 
-/** @return {Promise<object>} the versioned profile generation and consent state */
-export async function fetchRecommendationPreferences() {
-	return (await axios.get(recommendationsUrl('/preferences'))).data
+/**
+ * @param {object} [options] how to read the preferences
+ * @param {boolean} [options.force] ask again even while a settled answer is cached
+ * @return {Promise<object>} the versioned profile generation and consent state
+ */
+export async function fetchRecommendationPreferences({ force = false } = {}) {
+	return dedupeRequest(PREFERENCES_KEY, async () => (await axios.get(recommendationsUrl('/preferences'))).data, {
+		ttl: PREFERENCES_TTL,
+		force,
+	})
+}
+
+/** Drops the cached preferences after a write that can change them. */
+export function invalidateRecommendationPreferences() {
+	clearRequestCache(PREFERENCES_KEY)
 }
 
 /** @param {string} profileId the profile's protocol identity */

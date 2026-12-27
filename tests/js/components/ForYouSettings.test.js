@@ -11,13 +11,15 @@ vi.mock('@nextcloud/axios', () => ({ default: { get: vi.fn(), put: vi.fn(), post
 vi.mock('../../../src/services/toast.js', () => ({ showError: vi.fn(), showSuccess: vi.fn() }))
 vi.mock('../../../src/services/interests.js', () => ({
 	fetchInterests: vi.fn(),
+	fetchRecommendationPreferences: vi.fn(),
+	invalidateRecommendationPreferences: vi.fn(),
 	saveInterestSettings: vi.fn(),
 	resetInterests: vi.fn(),
 }))
 
 import axios from '@nextcloud/axios'
 import ForYouSettings from '../../../src/components/ForYouSettings.vue'
-import { fetchInterests, resetInterests, saveInterestSettings } from '../../../src/services/interests.js'
+import { fetchInterests, fetchRecommendationPreferences, invalidateRecommendationPreferences, resetInterests, saveInterestSettings } from '../../../src/services/interests.js'
 import { useSettingsStore } from '../../../src/store/settings.js'
 
 const LEARNING = '/index.php/apps/social/api/v1/recommendations/learning'
@@ -31,7 +33,7 @@ async function mountSection(interests = { learning: true, paused: false, languag
 	useSettingsStore().setServerData({ interests: { enabled: true } })
 	fetchInterests.mockResolvedValue({ settings: interests })
 	saveInterestSettings.mockImplementation(async (changes) => ({ settings: { ...interests, ...changes } }))
-	axios.get.mockResolvedValue({ data: { revision: 3, learning_mode: activity } })
+	fetchRecommendationPreferences.mockResolvedValue({ revision: 3, learning_mode: activity })
 	axios.put.mockImplementation(async (url, { mode }) => ({ data: { revision: 4, learning_mode: mode } }))
 	const wrapper = mount(ForYouSettings, { global: { stubs: { NcSelect: true, NcDialog: true } } })
 	await flushPromises()
@@ -68,6 +70,7 @@ describe('the For you settings', () => {
 
 		expect(saveInterestSettings).toHaveBeenCalledWith({ learning: false, paused: false })
 		expect(axios.put).toHaveBeenCalledWith(LEARNING, { if_revision: 3, mode: 'off' })
+		expect(invalidateRecommendationPreferences).toHaveBeenCalled()
 		expect(activitySwitch(wrapper).props('disabled')).toBe(true)
 	})
 

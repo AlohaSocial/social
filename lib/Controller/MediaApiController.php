@@ -481,7 +481,8 @@ class MediaApiController extends MastodonApiController {
 				$this->request->getHeader('Range'),
 				// a timeline is forty to sixty of these a screen, and the bytes
 				// behind a uuid never change
-				$this->request->getHeader('If-None-Match')
+				$this->request->getHeader('If-None-Match'),
+				$this->request->getHeader('If-Modified-Since')
 			);
 
 			// The bytes behind a uuid never change, but only a browser's own cache may
@@ -746,7 +747,8 @@ class MediaApiController extends MastodonApiController {
 				$file,
 				VideoLadderService::RENDITION_TYPE,
 				$this->request->getHeader('Range'),
-				$this->request->getHeader('If-None-Match')
+				$this->request->getHeader('If-None-Match'),
+				$this->request->getHeader('If-Modified-Since')
 			);
 			// cached as the video itself: for ever in the reader's own cache, and in a
 			// shared one only when the post is public

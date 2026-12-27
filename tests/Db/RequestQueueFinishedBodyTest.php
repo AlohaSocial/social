@@ -88,6 +88,19 @@ class RequestQueueFinishedBodyTest extends TestCase {
 		$this->assertSame('', $this->set['activity']);
 	}
 
+	public function testAFailedDeliveryIsHeldBackWithAJitteredStart(): void {
+		$queue = $this->row();
+		$before = time();
+		$this->request->setAsFailure($queue);
+
+		$this->assertSame(RequestQueue::STATUS_STANDBY, $this->set['status']);
+		$this->assertSame('tries + 1', $this->set['tries'] ?? null);
+		$this->assertIsString($this->set['last'] ?? null);
+		$last = (int)substr((string)$this->set['last'], 1);
+		$this->assertGreaterThanOrEqual($before, $last);
+		$this->assertLessThanOrEqual($before + 4, $last);
+	}
+
 	/**
 	 * A row left `running` by a process that died is returned counted as an
 	 * attempt: one whose processing kills the worker is otherwise retried

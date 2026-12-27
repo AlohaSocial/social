@@ -39,6 +39,7 @@ class RangedFileResponse extends Response implements ICallbackResponse {
 		string $contentType,
 		string $range = '',
 		string $ifNoneMatch = '',
+		string $ifModifiedSince = '',
 	) {
 		parent::__construct();
 
@@ -57,7 +58,16 @@ class RangedFileResponse extends Response implements ICallbackResponse {
 		$this->etag = '"' . $this->file->getETag() . '"';
 		$this->addHeader('ETag', $this->etag);
 
-		if ($ifNoneMatch !== '' && $this->matches($ifNoneMatch)) {
+		$mtime = $this->file->getMTime();
+		if ($mtime > 0) {
+			$this->addHeader('Last-Modified', gmdate('D, d M Y H:i:s', $mtime) . ' GMT');
+		}
+
+		// RFC 9110 §13.1.3: If-None-Match takes precedence over If-Modified-Since.
+		$notModified = $ifNoneMatch !== ''
+			? $this->matches($ifNoneMatch)
+			: ($mtime > 0 && $this->notModifiedSince($ifModifiedSince, $mtime));
+		if ($notModified) {
 			$this->setStatus(Http::STATUS_NOT_MODIFIED);
 			$this->length = 0;
 
@@ -160,6 +170,16 @@ class RangedFileResponse extends Response implements ICallbackResponse {
 		}
 
 		return [$offset, $end - $offset + 1];
+	}
+
+	private function notModifiedSince(string $ifModifiedSince, int $mtime): bool {
+		$value = trim($ifModifiedSince);
+		if ($value === '') {
+			return false;
+		}
+		$since = strtotime($value);
+
+		return $since !== false && $since >= $mtime;
 	}
 
 	/**

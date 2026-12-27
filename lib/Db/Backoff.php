@@ -29,6 +29,9 @@ final class Backoff {
 	/** Writes to Bluesky, `Cron\AtprotoPublish`, which queues itself again. */
 	public const BLUESKY_MAX_TRIES = 8;
 
+	/** Ceiling on the extra jitter added at failure time, in seconds. */
+	private const JITTER_CAP = 60;
+
 	public function __construct(
 		private int $divisor,
 		private int $offset,
@@ -66,6 +69,19 @@ final class Backoff {
 		}
 
 		return intdiv($tries ** 4, $this->divisor) + $this->offset;
+	}
+
+	/**
+	 * Extra wait after the n-th failure, in seconds: 0 to a fifth of the base
+	 * delay, capped at one minute, so rows that failed together spread out.
+	 */
+	public function jitter(int $tries): int {
+		if ($tries < 1) {
+			return 0;
+		}
+		$cap = min(self::JITTER_CAP, intdiv($this->delay($tries), 5));
+
+		return ($cap > 0) ? random_int(0, $cap) : 0;
 	}
 
 	/**

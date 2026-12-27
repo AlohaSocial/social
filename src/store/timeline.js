@@ -32,6 +32,9 @@ const prefetching = new Set()
  */
 const inFlight = new Map()
 
+/** Initial ranked-feed pages in flight, by list and query, so callers share one request. */
+const initialRecommendationRequests = new Map()
+
 /**
  * @param {string} identity the list a request is for
  * @return {AbortController} the controller, registered under that list
@@ -1635,7 +1638,7 @@ export const useTimelineStore = defineStore('timeline', {
 				return
 			}
 			const response = await dedupeRequest(`counts:${wanted.join(',')}`, () => axios.get(generateUrl('apps/social/api/v1/social/status_counts'), {
-				params: { ids: wanted, _social_refresh: Date.now() },
+				params: { ids: wanted },
 			}))
 			for (const counts of Array.isArray(response.data) ? response.data : []) {
 				const status = this.statuses[String(counts?.id)]
@@ -1876,8 +1879,9 @@ export const useTimelineStore = defineStore('timeline', {
 
 			const rankedFeed = isPersonalizedFeed(this)
 			const identity = this.getTimelineIdentity
+			let requestingNextPage = false
 			if (rankedFeed) {
-				const requestingNextPage = params.max_id !== undefined || params.offset !== undefined
+				requestingNextPage = params.max_id !== undefined || params.offset !== undefined
 				if (requestingNextPage) {
 					const cursor = this.recommendationCursors[identity]
 					if (!cursor) {
@@ -1893,7 +1897,25 @@ export const useTimelineStore = defineStore('timeline', {
 			}
 			const further = params.max_id !== undefined && params.max_id !== null
 			const url = timelineRequest(this, params)
+			const initialRecommendation = rankedFeed && !requestingNextPage && params.cursor === ''
+				&& params.min_id === undefined && params.since_id === undefined
+			const key = `${identity}:${JSON.stringify(params)}`
+			if (initialRecommendation && initialRecommendationRequests.has(key)) {
+				return initialRecommendationRequests.get(key)
+			}
+			const page = this.fetchTimelinePage(url, params, identity, rankedFeed, further)
+			if (initialRecommendation) {
+				initialRecommendationRequests.set(key, page)
+				page.finally(() => {
+					if (initialRecommendationRequests.get(key) === page) {
+						initialRecommendationRequests.delete(key)
+					}
+				}).catch(() => {})
+			}
 
+			return page
+		},
+		async fetchTimelinePage(url, params, identity, rankedFeed, further) {
 			// which list this page was asked for, so a late answer is dropped rather than
 			// committed under the list the reader has moved to
 			const controller = startRequest(identity)

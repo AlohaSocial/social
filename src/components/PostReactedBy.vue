@@ -207,7 +207,7 @@ export default {
 			try {
 				const { data, headers } = await axios.get(
 					generateUrl(`apps/social/api/v1/statuses/${id}/${path}`),
-					{ params: { limit: FACES, _social_refresh: Date.now() } },
+					{ params: { limit: FACES } },
 				)
 				if (!isCurrent()) {
 					return null

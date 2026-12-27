@@ -19,9 +19,9 @@ vi.mock('../../../src/services/logger.js', () => ({
 }))
 
 const API = '/index.php/apps/social/api/v1'
-function freshParams() {
+function listParams() {
 	return expect.objectContaining({
-		params: expect.objectContaining({ limit: 12, _social_refresh: expect.any(Number) }),
+		params: { limit: 12 },
 	})
 }
 
@@ -79,7 +79,7 @@ describe('PostReactedBy', () => {
 		await flushPromises()
 
 		expect(wrapper.find('.reacted-by').text()).toContain('Quoted 3 times')
-		expect(axios.get).toHaveBeenCalledWith(`${API}/statuses/42/quotes`, freshParams())
+		expect(axios.get).toHaveBeenCalledWith(`${API}/statuses/42/quotes`, listParams())
 		expect(mountReactions(post({ quotes_count: 3 }), { hideCounts: true }).find('.reacted-by').exists()).toBe(false)
 		expect(mountReactions(post({ quotes_count: 0 })).find('.reacted-by').exists()).toBe(false)
 	})
@@ -112,8 +112,8 @@ describe('PostReactedBy', () => {
 		const wrapper = mountReactions(post({ reblogs_count: 1, favourites_count: 2 }))
 		await flushPromises()
 
-		expect(axios.get).toHaveBeenCalledWith(`${API}/statuses/42/reblogged_by`, freshParams())
-		expect(axios.get).toHaveBeenCalledWith(`${API}/statuses/42/favourited_by`, freshParams())
+		expect(axios.get).toHaveBeenCalledWith(`${API}/statuses/42/reblogged_by`, listParams())
+		expect(axios.get).toHaveBeenCalledWith(`${API}/statuses/42/favourited_by`, listParams())
 
 		const rows = wrapper.findAll('.reacted-by__group')
 		expect(rows).toHaveLength(2)
@@ -151,7 +151,7 @@ describe('PostReactedBy', () => {
 		await flushPromises()
 
 		expect(axios.get).toHaveBeenCalledTimes(1)
-		expect(axios.get).toHaveBeenCalledWith(`${API}/statuses/42/favourited_by`, freshParams())
+		expect(axios.get).toHaveBeenCalledWith(`${API}/statuses/42/favourited_by`, listParams())
 	})
 
 	it('starts over for another post', async () => {
@@ -163,8 +163,8 @@ describe('PostReactedBy', () => {
 		await wrapper.setProps({ status: post({ id: '99', favourites_count: 1, reblogs_count: 1 }) })
 		await flushPromises()
 
-		expect(axios.get).toHaveBeenCalledWith(`${API}/statuses/99/favourited_by`, freshParams())
-		expect(axios.get).toHaveBeenCalledWith(`${API}/statuses/99/reblogged_by`, freshParams())
+		expect(axios.get).toHaveBeenCalledWith(`${API}/statuses/99/favourited_by`, listParams())
+		expect(axios.get).toHaveBeenCalledWith(`${API}/statuses/99/reblogged_by`, listParams())
 	})
 
 	it('does not let an older reaction-list response replace the latest count result', async () => {

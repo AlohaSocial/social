@@ -44,6 +44,18 @@ class BackoffTest extends TestCase {
 		$this->assertSame(8, Backoff::bluesky()->maxTries());
 	}
 
+	public function testRetryJitterStaysWithinAFifthAndOneMinute(): void {
+		$this->assertSame(0, Backoff::outbound()->jitter(0));
+		foreach ([1, 4, 15] as $tries) {
+			$cap = min(60, intdiv(Backoff::outbound()->delay($tries), 5));
+			for ($i = 0; $i < 25; $i++) {
+				$jitter = Backoff::outbound()->jitter($tries);
+				$this->assertGreaterThanOrEqual(0, $jitter);
+				$this->assertLessThanOrEqual($cap, $jitter);
+			}
+		}
+	}
+
 	/**
 	 * The cutoffs the query compares `last` with are `now - delay(n)`, bound
 	 * as dates because the column is a DATETIME.
