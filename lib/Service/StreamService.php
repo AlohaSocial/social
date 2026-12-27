@@ -46,6 +46,7 @@ use OCA\Social\Tools\Nid;
 use OCA\Social\Tools\Traits\TArrayTools;
 use OCP\EventDispatcher\IEventDispatcher;
 use OCP\IURLGenerator;
+use Psr\Container\ContainerInterface;
 use Psr\Log\LoggerInterface;
 use Throwable;
 
@@ -94,7 +95,7 @@ class StreamService {
 		private ?CountService $countService = null,
 		private ?ThreadService $threadService = null,
 		?RemoteOutboxPageReader $remoteOutboxPageReader = null,
-		private ?StreamQueueService $streamQueueService = null,
+		private ?ContainerInterface $container = null,
 	) {
 		$this->remoteOutboxPageReader = $remoteOutboxPageReader ?? new RemoteOutboxPageReader($curlService, $logger);
 	}
@@ -1097,7 +1098,19 @@ class StreamService {
 
 		$note = AP::instance()->getItemFromData($data, deferAttachmentDownloads: true);
 		if ($note instanceof Note && $this->streamRequest->restoreMissingMedia($note, $source) && $note->hasPendingMedia()) {
-			$this->streamQueueService?->queueMedia($note->getRequestToken(), $id);
+			$this->queueMedia($note->getRequestToken(), $id);
+		}
+	}
+
+	/**
+	 * Resolved through the container at call time: injecting
+	 * StreamQueueService would close a dependency cycle through ImportService
+	 * and ModerationService.
+	 */
+	private function queueMedia(string $token, string $id): void {
+		$queue = $this->container?->get(StreamQueueService::class);
+		if ($queue instanceof StreamQueueService) {
+			$queue->queueMedia($token, $id);
 		}
 	}
 
@@ -1290,7 +1303,7 @@ class StreamService {
 					$known[$noteId] = true;
 					$synced++;
 					if ($note->hasPendingMedia()) {
-						$this->streamQueueService?->queueMedia($note->getRequestToken(), $noteId);
+						$this->queueMedia($note->getRequestToken(), $noteId);
 					}
 					// Outbox imports bypass NoteInterface::updateDetails().
 					$this->streamRequest->recountReplies($note->getInReplyTo());

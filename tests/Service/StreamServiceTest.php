@@ -58,6 +58,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\MockObject\Stub;
 use PHPUnit\Framework\TestCase;
+use Psr\Container\ContainerInterface;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
 
@@ -129,6 +130,8 @@ class StreamServiceTest extends TestCase {
 		$this->logger = $this->createMock(LoggerInterface::class);
 
 		$this->mediaQueue = $this->createMock(StreamQueueService::class);
+		$container = $this->createStub(ContainerInterface::class);
+		$container->method('get')->with(StreamQueueService::class)->willReturn($this->mediaQueue);
 		$this->service = new StreamService(
 			$this->urlGenerator,
 			$this->streamRequest,
@@ -143,7 +146,7 @@ class StreamServiceTest extends TestCase {
 			$this->decoration(),
 			$this->accountService,
 			$this->channelService,
-			streamQueueService: $this->mediaQueue
+			container: $container,
 		);
 
 		// `Note::fillMentions()` asks the registry for the Person interface, so
