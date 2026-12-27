@@ -923,7 +923,9 @@ account's own PDS, found from a freshly read DID document, with
 minute per account, and applies what the PDS says, not what the event said.
 A Jetstream WebSocket upgrade is refused if its response headers exceed 64 KiB;
 the client closes the connection rather than buffering an unbounded handshake.
-Reserved, fragmented or over-125-byte control frames are rejected and close the connection.
+Reserved, fragmented or over-125-byte control frames are rejected and close
+the connection. A binary frame, reserved data opcode, orphan continuation or
+a new text frame during fragmentation also closes it.
 A repository the PDS no longer holds is hidden and the poller woken; the
 purge waits for the AppView to say the same. A PDS that does not answer is
 asked twice more and the account is then left to the poller. A

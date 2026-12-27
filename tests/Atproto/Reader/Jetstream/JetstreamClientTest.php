@@ -106,6 +106,34 @@ class JetstreamClientTest extends TestCase {
 		}
 	}
 
+	public function testInvalidDataFrameSequencesAreRejectedAndDisconnect(): void {
+		foreach ([
+			[self::serverFrame(0x0, 'orphan'), 'Unexpected Jetstream continuation frame'],
+			[
+				self::serverFrame(0x1, 'partial', false) . self::serverFrame(0x1, 'second'),
+				'Unexpected Jetstream data frame',
+			],
+			[self::serverFrame(0x2, 'binary'), 'Jetstream sent a binary frame'],
+			[self::serverFrame(0x3, 'reserved'), 'Invalid Jetstream data frame opcode'],
+		] as [$frames, $message]) {
+			[$client, $theirs] = $this->connected();
+			fwrite($theirs, $frames);
+
+			try {
+				try {
+					$client->read(1.0);
+					$this->fail('an invalid data frame sequence was accepted');
+				} catch (AtprotoException $e) {
+					$this->assertSame($message, $e->getMessage());
+				}
+				$this->assertFalse($client->isConnected(), 'the invalid frame closes the connection');
+			} finally {
+				fclose($theirs);
+				$client->close();
+			}
+		}
+	}
+
 	public function testOnlyAWebSocketAddressIsConnectedTo(): void {
 		$this->expectException(AtprotoException::class);
 		(new JetstreamClient())->connect('https://jetstream.example');

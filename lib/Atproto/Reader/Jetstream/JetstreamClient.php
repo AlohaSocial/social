@@ -23,6 +23,7 @@ class JetstreamClient {
 	private const MAX_HANDSHAKE_BYTES = 64 * 1024;
 	private const OP_CONTINUATION = 0x0;
 	private const OP_TEXT = 0x1;
+	private const OP_BINARY = 0x2;
 	private const OP_CLOSE = 0x8;
 	private const OP_PING = 0x9;
 	private const OP_PONG = 0xA;
@@ -30,7 +31,7 @@ class JetstreamClient {
 	/** @var resource|null */
 	private $socket = null;
 	private string $buffer = '';
-	private string $fragments = '';
+	private ?string $fragments = null;
 
 	/**
 	 * @throws AtprotoException the server could not be reached or refused the upgrade
@@ -64,7 +65,7 @@ class JetstreamClient {
 		stream_set_blocking($socket, false);
 		$this->socket = $socket;
 		$this->buffer = '';
-		$this->fragments = '';
+		$this->fragments = null;
 	}
 
 	/** @param resource $socket */
@@ -132,11 +133,27 @@ class JetstreamClient {
 				case self::OP_PING:
 					$this->sendFrame(self::OP_PONG, $payload);
 					break;
+				case self::OP_PONG:
+					break;
 				case self::OP_CLOSE:
 					$this->close();
 					throw new AtprotoException('Jetstream closed the connection');
 				case self::OP_TEXT:
+					if ($this->fragments !== null) {
+						$this->close();
+						throw new AtprotoException('Unexpected Jetstream data frame');
+					}
+					if ($fin) {
+						$messages[] = $payload;
+						break;
+					}
+					$this->fragments = $payload;
+					break;
 				case self::OP_CONTINUATION:
+					if ($this->fragments === null) {
+						$this->close();
+						throw new AtprotoException('Unexpected Jetstream continuation frame');
+					}
 					$this->fragments .= $payload;
 					if (strlen($this->fragments) > self::MAX_MESSAGE) {
 						$this->close();
@@ -144,9 +161,12 @@ class JetstreamClient {
 					}
 					if ($fin) {
 						$messages[] = $this->fragments;
-						$this->fragments = '';
+						$this->fragments = null;
 					}
 					break;
+				case self::OP_BINARY:
+					$this->close();
+					throw new AtprotoException('Jetstream sent a binary frame');
 			}
 		}
 
@@ -209,7 +229,7 @@ class JetstreamClient {
 	 * there yet.
 	 *
 	 * @return array{0: bool, 1: int, 2: string}|null whether it is the last fragment, its opcode, its payload
-	 * @throws AtprotoException a frame longer than any message
+	 * @throws AtprotoException an invalid frame or a frame longer than any message
 	 */
 	public static function readFrame(string &$buffer): ?array {
 		if (strlen($buffer) < 2) {
@@ -239,6 +259,9 @@ class JetstreamClient {
 			throw new AtprotoException('A Jetstream frame too long');
 		}
 		$opcode = $first & 0x0f;
+		if ($opcode > self::OP_BINARY && $opcode < self::OP_CLOSE) {
+			throw new AtprotoException('Invalid Jetstream data frame opcode');
+		}
 		if ($opcode >= self::OP_CLOSE && (!in_array($opcode, [self::OP_CLOSE, self::OP_PING, self::OP_PONG], true)
 			|| (($first & 0x80) === 0) || $length > 125)) {
 			throw new AtprotoException('Invalid Jetstream control frame');
