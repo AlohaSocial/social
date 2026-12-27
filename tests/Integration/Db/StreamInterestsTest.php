@@ -81,7 +81,7 @@ class StreamInterestsTest extends TestCase {
 	}
 
 	/** @param string[] $hashtags */
-	private function note(string $suffix, array $hashtags, string $author = self::AUTHOR, bool $public = true, string $language = '', int $ago = 0, array $media = []): Note {
+	private function note(string $suffix, array $hashtags, string $author = self::AUTHOR, bool $public = true, string $language = '', int $ago = 0, array $media = [], bool $local = false): Note {
 		$note = new Note();
 		$note->setAttachments(array_map(function (string $type) use ($suffix): MediaAttachment {
 			$attachment = new MediaAttachment();
@@ -98,6 +98,7 @@ class StreamInterestsTest extends TestCase {
 		$note->setContent('<p>' . $suffix . '</p>');
 		$note->setHashtags($hashtags);
 		$note->setLanguage($language);
+		$note->setLocal($local);
 		$note->setPublishedTime(time() - $ago);
 		$note->setPublished(gmdate('Y-m-d\TH:i:s\Z', time() - $ago));
 		$this->streamRequest->save($note);
@@ -172,11 +173,12 @@ class StreamInterestsTest extends TestCase {
 
 	public function testExistingIdsIncludePostsWithoutCachedAuthorsAndExcludeArchivedPosts(): void {
 		$id = self::BASE . '/notes/uncached-author';
-		$note = $this->note('uncached-author', [], author: self::AUTHOR);
+		$author = self::BASE . '/users/uncached-author';
+		$note = $this->note('uncached-author', [], author: $author, local: true);
 
 		$this->assertSame([$id], $this->streamRequest->getExistingIds([$id]));
 
-		$this->streamRequest->setArchived($note->getNid(), self::AUTHOR, true);
+		$this->assertTrue($this->streamRequest->setArchived($note->getNid(), $author, true));
 
 		$this->assertSame([], $this->streamRequest->getExistingIds([$id]));
 	}
