@@ -69,16 +69,41 @@ class JetstreamClientTest extends TestCase {
 
 	public function testMessagesArriveWholePingsAreAnsweredAndACloseEndsIt(): void {
 		[$client, $theirs] = $this->connected();
-		fwrite($theirs, self::serverFrame(0x1, '{"kind":"comm', false) . self::serverFrame(0x9, 'are you there')
+		$ping = str_repeat('p', 125);
+		fwrite($theirs, self::serverFrame(0x1, '{"kind":"comm', false) . self::serverFrame(0x9, $ping)
 			. self::serverFrame(0x0, 'it"}') . self::serverFrame(0x1, '{"n":2}'));
 
 		$this->assertSame(['{"kind":"commit"}', '{"n":2}'], $client->read(1.0));
 		$answer = fread($theirs, 1024);
-		$this->assertSame([true, 0xA, 'are you there'], JetstreamClient::readFrame($answer), 'the ping is answered');
+		$this->assertSame([true, 0xA, $ping], JetstreamClient::readFrame($answer), 'the ping is answered');
 
 		fwrite($theirs, self::serverFrame(0x8, ''));
 		$this->expectException(AtprotoException::class);
 		$client->read(1.0);
+	}
+
+	public function testMalformedControlFramesAreRejectedAndDisconnect(): void {
+		foreach ([
+			self::serverFrame(0x9, str_repeat('x', 126)),
+			self::serverFrame(0x9, 'fragmented', false),
+			self::serverFrame(0xB, 'reserved'),
+		] as $frame) {
+			[$client, $theirs] = $this->connected();
+			fwrite($theirs, $frame);
+
+			try {
+				try {
+					$client->read(1.0);
+					$this->fail('an invalid control frame was accepted');
+				} catch (AtprotoException $e) {
+					$this->assertSame('Invalid Jetstream control frame', $e->getMessage());
+				}
+				$this->assertFalse($client->isConnected(), 'the invalid frame closes the connection');
+			} finally {
+				fclose($theirs);
+				$client->close();
+			}
+		}
 	}
 
 	public function testOnlyAWebSocketAddressIsConnectedTo(): void {

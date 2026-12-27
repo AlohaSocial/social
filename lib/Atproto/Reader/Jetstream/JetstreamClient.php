@@ -116,7 +116,17 @@ class JetstreamClient {
 		}
 
 		$messages = [];
-		while (($frame = self::readFrame($this->buffer)) !== null) {
+		while (true) {
+			try {
+				$frame = self::readFrame($this->buffer);
+			} catch (AtprotoException $e) {
+				$this->close();
+				throw $e;
+			}
+			if ($frame === null) {
+				break;
+			}
+
 			[$fin, $opcode, $payload] = $frame;
 			switch ($opcode) {
 				case self::OP_PING:
@@ -228,6 +238,11 @@ class JetstreamClient {
 		if ($length < 0 || $length > self::MAX_MESSAGE) {
 			throw new AtprotoException('A Jetstream frame too long');
 		}
+		$opcode = $first & 0x0f;
+		if ($opcode >= self::OP_CLOSE && (!in_array($opcode, [self::OP_CLOSE, self::OP_PING, self::OP_PONG], true)
+			|| (($first & 0x80) === 0) || $length > 125)) {
+			throw new AtprotoException('Invalid Jetstream control frame');
+		}
 		$masked = ($second & 0x80) !== 0;
 		$maskLength = $masked ? 4 : 0;
 		if (strlen($buffer) < $offset + $maskLength + $length) {
@@ -242,6 +257,6 @@ class JetstreamClient {
 		}
 		$buffer = substr($buffer, $offset + $maskLength + $length);
 
-		return [($first & 0x80) !== 0, $first & 0x0f, $payload];
+		return [($first & 0x80) !== 0, $opcode, $payload];
 	}
 }
