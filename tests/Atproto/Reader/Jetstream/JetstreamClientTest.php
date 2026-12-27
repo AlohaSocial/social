@@ -139,6 +139,38 @@ class JetstreamClientTest extends TestCase {
 		(new JetstreamClient())->connect('https://jetstream.example');
 	}
 
+	public function testWebSocketAddressValidationRejectsUnsafePartsAndFormatsIpv6(): void {
+		$parseAddress = new \ReflectionMethod(JetstreamClient::class, 'parseWebSocketUrl');
+		$this->assertSame([
+			'target' => 'tls://[2001:db8::1]:8443',
+			'hostHeader' => '[2001:db8::1]:8443',
+			'peerName' => '2001:db8::1',
+			'path' => '/subscribe?cursor=1',
+		], $parseAddress->invoke(null, 'wss://[2001:db8::1]:8443/subscribe?cursor=1'));
+		$this->assertSame([
+			'target' => 'tls://jetstream.example:443',
+			'hostHeader' => 'jetstream.example',
+			'peerName' => 'jetstream.example',
+			'path' => '/?cursor=1',
+		], $parseAddress->invoke(null, 'wss://jetstream.example?cursor=1'));
+
+		foreach ([
+			'https://127.0.0.1:1/subscribe',
+			'ws://user:pass@127.0.0.1:1/subscribe',
+			'ws://127.0.0.1:1/subscribe#fragment',
+			"ws://127.0.0.1:1/subscribe\r\nX-Injected: yes",
+			"ws://127.0.0.1:1/subscribe?cursor=1\r\nX-Injected: yes",
+			'ws://127.0.0.1:0/subscribe',
+		] as $url) {
+			try {
+				$parseAddress->invoke(null, $url);
+				$this->fail('an invalid WebSocket address was accepted');
+			} catch (AtprotoException $e) {
+				$this->assertSame('Not a valid WebSocket address', $e->getMessage());
+			}
+		}
+	}
+
 	public function testUpgradeHandshakeRequiresAllExpectedResponseFields(): void {
 		$accept = 'expected-value';
 		$response = "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: keep-alive, Upgrade\r\n"

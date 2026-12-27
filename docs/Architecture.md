@@ -923,6 +923,9 @@ account's own PDS, found from a freshly read DID document, with
 minute per account, and applies what the PDS says, not what the event said.
 A Jetstream WebSocket upgrade is refused if its response headers exceed 64 KiB;
 the client closes the connection rather than buffering an unbounded handshake.
+The configured URL must be a `ws`/`wss` address without userinfo, fragments,
+raw control characters or an invalid port; IPv6 literals retain brackets in
+the connection authority and `Host` field, but not in TLS peer verification.
 It also validates the exact HTTP 101 status, required upgrade tokens and the
 single matching accept value; unrequested extensions and subprotocols are refused.
 Reserved, fragmented or over-125-byte control frames are rejected and close

@@ -34,26 +34,51 @@ class JetstreamClient {
 	private ?string $fragments = null;
 
 	/**
+	 * @return array{target: string, hostHeader: string, peerName: string, path: string}
+	 */
+	private static function parseWebSocketUrl(string $url): array {
+		$parts = parse_url($url);
+		if (!is_array($parts)) {
+			throw new AtprotoException('Not a valid WebSocket address');
+		}
+
+		$scheme = strtolower($parts['scheme'] ?? '');
+		$host = $parts['host'] ?? '';
+		$port = $parts['port'] ?? ($scheme === 'wss' ? 443 : 80);
+		$path = ($parts['path'] ?? '/') . (isset($parts['query']) ? '?' . $parts['query'] : '');
+		if (!in_array($scheme, ['ws', 'wss'], true) || $host === '' || $port < 1 || $port > 65535
+			|| isset($parts['user']) || isset($parts['pass']) || isset($parts['fragment'])
+			|| preg_match('/[\x00-\x20\x7f]/', $url) === 1) {
+			throw new AtprotoException('Not a valid WebSocket address');
+		}
+
+		$peerName = $host;
+		if (str_starts_with($host, '[') && str_ends_with($host, ']')) {
+			$peerName = substr($host, 1, -1);
+		}
+
+		return [
+			'target' => ($scheme === 'wss' ? 'tls://' : 'tcp://') . $host . ':' . $port,
+			'hostHeader' => $host . (isset($parts['port']) ? ':' . $port : ''),
+			'peerName' => $peerName,
+			'path' => $path,
+		];
+	}
+
+	/**
 	 * @throws AtprotoException the server could not be reached or refused the upgrade
 	 */
 	public function connect(string $url, float $timeout = 10.0): void {
-		$parts = parse_url($url);
-		$scheme = strtolower($parts['scheme'] ?? '');
-		$host = $parts['host'] ?? '';
-		if (!in_array($scheme, ['ws', 'wss'], true) || $host === '') {
-			throw new AtprotoException('Not a WebSocket address: ' . $url);
-		}
-		$port = $parts['port'] ?? ($scheme === 'wss' ? 443 : 80);
-		$target = ($scheme === 'wss' ? 'tls://' : 'tcp://') . $host . ':' . $port;
-		$context = stream_context_create(['ssl' => ['peer_name' => $host, 'SNI_enabled' => true]]);
+		$address = self::parseWebSocketUrl($url);
+		$target = $address['target'];
+		$context = stream_context_create(['ssl' => ['peer_name' => $address['peerName'], 'SNI_enabled' => true]]);
 		$socket = @stream_socket_client($target, $errno, $error, $timeout, STREAM_CLIENT_CONNECT, $context);
 		if ($socket === false) {
 			throw new AtprotoException('Jetstream not reached at ' . $target . ': ' . $error);
 		}
-		$path = ($parts['path'] ?? '/') . (isset($parts['query']) ? '?' . $parts['query'] : '');
+		$path = $address['path'];
 		$key = base64_encode(random_bytes(16));
-		$hostHeader = $host . (isset($parts['port']) ? ':' . $port : '');
-		fwrite($socket, "GET $path HTTP/1.1\r\nHost: $hostHeader\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+		fwrite($socket, "GET $path HTTP/1.1\r\nHost: {$address['hostHeader']}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
 			. "Sec-WebSocket-Key: $key\r\nSec-WebSocket-Version: 13\r\nUser-Agent: aloha-social\r\n\r\n");
 		stream_set_timeout($socket, (int)ceil($timeout));
 		$response = $this->readHandshake($socket);
