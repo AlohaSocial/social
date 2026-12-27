@@ -81,6 +81,7 @@ class StreamServiceTest extends TestCase {
 	private LinkPreviewService|MockObject $linkPreviewService;
 	private EmojiService|Stub $emojiService;
 	private LoggerInterface|MockObject $logger;
+	private ContainerInterface|Stub $container;
 
 	/** @var array[] the Emoji tags the instance has for whatever it is handed */
 	private array $emojiTags = [];
@@ -130,8 +131,8 @@ class StreamServiceTest extends TestCase {
 		$this->logger = $this->createMock(LoggerInterface::class);
 
 		$this->mediaQueue = $this->createMock(StreamQueueService::class);
-		$container = $this->createStub(ContainerInterface::class);
-		$container->method('get')->with(StreamQueueService::class)->willReturn($this->mediaQueue);
+		$this->container = $this->createStub(ContainerInterface::class);
+		$this->container->method('get')->with(StreamQueueService::class)->willReturn($this->mediaQueue);
 		$this->service = new StreamService(
 			$this->urlGenerator,
 			$this->streamRequest,
@@ -146,7 +147,7 @@ class StreamServiceTest extends TestCase {
 			$this->decoration(),
 			$this->accountService,
 			$this->channelService,
-			container: $container,
+			container: $this->container,
 		);
 
 		// `Note::fillMentions()` asks the registry for the Person interface, so
@@ -1631,8 +1632,15 @@ class StreamServiceTest extends TestCase {
 		$this->streamRequest->expects(self::once())->method('getNidsOf')
 			->with(['https://remote.example/notes/new', 'https://remote.example/notes/known'])
 			->willReturn(['https://remote.example/notes/known' => ['1', '2']]);
-		$this->streamRequest->expects(self::once())->method('getStreamById')
-			->with('https://remote.example/notes/new')->willThrowException(new StreamNotFoundException());
+		$this->streamRequest->expects(self::exactly(3))->method('getStreamById')->willReturnCallback(
+			static function (string $id) use ($bob): Stream {
+				if ($id === 'https://remote.example/notes/known') {
+					return (new Note())->setId($id)->setAttributedTo($bob->getId());
+				}
+
+				throw new StreamNotFoundException();
+			}
+		);
 
 		$saved = null;
 		$this->streamRequest->expects($this->once())
@@ -1673,6 +1681,86 @@ class StreamServiceTest extends TestCase {
 		$this->assertSame(2, $saved->getDetailInt('boosts'));
 		$this->assertSame(1, $saved->getDetailInt('replies'));
 		$this->assertSame($noteData, json_decode($saved->getSource(), true));
+	}
+
+	public function testSyncRemoteTimelineQueuesAnUnknownReplyParent(): void {
+		$bob = $this->remoteActor();
+		$id = 'https://remote.example/notes/reply';
+		$parentId = 'https://remote.example/notes/parent';
+		$noteData = [
+			'id' => $id,
+			'type' => 'Note',
+			'attributedTo' => $bob->getId(),
+			'content' => 'A reply',
+			'inReplyTo' => $parentId,
+			'to' => [ACore::CONTEXT_PUBLIC],
+		];
+		$this->curlService->method('retrieveObject')->willReturn(['orderedItems' => [$noteData]]);
+		$this->streamRequest->method('getStreamById')->willThrowException(new StreamNotFoundException());
+		$saved = null;
+		$this->streamRequest->expects(self::once())->method('save')->willReturnCallback(
+			static function (Note $note) use (&$saved): bool {
+				$saved = $note;
+
+				return true;
+			}
+		);
+		$this->mediaQueue->expects(self::once())->method('markUnknownReferences')
+			->with(self::isInstanceOf(Note::class))->willReturnCallback(
+				static function (Note $note) use ($parentId): bool {
+					$note->addCacheItem($parentId);
+
+					return true;
+				}
+			);
+		$this->mediaQueue->expects(self::once())->method('generateStreamQueue')
+			->with(self::anything(), \OCA\Social\Model\StreamQueue::TYPE_CACHE, $id);
+
+		self::assertSame(1, $this->service->syncRemoteTimeline($bob));
+		self::assertNotNull($saved);
+		self::assertTrue($saved->hasCache());
+		self::assertTrue($saved->getCache()->hasItem($parentId));
+	}
+
+	public function testSyncRemoteTimelineStillStoresPostWhenQueueServiceCannotBeResolved(): void {
+		$bob = $this->remoteActor();
+		$noteData = [
+			'id' => 'https://remote.example/notes/42',
+			'type' => 'Note',
+			'attributedTo' => $bob->getId(),
+			'content' => 'A post',
+		];
+		$this->curlService->method('retrieveObject')->willReturn(['items' => [$noteData]]);
+		$this->container->method('get')->willThrowException(new \RuntimeException('queue unavailable'));
+		$this->streamRequest->method('getStreamById')->willThrowException(new StreamNotFoundException());
+		$this->streamRequest->expects(self::once())->method('save')->with(self::isInstanceOf(Note::class))->willReturn(true);
+
+		self::assertSame(1, $this->service->syncRemoteTimeline($bob));
+	}
+
+	public function testSyncRemoteTimelineRepairsTheParentOfAnAlreadyStoredReply(): void {
+		$bob = $this->remoteActor();
+		$id = 'https://remote.example/notes/reply';
+		$parentId = 'https://remote.example/notes/parent';
+		$existing = (new Note())->setId($id)->setAttributedTo($bob->getId())->setInReplyTo($parentId);
+		$this->curlService->method('retrieveObject')->willReturn(['items' => [[
+			'type' => 'Create', 'actor' => $bob->getId(), 'object' => $id,
+		]]]);
+		$this->streamRequest->method('getNidsOf')->willReturn([$id => ['1']]);
+		$this->streamRequest->method('missingMediaSources')->willReturn([]);
+		$this->streamRequest->expects(self::once())->method('getStreamById')->with($id)->willReturn($existing);
+		$this->mediaQueue->expects(self::once())->method('markUnknownReferences')
+			->with($existing)->willReturnCallback(static function (Note $note) use ($parentId): bool {
+				$note->addCacheItem($parentId);
+
+				return true;
+			});
+		$this->streamRequest->expects(self::once())->method('updateCache')
+			->with($existing, self::isInstanceOf(\OCA\Social\Tools\Model\Cache::class));
+		$this->mediaQueue->expects(self::once())->method('generateStreamQueue')
+			->with(self::anything(), \OCA\Social\Model\StreamQueue::TYPE_CACHE, $id);
+
+		self::assertSame(0, $this->service->syncRemoteTimeline($bob));
 	}
 
 	/**
@@ -2015,6 +2103,79 @@ class StreamServiceTest extends TestCase {
 		$data['attachment']['url'] = 'https://cdn.example/replaced.jpg';
 		$this->curlService->method('retrieveObject')->willReturn(['items' => [$data, $data]]);
 		$this->streamRequest->method('getNidsOf')->willReturn([$id => ['1', '2']]);
+		$this->streamRequest->expects(self::once())->method('missingMediaSources')
+			->with([$id], $actor->getId())->willReturn([$id => $source]);
+		$this->installActivityPub(mocked: [\OCA\Social\Interfaces\Object\DocumentInterface::class]);
+		$this->apInterface(\OCA\Social\Interfaces\Object\DocumentInterface::class)
+			->expects(self::once())->method('save')->willReturnCallback(static function ($document): void {
+				$document->setNid(9);
+			});
+		$this->streamRequest->expects(self::once())->method('restoreMissingMedia')
+			->with(self::callback(static fn (Note $note): bool => $note->getAttachments()[0]->getRemoteUrl() === 'https://cdn.example/original.jpg'), $source)
+			->willReturn(true);
+		$this->streamRequest->expects(self::never())->method('save');
+		$this->mediaQueue->expects(self::once())->method('queueMedia')->with(self::anything(), $id);
+
+		self::assertSame(0, $this->service->syncRemoteTimeline($actor));
+	}
+
+	public function testAUriOnlyRepeatedCreateRestoresMediaFromTheStoredSource(): void {
+		$actor = $this->remoteActor();
+		$id = 'https://remote.example/p/42';
+		$data = ['type' => 'Note', 'id' => $id, 'attributedTo' => $actor->getId(),
+			'attachment' => ['type' => 'Document', 'mediaType' => 'image/jpeg', 'url' => 'https://cdn.example/original.jpg']];
+		$source = json_encode($data);
+		$this->curlService->method('retrieveObject')->willReturn(['items' => [[
+			'type' => 'Create', 'actor' => $actor->getId(), 'object' => $id,
+		]]]);
+		$this->streamRequest->method('getNidsOf')->willReturn([$id => ['1']]);
+		$this->streamRequest->method('getStreamById')->willReturn(
+			(new Note())->setId($id)->setAttributedTo($actor->getId())
+		);
+		$this->streamRequest->expects(self::once())->method('missingMediaSources')
+			->with([$id], $actor->getId())->willReturn([$id => $source]);
+		$this->installActivityPub(mocked: [\OCA\Social\Interfaces\Object\DocumentInterface::class]);
+		$this->apInterface(\OCA\Social\Interfaces\Object\DocumentInterface::class)
+			->expects(self::once())->method('save')->willReturnCallback(static function ($document): void {
+				$document->setNid(9);
+			});
+		$this->streamRequest->expects(self::once())->method('restoreMissingMedia')
+			->with(self::callback(static fn (Note $note): bool => $note->getAttachments()[0]->getRemoteUrl() === 'https://cdn.example/original.jpg'), $source)
+			->willReturn(true);
+		$this->streamRequest->expects(self::never())->method('save');
+		$this->mediaQueue->expects(self::once())->method('queueMedia')->with(self::anything(), $id);
+
+		self::assertSame(0, $this->service->syncRemoteTimeline($actor));
+	}
+
+	public function testAReferencedCreateRestoresMissingMediaForAKnownPost(): void {
+		$actor = $this->remoteActor();
+		$id = 'https://remote.example/p/42';
+		$activityId = 'https://remote.example/activities/42';
+		$data = ['type' => 'Note', 'id' => $id, 'attributedTo' => $actor->getId(),
+			'attachment' => ['type' => 'Document', 'mediaType' => 'image/jpeg', 'url' => 'https://cdn.example/original.jpg']];
+		$source = json_encode($data);
+		$this->curlService->method('retrieveObject')->willReturnCallback(
+			static function (string $url, bool $acceptActivityJson = true, ?int $timeout = null) use ($actor, $activityId, $data): array {
+				if ($url === $actor->getOutbox()) {
+					return ['items' => [$activityId]];
+				}
+
+				if ($url === $activityId) {
+					return [
+						'id' => $activityId,
+						'type' => 'Create',
+						'actor' => $actor->getId(),
+						'object' => $data,
+						'_contentType' => 'application/activity+json',
+					];
+				}
+
+				return [];
+			}
+		);
+		$existing = (new Note())->setId($id)->setAttributedTo($actor->getId());
+		$this->streamRequest->method('getStreamById')->with($id)->willReturn($existing);
 		$this->streamRequest->expects(self::once())->method('missingMediaSources')
 			->with([$id], $actor->getId())->willReturn([$id => $source]);
 		$this->installActivityPub(mocked: [\OCA\Social\Interfaces\Object\DocumentInterface::class]);

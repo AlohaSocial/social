@@ -142,6 +142,39 @@ class StreamQueueServiceTest extends TestCase {
 		$this->service->generateStreamQueue('tok', StreamQueue::TYPE_CACHE, self::STREAM_ID);
 	}
 
+	public function testMarkUnknownReferencesAddsTheParentAndQuoteToTheCache(): void {
+		$this->streamRequest->expects(self::exactly(2))->method('getStreamById')
+			->willThrowException(new StreamNotFoundException());
+		$note = (new Note())->setInReplyTo(self::PARENT_URL)->setQuote(self::REPLY_URL);
+
+		self::assertTrue($this->service->markUnknownReferences($note));
+		self::assertTrue($note->getCache()->hasItem(self::PARENT_URL));
+		self::assertTrue($note->getCache()->hasItem(self::REPLY_URL));
+	}
+
+	public function testMarkUnknownReferencesLeavesKnownReferencesAlone(): void {
+		$known = new Note();
+		$known->setId(self::PARENT_URL);
+		$this->streamRequest->expects(self::exactly(2))->method('getStreamById')
+			->willReturnCallback(static fn (string $id): Stream => $id === self::PARENT_URL
+				? $known
+				: throw new StreamNotFoundException());
+		$note = (new Note())->setInReplyTo(self::PARENT_URL)->setQuote(self::REPLY_URL);
+
+		self::assertTrue($this->service->markUnknownReferences($note));
+		self::assertFalse($note->getCache()->hasItem(self::PARENT_URL));
+		self::assertTrue($note->getCache()->hasItem(self::REPLY_URL));
+	}
+
+	public function testMarkUnknownReferencesStopsAtTheAncestorLimit(): void {
+		$this->streamRequest->expects(self::never())->method('getStreamById');
+		$note = (new Note())->setInReplyTo(self::PARENT_URL)->setQuote(self::REPLY_URL);
+		$note->setDetailInt(Details::ANCESTOR_DEPTH, StreamQueueService::MAX_ANCESTOR_DEPTH);
+
+		self::assertFalse($this->service->markUnknownReferences($note));
+		self::assertFalse($note->hasCache());
+	}
+
 	public function testGetRequestStandbyHandsOnWhatTheQueryFoundDue(): void {
 		// the backoff is the query's (Backoff::inbound()); filtering again here
 		// could only disagree with it

@@ -379,8 +379,7 @@ class NoteInterface extends AbstractActivityPubInterface implements IActivityPub
 			// marked before the save, so the row carries what the queue has to fetch.
 			// Both, never one or the other: a quote of a reply brings two unknown
 			// posts, and they travel in the one cache the queue entry works through
-			$fetchParent = $this->markUnknownParent($note);
-			$fetchQuote = $this->markUnknownQuote($note);
+			$fetchReferences = $this->streamQueueService->markUnknownReferences($note);
 			$checkStamp = $this->quoteAuthorizations?->assess($note) === true;
 			$this->resolvePlace($note);
 			// nothing below is for a post that was not written now: a
@@ -399,7 +398,7 @@ class NoteInterface extends AbstractActivityPubInterface implements IActivityPub
 			$this->registerEmojis($note);
 			$this->queueLinkPreview($note);
 			$this->fileCommentsService->onReply($note);
-			if ($fetchParent || $fetchQuote) {
+			if ($fetchReferences) {
 				$this->streamQueueService->generateStreamQueue(
 					$note->getRequestToken(), StreamQueue::TYPE_CACHE, $note->getId()
 				);
@@ -474,56 +473,6 @@ class NoteInterface extends AbstractActivityPubInterface implements IActivityPub
 			|| $this->authorizations?->issuedHere(
 				InteractionAuthorizationService::KIND_REPLY, $note->getReplyAuthorization(), $note->getId(), $parent->getId()
 			) !== true;
-	}
-
-	/**
-	 * Has a reply's missing parent fetched: into the note's cache and the
-	 * note into the stream queue, as an Announce's object is, so the fetch
-	 * happens after the inbox request and is retried if the parent's server
-	 * is down. Each fetched parent queues its own in turn;
-	 * `StreamQueueService` stamps each ancestor with its depth and the climb
-	 * stops at the cap.
-	 *
-	 * @return bool whether a queue entry is needed once the note is saved
-	 */
-	private function markUnknownParent(Note $note): bool {
-		$parent = $note->getInReplyTo();
-		if ($parent === '' || $this->isKnown($parent)) {
-			return false;
-		}
-
-		if ($note->getDetailInt(Details::ANCESTOR_DEPTH)
-			>= StreamQueueService::MAX_ANCESTOR_DEPTH) {
-			return false;
-		}
-
-		$note->addCacheItem($parent);
-
-		return true;
-	}
-
-	/**
-	 * Has the post an incoming quote names fetched the way a reply's parent
-	 * is, through the stream queue; until it is here the client is told the
-	 * quote is `pending`. The depth counter is shared with the reply climb,
-	 * so quote chains are bounded too.
-	 *
-	 * @return bool whether a queue entry is needed once the note is saved
-	 */
-	private function markUnknownQuote(Note $note): bool {
-		$quoted = $note->getQuote();
-		if ($quoted === '' || $this->isKnown($quoted)) {
-			return false;
-		}
-
-		if ($note->getDetailInt(Details::ANCESTOR_DEPTH)
-			>= StreamQueueService::MAX_ANCESTOR_DEPTH) {
-			return false;
-		}
-
-		$note->addCacheItem($quoted);
-
-		return true;
 	}
 
 	/**

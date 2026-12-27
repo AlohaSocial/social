@@ -5556,6 +5556,11 @@ ID. Embedded foreign boost content is replaced with its object ID before parsing
 `AnnounceInterface` verifies the boosting activity and its normal cache queue
 retrieves the original post. Existing visibility restrictions and duplicate-boost
 handling remain in that handler.
+For known posts, missing media is repaired from the stored source even when an
+outbox entry or its `Create.object` is only a URI; a later partial copy cannot
+replace the saved wire document.
+Missing reply parents and quote targets use the same bounded cache queue as
+inbox imports, including for an already stored post named by a reference entry.
 
 For native ATProto post replacements, `WriteService` maps changed reply references
 into `PostService::editPost()`. The service checks readability, blocking and reply

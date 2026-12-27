@@ -33,6 +33,7 @@ use OCA\Social\Model\ActivityPub\Stream;
 use OCA\Social\Model\Client\Options\ProbeOptions;
 use OCA\Social\Model\Details;
 use OCA\Social\Model\InstancePath;
+use OCA\Social\Model\StreamQueue;
 use OCA\Social\Service\Counts\CountService;
 use OCA\Social\Service\Thread\ThreadService;
 use OCA\Social\Tools\Exceptions\DateTimeException;
@@ -1108,10 +1109,68 @@ class StreamService {
 	 * and ModerationService.
 	 */
 	private function queueMedia(string $token, string $id): void {
-		$queue = $this->container?->get(StreamQueueService::class);
-		if ($queue instanceof StreamQueueService) {
+		$queue = $this->streamQueueService();
+		if ($queue !== null) {
 			$queue->queueMedia($token, $id);
 		}
+	}
+
+	private function streamQueueService(): ?StreamQueueService {
+		try {
+			$queue = $this->container?->get(StreamQueueService::class);
+		} catch (\Throwable) {
+			return null;
+		}
+
+		return $queue instanceof StreamQueueService ? $queue : null;
+	}
+
+	private static function outboxMayContainReferences(mixed $entry): bool {
+		if (!is_array($entry)) {
+			return false;
+		}
+
+		$object = $entry;
+		if (($entry['type'] ?? '') === 'Create') {
+			$object = $entry['object'] ?? null;
+			if (is_string($object)) {
+				return true;
+			}
+		}
+		if (!is_array($object)) {
+			return false;
+		}
+
+		foreach (['inReplyTo', 'quote', 'quoteUri', 'quoteUrl', '_misskey_quote'] as $key) {
+			if (!empty($object[$key])) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	private function queueStoredOutboxReferences(string $id, Person $actor): void {
+		try {
+			$stream = $this->streamRequest->getStreamById($id);
+		} catch (StreamNotFoundException) {
+			return;
+		}
+
+		$this->queueOutboxReferences($stream, $actor);
+	}
+
+	private function queueOutboxReferences(Stream $stream, Person $actor): void {
+		if (!$stream instanceof Note || $stream->getAttributedTo() !== $actor->getId()) {
+			return;
+		}
+		$queue = $this->streamQueueService();
+		if ($queue === null || !$queue->markUnknownReferences($stream) || !$stream->hasCache()) {
+			return;
+		}
+
+		$this->streamRequest->updateCache($stream, $stream->getCache());
+		$queue->generateStreamQueue($stream->getRequestToken(), StreamQueue::TYPE_CACHE, $stream->getId());
 	}
 
 	/**
@@ -1139,17 +1198,8 @@ class StreamService {
 			$ids = array_map(self::outboxPostId(...), $batch);
 			$candidates = array_values(array_unique(array_filter($ids)));
 			$known = $candidates === [] ? [] : array_fill_keys(array_keys($this->streamRequest->getNidsOf($candidates)), true);
-			$mediaIds = [];
-			foreach ($batch as $index => $entry) {
-				if (!isset($known[$ids[$index]]) || !is_array($entry)) {
-					continue;
-				}
-				$object = ($entry['type'] ?? '') === 'Create' ? ($entry['object'] ?? null) : $entry;
-				if (is_array($object) && !empty($object['attachment'])) {
-					$mediaIds[$ids[$index]] = true;
-				}
-			}
-			$repairs = $mediaIds === [] ? [] : $this->streamRequest->missingMediaSources(array_keys($mediaIds), $actor->getId());
+			$repairs = $known === [] ? [] : $this->streamRequest->missingMediaSources(array_keys($known), $actor->getId());
+			$checkedMediaSources = $known;
 			$remainingFetches = 6;
 			$consumed = 0;
 			foreach ($batch as $index => $itemData) {
@@ -1157,6 +1207,9 @@ class StreamService {
 				try {
 					$id = $ids[$index];
 					if (isset($known[$id])) {
+						if (self::outboxMayContainReferences($itemData)) {
+							$this->queueStoredOutboxReferences($id, $actor);
+						}
 						if (isset($repairs[$id])) {
 							$source = $repairs[$id];
 							unset($repairs[$id]);
@@ -1257,7 +1310,7 @@ class StreamService {
 					}
 
 					try {
-						$this->streamRequest->getStreamById($noteId);
+						$existing = $this->streamRequest->getStreamById($noteId);
 						if ($itemType === 'Update') {
 							$update = AP::instance()->getItemFromData($itemData, deferAttachmentDownloads: true);
 							if ($update->getType() !== 'Update' || $update->getActorId() !== $actor->getId()) {
@@ -1268,6 +1321,15 @@ class StreamService {
 							$update->setOrigin(ConfigService::authorityOf($actor->getId()), SignatureService::ORIGIN_REQUEST, time());
 							AP::instance()->getInterfaceForItem($update)->processIncomingRequest($update);
 							$synced++;
+						} else {
+							$this->queueOutboxReferences($existing, $actor);
+							if (!isset($checkedMediaSources[$noteId])) {
+								$source = $this->streamRequest->missingMediaSources([$noteId], $actor->getId())[$noteId] ?? '';
+								$checkedMediaSources[$noteId] = true;
+								if ($source !== '') {
+									$this->restoreOutboxMedia($noteId, $source, $actor);
+								}
+							}
 						}
 						continue;
 					} catch (StreamNotFoundException) {
@@ -1295,6 +1357,16 @@ class StreamService {
 					// the audience the peer's `to`/`cc` give: the row must not export
 					// as public while the timelines leave it out
 					$note->setVisibility($this->visibilityOf($note) ?: Stream::TYPE_DIRECT);
+					$referenceQueue = $this->streamQueueService();
+					$fetchReferences = false;
+					try {
+						$fetchReferences = $referenceQueue?->markUnknownReferences($note) ?? false;
+					} catch (\Throwable $e) {
+						$this->logger->debug('[syncRemoteTimeline] Could not mark post references', [
+							'id' => $noteId,
+							'error' => $e->getMessage(),
+						]);
+					}
 
 					// Save without generating a new inbox delivery or forwarding it.
 					if (!$this->streamRequest->save($note)) {
@@ -1302,6 +1374,9 @@ class StreamService {
 					}
 					$known[$noteId] = true;
 					$synced++;
+					if ($fetchReferences) {
+						$referenceQueue?->generateStreamQueue($note->getRequestToken(), StreamQueue::TYPE_CACHE, $noteId);
+					}
 					if ($note->hasPendingMedia()) {
 						$this->queueMedia($note->getRequestToken(), $noteId);
 					}
