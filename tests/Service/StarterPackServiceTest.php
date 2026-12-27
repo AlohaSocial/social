@@ -49,6 +49,7 @@ class StarterPackServiceTest extends TestCase {
 	/** @var string[] handles and actor ids queued to be fetched */
 	private array $queued = [];
 	private string $configured = '';
+	private bool $atprotoEnabled = false;
 
 	protected function setUp(): void {
 		parent::setUp();
@@ -57,6 +58,9 @@ class StarterPackServiceTest extends TestCase {
 		$this->configService->method('getAppValue')
 			->willReturnCallback(fn (string $key): string
 				=> ($key === StarterPackService::CONFIG_KEY) ? $this->configured : '');
+		$this->configService->method('getAppValueBool')
+			->willReturnCallback(fn (string $key): bool
+				=> ($key === ConfigService::ATPROTO_ENABLED) && $this->atprotoEnabled);
 
 		$this->cacheActorService = $this->createMock(CacheActorService::class);
 		$this->cacheActorService->method('getFromAccount')
@@ -124,7 +128,54 @@ class StarterPackServiceTest extends TestCase {
 			$this->assertSame(StarterPack::SOURCE_BUILTIN, $pack->getSource());
 			$this->assertNotSame('', $pack->getName());
 			$this->assertNotEmpty($pack->getHandles());
+			$this->assertContains($pack->getLanguage(), ['de', 'en']);
 		}
+	}
+
+	public function testTopicalPacksUseOfficialAccountsAndGateInternationalPacksOnBluesky(): void {
+		$packs = $this->service->packs();
+		$bySlug = [];
+		foreach ($packs as $pack) {
+			$bySlug[$pack->getSlug()] = $pack;
+		}
+
+		$this->assertSame([
+			'tagesschau@ard.social', 'ZDF@zdf.social', 'hib_Nachrichten@social.bund.de',
+		], $bySlug['germany-news']->getHandles());
+		$this->assertSame('de', $bySlug['germany-news']->getLanguage());
+		$this->assertSame('de', $bySlug['germany-news']->jsonSerialize()['language']);
+		$this->assertSame([
+			'DeutscherWetterdienst@social.bund.de', 'thw@social.bund.de',
+		], $bySlug['weather-and-civil-protection']->getHandles());
+		$this->assertSame([
+			'association@helmholtz.social', 'dlr_next@social.bund.de',
+		], $bySlug['science-and-space']->getHandles());
+		$this->assertSame([
+			'bsi@social.bund.de', 'certbund@social.bund.de',
+		], $bySlug['digital-security']->getHandles());
+		$this->assertArrayNotHasKey('international-news', $bySlug);
+		$this->assertArrayNotHasKey('international-science-and-space', $bySlug);
+		$this->assertArrayNotHasKey('global-weather-and-climate', $bySlug);
+		$this->assertArrayNotHasKey('global-health', $bySlug);
+
+		$this->atprotoEnabled = true;
+		$packs = $this->service->packs();
+		$bySlug = [];
+		foreach ($packs as $pack) {
+			$bySlug[$pack->getSlug()] = $pack;
+		}
+
+		$this->assertSame([
+			'apnews.com', 'reuters.com', 'en.france24.com', 'deutschewelle.dw.com',
+		], $bySlug['international-news']->getHandles());
+		$this->assertSame('en', $bySlug['international-news']->getLanguage());
+		$this->assertSame('en', $bySlug['international-news']->jsonSerialize()['language']);
+		$this->assertSame(['esa.int', 'cern.bsky.social'], $bySlug['international-science-and-space']->getHandles());
+		$this->assertSame('en', $bySlug['international-science-and-space']->getLanguage());
+		$this->assertSame(['wmo-global.bsky.social', 'noaa.gov'], $bySlug['global-weather-and-climate']->getHandles());
+		$this->assertSame('en', $bySlug['global-weather-and-climate']->getLanguage());
+		$this->assertSame(['who.int'], $bySlug['global-health']->getHandles());
+		$this->assertSame('en', $bySlug['global-health']->getLanguage());
 	}
 
 	/**
@@ -203,6 +254,21 @@ class StarterPackServiceTest extends TestCase {
 		$this->assertCount(1, $mine);
 		$this->assertSame(StarterPack::SOURCE_LOCAL, $mine[0]->getSource());
 		$this->assertSame(['bob@example.org'], $mine[0]->getHandles());
+	}
+
+	public function testAnAdministratorCanConfigureBlueskyHandles(): void {
+		$this->configured = json_encode([[
+			'slug' => 'international-news', 'name' => 'International news', 'handles' => ['@APNews.com'],
+		]]);
+
+		$international = array_values(array_filter(
+			$this->service->packs(),
+			static fn (StarterPack $pack): bool => $pack->getSlug() === 'international-news'
+		));
+
+		$this->assertCount(1, $international);
+		$this->assertSame(['apnews.com'], $international[0]->getHandles());
+		$this->assertSame(StarterPack::SOURCE_LOCAL, $international[0]->getSource());
 	}
 
 	/** A configured pack with a shipped slug edits it rather than sitting beside it. */

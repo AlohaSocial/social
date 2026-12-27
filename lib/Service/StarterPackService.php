@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace OCA\Social\Service;
 
+use OCA\Social\Atproto\Reader\BlueskyIds;
 use OCA\Social\Atproto\Reader\SuggestedStarterPacks;
 use OCA\Social\Db\StarterPacksRequest;
 use OCA\Social\Exceptions\ItemNotFoundException;
@@ -21,10 +22,10 @@ use Throwable;
  * Starter packs: a named handful of accounts worth following, for a new
  * account with no follow graph for `SuggestionService` to use.
  *
- * The shipped packs are the official accounts of the projects this app
- * federates with: organisations, unambiguously who they claim to be. An
- * administrator replaces or extends them with the `starter_packs` app value, a
- * JSON array of `{slug, name, description, handles}`:
+ * The shipped packs favor official project and institutional accounts, not an
+ * open directory of people. An administrator replaces or extends them with
+ * the `starter_packs` app value, a JSON array of `{slug, name, description,
+ * handles, language?}`:
  *
  * - unset: the shipped packs;
  * - `[]`: no packs at all;
@@ -43,14 +44,16 @@ class StarterPackService {
 	/**
 	 * The shipped packs.
 	 *
-	 * Official project accounts only -- see the class docblock for why the list
-	 * is this narrow. Handles are `user@host` without a leading `@`.
+	 * Official organizations and their directly related project accounts -- see
+	 * the class docblock for the curation boundary. Handles are Fediverse
+	 * `user@host` addresses or Bluesky handles.
 	 */
 	private const BUILTIN = [
 		[
 			'slug' => 'fediverse-projects',
-			'name' => 'The projects behind the network',
-			'description' => 'The official accounts of the software this app talks to. A reasonable first follow for anyone who wants to know what is changing under them.',
+			'name' => 'The projects behind the network (English)',
+			'description' => 'The official accounts of the software this app talks to, sharing updates in English.',
+			'language' => 'en',
 			'handles' => [
 				'nextcloud@mastodon.xyz',
 				'Mastodon@mastodon.social',
@@ -59,11 +62,98 @@ class StarterPackService {
 		],
 		[
 			'slug' => 'photography',
-			'name' => 'Photography',
-			'description' => 'Where the pictures are. Pixelfed is the photo-sharing side of the same network, and these are its own accounts.',
+			'name' => 'Photography (English)',
+			'description' => 'Pixelfed and its creator share updates about the photo-sharing network in English.',
+			'language' => 'en',
 			'handles' => [
 				'pixelfed@mastodon.social',
 				'dansup@mastodon.social',
+			],
+		],
+		[
+			'slug' => 'germany-news',
+			'name' => 'Nachrichten aus Deutschland (Deutsch)',
+			'description' => 'Aktuelle Nachrichten von öffentlich-rechtlichen Sendern und dem unabhängigen Informationsdienst des Bundestages.',
+			'language' => 'de',
+			'handles' => [
+				'tagesschau@ard.social',
+				'ZDF@zdf.social',
+				'hib_Nachrichten@social.bund.de',
+			],
+		],
+		[
+			'slug' => 'international-news',
+			'name' => 'International news (English)',
+			'description' => 'International reporting from established news organisations. Available when Bluesky is enabled.',
+			'language' => 'en',
+			'requires_atproto' => true,
+			'handles' => [
+				'apnews.com',
+				'reuters.com',
+				'en.france24.com',
+				'deutschewelle.dw.com',
+			],
+		],
+		[
+			'slug' => 'international-science-and-space',
+			'name' => 'Science and space worldwide (English)',
+			'description' => 'Research and space science updates from the European Space Agency and CERN. Available when Bluesky is enabled.',
+			'language' => 'en',
+			'requires_atproto' => true,
+			'handles' => [
+				'esa.int',
+				'cern.bsky.social',
+			],
+		],
+		[
+			'slug' => 'global-health',
+			'name' => 'Global health information (English)',
+			'description' => 'Public health information from the World Health Organization. Available when Bluesky is enabled.',
+			'language' => 'en',
+			'requires_atproto' => true,
+			'handles' => [
+				'who.int',
+			],
+		],
+		[
+			'slug' => 'weather-and-civil-protection',
+			'name' => 'Wetter und Bevölkerungsschutz (Deutsch)',
+			'description' => 'Wetter- und Klimainformationen des DWD sowie Hinweise des Technischen Hilfswerks.',
+			'language' => 'de',
+			'handles' => [
+				'DeutscherWetterdienst@social.bund.de',
+				'thw@social.bund.de',
+			],
+		],
+		[
+			'slug' => 'global-weather-and-climate',
+			'name' => 'Weather and climate worldwide (English)',
+			'description' => 'Global weather and climate information from the World Meteorological Organization and NOAA. Available when Bluesky is enabled.',
+			'language' => 'en',
+			'requires_atproto' => true,
+			'handles' => [
+				'wmo-global.bsky.social',
+				'noaa.gov',
+			],
+		],
+		[
+			'slug' => 'science-and-space',
+			'name' => 'Wissenschaft und Raumfahrt (Deutsch)',
+			'description' => 'Forschung und Raumfahrt vom Helmholtz-Verbund und dem Deutschen Zentrum für Luft- und Raumfahrt.',
+			'language' => 'de',
+			'handles' => [
+				'association@helmholtz.social',
+				'dlr_next@social.bund.de',
+			],
+		],
+		[
+			'slug' => 'digital-security',
+			'name' => 'Digitale Sicherheit (Deutsch)',
+			'description' => 'Sicherheitshinweise des Bundesamts für Sicherheit in der Informationstechnik und von CERT-Bund.',
+			'language' => 'de',
+			'handles' => [
+				'bsi@social.bund.de',
+				'certbund@social.bund.de',
 			],
 		],
 	];
@@ -117,6 +207,11 @@ class StarterPackService {
 
 		$packs = [];
 		foreach (self::BUILTIN as $definition) {
+			if (($definition['requires_atproto'] ?? false)
+				&& !$this->configService->getAppValueBool(ConfigService::ATPROTO_ENABLED)) {
+				continue;
+			}
+
 			$pack = $this->fromDefinition($definition, StarterPack::SOURCE_BUILTIN);
 			if ($pack !== null) {
 				$packs[$pack->getSlug()] = $pack;
@@ -371,13 +466,13 @@ class StarterPackService {
 			return null;
 		}
 
-		return new StarterPack(
+		return (new StarterPack(
 			$slug,
 			(string)($definition['name'] ?? $slug),
 			(string)($definition['description'] ?? ''),
 			$handles,
 			$source
-		);
+		))->setOrigin('', '', '', (string)($definition['language'] ?? ''));
 	}
 
 	/** A slug is a path segment, so it is held to what one may contain. */
@@ -393,6 +488,9 @@ class StarterPackService {
 	 */
 	private function handle(string $handle): string {
 		$handle = ltrim(trim($handle), '@');
+		if (BlueskyIds::isHandle($handle)) {
+			return strtolower($handle);
+		}
 
 		return preg_match('/^[\w.\-]+@[\w.\-]+\.[a-zA-Z]{2,}$/', $handle) ? $handle : '';
 	}
