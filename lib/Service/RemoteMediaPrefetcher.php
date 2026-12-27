@@ -190,7 +190,7 @@ class RemoteMediaPrefetcher {
 		$perHost = [];
 		$rest = [];
 		foreach ($pending as $document) {
-			$host = ConfigService::authorityOf($document->getUrl());
+			$host = strtolower(ConfigService::authorityOf($document->getUrl()));
 			if (isset($this->failing[$host]) || $this->breaker->openUntil($host) > 0) {
 				$waiting++;
 				continue;
@@ -289,7 +289,7 @@ class RemoteMediaPrefetcher {
 	 * @return string what became of the document, as `DocumentService::storeRemoteDocument()` says
 	 */
 	private function store(Document $document, ?Throwable $outcome, string $path): string {
-		$host = ConfigService::authorityOf($document->getUrl());
+		$host = strtolower(ConfigService::authorityOf($document->getUrl()));
 		if ($outcome instanceof RequestContentException && in_array($outcome->getCode(), [429, 503], true)) {
 			// the host asked to be left alone, which says nothing about the
 			// file: the row keeps its claim, so it waits out CACHING_TIMEOUT

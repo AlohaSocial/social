@@ -843,20 +843,50 @@ class CacheActorService {
 			// a Bluesky account's counts come with its profile; it has no collections
 			return;
 		}
-		try {
-			$followers = $this->getCollectionFromId($actor->getFollowers());
-			$following = $this->getCollectionFromId($actor->getFollowing());
-			$outbox = $this->getCollectionFromId($actor->getOutbox());
-		} catch (InvalidResourceException $e) {
+
+		$collections = [
+			'followers' => $actor->getFollowers(),
+			'following' => $actor->getFollowing(),
+			'post' => $actor->getOutbox(),
+		];
+		$urls = [];
+		foreach ($collections as $key => $url) {
+			if ($url !== '') {
+				$urls[$key] = $url;
+			}
+		}
+		if ($urls === []) {
 			return;
 		}
 
-		$count = [
-			'followers' => $followers->getTotalItems(),
-			'following' => $following->getTotalItems(),
-			'post' => $outbox->getTotalItems()
-		];
-		$actor->setDetailArray(Details::COUNT, $count);
+		try {
+			$documents = $this->curlService->retrieveObjectsMany(array_values(array_unique($urls)));
+		} catch (Exception $e) {
+			return;
+		}
+
+		$count = $actor->getDetails(Details::COUNT);
+		$changed = false;
+		foreach ($urls as $key => $url) {
+			$data = $documents[$url] ?? null;
+			if (!is_array($data)) {
+				continue;
+			}
+			try {
+				$collection = AP::instance()->getItemFromData($data);
+			} catch (Exception $e) {
+				continue;
+			}
+			if (!$collection instanceof OrderedCollection || $collection->getType() !== OrderedCollection::TYPE) {
+				continue;
+			}
+			$count[$key] = $collection->getTotalItems();
+			$changed = true;
+		}
+
+		if ($changed) {
+			$actor->setDetailArray(Details::COUNT, $count);
+		}
 	}
 
 	/**
@@ -931,28 +961,6 @@ class CacheActorService {
 			$this->logger->info('could not refresh the Bluesky account ' . $item->getId() . ': ' . $e->getMessage(), ['actor' => $item->getId(), 'exception' => $e]);
 			$this->cacheActorsRequest->recordSyncAttempt($item->getId(), false, $this->now());
 		}
-	}
-
-	/**
-	 * @param string $id
-	 *
-	 * @return OrderedCollection
-	 * @throws InvalidResourceException
-	 */
-	private function getCollectionFromId(string $id): OrderedCollection {
-		try {
-			$object = $this->curlService->retrieveObject($id);
-			/** @var OrderedCollection $collection */
-			$collection = AP::instance()->getItemFromData($object);
-		} catch (Exception $e) {
-			throw new InvalidResourceException();
-		}
-
-		if ($collection->getType() !== OrderedCollection::TYPE) {
-			throw new InvalidResourceException();
-		}
-
-		return $collection;
 	}
 
 	/**

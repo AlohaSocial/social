@@ -1033,7 +1033,12 @@ class CacheActorServiceTest extends TestCase {
 		$bob->setFollowing(self::BOB . '/following');
 		$bob->setOutbox(self::BOB . '/outbox');
 		$totals = [self::BOB . '/followers' => 12, self::BOB . '/following' => 7, self::BOB . '/outbox' => 340];
-		$this->curlService->method('retrieveObject')->willReturnCallback(fn (string $id) => ['type' => 'OrderedCollection', 'id' => $id]);
+		$this->curlService->expects($this->once())->method('retrieveObjectsMany')
+			->with([self::BOB . '/followers', self::BOB . '/following', self::BOB . '/outbox'])
+			->willReturnCallback(static fn (array $ids): array => array_combine(
+				$ids,
+				array_map(static fn (string $id): array => ['type' => 'OrderedCollection', 'id' => $id], $ids),
+			));
 		$this->ap->method('getItemFromData')->willReturnCallback(function (array $data) use ($totals) {
 			$collection = new OrderedCollection();
 			$collection->setTotalItems($totals[$data['id']]);
@@ -1046,10 +1051,33 @@ class CacheActorServiceTest extends TestCase {
 		$this->assertSame(['followers' => 12, 'following' => 7, 'post' => 340], $bob->getDetails('count'));
 	}
 
+	public function testAddRemoteActorDetailCountUsesWhatAnsweredAndKeepsTheStoredTotalForTheRest(): void {
+		$bob = $this->person(self::BOB);
+		$bob->setFollowers(self::BOB . '/followers');
+		$bob->setFollowing(self::BOB . '/following');
+		$bob->setOutbox(self::BOB . '/outbox');
+		$bob->setDetailArray('count', ['followers' => 1, 'following' => 7, 'post' => 340]);
+		$this->curlService->method('retrieveObjectsMany')->willReturn([
+			self::BOB . '/followers' => ['type' => 'OrderedCollection', 'id' => self::BOB . '/followers'],
+			self::BOB . '/following' => null,
+			self::BOB . '/outbox' => ['type' => 'OrderedCollection', 'id' => self::BOB . '/outbox'],
+		]);
+		$this->ap->method('getItemFromData')->willReturnCallback(function (array $data): OrderedCollection {
+			$collection = new OrderedCollection();
+			$collection->setTotalItems($data['id'] === self::BOB . '/followers' ? 12 : 341);
+
+			return $collection;
+		});
+
+		$this->service->addRemoteActorDetailCount($bob);
+
+		$this->assertSame(['followers' => 12, 'following' => 7, 'post' => 341], $bob->getDetails('count'));
+	}
+
 	public function testAddRemoteActorDetailCountGivesUpWhenACollectionIsUnreachable(): void {
 		$bob = $this->person(self::BOB);
 		$bob->setFollowers(self::BOB . '/followers');
-		$this->curlService->method('retrieveObject')->willThrowException(new RequestNetworkException('down'));
+		$this->curlService->method('retrieveObjectsMany')->willThrowException(new RequestNetworkException('down'));
 
 		$this->service->addRemoteActorDetailCount($bob);
 
@@ -1059,7 +1087,7 @@ class CacheActorServiceTest extends TestCase {
 	public function testAddRemoteActorDetailCountRejectsNonCollections(): void {
 		$bob = $this->person(self::BOB);
 		$bob->setFollowers(self::BOB . '/followers');
-		$this->curlService->method('retrieveObject')->willReturn(['type' => 'Note']);
+		$this->curlService->method('retrieveObjectsMany')->willReturn([self::BOB . '/followers' => ['type' => 'Note']]);
 		$this->ap->method('getItemFromData')->willReturn(new Note());
 
 		$this->service->addRemoteActorDetailCount($bob);

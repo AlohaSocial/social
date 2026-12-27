@@ -326,6 +326,38 @@ class HtmlSanitizerTest extends TestCase {
 	 * a tree of any depth: twenty thousand nested spans used to crash the
 	 * process rather than come back as an error.
 	 */
+	public function testMarkupBeyondTheLimitIsCutBeforeParsing(): void {
+		$html = str_repeat('<p>x</p>', 20000) . '<p>tail</p>';
+		$this->assertGreaterThan(HtmlSanitizer::MAX_INPUT_BYTES, strlen($html));
+
+		foreach ([false, true] as $html5) {
+			if ($html5 && PHP_VERSION_ID < 80400) {
+				continue;
+			}
+
+			$result = HtmlSanitizer::sanitizeWith($html, '', $html5);
+
+			$this->assertStringNotContainsString('tail', $result);
+			$this->assertStringNotContainsString('<script', $result);
+		}
+	}
+
+	public function testTheCutAtTheLimitKeepsMultibyteTextValid(): void {
+		$html = str_repeat('a', HtmlSanitizer::MAX_INPUT_BYTES - 1) . '🙂<p>tail</p>';
+
+		foreach ([false, true] as $html5) {
+			if ($html5 && PHP_VERSION_ID < 80400) {
+				continue;
+			}
+
+			$result = HtmlSanitizer::sanitizeWith($html, '', $html5);
+
+			$this->assertSame(1, preg_match('//u', $result));
+			$this->assertStringNotContainsString("\u{FFFD}", $result);
+			$this->assertStringNotContainsString('tail', $result);
+		}
+	}
+
 	public function testDeeplyNestedMarkupIsFlattenedRatherThanWalked(): void {
 		foreach ([true, false] as $html5) {
 			if ($html5 && PHP_VERSION_ID < 80400) {

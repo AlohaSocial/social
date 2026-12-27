@@ -19,6 +19,7 @@ class InstancePathTest extends TestCase {
 			'shared inbox' => ['https://mastodon.social/inbox', 'https', 'mastodon.social', '/inbox'],
 			'user inbox with port' => ['http://localhost:8080/users/alice/inbox', 'http', 'localhost', '/users/alice/inbox'],
 			'host only' => ['https://mastodon.social', 'https', 'mastodon.social', ''],
+			'host case is folded' => ['https://Mastodon.Social/inbox', 'https', 'mastodon.social', '/inbox'],
 			'empty' => ['', '', '', ''],
 		];
 	}

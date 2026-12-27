@@ -190,7 +190,18 @@ final class HtmlSanitizer {
 	/** How often libxml output is read back before it is given up on. */
 	private const MAX_PASSES = 3;
 
+	/**
+	 * The most markup one call parses. A body far larger than this is not a
+	 * post somebody wrote, and hundreds of thousands of tags can exhaust the
+	 * DOM parser's memory; anything past the limit is cut off before parsing.
+	 */
+	public const MAX_INPUT_BYTES = 131072;
+
 	private static function sanitizeOnce(string $html, string $base, bool $html5): string {
+		if (strlen($html) > self::MAX_INPUT_BYTES) {
+			$html = mb_strcut($html, 0, self::MAX_INPUT_BYTES, 'UTF-8');
+		}
+
 		// The meta tag pins the charset so multi-byte text is not mangled;
 		// the wrapper gives every top-level node a common parent to walk
 		$wrapped = '<!DOCTYPE html><html><head><meta charset="utf-8"></head><body><div id="social-sanitizer-root">'
