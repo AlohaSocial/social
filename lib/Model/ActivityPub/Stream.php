@@ -1436,6 +1436,19 @@ class Stream extends ACore implements IQueryRow, JsonSerializable {
 		return $this->attachments;
 	}
 
+	public function hasPendingMedia(): bool {
+		foreach ($this->getAttachments() as $attachment) {
+			if ($attachment instanceof MediaAttachment
+				&& ($attachment->getUrl() ?? '') === ''
+				&& $attachment->getCacheError() === 0
+				&& ($attachment->getRemoteUrl() ?? '') !== '') {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
 	/**
 	 * @param MediaAttachment[] $attachments
 	 *

@@ -535,15 +535,8 @@ class NoteInterface extends AbstractActivityPubInterface implements IActivityPub
 	 * (`Document::convertToMediaAttachment()`).
 	 */
 	private function queueMedia(Stream $note): void {
-		foreach ($note->getAttachments() as $attachment) {
-			if ($attachment instanceof MediaAttachment
-				&& $attachment->getUrl() === ''
-				&& $attachment->getCacheError() === 0
-				&& ($attachment->getRemoteUrl() ?? '') !== '') {
-				$this->streamQueueService->queueMedia($note->getRequestToken(), $note->getId());
-
-				return;
-			}
+		if ($note->hasPendingMedia()) {
+			$this->streamQueueService->queueMedia($note->getRequestToken(), $note->getId());
 		}
 	}
 

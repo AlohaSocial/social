@@ -145,6 +145,23 @@ class TimelineSeedTest extends TestCase {
 		);
 	}
 
+	public function testOutboxMediaRepairCannotOverwriteAnEditOrExistingAttachments(): void {
+		$this->cachedPerson(self::AUTHOR, 'tlseed-author');
+		$note = $this->note('untagged', self::AUTHOR, ACore::CONTEXT_PUBLIC);
+		$id = $note->getId();
+		$source = '{"type":"Note","content":"original"}';
+		$note->setSource($source);
+		$this->streamRequest->update($note);
+		self::assertSame([], $this->streamRequest->missingMediaSources([$id], self::OTHER));
+		self::assertSame([$id => $source], $this->streamRequest->missingMediaSources([$id], self::AUTHOR));
+
+		$note->setAttachments([(new \OCA\Social\Model\Client\MediaAttachment())->setId('42')->setType('image')]);
+		self::assertFalse($this->streamRequest->restoreMissingMedia($note, '{"type":"Note"}'));
+		self::assertTrue($this->streamRequest->restoreMissingMedia($note, $source));
+		self::assertFalse($this->streamRequest->restoreMissingMedia($note, $source));
+		self::assertSame([], $this->streamRequest->missingMediaSources([$id], self::AUTHOR));
+	}
+
 	public function testHomeShowsThePostsOfFollowedAuthorsAndOnlyThose(): void {
 		$viewer = $this->cachedPerson(self::VIEWER, 'tlseed-viewer', true);
 		$other = $this->cachedPerson(self::OTHER, 'tlseed-other', true);

@@ -46,6 +46,7 @@ use OCA\Social\Service\PlaceService;
 use OCA\Social\Service\PostDecorationService;
 use OCA\Social\Service\ReactionSummaryService;
 use OCA\Social\Service\RemoteFetchQueue;
+use OCA\Social\Service\StreamQueueService;
 use OCA\Social\Service\StreamService;
 use OCA\Social\Service\Thread\ThreadService;
 use OCA\Social\Tests\Model\TActivityPubMocks;
@@ -88,6 +89,7 @@ class StreamServiceTest extends TestCase {
 	private ChannelService|MockObject $channelService;
 	private string $videoObjectMode = ConfigService::VIDEO_OBJECTS_AUTO;
 	private StreamService $service;
+	private StreamQueueService $mediaQueue;
 
 	protected function setUp(): void {
 		$this->urlGenerator = $this->createMock(IURLGenerator::class);
@@ -126,6 +128,7 @@ class StreamServiceTest extends TestCase {
 		$this->accountService = $this->createMock(AccountService::class);
 		$this->logger = $this->createMock(LoggerInterface::class);
 
+		$this->mediaQueue = $this->createMock(StreamQueueService::class);
 		$this->service = new StreamService(
 			$this->urlGenerator,
 			$this->streamRequest,
@@ -139,7 +142,8 @@ class StreamServiceTest extends TestCase {
 			$this->logger,
 			$this->decoration(),
 			$this->accountService,
-			$this->channelService
+			$this->channelService,
+			streamQueueService: $this->mediaQueue
 		);
 
 		// `Note::fillMentions()` asks the registry for the Person interface, so
@@ -1718,6 +1722,17 @@ class StreamServiceTest extends TestCase {
 		$this->assertSame($expected, $saved->getVisibility());
 	}
 
+	public function testAnUnwrittenPostIsNotCountedOrMarkedKnown(): void {
+		$note = ['type' => 'Note', 'id' => 'https://remote.example/notes/a', 'content' => 'a'];
+		$this->curlService->method('retrieveObject')->willReturn(['items' => [$note, $note]]);
+		$this->streamRequest->method('getStreamById')->willThrowException(new StreamNotFoundException());
+		$this->streamRequest->expects(self::exactly(2))->method('save')->willReturn(false, true);
+		$this->streamRequest->expects(self::once())->method('recountReplies');
+		$this->mediaQueue->expects(self::never())->method('queueMedia');
+
+		self::assertSame(1, $this->service->syncRemoteTimeline($this->remoteActor()));
+	}
+
 	public function testSyncRemoteTimelineUsesEmbeddedFirstPage(): void {
 		$bob = $this->remoteActor();
 		$this->curlService->expects($this->once())
@@ -1733,7 +1748,7 @@ class StreamServiceTest extends TestCase {
 				],
 			]);
 		$this->streamRequest->method('getStreamById')->willThrowException(new StreamNotFoundException());
-		$this->streamRequest->expects($this->exactly(2))->method('save');
+		$this->streamRequest->expects($this->exactly(2))->method('save')->willReturn(true);
 
 		$this->assertSame(2, $this->service->syncRemoteTimeline($bob));
 	}
@@ -1746,7 +1761,7 @@ class StreamServiceTest extends TestCase {
 		$this->streamRequest->method('getStreamById')->willThrowException(new StreamNotFoundException());
 		$this->streamRequest->expects($this->once())
 			->method('save')
-			->with($this->callback(fn (Stream $s): bool => $s->getAttributedTo() === $bob->getId()));
+			->with($this->callback(fn (Stream $s): bool => $s->getAttributedTo() === $bob->getId()))->willReturn(true);
 
 		$this->assertSame(1, $this->service->syncRemoteTimeline($bob));
 	}
@@ -1884,7 +1899,7 @@ class StreamServiceTest extends TestCase {
 			->with($pageUrl, true)
 			->willReturn(['orderedItems' => $items, 'next' => '?page=2']);
 		$this->streamRequest->method('getStreamById')->willThrowException(new StreamNotFoundException());
-		$this->streamRequest->expects($this->exactly(21))->method('save');
+		$this->streamRequest->expects($this->exactly(21))->method('save')->willReturn(true);
 
 		$first = $this->service->syncRemoteTimelinePage($bob, $pageUrl);
 		$this->assertSame(20, $first['synced']);
@@ -1983,12 +1998,39 @@ class StreamServiceTest extends TestCase {
 			self::assertStringNotContainsString('<script>', $post->getContent());
 
 			return true;
-		}));
+		}))->willReturn(true);
 
 		self::assertSame(1, $this->service->syncRemoteTimeline($actor));
 	}
 
+	public function testARepeatedCreateRestoresMediaOnlyFromTheStoredSource(): void {
+		$actor = $this->remoteActor();
+		$id = 'https://remote.example/p/42';
+		$data = ['type' => 'Note', 'id' => $id, 'attributedTo' => $actor->getId(),
+			'attachment' => ['type' => 'Document', 'mediaType' => 'image/jpeg', 'url' => 'https://cdn.example/original.jpg']];
+		$source = json_encode($data);
+		$data['attachment']['url'] = 'https://cdn.example/replaced.jpg';
+		$this->curlService->method('retrieveObject')->willReturn(['items' => [$data, $data]]);
+		$this->streamRequest->method('getNidsOf')->willReturn([$id => ['1', '2']]);
+		$this->streamRequest->expects(self::once())->method('missingMediaSources')
+			->with([$id], $actor->getId())->willReturn([$id => $source]);
+		$this->installActivityPub(mocked: [\OCA\Social\Interfaces\Object\DocumentInterface::class]);
+		$this->apInterface(\OCA\Social\Interfaces\Object\DocumentInterface::class)
+			->expects(self::once())->method('save')->willReturnCallback(static function ($document): void {
+				$document->setNid(9);
+			});
+		$this->streamRequest->expects(self::once())->method('restoreMissingMedia')
+			->with(self::callback(static fn (Note $note): bool => $note->getAttachments()[0]->getRemoteUrl() === 'https://cdn.example/original.jpg'), $source)
+			->willReturn(true);
+		$this->streamRequest->expects(self::never())->method('save');
+		$this->mediaQueue->expects(self::once())->method('queueMedia')->with(self::anything(), $id);
+
+		self::assertSame(0, $this->service->syncRemoteTimeline($actor));
+	}
+
 	public function testProfilePullPreservesPixelfedPicturesWithoutDownloadingTheirBytes(): void {
+		$this->mediaQueue->expects(self::once())->method('queueMedia')
+			->with(self::anything(), 'https://remote.example/p/42');
 		$this->installActivityPub(mocked: [\OCA\Social\Interfaces\Object\DocumentInterface::class]);
 		$this->apInterface(\OCA\Social\Interfaces\Object\DocumentInterface::class)
 			->expects(self::once())->method('save')
@@ -2012,7 +2054,7 @@ class StreamServiceTest extends TestCase {
 			self::assertSame('https://cdn.example/photo.jpg', $media[0]->getRemoteUrl());
 
 			return true;
-		}));
+		}))->willReturn(true);
 
 		self::assertSame(1, $this->service->syncRemoteTimeline($actor));
 	}
@@ -2029,7 +2071,7 @@ class StreamServiceTest extends TestCase {
 		$this->streamRequest->method('getStreamById')->willThrowException(new StreamNotFoundException());
 		$this->streamRequest->expects(self::once())->method('save')->with(self::callback(
 			static fn (Stream $post): bool => $post->getContent() === 'Newest version'
-		));
+		))->willReturn(true);
 
 		self::assertSame(1, $this->service->syncRemoteTimeline($actor));
 	}
@@ -2051,7 +2093,7 @@ class StreamServiceTest extends TestCase {
 			self::assertSame([['title' => 'Friday', 'votes_count' => 3], ['title' => 'Saturday', 'votes_count' => 4]], $post->getOptions());
 
 			return true;
-		}));
+		}))->willReturn(true);
 
 		self::assertSame(1, $this->service->syncRemoteTimeline($actor));
 	}

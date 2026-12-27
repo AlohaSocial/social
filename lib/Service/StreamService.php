@@ -94,6 +94,7 @@ class StreamService {
 		private ?CountService $countService = null,
 		private ?ThreadService $threadService = null,
 		?RemoteOutboxPageReader $remoteOutboxPageReader = null,
+		private ?StreamQueueService $streamQueueService = null,
 	) {
 		$this->remoteOutboxPageReader = $remoteOutboxPageReader ?? new RemoteOutboxPageReader($curlService, $logger);
 	}
@@ -1085,6 +1086,21 @@ class StreamService {
 		return is_string($id) ? $id : '';
 	}
 
+	/** Retry document metadata from our stored copy, never from a replayed Create. */
+	private function restoreOutboxMedia(string $id, string $source, Person $actor): void {
+		$data = json_decode($source, true);
+		if (!is_array($data) || ($data['id'] ?? '') !== $id || empty($data['attachment'])
+			|| ($data['attributedTo'] ?? '') !== $actor->getId()
+			|| !in_array($data['type'] ?? '', ['Note', 'Question', 'Article', 'Page'], true)) {
+			return;
+		}
+
+		$note = AP::instance()->getItemFromData($data, deferAttachmentDownloads: true);
+		if ($note instanceof Note && $this->streamRequest->restoreMissingMedia($note, $source) && $note->hasPendingMedia()) {
+			$this->streamQueueService?->queueMedia($note->getRequestToken(), $id);
+		}
+	}
+
 	/**
 	 * Read one bounded page of a remote outbox and return its continuation.
 	 *
@@ -1110,16 +1126,33 @@ class StreamService {
 			$ids = array_map(self::outboxPostId(...), $batch);
 			$candidates = array_values(array_unique(array_filter($ids)));
 			$known = $candidates === [] ? [] : array_fill_keys(array_keys($this->streamRequest->getNidsOf($candidates)), true);
+			$mediaIds = [];
+			foreach ($batch as $index => $entry) {
+				if (!isset($known[$ids[$index]]) || !is_array($entry)) {
+					continue;
+				}
+				$object = ($entry['type'] ?? '') === 'Create' ? ($entry['object'] ?? null) : $entry;
+				if (is_array($object) && !empty($object['attachment'])) {
+					$mediaIds[$ids[$index]] = true;
+				}
+			}
+			$repairs = $mediaIds === [] ? [] : $this->streamRequest->missingMediaSources(array_keys($mediaIds), $actor->getId());
 			$remainingFetches = 6;
 			$consumed = 0;
 			foreach ($batch as $index => $itemData) {
-				if (isset($known[$ids[$index]])) {
-					$consumed++;
-					continue;
-				}
 				$resolved = null;
 				try {
-					$resolved = $this->remoteOutboxPageReader->resolveEntry($actor, $itemData, $remainingFetches);
+					$id = $ids[$index];
+					if (isset($known[$id])) {
+						if (isset($repairs[$id])) {
+							$source = $repairs[$id];
+							unset($repairs[$id]);
+							$this->restoreOutboxMedia($id, $source, $actor);
+						}
+						$consumed++;
+						continue;
+					}
+					$resolved = $this->remoteOutboxPageReader->resolveEntry($actor, $itemData, $remainingFetches, $pageUrl);
 					if ($resolved['deferred']) {
 						break;
 					}
@@ -1251,13 +1284,17 @@ class StreamService {
 					$note->setVisibility($this->visibilityOf($note) ?: Stream::TYPE_DIRECT);
 
 					// Save without generating a new inbox delivery or forwarding it.
-					$this->streamRequest->save($note);
+					if (!$this->streamRequest->save($note)) {
+						continue;
+					}
 					$known[$noteId] = true;
-					// and so without NoteInterface::updateDetails(), which tells the
-					// parent it has one more reply
+					$synced++;
+					if ($note->hasPendingMedia()) {
+						$this->streamQueueService?->queueMedia($note->getRequestToken(), $noteId);
+					}
+					// Outbox imports bypass NoteInterface::updateDetails().
 					$this->streamRequest->recountReplies($note->getInReplyTo());
 					$this->streamRequest->recountQuotes($note->getQuote());
-					$synced++;
 					$this->logger->debug('[syncRemoteTimeline] Saved post', ['id' => $note->getId()]);
 				} catch (Throwable $e) {
 					// A failed reference still consumes this entry; the next profile

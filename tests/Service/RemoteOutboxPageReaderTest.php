@@ -110,6 +110,23 @@ class RemoteOutboxPageReaderTest extends TestCase {
 		self::assertTrue($reader->resolveEntry($this->actor(), $url, $remaining)['deferred']);
 	}
 
+	public function testReferencesUseThePageAndThenTheFetchedActivityAsTheirBase(): void {
+		$create = 'https://remote.example/activities/42';
+		$note = 'https://remote.example/activities/posts/42';
+		$curl = $this->createMock(CurlService::class);
+		$curl->expects(self::exactly(2))->method('retrieveObject')->willReturnMap([
+			[$create, true, 3, ['id' => $create, 'type' => 'Create', 'actor' => $this->actor()->getId(),
+				'object' => ['type' => 'Link', 'href' => 'posts/42'], '_contentType' => 'application/activity+json']],
+			[$note, true, 3, ['id' => $note, 'type' => 'Note', '_contentType' => 'application/activity+json']],
+		]);
+		$reader = new RemoteOutboxPageReader($curl, new NullLogger());
+		$remaining = 2;
+		$result = $reader->resolveEntry($this->actor(), '../activities/42', $remaining, 'https://remote.example/pages/1');
+
+		self::assertSame($note, $result['item']['object']['id']);
+		self::assertSame(0, $remaining);
+	}
+
 	public function testReferencesCannotImportForeignOrSubstitutedObjects(): void {
 		$url = 'https://remote.example/posts/1';
 		$curl = $this->createMock(CurlService::class);
