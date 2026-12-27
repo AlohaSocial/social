@@ -85,4 +85,46 @@ class JetstreamClientTest extends TestCase {
 		$this->expectException(AtprotoException::class);
 		(new JetstreamClient())->connect('https://jetstream.example');
 	}
+
+	public function testAnOversizedHandshakeResponseIsRefused(): void {
+		[$ours, $theirs] = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, STREAM_IPPROTO_IP);
+		$bytes = str_repeat('x', 65537);
+		$this->assertSame(strlen($bytes), fwrite($theirs, $bytes));
+		stream_set_timeout($ours, 1);
+
+		$readHandshake = new \ReflectionMethod(JetstreamClient::class, 'readHandshake');
+
+		try {
+			try {
+				$readHandshake->invoke(new JetstreamClient(), $ours);
+				$this->fail('an oversized response was accepted');
+			} catch (AtprotoException $e) {
+				$this->assertSame('Jetstream handshake response too large', $e->getMessage());
+			}
+			$this->assertFalse(is_resource($ours), 'the connection is closed');
+		} finally {
+			fclose($theirs);
+			if (is_resource($ours)) {
+				fclose($ours);
+			}
+		}
+	}
+
+	public function testAHandshakeResponseAtTheLimitIsAccepted(): void {
+		[$ours, $theirs] = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, STREAM_IPPROTO_IP);
+		$prefix = "HTTP/1.1 101 Switching Protocols\r\nX: ";
+		$suffix = "\r\n\r\n";
+		$response = $prefix . str_repeat('x', 65536 - strlen($prefix) - strlen($suffix)) . $suffix;
+		$this->assertSame(strlen($response), fwrite($theirs, $response));
+
+		try {
+			$readHandshake = new \ReflectionMethod(JetstreamClient::class, 'readHandshake');
+			$this->assertSame($response, $readHandshake->invoke(new JetstreamClient(), $ours));
+		} finally {
+			fclose($theirs);
+			if (is_resource($ours)) {
+				fclose($ours);
+			}
+		}
+	}
 }

@@ -921,6 +921,8 @@ Jetstream sends is (it carries no signature): `JetstreamEvents` asks the
 account's own PDS, found from a freshly read DID document, with
 `com.atproto.sync.getRepoStatus` (`Reader\RepoStatusCheck`), at most once a
 minute per account, and applies what the PDS says, not what the event said.
+A Jetstream WebSocket upgrade is refused if its response headers exceed 64 KiB;
+the client closes the connection rather than buffering an unbounded handshake.
 A repository the PDS no longer holds is hidden and the poller woken; the
 purge waits for the AppView to say the same. A PDS that does not answer is
 asked twice more and the account is then left to the poller. A

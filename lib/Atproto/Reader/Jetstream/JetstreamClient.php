@@ -20,6 +20,7 @@ use OCA\Social\Exceptions\AtprotoException;
 class JetstreamClient {
 	/** the longest message accepted; Jetstream's are a record and its envelope */
 	public const MAX_MESSAGE = 4 * 1024 * 1024;
+	private const MAX_HANDSHAKE_BYTES = 64 * 1024;
 	private const OP_CONTINUATION = 0x0;
 	private const OP_TEXT = 0x1;
 	private const OP_CLOSE = 0x8;
@@ -54,15 +55,7 @@ class JetstreamClient {
 		fwrite($socket, "GET $path HTTP/1.1\r\nHost: $hostHeader\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
 			. "Sec-WebSocket-Key: $key\r\nSec-WebSocket-Version: 13\r\nUser-Agent: aloha-social\r\n\r\n");
 		stream_set_timeout($socket, (int)ceil($timeout));
-		$response = '';
-		while (!str_contains($response, "\r\n\r\n")) {
-			$line = fgets($socket);
-			if ($line === false) {
-				fclose($socket);
-				throw new AtprotoException('Jetstream closed the connection during the handshake');
-			}
-			$response .= $line;
-		}
+		$response = $this->readHandshake($socket);
 		$accept = base64_encode(sha1($key . '258EAFA5-E914-47DA-95CA-C5AB0DC85B11', true));
 		if (!preg_match('#^HTTP/1\.1 101#', $response) || stripos($response, 'Sec-WebSocket-Accept: ' . $accept) === false) {
 			fclose($socket);
@@ -72,6 +65,27 @@ class JetstreamClient {
 		$this->socket = $socket;
 		$this->buffer = '';
 		$this->fragments = '';
+	}
+
+	/** @param resource $socket */
+	private function readHandshake($socket): string {
+		$response = '';
+		while (!str_contains($response, "\r\n\r\n")) {
+			$remaining = self::MAX_HANDSHAKE_BYTES - strlen($response);
+			if ($remaining <= 0) {
+				fclose($socket);
+				throw new AtprotoException('Jetstream handshake response too large');
+			}
+
+			$line = fgets($socket, min(8192, $remaining + 1));
+			if ($line === false) {
+				fclose($socket);
+				throw new AtprotoException('Jetstream closed the connection during the handshake');
+			}
+			$response .= $line;
+		}
+
+		return $response;
 	}
 
 	public function isConnected(): bool {
