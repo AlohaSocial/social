@@ -436,8 +436,9 @@ class PostServiceTest extends TestCase {
 		$this->assertSame(self::ACTOR_ID, $note->getAttributedTo());
 		$this->assertSame(Stream::TYPE_PUBLIC, $note->getVisibility());
 		$this->assertSame(
-			'<p>Hello <a href="' . self::BOB_ID . '" class="u-url mention" rel="nofollow noopener noreferrer">'
-			. '@bob@remote.example</a> it&#039;s &quot;great&quot; '
+			'<p>Hello <span class="h-card" translate="no"><a href="' . self::BOB_ID . '"'
+			. ' class="u-url mention" rel="nofollow noopener noreferrer">@<span>bob</span></a></span>'
+			. ' it&#039;s &quot;great&quot; '
 			. '<a href="' . self::SOCIAL_URL . 'tags/nextcloud" class="mention hashtag" rel="tag">#Nextcloud</a></p>',
 			$note->getContent()
 		);
@@ -1096,7 +1097,7 @@ class PostServiceTest extends TestCase {
 			[['type' => 'Mention', 'href' => self::BOB_ID, 'name' => '@bob@remote.example']],
 			$note->getTags()
 		);
-		$this->assertStringContainsString('>@bob@remote.example</a>', $note->getContent());
+		$this->assertStringContainsString('>@<span>bob</span></a></span>', $note->getContent());
 		$this->assertStringContainsString('@ghost@nowhere.invalid</p>', $note->getContent());
 		$this->assertSame(1, substr_count($note->getContent(), '<a '), 'only the tagged mention is a link');
 	}
@@ -1116,7 +1117,7 @@ class PostServiceTest extends TestCase {
 		$this->service->createPost($this->post('ask @bob@remote.example.'));
 
 		$this->assertSame('@bob@remote.example', $note->getTags()[0]['name']);
-		$this->assertStringEndsWith('</a>.</p>', $note->getContent());
+		$this->assertStringEndsWith('</a></span>.</p>', $note->getContent());
 	}
 
 	public function testCreatePostWithAPollBuildsAQuestion(): void {

@@ -215,7 +215,7 @@ class CurlService {
 		$result = $this->webfingerAccount($account);
 
 		try {
-			$link = $this->extractArray('rel', 'self', $this->getArray('links', $result));
+			$link = $this->activityPubSelfLink($this->getArray('links', $result));
 		} catch (ArrayNotFoundException $e) {
 			throw new RetrieveAccountFormatException();
 		}
@@ -234,14 +234,74 @@ class CurlService {
 		}
 
 		if (strtolower($actor->getId()) !== strtolower($id)) {
-			throw new InvalidOriginException(
-				'CurlService::retrieveAccount - id: ' . $id . ' - actorId: ' . $actor->getId()
-			);
+			$actor = $this->sameHostActor($id, $actor);
 		}
 
 		$account = $this->confirmedAccount($account, $actor);
 
 		return $actor;
+	}
+
+	/**
+	 * The `self` link that names the actor document: one whose media type is
+	 * ActivityPub wins over an HTML or profile `self` link listed before it.
+	 *
+	 * @param array<int, mixed> $links
+	 * @return array<string, mixed>
+	 * @throws ArrayNotFoundException
+	 */
+	private function activityPubSelfLink(array $links): array {
+		$fallback = null;
+		foreach ($links as $link) {
+			if (!is_array($link) || strtolower((string)($link['rel'] ?? '')) !== 'self') {
+				continue;
+			}
+			if ($fallback === null) {
+				$fallback = $link;
+			}
+			if (self::isActivityPubMediaType((string)($link['type'] ?? ''))) {
+				return $link;
+			}
+		}
+
+		if ($fallback === null) {
+			throw new ArrayNotFoundException();
+		}
+
+		return $fallback;
+	}
+
+	/**
+	 * A document fetched from a profile URL may name its canonical actor id
+	 * elsewhere on the same host, as WordPress in a subdirectory does when
+	 * its permalink and its `?author=` id differ. The id the actor claims is
+	 * fetched and must serve that actor, and an id on another host is refused.
+	 *
+	 * @throws InvalidOriginException
+	 * @throws Exception
+	 */
+	private function sameHostActor(string $id, Person $actor): Person {
+		$actorId = $actor->getId();
+		$idHost = strtolower((string)parse_url($id, PHP_URL_HOST));
+		$actorHost = strtolower((string)parse_url($actorId, PHP_URL_HOST));
+		if ($idHost === '' || $actorHost !== $idHost) {
+			throw new InvalidOriginException(
+				'CurlService::retrieveAccount - id: ' . $id . ' - actorId: ' . $actorId
+			);
+		}
+
+		$data = self::servedAsActivityPub($this->retrieveObject($actorId), $actorId);
+		/** @var Person $served */
+		$served = AP::instance()->getItemFromData($data);
+		if (!AP::instance()->isActor($served)
+			|| strtolower($served->getId()) !== strtolower($actorId)) {
+			throw new InvalidOriginException(
+				'CurlService::retrieveAccount - id: ' . $id . ' - actorId: ' . $actorId
+				. ' - serves: ' . $served->getId()
+			);
+		}
+
+		return $served;
 	}
 
 	/**
@@ -271,7 +331,7 @@ class CurlService {
 		try {
 			$asked = $canonical;
 			$result = $this->webfingerAccount($asked);
-			$self = $this->get('href', $this->extractArray('rel', 'self', $this->getArray('links', $result)), '');
+			$self = $this->get('href', $this->activityPubSelfLink($this->getArray('links', $result)), '');
 			if (strtolower($self) === strtolower($actor->getId())
 				&& strtolower($this->get('subject', $result, '')) === 'acct:' . strtolower($account)) {
 				return $account;

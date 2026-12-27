@@ -44,6 +44,7 @@ use OCA\Social\Service\CacheDocumentService;
 use OCA\Social\Service\ClientService;
 use OCA\Social\Service\ConfigService;
 use OCA\Social\Service\DocumentService;
+use OCA\Social\Service\FediverseService;
 use OCA\Social\Service\FollowService;
 use OCA\Social\Service\HashtagService;
 use OCA\Social\Service\SearchService;
@@ -572,17 +573,20 @@ class LocalController extends Controller {
 			$this->initViewer();
 
 			// Check if this is a local account and ensure actor exists
-			$account = ltrim($account, '@');
+			$account = ltrim(trim($account), '@');
 			$parts = explode('@', $account, 2);
 			$username = $parts[0];
-			$domain = $parts[1] ?? '';
+			$domain = isset($parts[1]) ? FediverseService::normalizeHost($parts[1]) : '';
+			if ($domain !== '') {
+				$account = $username . '@' . $domain;
+			}
 
 			// If this is a local account, ensure the actor is created
 			$isLocal = $domain === '';
 			if (!$isLocal) {
 				try {
-					$cloudHost = $this->configService->getCloudHost();
-					$socialAddress = $this->configService->getSocialAddress();
+					$cloudHost = FediverseService::normalizeHost($this->configService->getCloudHost());
+					$socialAddress = FediverseService::normalizeHost($this->configService->getSocialAddress());
 					$isLocal = ($domain === $cloudHost || $domain === $socialAddress);
 				} catch (Exception $e) {
 					$this->logger->debug('[LocalController] Could not get cloud config', ['exception' => $e->getMessage()]);

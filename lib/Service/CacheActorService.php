@@ -611,6 +611,11 @@ class CacheActorService {
 	 * @throws UnauthorizedFediverseException
 	 */
 	public function getFromAccount(string $account, bool $retrieve = true): Person {
+		$account = ltrim(trim($account), '@');
+		$at = strrpos($account, '@');
+		if ($at !== false && $at > 0 && $at < strlen($account) - 1) {
+			$account = substr($account, 0, $at + 1) . FediverseService::normalizeHost(substr($account, $at + 1));
+		}
 		if (BlueskyIds::isHandle($account)) {
 			return $this->blueskyAccount(strtolower($account), $retrieve);
 		}

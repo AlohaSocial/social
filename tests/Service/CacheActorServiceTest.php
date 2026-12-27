@@ -756,6 +756,15 @@ class CacheActorServiceTest extends TestCase {
 		$this->assertSame($bob, $this->service->getFromAccount('bob@remote.example'));
 	}
 
+	public function testGetFromAccountNormalizesAnInternationalizedHost(): void {
+		$bob = $this->person(self::BOB);
+		$this->cacheActorsRequest->expects($this->once())->method('getFromAccount')
+			->with('bob@xn--bcher-kva.example')->willReturn($bob);
+		$this->curlService->expects($this->never())->method('retrieveAccount');
+
+		$this->assertSame($bob, $this->service->getFromAccount('@bob@Bücher.example'));
+	}
+
 	public function testGetFromAccountWebfingersAndCachesAnUnknownRemoteActor(): void {
 		$this->cacheActorsRequest->method('getFromAccount')->willThrowException(new CacheActorDoesNotExistException());
 		$bob = $this->person(self::BOB);

@@ -200,7 +200,11 @@ class WebfingerHandlerTest extends TestCase {
 		$this->assertSame(Http::STATUS_OK, $http->getStatus());
 		$this->assertSame([
 			'subject' => 'acct:alice@cloud.example',
-			'aliases' => [self::ACTOR_URL, 'https://cloud.example/index.php/u/alice'],
+			'aliases' => [
+				self::ACTOR_URL,
+				'https://cloud.example/index.php/apps/social/users/alice',
+				'https://cloud.example/index.php/u/alice',
+			],
 			'links' => [
 				['rel' => 'self', 'type' => 'application/activity+json', 'href' => self::ACTOR_URL],
 				// the *social* profile: this is where a peer sends a reader who
@@ -255,6 +259,10 @@ class WebfingerHandlerTest extends TestCase {
 		return [
 			'with index.php' => ['https://cloud.example/index.php/u/alice'],
 			'without index.php' => ['https://cloud.example/u/alice'],
+			'social users alias' => ['https://cloud.example/index.php/apps/social/users/alice'],
+			'social users alias without index.php' => ['https://cloud.example/apps/social/users/alice'],
+			'social users alias with trailing slash' => ['https://cloud.example/apps/social/users/alice/'],
+			'social actor alias without index.php' => ['https://cloud.example/apps/social/@alice'],
 		];
 	}
 

@@ -22,6 +22,16 @@ describe('htmlToPlainText', () => {
 	it('decodes the entities the markup carries', () => {
 		expect(htmlToPlainText('<p>fish &amp; chips &lt;3 it&#39;s&nbsp;good</p>')).toBe('fish & chips <3 it\'s\u00a0good')
 	})
+
+	it('gives a mention back its full handle from the status mentions', () => {
+		const html = '<p>hi <span class="h-card" translate="no">'
+			+ '<a href="https://blog.example/blog/author/author/" class="u-url mention">@<span>author</span></a>'
+			+ '</span></p>'
+		const mentions = [{ username: 'author', acct: 'author@blog.example', url: 'https://blog.example/blog/author/author/' }]
+
+		expect(htmlToPlainText(html, mentions)).toBe('hi @author@blog.example')
+		expect(htmlToPlainText(html)).toBe('hi @author')
+	})
 })
 
 describe('editableToPlainText', () => {

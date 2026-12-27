@@ -67,17 +67,27 @@ class Note extends Stream implements JsonSerializable {
 
 		foreach ($this->getTags('Mention') as $item) {
 			$username = ltrim($this->get('name', $item), '@');
+			$url = $this->get('href', $item);
+			$acct = $username;
+			// Some implementations name a remote mention without its host;
+			// the actor URL still tells which server the account is on.
+			if (!str_contains($username, '@') && $username !== '') {
+				$host = parse_url($url, PHP_URL_HOST);
+				if (is_string($host) && $host !== '') {
+					$acct = $username . '@' . $host;
+				}
+			}
 			$mention = [
 				'id' => 0,
 				'username' => $username,
-				'url' => $this->get('href', $item),
-				'acct' => $username,
+				'url' => $url,
+				'acct' => $acct,
 			];
 
 			try {
 				/** @var Person $actor */
-				$actor = $personInterface->getItemById($mention['url']);
-				$mention = self::mentionOf($actor, $mention['url']);
+				$actor = $personInterface->getItemById($url);
+				$mention = self::mentionOf($actor, $url);
 			} catch (ItemNotFoundException $e) {
 			}
 
@@ -93,13 +103,18 @@ class Note extends Stream implements JsonSerializable {
 	 */
 	public function addMention(Person $actor, string $url): void {
 		$mentions = $this->getDetails(Details::MENTIONS);
+		$entry = self::mentionOf($actor, $url);
 		foreach ($mentions as $mention) {
-			if (is_array($mention) && ($mention['url'] ?? '') === $url) {
+			if (!is_array($mention)) {
+				continue;
+			}
+			if (($mention['url'] ?? '') === $entry['url'] || ($mention['url'] ?? '') === $url
+				|| ($entry['id'] !== '0' && (string)($mention['id'] ?? '') === $entry['id'])) {
 				return;
 			}
 		}
 
-		$mentions[] = self::mentionOf($actor, $url);
+		$mentions[] = $entry;
 		$this->setDetailArray(Details::MENTIONS, $mentions);
 	}
 
@@ -110,10 +125,12 @@ class Note extends Stream implements JsonSerializable {
 	 * @return array{id: string, username: string, url: string, acct: string}
 	 */
 	public static function mentionOf(Person $actor, string $url): array {
+		$profile = $actor->getUrl();
+
 		return [
 			'id' => (string)$actor->getNid(),
 			'username' => $actor->getPreferredUsername(),
-			'url' => $url,
+			'url' => ($profile !== '') ? $profile : $url,
 			'acct' => $actor->isLocal() ? $actor->getPreferredUsername() : $actor->getAccount(),
 		];
 	}

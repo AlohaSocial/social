@@ -169,7 +169,9 @@ class WebfingerHandler implements IHandler {
 		// `rel=profile-page` is the Social profile, which a peer opens when
 		// somebody clicks the handle; the Nextcloud user page stays an alias.
 		$socialProfileUrl = $this->configService->getSocialUrl() . '@' . $actor->getPreferredUsername();
+		$socialUsersUrl = $this->configService->getSocialUrl() . 'users/' . $actor->getPreferredUsername();
 		$nextcloudProfileUrl = $this->configService->getCloudUrl() . '/u/' . $actor->getPreferredUsername();
+		$response->addAlias($socialUsersUrl);
 		$response->addAlias($nextcloudProfileUrl);
 		$response->addLink('http://webfinger.net/rel/profile-page', 'text/html', $socialProfileUrl);
 
@@ -197,14 +199,24 @@ class WebfingerHandler implements IHandler {
 	}
 
 	/**
-	 * The account a Nextcloud profile alias such as the advertised
-	 * `<cloud>/u/<username>` names, or null when the resource is not one.
+	 * The account a profile alias names — the Nextcloud `<cloud>/u/<username>`
+	 * page or any of the Social profile aliases an actor advertises — or null
+	 * when the resource is not one. Both spellings of the cloud URL, with and
+	 * without `index.php`, are accepted.
 	 */
 	private function localAliasAccount(string $subject): ?string {
 		try {
+			$cloudUrl = rtrim($this->configService->getCloudUrl(), '/');
+			$cloudNoPhp = rtrim($this->configService->getCloudUrl(true), '/');
+			$socialUrl = rtrim($this->configService->getSocialUrl(), '/') . '/';
+			$socialNoPhp = preg_replace('~/index\.php(?=/|$)~', '', $socialUrl) ?? $socialUrl;
 			$prefixes = array_unique([
-				rtrim($this->configService->getCloudUrl(), '/') . '/u/',
-				rtrim($this->configService->getCloudUrl(true), '/') . '/u/',
+				$cloudUrl . '/u/',
+				$cloudNoPhp . '/u/',
+				$socialUrl . 'users/',
+				$socialNoPhp . 'users/',
+				$socialUrl . '@',
+				$socialNoPhp . '@',
 			]);
 		} catch (SocialAppConfigException $e) {
 			return null;
@@ -215,6 +227,7 @@ class WebfingerHandler implements IHandler {
 				continue;
 			}
 			$username = rawurldecode(substr($subject, strlen($prefix)));
+			$username = rtrim($username, '/');
 			if (preg_match('/^[a-zA-Z0-9_]+([a-zA-Z0-9_.-]*[a-zA-Z0-9_])?$/', $username) === 1) {
 				return $username;
 			}

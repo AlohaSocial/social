@@ -219,7 +219,9 @@ class PostService {
 
 		// last, because the links are built from the `tag` array assembled
 		// above: only a mention the tags vouch for is linked
-		$note->setContent($this->linkifyService->toHtml($post->getContent(), $note->getTags()));
+		$note->setContent($this->linkifyService->toHtml(
+			$post->getContent(), $note->getTags(), $note->getDetails(Details::MENTIONS)
+		));
 
 		// the stored source is what federates on Update, and for a poll the
 		// only place the options and counts are kept. The language, tags and
@@ -557,7 +559,9 @@ class PostService {
 		// the tags first: they are what the markup below may link, and an edit
 		// is a fresh parse of the text
 		$this->reapplyEntities($stream, $content);
-		$stream->setContent($this->linkifyService->toHtml($content, $stream->getTags()));
+		$stream->setContent($this->linkifyService->toHtml(
+			$content, $stream->getTags(), $stream->getDetails(Details::MENTIONS)
+		));
 		if ($spoilerText !== null) {
 			$stream->setSpoilerText(ACore::withoutMarkup($spoilerText));
 		}
@@ -963,7 +967,8 @@ class PostService {
 	 */
 	private function reapplyEntities(Stream $stream, string $content): void {
 		$linkedBefore = $this->linkifyService->mentionedHrefs(
-			FileCommentsService::plainText($stream->getContent()), $stream->getTags()
+			FileCommentsService::plainText($stream->getContent()), $stream->getTags(),
+			$stream->getDetails(Details::MENTIONS)
 		);
 		$hashtags = [];
 		$mentions = [];
@@ -999,7 +1004,10 @@ class PostService {
 			))
 		);
 
-		$gone = array_diff($linkedBefore, $this->linkifyService->mentionedHrefs($content, $stream->getTags()));
+		$gone = array_diff(
+			$linkedBefore,
+			$this->linkifyService->mentionedHrefs($content, $stream->getTags(), $stream->getDetails(Details::MENTIONS))
+		);
 		if ($stream instanceof Note && $gone !== []) {
 			$stream->setDetailArray(Details::MENTIONS, array_values(array_filter(
 				$stream->getDetails(Details::MENTIONS),

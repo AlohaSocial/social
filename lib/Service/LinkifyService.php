@@ -117,9 +117,11 @@ class LinkifyService {
 	 *
 	 * @param array<int, array<string, string>> $tags the note's `tag` array,
 	 *                                                as `StreamService` built it
+	 * @param array<int, mixed> $mentions the post's `mentions`, whose profile
+	 *                                    URLs and names make a mention link
 	 */
-	public function toHtml(string $text, array $tags): string {
-		$hrefs = $this->hrefsByName($tags);
+	public function toHtml(string $text, array $tags, array $mentions = []): string {
+		$hrefs = $this->hrefsByName($tags, $mentions);
 
 		$html = '';
 		$cursor = 0;
@@ -137,16 +139,17 @@ class LinkifyService {
 	 * The accounts the text links to, as the hrefs `toHtml()` gives them.
 	 *
 	 * @param array<int, array<string, string>> $tags the note's `tag` array
+	 * @param array<int, mixed> $mentions the post's `mentions`
 	 * @return list<string>
 	 */
-	public function mentionedHrefs(string $text, array $tags): array {
-		$hrefs = $this->hrefsByName($tags)[self::TYPE_MENTION];
+	public function mentionedHrefs(string $text, array $tags, array $mentions = []): array {
+		$hrefs = $this->hrefsByName($tags, $mentions)[self::TYPE_MENTION];
 
 		$linked = [];
 		foreach ($this->entitiesIn($text) as $entity) {
-			$href = ($entity['type'] === self::TYPE_MENTION) ? ($hrefs[mb_strtolower($entity['name'])] ?? '') : '';
-			if ($href !== '') {
-				$linked[$href] = true;
+			$mention = ($entity['type'] === self::TYPE_MENTION) ? ($hrefs[mb_strtolower($entity['name'])] ?? null) : null;
+			if (is_array($mention) && $mention['href'] !== '') {
+				$linked[$mention['href']] = true;
 			}
 		}
 
@@ -154,14 +157,18 @@ class LinkifyService {
 	}
 
 	/**
-	 * The href each entity may be linked to, keyed by lower-cased name. An
-	 * entity with no `tag` entry (an unresolved mention) gets no link.
+	 * The link each entity may be emitted with, keyed by lower-cased tag name.
+	 * An entity with no `tag` entry (an unresolved mention) gets no link. A
+	 * mention's link goes to the account's public profile when the post's
+	 * `mentions` name one, while the tag keeps the actor id.
 	 *
 	 * @param array<int, array<string, string>> $tags
-	 * @return array{mention: array<string, string>, hashtag: array<string, string>}
+	 * @param array<int, mixed> $mentions
+	 * @return array{mention: array<string, array{href: string, label: string}>, hashtag: array<string, string>}
 	 */
-	private function hrefsByName(array $tags): array {
+	private function hrefsByName(array $tags, array $mentions = []): array {
 		$hrefs = [self::TYPE_MENTION => [], self::TYPE_HASHTAG => []];
+		$profiles = $this->profilesByMention($mentions);
 
 		foreach ($tags as $tag) {
 			$type = match ((string)($tag['type'] ?? '')) {
@@ -178,33 +185,112 @@ class LinkifyService {
 				continue;
 			}
 
-			$hrefs[$type][mb_strtolower($name)] = $href;
+			$key = mb_strtolower($name);
+			if ($type === self::TYPE_HASHTAG) {
+				$hrefs[$type][$key] = $href;
+				continue;
+			}
+
+			$username = self::usernameOf($name);
+			$profile = $profiles['acct'][$key]
+				?? (str_contains($key, '@') ? null : ($profiles['username'][mb_strtolower($username)] ?? null));
+			if (is_array($profile) && $profile['url'] !== '' && HtmlSanitizer::isAllowedUrl($profile['url'])) {
+				$href = $profile['url'];
+			}
+			if (is_array($profile) && $profile['username'] !== '') {
+				$username = $profile['username'];
+			}
+			$hrefs[$type][$key] = ['href' => $href, 'label' => '@' . $username];
 		}
 
 		return $hrefs;
 	}
 
 	/**
+	 * The public profile URL and display name each mention names, keyed by
+	 * lower-cased `acct` and user name.
+	 *
+	 * @param array<int, mixed> $mentions
+	 * @return array{acct: array<string, array{url: string, username: string}>, username: array<string, array{url: string, username: string}>}
+	 */
+	private function profilesByMention(array $mentions): array {
+		$profiles = ['acct' => [], 'username' => []];
+		foreach ($mentions as $mention) {
+			if (!is_array($mention)) {
+				continue;
+			}
+
+			$acct = ltrim((string)($mention['acct'] ?? ''), '@');
+			$username = self::usernameOf(ltrim((string)($mention['username'] ?? ''), '@'));
+			$url = (string)($mention['url'] ?? '');
+			if ($acct === '') {
+				$acct = $username;
+			}
+			if ($username === '') {
+				$username = self::usernameOf($acct);
+			}
+			if ($acct === '' || $username === '') {
+				continue;
+			}
+
+			$profile = ['url' => $url, 'username' => $username];
+			$profiles['acct'][mb_strtolower($acct)] = $profile;
+			$profiles['username'][mb_strtolower($username)] = $profile;
+		}
+
+		return $profiles;
+	}
+
+	private static function usernameOf(string $handle): string {
+		$handle = ltrim($handle, '@');
+		$at = strpos($handle, '@');
+
+		return ($at === false) ? $handle : substr($handle, 0, $at);
+	}
+
+	/**
 	 * @param array{type: string, text: string, name: string, offset: int} $entity
-	 * @param array{mention: array<string, string>, hashtag: array<string, string>} $hrefs
+	 * @param array{mention: array<string, array{href: string, label: string}>, hashtag: array<string, string>} $hrefs
 	 */
 	private function markup(array $entity, array $hrefs): string {
 		if ($entity['type'] === self::TYPE_URL) {
 			return $this->anchor($entity['name'], $entity['text'], '');
 		}
 
-		$href = $hrefs[$entity['type']][mb_strtolower($entity['name'])] ?? '';
+		$key = mb_strtolower($entity['name']);
+		if ($entity['type'] === self::TYPE_MENTION) {
+			$link = $hrefs[self::TYPE_MENTION][$key] ?? null;
+			if ($link === null || $link['href'] === '') {
+				return $this->escape($entity['text']);
+			}
+
+			return $this->mention($link['href'], $link['label']);
+		}
+
+		$href = $hrefs[self::TYPE_HASHTAG][$key] ?? '';
 		if ($href === '') {
 			return $this->escape($entity['text']);
 		}
 
-		// Mastodon's own classes: `u-url mention` for an actor, `mention
-		// hashtag` with `rel="tag"` for a tag; the frontend reads the same.
-		// The label is the whole handle as typed, since the composer rebuilds
-		// its text from this HTML on edit and would lose the domain.
-		return $entity['type'] === self::TYPE_MENTION
-			? $this->anchor($href, $entity['text'], 'u-url mention')
-			: $this->anchor($href, $entity['text'], 'mention hashtag', 'tag');
+		// Mastodon's own class for a hashtag; the frontend reads the same.
+		return $this->anchor($href, $entity['text'], 'mention hashtag', 'tag');
+	}
+
+	/**
+	 * Mastodon's mention markup: a single `@username` inside an `h-card`, so
+	 * a receiving client opens the account preview and its public profile.
+	 */
+	private function mention(string $href, string $label): string {
+		if (!HtmlSanitizer::isAllowedUrl($href)) {
+			return $this->escape($label);
+		}
+
+		$inner = str_starts_with($label, '@')
+			? '@<span>' . $this->escape(substr($label, 1)) . '</span>'
+			: '<span>' . $this->escape($label) . '</span>';
+
+		return '<span class="h-card" translate="no"><a href="' . $this->escape($href)
+			. '" class="u-url mention" rel="nofollow noopener noreferrer">' . $inner . '</a></span>';
 	}
 
 	private function anchor(string $href, string $label, string $class, string $rel = ''): string {
