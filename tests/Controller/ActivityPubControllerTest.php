@@ -386,7 +386,7 @@ class ActivityPubControllerTest extends TestCase {
 		$first = $this->controller->actor('alice');
 		$ifNoneMatch = $first->getHeaders()['ETag'] ?? '';
 		$this->assertNotSame('', $ifNoneMatch);
-		$this->assertSame('public, max-age=60', $first->getHeaders()['Cache-Control']);
+		$this->assertSame('public, no-cache', $first->getHeaders()['Cache-Control']);
 		$this->assertSame('Accept', $first->getHeaders()['Vary']);
 
 		$again = $this->controller->actor('alice');
@@ -417,6 +417,9 @@ class ActivityPubControllerTest extends TestCase {
 		$this->assertNotSame('', $ifNoneMatch);
 		$this->assertSame('private, no-cache', $first->getHeaders()['Cache-Control']);
 		$this->assertSame('Accept, Signature, Signature-Input', $first->getHeaders()['Vary']);
+
+		$built = $this->controller->buildResponse($first, 'activity+json');
+		self::assertSame('private, no-cache', $built->getHeaders()['Cache-Control']);
 
 		$again = $this->controller->actor('alice');
 
@@ -1474,13 +1477,13 @@ class ActivityPubControllerTest extends TestCase {
 		$video->expects($this->never())->method('setVideoRepresentationOverride');
 
 		$unsigned = $this->controllerKnowingSoftware(ConfigService::VIDEO_OBJECTS_AUTO)->displayPost('alice', 'abc123');
-		$this->assertSame('public, max-age=30', $unsigned->getHeaders()['Cache-Control']);
+		$this->assertSame('public, no-cache', $unsigned->getHeaders()['Cache-Control']);
 		$this->signedBy('https://mastodon.example/actor');
 		$unknown = $this->controllerKnowingSoftware(ConfigService::VIDEO_OBJECTS_AUTO)->displayPost('alice', 'abc123');
-		$this->assertSame('public, max-age=30', $unknown->getHeaders()['Cache-Control']);
+		$this->assertSame('public, no-cache', $unknown->getHeaders()['Cache-Control']);
 		$this->signedBy('https://tube.example/accounts/peertube');
 		$modeOff = $this->controllerKnowingSoftware(ConfigService::VIDEO_OBJECTS_OFF)->displayPost('alice', 'abc123');
-		$this->assertSame('public, max-age=30', $modeOff->getHeaders()['Cache-Control']);
+		$this->assertSame('public, no-cache', $modeOff->getHeaders()['Cache-Control']);
 	}
 
 	public function testDisplayPostOfUnknownStreamIs404WithTheLookedUpId(): void {

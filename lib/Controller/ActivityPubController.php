@@ -163,6 +163,13 @@ class ActivityPubController extends Controller {
 	private function activityStreamsResponder(string $contentType): \Closure {
 		return function ($response) use ($contentType): Response {
 			$resp = $this->buildResponse($response, 'json');
+			// Nextcloud's JSON responder merges its default Cache-Control last.
+			if ($response instanceof DataResponse) {
+				$policy = $response->getHeaders()['Cache-Control'] ?? null;
+				if (is_string($policy)) {
+					$resp->addHeader('Cache-Control', $policy);
+				}
+			}
 			$resp->addHeader('Content-Type', $contentType);
 
 			return $resp;
@@ -1219,7 +1226,7 @@ class ActivityPubController extends Controller {
 			}
 
 			return $this->isOpenToAnybody($stream)
-				? $this->cachedActivityPubSuccess($stream, 30, $readerDependent)
+				? $this->cachedActivityPubSuccess($stream, $readerDependent)
 				: $this->activityPubSuccess($stream);
 		}
 
@@ -1362,18 +1369,14 @@ class ActivityPubController extends Controller {
 	}
 
 	/**
-	 * An ActivityPub answer with an ETag, answering a matching If-None-Match
-	 * with 304. Shared caches may keep it for `$maxAge` seconds only while
-	 * secure mode is off and the answer does not depend on the signer; with
-	 * secure mode on, or for a video whose shape follows the signer's
-	 * software (`$readerDependent`), it is `private, no-cache` so shared
-	 * caches never mix readers.
+	 * Revalidate even public representations before reuse. An administrator
+	 * can enable authorized fetch, or an author can hide a post, at any time.
 	 */
-	private function cachedActivityPubSuccess(\JsonSerializable $result, int $maxAge = 60, bool $readerDependent = false): Response {
+	private function cachedActivityPubSuccess(\JsonSerializable $result, bool $readerDependent = false): Response {
 		$body = json_encode($result, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
 		$etag = '"' . sha1((string)$body) . '"';
 		$private = $readerDependent || $this->authorizedFetchService->isSecureMode();
-		$cacheControl = $private ? Revalidation::CACHE_CONTROL : 'public, max-age=' . $maxAge;
+		$cacheControl = $private ? Revalidation::CACHE_CONTROL : 'public, no-cache';
 		$vary = $private ? 'Accept, Signature, Signature-Input' : 'Accept';
 		if (Revalidation::matches($this->request, $etag)) {
 			$response = new DataResponse([], Http::STATUS_NOT_MODIFIED);
