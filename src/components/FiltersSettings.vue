@@ -107,7 +107,7 @@
 			:buttons="deleteButtons"
 			@update:open="deleting = $event ? deleting : null">
 			<p class="filters__hint">
-				{{ t('social', 'The filter goes and stops applying everywhere. Posts it was keeping from you are shown again — nothing was deleted, only hidden.') }}
+				{{ t('social', 'The filter is removed. Posts it was hiding are shown again.') }}
 			</p>
 		</NcDialog>
 	</div>

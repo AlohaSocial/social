@@ -51,7 +51,7 @@ class IndexRepairsComplete implements ISetupCheck {
 		if ($timelines <= 0 && $search <= 0) {
 			if (BackfillWatch::pending($this->configService) !== []) {
 				return SetupResult::info(
-					$this->l10n->t('Posts stored before an update are still being prepared in the background, some with every cron run. Until that is done, a search may miss older posts.'),
+					$this->l10n->t('Older posts are still being indexed in the background. Search may not find all of them yet.'),
 					self::DOC
 				);
 			}
@@ -64,8 +64,8 @@ class IndexRepairsComplete implements ISetupCheck {
 		$parts = [];
 		if ($timelines > 0) {
 			$parts[] = $this->l10n->n(
-				'%n post could not be given its timeline and hashtag rows',
-				'%n posts could not be given their timeline and hashtag rows',
+				'%n post could not be added to timelines and hashtags',
+				'%n posts could not be added to timelines and hashtags',
 				$timelines
 			);
 		}
@@ -79,7 +79,7 @@ class IndexRepairsComplete implements ISetupCheck {
 
 		return SetupResult::warning(
 			implode('; ', $parts) . '. '
-			. $this->l10n->t('The Nextcloud log names each one ("skipping stream", "skipping post") with the error that stopped it.'),
+			. $this->l10n->t('The Nextcloud log shows the error for each post. Search for "skipping stream" or "skipping post".'),
 			self::DOC
 		);
 	}

@@ -59,15 +59,15 @@ class OutboundQueueNotStuck implements ISetupCheck {
 		}
 		if ($stuck['abandoned'] > 0) {
 			$parts[] = $this->l10n->n(
-				'%n delivery was given up on after every retry',
-				'%n deliveries were given up on after every retry',
+				'%n delivery failed after all retries',
+				'%n deliveries failed after all retries',
 				$stuck['abandoned']
 			);
 		}
 
 		return SetupResult::warning(
 			implode('; ', $parts) . '. '
-			. $this->l10n->t('The Federation health section of the Aloha Social settings names the instances; "occ social:queue:status" prints the same, and "occ social:queue:retry" re-queues what was abandoned.'),
+			. $this->l10n->t('See "Federation health" in the Aloha Social settings for the affected servers, or run "occ social:queue:status". To retry failed deliveries, run "occ social:queue:retry".'),
 			self::DOC
 		);
 	}

@@ -67,7 +67,7 @@ class UploadLimitsAgree implements ISetupCheck {
 
 		return SetupResult::warning(
 			$this->l10n->t(
-				'Aloha Social offers its users uploads up to %1$s, but PHP refuses anything over %2$s (upload_max_filesize %3$s, post_max_size %4$s). An upload between the two is refused before this app can say why, and the person is told nothing useful. Raise both PHP values, or lower Aloha Social\'s own limit in Administration → Aloha Social → Server.',
+				'Aloha Social allows uploads up to %1$s, but PHP only allows %2$s (upload_max_filesize %3$s, post_max_size %4$s). Larger uploads fail without a clear error. Raise both PHP values, or lower the limit in Administration → Aloha Social → Server.',
 				[
 					$this->human($promised), $this->human($lowest),
 					(string)ini_get('upload_max_filesize'), (string)ini_get('post_max_size'),

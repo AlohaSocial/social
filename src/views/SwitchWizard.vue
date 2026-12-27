@@ -58,7 +58,7 @@
 						{{ busy === 'posts' ? t('social', 'Reading your archive …') : t('social', 'Choose your archive') }}
 					</NcButton>
 					<p class="switch__note">
-						{{ t('social', 'Your posts are written here with the dates they were written on, and nothing is sent to anyone: importing cannot put years of old posts into other people\'s timelines.') }}
+						{{ t('social', 'Your posts are imported with their original dates. They are not sent to anyone, so they do not fill other people\'s timelines.') }}
 					</p>
 					<p v-if="postsResult" class="switch__done" role="status">
 						{{ postsResult }}
@@ -140,7 +140,7 @@
 					{{ t('social', 'Fill your feed') }}
 				</h3>
 				<p>
-					{{ t('social', 'A timeline here is what you followed and nothing else — there is no algorithm deciding what you get. Which means the first day is yours to fill: the starter packs are handfuls of accounts by subject, and following a hashtag brings in everyone who writes about it, whether you follow them or not.') }}
+					{{ t('social', 'Your timeline only shows what you follow. There is no algorithm. To get started, follow a starter pack or a few hashtags.') }}
 				</p>
 				<div class="switch__buttons">
 					<NcButton :to="{ name: 'discover' }">

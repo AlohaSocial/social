@@ -21,6 +21,7 @@ use OCA\Social\Service\CurlService;
 use OCA\Social\Service\DurableCache;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\IConfig;
+use OCP\IL10N;
 use PHPUnit\Framework\TestCase;
 
 /** The numbers of the admin section's Bluesky card. */
@@ -38,7 +39,7 @@ class AtprotoStatusServiceCountsTest extends TestCase {
 			$this->createStub(AtprotoConfig::class), $this->createStub(ConfigService::class), $identities,
 			$this->createStub(InstanceKeyService::class), $this->createStub(EventService::class), $this->createStub(FirehoseDaemon::class),
 			$this->createStub(AtprotoRepoRequest::class), $this->createStub(CurlService::class), $this->createStub(IConfig::class),
-			$this->createStub(DurableCache::class), $this->createStub(ITimeFactory::class),
+			$this->createStub(DurableCache::class), $this->createStub(ITimeFactory::class), $this->createStub(IL10N::class),
 		))->current()['status'];
 
 		$this->assertSame([12, 2], [$status['identities'], $status['identities_off']]);

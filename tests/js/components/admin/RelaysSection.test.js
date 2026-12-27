@@ -52,7 +52,7 @@ describe('the relays card', () => {
 	it('says what a relay does and does not carry', () => {
 		const wrapper = mount(RelaysSection)
 
-		expect(wrapper.text()).toContain('public posts and nothing else')
+		expect(wrapper.text()).toContain('Only public posts are shared with relays')
 	})
 
 	it('shows each relay with what came of the subscription', async () => {
