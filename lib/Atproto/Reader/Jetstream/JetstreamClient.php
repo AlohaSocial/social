@@ -58,7 +58,7 @@ class JetstreamClient {
 		stream_set_timeout($socket, (int)ceil($timeout));
 		$response = $this->readHandshake($socket);
 		$accept = base64_encode(sha1($key . '258EAFA5-E914-47DA-95CA-C5AB0DC85B11', true));
-		if (!preg_match('#^HTTP/1\.1 101#', $response) || stripos($response, 'Sec-WebSocket-Accept: ' . $accept) === false) {
+		if (!self::isValidHandshakeResponse($response, $accept)) {
 			fclose($socket);
 			throw new AtprotoException('Jetstream refused the upgrade: ' . strtok($response, "\r\n"));
 		}
@@ -87,6 +87,42 @@ class JetstreamClient {
 		}
 
 		return $response;
+	}
+
+	private static function isValidHandshakeResponse(string $response, string $expectedAccept): bool {
+		if (!str_ends_with($response, "\r\n\r\n")) {
+			return false;
+		}
+
+		$lines = explode("\r\n", substr($response, 0, -4));
+		$status = array_shift($lines);
+		if (!is_string($status) || preg_match('/^HTTP\/1\.1 101(?:[ \t].*)?$/D', $status) !== 1) {
+			return false;
+		}
+
+		$headers = [];
+		foreach ($lines as $line) {
+			$separator = strpos($line, ':');
+			if ($line === '' || $line[0] === ' ' || $line[0] === "\t" || $separator === false || $separator === 0) {
+				return false;
+			}
+			$name = substr($line, 0, $separator);
+			if (preg_match('/^[!#$%&\'*+.^_`|~0-9A-Za-z-]+$/D', $name) !== 1) {
+				return false;
+			}
+			$headers[strtolower($name)][] = trim(substr($line, $separator + 1), " \t");
+		}
+
+		$upgradeTokens = array_map('trim', explode(',', strtolower(implode(',', $headers['upgrade'] ?? []))));
+		$connectionTokens = array_map('trim', explode(',', strtolower(implode(',', $headers['connection'] ?? []))));
+		$acceptHeaders = $headers['sec-websocket-accept'] ?? [];
+
+		return in_array('websocket', $upgradeTokens, true)
+			&& in_array('upgrade', $connectionTokens, true)
+			&& count($acceptHeaders) === 1
+			&& hash_equals($expectedAccept, $acceptHeaders[0])
+			&& !isset($headers['sec-websocket-extensions'])
+			&& !isset($headers['sec-websocket-protocol']);
 	}
 
 	public function isConnected(): bool {

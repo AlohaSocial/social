@@ -139,6 +139,25 @@ class JetstreamClientTest extends TestCase {
 		(new JetstreamClient())->connect('https://jetstream.example');
 	}
 
+	public function testUpgradeHandshakeRequiresAllExpectedResponseFields(): void {
+		$accept = 'expected-value';
+		$response = "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: keep-alive, Upgrade\r\n"
+			. 'Sec-WebSocket-Accept: ' . $accept . "\r\n\r\n";
+		$isValidHandshakeResponse = new \ReflectionMethod(JetstreamClient::class, 'isValidHandshakeResponse');
+
+		$this->assertTrue($isValidHandshakeResponse->invoke(null, $response, $accept));
+		foreach ([
+			str_replace('HTTP/1.1 101 Switching', 'HTTP/1.1 1010 Switching', $response),
+			str_replace("Upgrade: websocket\r\n", '', $response),
+			str_replace('Connection: keep-alive, Upgrade', 'Connection: keep-alive', $response),
+			str_replace('Sec-WebSocket-Accept: ', 'X-Sec-WebSocket-Accept: ', $response),
+			str_replace('Sec-WebSocket-Accept: ' . $accept, 'Sec-WebSocket-Accept: ' . $accept . '-extra', $response),
+			str_replace("\r\n\r\n", "\r\nSec-WebSocket-Extensions: permessage-deflate\r\n\r\n", $response),
+		] as $invalidResponse) {
+			$this->assertFalse($isValidHandshakeResponse->invoke(null, $invalidResponse, $accept));
+		}
+	}
+
 	public function testAnOversizedHandshakeResponseIsRefused(): void {
 		[$ours, $theirs] = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, STREAM_IPPROTO_IP);
 		$bytes = str_repeat('x', 65537);
