@@ -34,7 +34,7 @@ const carol = { id: 'https://remote.example/users/carol', acct: 'carol@remote.ex
 const latest = { id: '11', content: '<p>Latest reply</p>', created_at: '2026-09-23T12:00:00Z', account: bob }
 const conversation = { id: '10', unread: true, accounts: [bob], last_status: latest }
 const context = {
-	ancestors: [{ id: '9', content: '<p>Earlier message</p>', created_at: '2026-09-22T11:00:00Z', account: bob }],
+	ancestors: [{ id: '9', content: '<p>Earlier message</p>', created_at: new Date(2026, 8, 22, 12).toISOString(), account: bob }],
 	descendants: [{ id: '12', content: '<p>Next message</p>', created_at: '2026-09-23T12:10:00Z', account: { acct: 'alice', username: 'alice' } }],
 }
 

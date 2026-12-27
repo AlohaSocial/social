@@ -106,7 +106,7 @@ describe('Migration', () => {
 	it('writes dates in the reader\'s Nextcloud locale', () => {
 		setLocale('de_DE')
 		try {
-			expect(mountPage().vm.dateOf(Date.UTC(2026, 8, 22, 12) / 1000)).toBe('22.9.2026')
+			expect(mountPage().vm.dateOf(new Date(2026, 8, 22, 12).getTime() / 1000)).toBe('22.9.2026')
 		} finally {
 			setLocale('en')
 		}
