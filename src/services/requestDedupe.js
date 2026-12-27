@@ -15,24 +15,28 @@ const completed = new Map()
  * A rejected request is not cached, so the next caller tries again. A zero
  * TTL only shares a request still in flight, with nothing kept afterwards.
  *
+ * @template T
  * @param {string} key what identifies the request
- * @param {() => Promise<any>} request the call to make
+ * @param {() => Promise<T>} request the call to make
  * @param {object} [options] caching options
  * @param {number} [options.ttl] how long in ms a settled answer stays usable
  * @param {boolean} [options.force] ignore a settled answer and ask again
- * @return {Promise<any>} the shared answer
+ * @return {Promise<T>} the shared answer
  */
 export function dedupeRequest(key, request, { ttl = 0, force = false } = {}) {
+	const running = inFlight.get(key)
+	if (running !== undefined) {
+		return running
+	}
+
+	if (force) {
+		completed.delete(key)
+	}
 	if (!force && ttl > 0) {
 		const hit = completed.get(key)
 		if (hit !== undefined && hit.expires > Date.now()) {
 			return Promise.resolve(hit.value)
 		}
-	}
-
-	const running = inFlight.get(key)
-	if (running !== undefined) {
-		return running
 	}
 
 	let started
@@ -44,7 +48,7 @@ export function dedupeRequest(key, request, { ttl = 0, force = false } = {}) {
 
 	const promise = started
 		.then((value) => {
-			if (ttl > 0) {
+			if (ttl > 0 && inFlight.get(key) === promise) {
 				completed.set(key, { value, expires: Date.now() + ttl })
 			}
 
@@ -62,20 +66,16 @@ export function dedupeRequest(key, request, { ttl = 0, force = false } = {}) {
 }
 
 /**
- * Drops settled answers, all of them or those whose key starts with a prefix.
+ * Detaches pending requests and drops settled answers, all of them or those whose key starts with a prefix.
  *
  * @param {string} [prefix] the key prefix to drop
  */
 export function clearRequestCache(prefix = '') {
-	if (prefix === '') {
-		completed.clear()
-
-		return
-	}
-
-	for (const key of completed.keys()) {
-		if (key.startsWith(prefix)) {
-			completed.delete(key)
+	for (const cache of [completed, inFlight]) {
+		for (const key of cache.keys()) {
+			if (key.startsWith(prefix)) {
+				cache.delete(key)
+			}
 		}
 	}
 }

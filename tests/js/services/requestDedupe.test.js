@@ -68,4 +68,25 @@ describe('requestDedupe', () => {
 		expect(await dedupeRequest('shelf', request, { ttl: 5000 })).toBe('old')
 		expect(await dedupeRequest('shelf', request, { ttl: 5000, force: true })).toBe('new')
 	})
+
+	it('cannot restore stale preferences after a write', async () => {
+		const options = { ttl: 5000 }
+		let finish
+		const old = dedupeRequest('prefs', () => new Promise((resolve) => {
+			finish = resolve
+		}), options)
+		clearRequestCache('prefs')
+		const fresh = dedupeRequest('prefs', async () => 'new', options)
+		finish('old')
+		await old
+		expect(await fresh).toBe('new')
+		expect(await dedupeRequest('prefs', vi.fn(), options)).toBe('new')
+	})
+
+	it('shares a forced refresh with readers arriving during it', async () => {
+		await dedupeRequest('prefs', async () => 'old', { ttl: 5000 })
+		const fresh = dedupeRequest('prefs', async () => 'new', { ttl: 5000, force: true })
+		expect(dedupeRequest('prefs', vi.fn(), { ttl: 5000 })).toBe(fresh)
+		await fresh
+	})
 })

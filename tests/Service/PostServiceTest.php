@@ -568,6 +568,13 @@ class PostServiceTest extends TestCase {
 		$this->assertCount(1, $note->getTags('Mention'));
 	}
 
+	public function testAnUnresolvedDirectMessageIsNotPublished(): void {
+		$this->cacheActorService->method('getFromAccount')->willThrowException(new \RuntimeException());
+		$this->activityService->expects($this->never())->method('createActivity');
+		$this->expectException(InvalidActionException::class);
+		$this->service->createPost($this->post('hello @missing@remote.example', Stream::TYPE_DIRECT));
+	}
+
 	public function testCreatePostDirectMessageFederatesOnlyToMentionedInboxes(): void {
 		$this->cacheActorService->method('getFromAccount')->willReturn($this->bob());
 		$this->expectCreateActivity($note);
@@ -714,6 +721,7 @@ class PostServiceTest extends TestCase {
 
 		$this->assertSame(Stream::TYPE_DIRECT, $post->getType());
 		$this->assertSame(Stream::TYPE_DIRECT, $note->getVisibility());
+		$this->assertTrue($note->isFilterDuplicate());
 		$this->assertFalse($note->addressesPublic(), 'the reply must not name the public collection');
 		$this->assertNotContains(self::ACTOR_FOLLOWERS, $note->getCcArray());
 	}
@@ -1724,6 +1732,26 @@ class PostServiceTest extends TestCase {
 		);
 		$this->assertContains(self::BOB_ID, $stored->getCcArray());
 		$this->assertStringContainsString('<a href="' . self::BOB_ID . '"', $stored->getContent());
+	}
+
+	public function testRemovingAndRestoringARemoteMentionPreservesItsAudience(): void {
+		$stored = $this->storedNote();
+		$bob = $this->bob();
+		$bob->setUrl('https://remote.example/@bob');
+		$this->cacheActorService->expects($this->once())->method('getFromAccount')->willReturn($bob);
+		$this->cacheActorService->expects($this->once())->method('getCachedFromIds')
+			->with([self::BOB_ID])->willReturn([self::BOB_ID => $bob]);
+		$this->streamRequest->method('getStreamByNid')->willReturn($stored);
+		$this->activityService->method('updateActivity')->willReturn('token');
+
+		$this->service->editPost(7, $this->actor(), 'hi @bob@remote.example');
+		$this->service->editPost(7, $this->actor(), 'hi');
+		$this->assertSame([], $stored->getDetails(Details::MENTIONS));
+		$this->assertContains(self::BOB_ID, $stored->getCcArray());
+
+		$this->service->editPost(7, $this->actor(), 'hi again @bob@remote.example');
+		$this->assertSame([$bob->getUrl()], array_column($stored->getDetails(Details::MENTIONS), 'url'));
+		$this->assertCount(1, $stored->getTags('Mention'));
 	}
 
 	public function testEditPostDoesNotNameTheSameAccountTwice(): void {

@@ -14,6 +14,7 @@ use OCA\Social\Db\StreamRequest;
 use OCA\Social\Exceptions\StreamNotFoundException;
 use OCA\Social\Model\ActivityPub\Stream;
 use OCA\Social\Service\CurlService;
+use OCA\Social\Service\HttpUrl;
 use OCA\Social\Service\StreamQueueService;
 use Psr\Log\LoggerInterface;
 use Throwable;
@@ -194,7 +195,7 @@ class ActivityPubThreadSource implements ThreadSource {
 				}
 				$id = self::idOf($item, $base);
 				if ($id !== '' && preg_match('#^https?://#i', $id) === 1) {
-					$ids[] = $id;
+					$ids[$id] = $id;
 				}
 			}
 			$page++;
@@ -204,7 +205,7 @@ class ActivityPubThreadSource implements ThreadSource {
 			$collection = self::collectionReference($next, $base);
 		}
 
-		return array_values(array_unique($ids));
+		return array_values($ids);
 	}
 
 	/**
@@ -227,7 +228,7 @@ class ActivityPubThreadSource implements ThreadSource {
 			$id = is_string($item) ? $item : '';
 		}
 
-		return self::resolveUrl($id, $base);
+		return HttpUrl::resolve($id, $base);
 	}
 
 	/** A page link or an embedded collection page; malformed references are ignored. */
@@ -239,35 +240,9 @@ class ActivityPubThreadSource implements ThreadSource {
 			$reference = $reference['id'] ?? $reference['@id'] ?? $reference['href'] ?? $reference['url'] ?? null;
 		}
 
-		$url = self::resolveUrl(is_string($reference) ? $reference : '', $base);
+		$url = HttpUrl::resolve(is_string($reference) ? $reference : '', $base);
 
 		return preg_match('#^https?://#i', $url) === 1 ? $url : null;
-	}
-
-	/** Resolve a relative reference against a base URL; absolute URLs pass through. */
-	private static function resolveUrl(string $reference, string $base): string {
-		$reference = trim($reference);
-		if ($reference === '' || preg_match('#^https?://#i', $reference) === 1) {
-			return $reference;
-		}
-		if (preg_match('#^[a-z][a-z0-9+.\-]*:#i', $reference) === 1) {
-			return '';
-		}
-		$parts = parse_url($base);
-		if (!is_array($parts) || !isset($parts['scheme'], $parts['host'])) {
-			return '';
-		}
-		if (str_starts_with($reference, '//')) {
-			return $parts['scheme'] . ':' . $reference;
-		}
-		$origin = $parts['scheme'] . '://' . $parts['host'] . (isset($parts['port']) ? ':' . $parts['port'] : '');
-		if (str_starts_with($reference, '/')) {
-			return $origin . $reference;
-		}
-		$path = $parts['path'] ?? '/';
-		$dir = substr($path, 0, (int)strrpos($path, '/') + 1);
-
-		return $origin . $dir . $reference;
 	}
 
 	/**
@@ -335,7 +310,7 @@ class ActivityPubThreadSource implements ThreadSource {
 			$context = $context['id'] ?? $context['@id'] ?? $context['href'] ?? $context['url'] ?? null;
 		}
 
-		$url = is_string($context) ? self::resolveUrl($context, $post->getId()) : '';
+		$url = is_string($context) ? HttpUrl::resolve($context, $post->getId()) : '';
 
 		return preg_match('#^https?://#i', $url) === 1 ? $url : null;
 	}
@@ -348,7 +323,7 @@ class ActivityPubThreadSource implements ThreadSource {
 		$source = json_decode($post->getSource(), true);
 		$replies = is_array($source) ? ($source['replies'] ?? null) : null;
 		if (is_string($replies)) {
-			$url = self::resolveUrl($replies, $post->getId());
+			$url = HttpUrl::resolve($replies, $post->getId());
 
 			return preg_match('#^https?://#i', $url) === 1 ? $url : null;
 		}

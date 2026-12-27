@@ -211,7 +211,7 @@ class LinkifyService {
 	 * lower-cased `acct` and user name.
 	 *
 	 * @param array<int, mixed> $mentions
-	 * @return array{acct: array<string, array{url: string, username: string}>, username: array<string, array{url: string, username: string}>}
+	 * @return array{acct: array<string, array{url: string, username: string}>, username: array<string, array{url: string, username: string}|null>}
 	 */
 	private function profilesByMention(array $mentions): array {
 		$profiles = ['acct' => [], 'username' => []];
@@ -235,7 +235,13 @@ class LinkifyService {
 
 			$profile = ['url' => $url, 'username' => $username];
 			$profiles['acct'][mb_strtolower($acct)] = $profile;
-			$profiles['username'][mb_strtolower($username)] = $profile;
+			$key = mb_strtolower($username);
+			// A bare name cannot distinguish two actors on different servers.
+			if (!array_key_exists($key, $profiles['username'])) {
+				$profiles['username'][$key] = $profile;
+			} elseif ($profiles['username'][$key] !== $profile) {
+				$profiles['username'][$key] = null;
+			}
 		}
 
 		return $profiles;

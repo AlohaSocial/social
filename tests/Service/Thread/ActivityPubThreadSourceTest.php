@@ -239,9 +239,10 @@ class ActivityPubThreadSourceTest extends TestCase {
 			'type' => 'CollectionPage',
 			'items' => [
 				['type' => 'Create', 'id' => '/activities/2', 'object' => ['id' => '/users/carol/statuses/2']],
+				'../../../dave/statuses/3',
 				'/users/dave/statuses/3',
 			],
-			'next' => 'replies?page=2',
+			'next' => '?page=2',
 		];
 		$this->remote['https://remote.example/users/bob/statuses/1/replies?page=2'] = [
 			'type' => 'CollectionPage', 'items' => [['id' => 'https://other.example/notes/4']],
@@ -250,7 +251,7 @@ class ActivityPubThreadSourceTest extends TestCase {
 		$this->remote['https://remote.example/users/dave/statuses/3'] = [];
 		$this->remote['https://other.example/notes/4'] = [];
 
-		$this->assertSame(3, $this->source->fill($post, 10));
+		$this->assertSame(3, $this->source->fill($post, 3));
 		$this->assertSame([
 			'https://remote.example/users/carol/statuses/2',
 			'https://remote.example/users/dave/statuses/3',

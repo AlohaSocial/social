@@ -969,6 +969,8 @@ Every local note carries a `replies` collection at `<post id>/replies`, served p
 7. `Cron\Queue` (12-minute interval) retries whatever the query says is due, with the backoff above, after returning rows a dead worker left `running` to standby with the attempt counted against their tries
 8. Every delivery is an HTTP POST to the queue row's inbox URI. `SignatureService::signRequest()` is given that URL and the body about to be sent and answers with the signed headers; `CurlService::retrieveJson()` sends both
 
+`HttpUrl::resolve()` resolves relative redirects, thread pages, reply IDs and preview images against their source URL. Absolute HTTP(S) identifiers retain their original spelling. Repeated reply IDs consume one slot in the fetch budget. Direct replies address and tag the parent author even without an inline mention. When explicit direct recipients all fail to resolve and the reply has no addressee, creation fails before publication.
+
 **Federated events.** A locally authored event is serialized as an ActivityStreams
 `Event`, with normalized UTC `startTime`/`endTime` and a structured `Place` when
 available. Mastodon turns an `Event` into an ordinary status and uses `content`

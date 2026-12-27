@@ -398,7 +398,13 @@ class StreamService {
 	 * @param array $accounts
 	 */
 	public function addRecipients(Stream $stream, string $type, array $accounts) {
+		$seen = [];
 		foreach ($accounts as $account) {
+			$account = ltrim(trim($account), '@');
+			if ($account === '' || isset($seen[$account])) {
+				continue;
+			}
+			$seen[$account] = true;
 			$this->addRecipient($stream, $type, $account);
 		}
 	}
@@ -461,6 +467,7 @@ class StreamService {
 		if ($author->getId() !== $note->getAttributedTo()) {
 			if ($note->getVisibility() === Stream::TYPE_DIRECT) {
 				$note->addToArray($author->getId());
+				$note->setFilterDuplicate(true);
 				// a direct message is seen by whom it mentions, not by whom it
 				// is addressed to: GoToSocial stores a direct reply that names
 				// its addressee in `to` alone and shows it to nobody
@@ -493,6 +500,15 @@ class StreamService {
 		$note->addInstancePath(
 			new InstancePath($inbox, InstancePath::TYPE_INBOX, InstancePath::PRIORITY_HIGH)
 		);
+	}
+
+	/** Restore client metadata for reintroduced tags without changing delivery targets.
+	 * @param string[] $ids
+	 */
+	public function restoreMentions(Note $note, array $ids): void {
+		foreach ($this->cacheActorService->getCachedFromIds($ids) as $actor) {
+			$note->addMention($actor, $actor->getId());
+		}
 	}
 
 	/**

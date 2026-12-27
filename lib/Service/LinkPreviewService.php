@@ -300,7 +300,7 @@ class LinkPreviewService {
 
 		$image = $this->firstOf($meta, ['og:image', 'og:image:url', 'twitter:image']);
 		if ($image !== '') {
-			$image = $this->absoluteUrl($image, $url);
+			$image = HttpUrl::resolve($image, $url);
 			// fetched by this server (`registerImage()`), so only plain http(s)
 			if (Stream::isExternalLink($image)) {
 				$card->setImage($image);
@@ -379,26 +379,5 @@ class LinkPreviewService {
 			ENT_QUOTES | ENT_HTML5,
 			'UTF-8'
 		));
-	}
-
-	private function absoluteUrl(string $url, string $base): string {
-		// anything that carries a scheme of its own is left as it is, so that
-		// a data: or javascript: value cannot be laundered into an http one
-		if (preg_match('/^[a-z][a-z0-9+.\-]*:/i', $url) === 1) {
-			return $url;
-		}
-
-		$parsed = parse_url($base);
-		$root = ($parsed['scheme'] ?? 'https') . '://' . ($parsed['host'] ?? '');
-		if (str_starts_with($url, '//')) {
-			return ($parsed['scheme'] ?? 'https') . ':' . $url;
-		}
-		if (str_starts_with($url, '/')) {
-			return $root . $url;
-		}
-
-		$path = $parsed['path'] ?? '/';
-
-		return $root . substr($path, 0, (int)strrpos($path, '/') + 1) . $url;
 	}
 }

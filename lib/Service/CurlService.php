@@ -1398,7 +1398,7 @@ class CurlService {
 			return '';
 		}
 
-		$target = $this->absoluteUrl($from, $location);
+		$target = HttpUrl::resolve($location, $from);
 		if (!self::isHttpScheme(strtolower((string)parse_url($target, PHP_URL_SCHEME)))) {
 			throw new RequestServerException('redirect to a non-http location: ' . $target);
 		}
@@ -1508,31 +1508,6 @@ class CurlService {
 		];
 
 		return $clientOptions;
-	}
-
-	/**
-	 * A `Location` resolved against the URL it came from, which is allowed to
-	 * be absolute, protocol-relative, root-relative or relative.
-	 */
-	private function absoluteUrl(string $base, string $location): string {
-		if (preg_match('#^[a-z][a-z0-9+.-]*://#i', $location) === 1) {
-			return $location;
-		}
-
-		$parsed = parse_url($base);
-		$scheme = $parsed['scheme'] ?? 'https';
-		if (str_starts_with($location, '//')) {
-			return $scheme . ':' . $location;
-		}
-
-		$authority = ($parsed['host'] ?? '') . (isset($parsed['port']) ? ':' . $parsed['port'] : '');
-		if (str_starts_with($location, '/')) {
-			return $scheme . '://' . $authority . $location;
-		}
-
-		$path = $parsed['path'] ?? '/';
-
-		return $scheme . '://' . $authority . substr($path, 0, (int)strrpos($path, '/') + 1) . $location;
 	}
 
 	/**

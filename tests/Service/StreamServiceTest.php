@@ -603,7 +603,7 @@ class StreamServiceTest extends TestCase {
 			]);
 
 		$note = new Note();
-		$this->service->addRecipients($note, Stream::TYPE_PUBLIC, ['bob@remote.example', 'carol@other.example']);
+		$this->service->addRecipients($note, Stream::TYPE_PUBLIC, ['@bob@remote.example', 'bob@remote.example', 'carol@other.example']);
 
 		$this->assertSame([$bob->getId(), $carol->getId()], $note->getCcArray());
 		$this->assertCount(2, $note->getTags('Mention'));
@@ -2197,8 +2197,8 @@ class StreamServiceTest extends TestCase {
 
 			return $delete;
 		};
-		$activityPub = $this->createStub(AP::class);
-		$activityPub->method('getItemFromData')->with($deleteData)->willReturnCallback($parsedDelete);
+		$activityPub = $this->createMock(AP::class);
+		$activityPub->expects(self::exactly(2))->method('getItemFromData')->with($deleteData)->willReturnCallback($parsedDelete);
 		$activityPub->method('getInterfaceForItem')->willReturn($deleteHandler);
 		$activityPub->method('getInterfaceFromType')->willReturnCallback(
 			fn (string $type): IActivityPubInterface => $type === Note::TYPE ? $eventInterface : $missingInterface

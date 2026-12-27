@@ -148,6 +148,16 @@ class LinkifyServiceTest extends TestCase {
 	 * Mastodon shows a mention as `@username` and links it to the public
 	 * profile; the actor id stays the tag's href for delivery and validation.
 	 */
+	public function testAmbiguousBareMentionKeepsItsTaggedActor(): void {
+		$tags = [['type' => 'Mention', 'name' => '@bob', 'href' => 'https://one.example/users/bob']];
+		$mentions = [
+			['acct' => 'bob@one.example', 'url' => 'https://one.example/@bob'],
+			['acct' => 'bob@two.example', 'url' => 'https://two.example/@bob'],
+		];
+
+		$this->assertSame(['https://one.example/users/bob'], $this->service->mentionedHrefs('@bob', $tags, $mentions));
+	}
+
 	public function testAMentionLinksToThePublicProfileTheMentionsKnow(): void {
 		$mentions = [[
 			'id' => '9',
