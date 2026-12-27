@@ -144,6 +144,32 @@ class ActivityPubThreadSourceTest extends TestCase {
 		$this->assertFalse($this->source->hasReadFailures());
 	}
 
+	public function testRepeatedAndKnownRepliesDoNotHideLaterRepliesOrFetchAnExtraPage(): void {
+		$known = 'https://remote.example/notes/known';
+		$new = 'https://remote.example/notes/new';
+		$this->held[$known] = $this->note($known);
+		$this->remote[$new] = [];
+		$post = $this->note('https://remote.example/notes/1', ['replies' => [
+			'items' => array_merge(array_fill(0, 1000, $known), [$new]),
+			'next' => 'https://remote.example/must-not-fetch',
+		]]);
+
+		self::assertSame(1, $this->source->fill($post, 1));
+		self::assertSame([$new], $this->fetched);
+		self::assertFalse($this->source->hasReadFailures());
+	}
+
+	public function testAnExactPageBoundaryDoesNotFetchTheNextPage(): void {
+		$id = 'https://remote.example/notes/new';
+		$this->remote[$id] = [];
+		$post = $this->note('https://remote.example/notes/1', ['replies' => [
+			'items' => [$id], 'next' => 'https://remote.example/must-not-fetch',
+		]]);
+
+		self::assertSame(1, $this->source->fill($post, 1));
+		self::assertFalse($this->source->hasReadFailures());
+	}
+
 	public function testNoMoreThanTheBudgetIsFetched(): void {
 		$post = $this->note('https://remote.example/notes/1', ['replies' => ['type' => 'Collection', 'items' => ['https://a.example/1', 'https://a.example/2', 'https://a.example/3']]]);
 		$this->remote = ['https://a.example/1' => [], 'https://a.example/2' => [], 'https://a.example/3' => []];
