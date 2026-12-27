@@ -152,29 +152,31 @@ class StreamQueueService {
 			return false;
 		}
 
-		$marked = [];
+		$cache = $note->hasCache() ? $note->getCache() : null;
+		$references = [];
 		foreach ([$note->getInReplyTo(), $note->getQuote()] as $id) {
-			if ($id === '' || isset($marked[$id])
-				|| ($note->hasCache() && $note->getCache()->hasItem($id))
-				|| $this->isKnown($id)) {
+			if ($id === '' || isset($references[$id])
+				|| ($cache !== null && $cache->hasItem($id))) {
 				continue;
 			}
 
-			$note->addCacheItem($id);
-			$marked[$id] = true;
+			$references[$id] = true;
 		}
-
-		return $marked !== [];
-	}
-
-	private function isKnown(string $id): bool {
-		try {
-			$this->streamRequest->getStreamById($id);
-
-			return true;
-		} catch (StreamNotFoundException) {
+		if ($references === []) {
 			return false;
 		}
+
+		$known = array_fill_keys($this->streamRequest->getExistingIds(array_keys($references)), true);
+		$marked = false;
+		foreach (array_keys($references) as $id) {
+			if (isset($known[$id])) {
+				continue;
+			}
+			$note->addCacheItem($id);
+			$marked = true;
+		}
+
+		return $marked;
 	}
 
 	/**

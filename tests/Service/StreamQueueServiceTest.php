@@ -143,8 +143,9 @@ class StreamQueueServiceTest extends TestCase {
 	}
 
 	public function testMarkUnknownReferencesAddsTheParentAndQuoteToTheCache(): void {
-		$this->streamRequest->expects(self::exactly(2))->method('getStreamById')
-			->willThrowException(new StreamNotFoundException());
+		$this->streamRequest->expects(self::once())->method('getExistingIds')
+			->with([self::PARENT_URL, self::REPLY_URL])->willReturn([]);
+		$this->streamRequest->expects(self::never())->method('getStreamById');
 		$note = (new Note())->setInReplyTo(self::PARENT_URL)->setQuote(self::REPLY_URL);
 
 		self::assertTrue($this->service->markUnknownReferences($note));
@@ -153,12 +154,9 @@ class StreamQueueServiceTest extends TestCase {
 	}
 
 	public function testMarkUnknownReferencesLeavesKnownReferencesAlone(): void {
-		$known = new Note();
-		$known->setId(self::PARENT_URL);
-		$this->streamRequest->expects(self::exactly(2))->method('getStreamById')
-			->willReturnCallback(static fn (string $id): Stream => $id === self::PARENT_URL
-				? $known
-				: throw new StreamNotFoundException());
+		$this->streamRequest->expects(self::once())->method('getExistingIds')
+			->with([self::PARENT_URL, self::REPLY_URL])->willReturn([self::PARENT_URL]);
+		$this->streamRequest->expects(self::never())->method('getStreamById');
 		$note = (new Note())->setInReplyTo(self::PARENT_URL)->setQuote(self::REPLY_URL);
 
 		self::assertTrue($this->service->markUnknownReferences($note));
@@ -167,7 +165,7 @@ class StreamQueueServiceTest extends TestCase {
 	}
 
 	public function testMarkUnknownReferencesStopsAtTheAncestorLimit(): void {
-		$this->streamRequest->expects(self::never())->method('getStreamById');
+		$this->streamRequest->expects(self::never())->method('getExistingIds');
 		$note = (new Note())->setInReplyTo(self::PARENT_URL)->setQuote(self::REPLY_URL);
 		$note->setDetailInt(Details::ANCESTOR_DEPTH, StreamQueueService::MAX_ANCESTOR_DEPTH);
 

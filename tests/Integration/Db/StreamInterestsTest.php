@@ -32,7 +32,7 @@ class StreamInterestsTest extends TestCase {
 	private const SOCIAL_AUTHOR = 'https://remote.example/stream-interests/users/graph-author';
 	private const PENDING_ACTOR = self::BASE . '/users/pending-graph';
 	private const PENDING_AUTHOR = 'https://remote.example/stream-interests/users/pending-author';
-	private const NOTES = ['jazz', 'jazz-german', 'climbing', 'own', 'private', 'jazz-photo', 'jazz-video', 'jazz-both', 'social-public', 'social-private', 'social-pending'];
+	private const NOTES = ['jazz', 'jazz-german', 'climbing', 'own', 'private', 'jazz-photo', 'jazz-video', 'jazz-both', 'social-public', 'social-private', 'social-pending', 'uncached-author'];
 
 	private StreamRequest $streamRequest;
 	private CacheActorsRequest $cacheActorsRequest;
@@ -168,6 +168,17 @@ class StreamInterestsTest extends TestCase {
 
 		$this->assertEqualsCanonicalizing(['jazz', 'music'], $tags[$jazz] ?? []);
 		$this->assertSame([], $this->streamRequest->hashtagsOfStreams([]));
+	}
+
+	public function testExistingIdsIncludePostsWithoutCachedAuthorsAndExcludeArchivedPosts(): void {
+		$id = self::BASE . '/notes/uncached-author';
+		$note = $this->note('uncached-author', [], author: self::AUTHOR);
+
+		$this->assertSame([$id], $this->streamRequest->getExistingIds([$id]));
+
+		$this->streamRequest->setArchived($note->getNid(), self::AUTHOR, true);
+
+		$this->assertSame([], $this->streamRequest->getExistingIds([$id]));
 	}
 
 	public function testOnlyThePostsTheViewerMaySeeAreFetched(): void {

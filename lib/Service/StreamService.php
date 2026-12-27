@@ -1197,7 +1197,8 @@ class StreamService {
 			$batch = array_slice($items, $offset, self::SYNC_ITEM_LIMIT);
 			$ids = array_map(self::outboxPostId(...), $batch);
 			$candidates = array_values(array_unique(array_filter($ids)));
-			$known = $candidates === [] ? [] : array_fill_keys(array_keys($this->streamRequest->getNidsOf($candidates)), true);
+			$candidateIds = array_fill_keys($candidates, true);
+			$known = $candidates === [] ? [] : array_fill_keys($this->streamRequest->getExistingIds($candidates), true);
 			$repairs = $known === [] ? [] : $this->streamRequest->missingMediaSources(array_keys($known), $actor->getId());
 			$checkedMediaSources = $known;
 			$remainingFetches = 6;
@@ -1309,30 +1310,32 @@ class StreamService {
 						continue;
 					}
 
-					try {
-						$existing = $this->streamRequest->getStreamById($noteId);
-						if ($itemType === 'Update') {
-							$update = AP::instance()->getItemFromData($itemData, deferAttachmentDownloads: true);
-							if ($update->getType() !== 'Update' || $update->getActorId() !== $actor->getId()) {
-								continue;
-							}
-							// The document was fetched from this actor's own outbox.
-							// The inbox handler still checks the stored author and edit time.
-							$update->setOrigin(ConfigService::authorityOf($actor->getId()), SignatureService::ORIGIN_REQUEST, time());
-							AP::instance()->getInterfaceForItem($update)->processIncomingRequest($update);
-							$synced++;
-						} else {
-							$this->queueOutboxReferences($existing, $actor);
-							if (!isset($checkedMediaSources[$noteId])) {
-								$source = $this->streamRequest->missingMediaSources([$noteId], $actor->getId())[$noteId] ?? '';
-								$checkedMediaSources[$noteId] = true;
-								if ($source !== '') {
-									$this->restoreOutboxMedia($noteId, $source, $actor);
+					if (!isset($candidateIds[$noteId])) {
+						try {
+							$existing = $this->streamRequest->getStreamById($noteId);
+							if ($itemType === 'Update') {
+								$update = AP::instance()->getItemFromData($itemData, deferAttachmentDownloads: true);
+								if ($update->getType() !== 'Update' || $update->getActorId() !== $actor->getId()) {
+									continue;
+								}
+								// The document was fetched from this actor's own outbox.
+								// The inbox handler still checks the stored author and edit time.
+								$update->setOrigin(ConfigService::authorityOf($actor->getId()), SignatureService::ORIGIN_REQUEST, time());
+								AP::instance()->getInterfaceForItem($update)->processIncomingRequest($update);
+								$synced++;
+							} else {
+								$this->queueOutboxReferences($existing, $actor);
+								if (!isset($checkedMediaSources[$noteId])) {
+									$source = $this->streamRequest->missingMediaSources([$noteId], $actor->getId())[$noteId] ?? '';
+									$checkedMediaSources[$noteId] = true;
+									if ($source !== '') {
+										$this->restoreOutboxMedia($noteId, $source, $actor);
+									}
 								}
 							}
+							continue;
+						} catch (StreamNotFoundException) {
 						}
-						continue;
-					} catch (StreamNotFoundException) {
 					}
 
 					// The inbox's object parser, which knows polls, article titles, Lemmy

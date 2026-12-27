@@ -1629,10 +1629,10 @@ class StreamServiceTest extends TestCase {
 				[$bob->getOutbox(), true, ['type' => 'OrderedCollection', 'first' => $bob->getOutbox() . '?page=true']],
 				[$bob->getOutbox() . '?page=true', true, $page],
 			]);
-		$this->streamRequest->expects(self::once())->method('getNidsOf')
+		$this->streamRequest->expects(self::once())->method('getExistingIds')
 			->with(['https://remote.example/notes/new', 'https://remote.example/notes/known'])
-			->willReturn(['https://remote.example/notes/known' => ['1', '2']]);
-		$this->streamRequest->expects(self::exactly(3))->method('getStreamById')->willReturnCallback(
+			->willReturn(['https://remote.example/notes/known']);
+		$this->streamRequest->expects(self::exactly(2))->method('getStreamById')->willReturnCallback(
 			static function (string $id) use ($bob): Stream {
 				if ($id === 'https://remote.example/notes/known') {
 					return (new Note())->setId($id)->setAttributedTo($bob->getId());
@@ -1746,7 +1746,7 @@ class StreamServiceTest extends TestCase {
 		$this->curlService->method('retrieveObject')->willReturn(['items' => [[
 			'type' => 'Create', 'actor' => $bob->getId(), 'object' => $id,
 		]]]);
-		$this->streamRequest->method('getNidsOf')->willReturn([$id => ['1']]);
+		$this->streamRequest->method('getExistingIds')->willReturn([$id]);
 		$this->streamRequest->method('missingMediaSources')->willReturn([]);
 		$this->streamRequest->expects(self::once())->method('getStreamById')->with($id)->willReturn($existing);
 		$this->mediaQueue->expects(self::once())->method('markUnknownReferences')
@@ -1989,18 +1989,27 @@ class StreamServiceTest extends TestCase {
 			->method('retrieveObject')
 			->with($pageUrl, true)
 			->willReturn(['orderedItems' => $items, 'next' => '?page=2']);
-		$this->streamRequest->method('getStreamById')->willThrowException(new StreamNotFoundException());
+		$this->streamRequest->expects(self::exactly(2))->method('getExistingIds')->willReturn([]);
+		$getByIdCalls = 0;
+		$this->streamRequest->method('getStreamById')->willReturnCallback(
+			static function () use (&$getByIdCalls): never {
+				$getByIdCalls++;
+				throw new StreamNotFoundException();
+			}
+		);
 		$this->streamRequest->expects($this->exactly(21))->method('save')->willReturn(true);
 
 		$first = $this->service->syncRemoteTimelinePage($bob, $pageUrl);
 		$this->assertSame(20, $first['synced']);
 		$this->assertTrue($first['success']);
 		$this->assertSame(['url' => $pageUrl, 'offset' => 20], $first['next']);
+		$this->assertSame(0, $getByIdCalls);
 
 		$second = $this->service->syncRemoteTimelinePage($bob, $first['next']['url'], $first['next']['offset']);
 		$this->assertSame(1, $second['synced']);
 		$this->assertTrue($second['success']);
 		$this->assertSame(['url' => $bob->getOutbox() . '?page=2', 'offset' => 0], $second['next']);
+		$this->assertSame(0, $getByIdCalls);
 	}
 
 	public function testSyncRemoteTimelineImportsGancioEventsFromDirectAndCreateOutboxEntries(): void {
@@ -2102,7 +2111,7 @@ class StreamServiceTest extends TestCase {
 		$source = json_encode($data);
 		$data['attachment']['url'] = 'https://cdn.example/replaced.jpg';
 		$this->curlService->method('retrieveObject')->willReturn(['items' => [$data, $data]]);
-		$this->streamRequest->method('getNidsOf')->willReturn([$id => ['1', '2']]);
+		$this->streamRequest->method('getExistingIds')->willReturn([$id]);
 		$this->streamRequest->expects(self::once())->method('missingMediaSources')
 			->with([$id], $actor->getId())->willReturn([$id => $source]);
 		$this->installActivityPub(mocked: [\OCA\Social\Interfaces\Object\DocumentInterface::class]);
@@ -2128,7 +2137,7 @@ class StreamServiceTest extends TestCase {
 		$this->curlService->method('retrieveObject')->willReturn(['items' => [[
 			'type' => 'Create', 'actor' => $actor->getId(), 'object' => $id,
 		]]]);
-		$this->streamRequest->method('getNidsOf')->willReturn([$id => ['1']]);
+		$this->streamRequest->method('getExistingIds')->willReturn([$id]);
 		$this->streamRequest->method('getStreamById')->willReturn(
 			(new Note())->setId($id)->setAttributedTo($actor->getId())
 		);

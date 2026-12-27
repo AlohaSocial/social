@@ -5561,6 +5561,14 @@ outbox entry or its `Create.object` is only a URI; a later partial copy cannot
 replace the saved wire document.
 Missing reply parents and quote targets use the same bounded cache queue as
 inbox imports, including for an already stored post named by a reference entry.
+`syncRemoteTimelinePage()` checks the ids exposed by one bounded outbox batch
+with one `StreamRequest::getExistingIds()` query; it reads only non-archived
+stream ids and does not require an author row in the actor cache. The full
+single-post lookup remains for URI-only entries whose post id is learned after
+resolution and for `Update` activities. When an imported note names both a
+reply parent and a quote, `StreamQueueService::markUnknownReferences()` checks
+those references together in one ID-only query rather than loading each full
+post separately.
 
 For native ATProto post replacements, `WriteService` maps changed reply references
 into `PostService::editPost()`. The service checks readability, blocking and reply
