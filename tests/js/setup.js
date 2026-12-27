@@ -119,3 +119,8 @@ if (!globalThis.IntersectionObserver) {
 if (!Element.prototype.scrollIntoView) {
 	Element.prototype.scrollIntoView = () => {}
 }
+
+// A browser captures only a pointer that is down. The events the tests
+// dispatch belong to none, and jsdom refuses their id with a NotFoundError.
+Element.prototype.setPointerCapture = () => {}
+Element.prototype.releasePointerCapture = () => {}
