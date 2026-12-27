@@ -150,7 +150,10 @@ class JetstreamListener {
 				if (!is_array($event)) {
 					continue;
 				}
-				$cursor = max($cursor, (int)($event['time_us'] ?? 0));
+				$eventCursor = $event['witnessed_at_us'] ?? $event['time_us'] ?? null;
+				if (is_int($eventCursor) && $eventCursor >= 0) {
+					$cursor = max($cursor, $eventCursor);
+				}
 				$lastEvent = $this->time->getTime();
 				$unkept++;
 				$this->events->handle($event);

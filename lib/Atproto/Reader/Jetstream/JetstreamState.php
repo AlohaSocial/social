@@ -32,7 +32,7 @@ class JetstreamState {
 	) {
 	}
 
-	/** the `time_us` of the last event kept, 0 for none */
+	/** the witnessed timestamp cursor of the last event kept, 0 for none */
 	public function cursor(): int {
 		return (int)($this->read(self::CURSOR, ConfigService::ATPROTO_JETSTREAM_CURSOR) ?? 0);
 	}

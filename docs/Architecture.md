@@ -926,6 +926,8 @@ the client closes the connection rather than buffering an unbounded handshake.
 Reserved, fragmented or over-125-byte control frames are rejected and close
 the connection. A binary frame, reserved data opcode, orphan continuation or
 a new text frame during fragmentation also closes it.
+The listener resumes from `witnessed_at_us` when present, falling back to
+`time_us` for Jetstream v1; the v2 display timestamp is not a resume cursor.
 A repository the PDS no longer holds is hidden and the poller woken; the
 purge waits for the AppView to say the same. A PDS that does not answer is
 asked twice more and the account is then left to the poller. A

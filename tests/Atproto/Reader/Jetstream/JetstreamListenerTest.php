@@ -105,8 +105,10 @@ class JetstreamListenerTest extends TestCase {
 		});
 	}
 
-	private static function event(int $n): string {
-		return '{"did":"did:plc:a","time_us":' . (self::START * 1000000 + $n) . ',"kind":"commit"}';
+	private static function event(int $n, ?int $witnessedAt = null): string {
+		$witnessed = $witnessedAt === null ? '' : ',"witnessed_at_us":' . $witnessedAt;
+
+		return '{"did":"did:plc:a","time_us":' . (self::START * 1000000 + $n) . $witnessed . ',"kind":"commit"}';
 	}
 
 	public function testTheAddressAsksForTheCollectionsAndForNothingUntilTheAccountsAreNamed(): void {
@@ -132,6 +134,25 @@ class JetstreamListenerTest extends TestCase {
 		$this->listener->listen(static fn (): null => null, 0, true);
 
 		$this->assertSame([[(string)(self::START * 1000000 + 3), 0]], $this->kept, 'once, where it got to');
+	}
+
+	public function testTheCursorUsesTheWitnessedAtTimestampWhenAvailable(): void {
+		$witnessedAt = self::START * 1000000 + 7;
+		$this->connected([[self::event(1, $witnessedAt)], []]);
+
+		$this->listener->listen(static fn (): null => null, 0, true);
+
+		$this->assertSame([[(string)$witnessedAt, 0]], $this->kept);
+	}
+
+	public function testTheCursorIgnoresInvalidWitnessedAtTimestamp(): void {
+		$event = '{"did":"did:plc:a","time_us":' . (self::START * 1000000 + 1)
+			. ',"witnessed_at_us":1e100,"kind":"commit"}';
+		$this->connected([[$event], []]);
+
+		$this->listener->listen(static fn (): null => null, 0, true);
+
+		$this->assertArrayNotHasKey('cursor', $this->shared);
 	}
 
 	public function testTheCursorIsKeptEveryFewSecondsAndWhenTheConnectionIsLost(): void {
