@@ -28,11 +28,11 @@ use DOMText;
 final class HtmlSanitizer {
 	/**
 	 * The revision of what this class lets through. Bump it whenever the
-	 * allowlists or the way a tree is walked change: a stored post or bio
-	 * stamped with an older `version()` is sanitized again on every read
-	 * until `Cron\Resanitize` has rewritten it.
+	 * allowlists, the way a tree is walked or the input cutoff change: a
+	 * stored post or bio stamped with an older `version()` is sanitized again
+	 * on every read until `Cron\Resanitize` has rewritten it.
 	 */
-	public const VERSION = 2;
+	public const VERSION = 3;
 
 	/**
 	 * What a stored text is stamped with once it went through `sanitize()`:

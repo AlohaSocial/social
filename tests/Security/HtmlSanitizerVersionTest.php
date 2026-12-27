@@ -21,14 +21,16 @@ use ReflectionClass;
  */
 class HtmlSanitizerVersionTest extends TestCase {
 	/**
-	 * The allowlists as they were when `VERSION` was last bumped. When this
-	 * fails because a list changed, bump `HtmlSanitizer::VERSION` and record
-	 * the new fingerprint here with it.
+	 * The allowlists and limits as they were when `VERSION` was last bumped.
+	 * When this fails because a constant changed, bump `HtmlSanitizer::VERSION`
+	 * and record the new fingerprint here with it.
 	 */
 	private const FINGERPRINTS = [
 		1 => '9c7e43ccd861e4337c8decd8fedf0d24',
 		// http(s) links need a host
 		2 => '9c7e43ccd861e4337c8decd8fedf0d24',
+		// oversized markup is cut at MAX_INPUT_BYTES
+		3 => '66659ea0bbb5aeb116c00c774d703d87',
 	];
 
 	public function testTheAllowlistsAreTheOnesTheVersionWasGivenFor(): void {
