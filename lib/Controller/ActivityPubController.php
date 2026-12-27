@@ -1213,12 +1213,13 @@ class ActivityPubController extends Controller {
 			}
 
 			$stream->setCompleteDetails(false);
+			$readerDependent = false;
 			if ($stream instanceof Note) {
-				$this->shapeVideoForReader($stream);
+				$readerDependent = $this->shapeVideoForReader($stream);
 			}
 
 			return $this->isOpenToAnybody($stream)
-				? $this->cachedActivityPubSuccess($stream, 30)
+				? $this->cachedActivityPubSuccess($stream, 30, $readerDependent)
 				: $this->activityPubSuccess($stream);
 		}
 
@@ -1234,24 +1235,30 @@ class ActivityPubController extends Controller {
 	 * server (host and port) of whoever signed the fetch, from the NodeInfo
 	 * cache alone; an unsigned fetch or an unknown server gets the configured
 	 * default.
+	 *
+	 * @return bool whether the chosen shape depends on the signed reader
 	 */
-	private function shapeVideoForReader(Note $post): void {
+	private function shapeVideoForReader(Note $post): bool {
 		if ($this->fediverseDirectory === null
 			|| PeerTubeService::soleVideo($post->getAttachments()) === null
 			|| $this->configService->videoObjectMode() === ConfigService::VIDEO_OBJECTS_OFF) {
-			return;
+			return false;
 		}
 
 		$reader = $this->reader();
 		$authority = ($reader === null) ? '' : strtolower(ConfigService::authorityOf($reader->getId()));
 		if ($authority === '') {
-			return;
+			return false;
 		}
 
 		$video = FediverseDirectoryService::videoRepresentationOf($this->fediverseDirectory->knownSoftware($authority));
-		if ($video !== null) {
-			$post->setVideoRepresentationOverride($video);
+		if ($video === null) {
+			return false;
 		}
+
+		$post->setVideoRepresentationOverride($video);
+
+		return true;
 	}
 
 	/**
@@ -1355,19 +1362,24 @@ class ActivityPubController extends Controller {
 	}
 
 	/**
-	 * An ActivityPub answer of public data with an ETag and a short max-age,
-	 * answering a matching If-None-Match with 304 so crawlers and peers do not
-	 * download unchanged actors and collections again.
+	 * An ActivityPub answer with an ETag, answering a matching If-None-Match
+	 * with 304. Shared caches may keep it for `$maxAge` seconds only while
+	 * secure mode is off and the answer does not depend on the signer; with
+	 * secure mode on, or for a video whose shape follows the signer's
+	 * software (`$readerDependent`), it is `private, no-cache` so shared
+	 * caches never mix readers.
 	 */
-	private function cachedActivityPubSuccess(\JsonSerializable $result, int $maxAge = 60): Response {
+	private function cachedActivityPubSuccess(\JsonSerializable $result, int $maxAge = 60, bool $readerDependent = false): Response {
 		$body = json_encode($result, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
 		$etag = '"' . sha1((string)$body) . '"';
-		$cacheControl = 'public, max-age=' . $maxAge;
+		$private = $readerDependent || $this->authorizedFetchService->isSecureMode();
+		$cacheControl = $private ? Revalidation::CACHE_CONTROL : 'public, max-age=' . $maxAge;
+		$vary = $private ? 'Accept, Signature, Signature-Input' : 'Accept';
 		if (Revalidation::matches($this->request, $etag)) {
 			$response = new DataResponse([], Http::STATUS_NOT_MODIFIED);
 			$response->addHeader('ETag', $etag);
 			$response->addHeader('Cache-Control', $cacheControl);
-			$response->addHeader('Vary', 'Accept');
+			$response->addHeader('Vary', $vary);
 
 			return $response;
 		}
@@ -1375,7 +1387,7 @@ class ActivityPubController extends Controller {
 		$response = $this->activityPubSuccess($result);
 		$response->addHeader('ETag', $etag);
 		$response->addHeader('Cache-Control', $cacheControl);
-		$response->addHeader('Vary', 'Accept');
+		$response->addHeader('Vary', $vary);
 
 		return $response;
 	}

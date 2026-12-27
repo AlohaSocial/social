@@ -4,11 +4,6 @@
  */
 
 /*!
- * SPDX-FileCopyrightText: 2022 Nextcloud GmbH and Nextcloud contributors
- * SPDX-License-Identifier: GPL-3.0-or-later
- */
-
-/*!
  * SPDX-FileCopyrightText: 2024 Nextcloud GmbH and Nextcloud contributors
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
@@ -53,13 +48,34 @@
  */
 
 /*!
-* focus-trap 8.2.4
+* SPDX-FileCopyrightText: 2019 Nextcloud GmbH and Nextcloud contributors
+* SPDX-License-Identifier: GPL-3.0-or-later
+*/
+
+/*!
+* SPDX-FileCopyrightText: 2022 Nextcloud GmbH and Nextcloud contributors
+* SPDX-License-Identifier: GPL-3.0-or-later
+*/
+
+/*!
+* SPDX-FileCopyrightText: 2025 Nextcloud GmbH and Nextcloud contributors
+* SPDX-License-Identifier: GPL-3.0-or-later
+*/
+
+/*!
+* focus-trap 8.2.6
 * @license MIT, https://github.com/focus-trap/focus-trap/blob/master/LICENSE
 */
 
 /*!
-* tabbable 6.5.1
+* tabbable 6.5.3
 * @license MIT, https://github.com/focus-trap/tabbable/blob/master/LICENSE
+*/
+
+/*!
+* vue-router v5.6.1
+* (c) 2026 Eduardo San Martin Morote
+* @license MIT
 */
 
 /*! #__NO_SIDE_EFFECTS__ */

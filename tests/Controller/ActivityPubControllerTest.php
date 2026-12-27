@@ -178,6 +178,9 @@ class ActivityPubControllerTest extends TestCase {
 				}
 			}
 		);
+		$this->authorizedFetchService->method('isSecureMode')->willReturnCallback(
+			fn (): bool => $this->secureMode
+		);
 
 		$this->hiding = [];
 		$hiddenCollections = $this->createStub(\OCA\Social\Service\HiddenCollectionsService::class);
@@ -391,6 +394,35 @@ class ActivityPubControllerTest extends TestCase {
 		$this->assertSame(Http::STATUS_NOT_MODIFIED, $again->getStatus());
 		$this->assertSame($ifNoneMatch, $again->getHeaders()['ETag']);
 		$this->assertSame([], $again->getData());
+	}
+
+	public function testInSecureModeASignedActorFetchIsNotPubliclyCached(): void {
+		$this->secureMode = true;
+		$this->signedReader = $this->createStub(Person::class);
+		$ifNoneMatch = '';
+		$this->request->method('getHeader')->willReturnCallback(
+			static function (string $name) use (&$ifNoneMatch): string {
+				return match (strtolower($name)) {
+					'accept' => 'application/activity+json',
+					'if-none-match' => $ifNoneMatch,
+					default => '',
+				};
+			}
+		);
+		$actor = $this->localActor('alice');
+		$actor->method('setDisplayW3ContextSecurity')->willReturnSelf();
+
+		$first = $this->controller->actor('alice');
+		$ifNoneMatch = $first->getHeaders()['ETag'] ?? '';
+		$this->assertNotSame('', $ifNoneMatch);
+		$this->assertSame('private, no-cache', $first->getHeaders()['Cache-Control']);
+		$this->assertSame('Accept, Signature, Signature-Input', $first->getHeaders()['Vary']);
+
+		$again = $this->controller->actor('alice');
+
+		$this->assertSame(Http::STATUS_NOT_MODIFIED, $again->getStatus());
+		$this->assertSame('private, no-cache', $again->getHeaders()['Cache-Control']);
+		$this->assertSame('Accept, Signature, Signature-Input', $again->getHeaders()['Vary']);
 	}
 
 	// sharedInbox() / inbox()
@@ -1382,6 +1414,7 @@ class ActivityPubControllerTest extends TestCase {
 	private function servedVideo(): Note&MockObject {
 		$video = $this->createMock(Note::class);
 		$video->method('isLocal')->willReturn(true);
+		$video->method('isPublic')->willReturn(true);
 		$video->method('getAttachments')->willReturn([(new MediaAttachment())->setId('7')->setType('video')]);
 		$this->accountService->method('getCurrentViewer')->willThrowException(new AccountDoesNotExistException());
 		$this->streamService->method('getStreamById')->willReturn($video);
@@ -1406,7 +1439,10 @@ class ActivityPubControllerTest extends TestCase {
 		$video = $this->servedVideo();
 		$video->expects($this->once())->method('setVideoRepresentationOverride')->with(true);
 
-		$this->controllerKnowingSoftware(ConfigService::VIDEO_OBJECTS_AUTO)->displayPost('alice', 'abc123');
+		$response = $this->controllerKnowingSoftware(ConfigService::VIDEO_OBJECTS_AUTO)->displayPost('alice', 'abc123');
+
+		$this->assertSame('private, no-cache', $response->getHeaders()['Cache-Control']);
+		$this->assertSame('Accept, Signature, Signature-Input', $response->getHeaders()['Vary']);
 	}
 
 	/** A PeerTube on a port of its own is known by host and port. */
@@ -1425,7 +1461,10 @@ class ActivityPubControllerTest extends TestCase {
 		$video = $this->servedVideo();
 		$video->expects($this->once())->method('setVideoRepresentationOverride')->with(false);
 
-		$this->controllerKnowingSoftware(ConfigService::VIDEO_OBJECTS_ON)->displayPost('alice', 'abc123');
+		$response = $this->controllerKnowingSoftware(ConfigService::VIDEO_OBJECTS_ON)->displayPost('alice', 'abc123');
+
+		$this->assertSame('private, no-cache', $response->getHeaders()['Cache-Control']);
+		$this->assertSame('Accept, Signature, Signature-Input', $response->getHeaders()['Vary']);
 	}
 
 	/** An unsigned fetch, an unknown server, or `off`: the default, untouched. */
@@ -1434,11 +1473,14 @@ class ActivityPubControllerTest extends TestCase {
 		$video = $this->servedVideo();
 		$video->expects($this->never())->method('setVideoRepresentationOverride');
 
-		$this->controllerKnowingSoftware(ConfigService::VIDEO_OBJECTS_AUTO)->displayPost('alice', 'abc123');
+		$unsigned = $this->controllerKnowingSoftware(ConfigService::VIDEO_OBJECTS_AUTO)->displayPost('alice', 'abc123');
+		$this->assertSame('public, max-age=30', $unsigned->getHeaders()['Cache-Control']);
 		$this->signedBy('https://mastodon.example/actor');
-		$this->controllerKnowingSoftware(ConfigService::VIDEO_OBJECTS_AUTO)->displayPost('alice', 'abc123');
+		$unknown = $this->controllerKnowingSoftware(ConfigService::VIDEO_OBJECTS_AUTO)->displayPost('alice', 'abc123');
+		$this->assertSame('public, max-age=30', $unknown->getHeaders()['Cache-Control']);
 		$this->signedBy('https://tube.example/accounts/peertube');
-		$this->controllerKnowingSoftware(ConfigService::VIDEO_OBJECTS_OFF)->displayPost('alice', 'abc123');
+		$modeOff = $this->controllerKnowingSoftware(ConfigService::VIDEO_OBJECTS_OFF)->displayPost('alice', 'abc123');
+		$this->assertSame('public, max-age=30', $modeOff->getHeaders()['Cache-Control']);
 	}
 
 	public function testDisplayPostOfUnknownStreamIs404WithTheLookedUpId(): void {
