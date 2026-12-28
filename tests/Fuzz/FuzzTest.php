@@ -39,6 +39,7 @@ use OCA\Social\Service\RelayService;
 use OCA\Social\Service\SignatureService;
 use OCA\Social\Tests\Atproto\Lexicon\RecordTypesTest;
 use OCA\Social\Tests\Model\TActivityPubMocks;
+use OCA\Social\Tools\Nid;
 use OCP\IRequest;
 use OCP\IURLGenerator;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -235,7 +236,8 @@ class FuzzTest extends TestCase {
 	private function mst(): Target {
 		$leaves = [];
 		for ($i = 0; $i < 60; $i++) {
-			$leaves['app.bsky.feed.post/' . Tid::encode(1688137381887007 + $i * 7919, $i % 1024)] = Cid::forRaw((string)$i);
+			$micros = Nid::fromPublishedTime(1688137381 + $i, 887007, 1000000);
+			$leaves['app.bsky.feed.post/' . Tid::encode($micros, $i % 1024)] = Cid::forRaw((string)$i);
 		}
 		$tree = (new Mst($leaves))->build();
 

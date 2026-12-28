@@ -26,6 +26,7 @@ use OCA\Social\Atproto\Repository\RepoWrite;
 use OCA\Social\Db\AtprotoEventRequest;
 use OCA\Social\Db\AtprotoRepoRequest;
 use OCA\Social\Exceptions\AtprotoException;
+use OCA\Social\Tools\Nid;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\IDBConnection;
 use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
@@ -160,12 +161,12 @@ class RepositoryImportTest extends TestCase {
 	}
 
 	public function testARevisionFromTheFutureIsNotFollowed(): void {
-		$future = Tid::encode((time() + 365 * 86400) * 1000000, 0);
+		$future = Tid::encode(Nid::fromPublishedTime(time() + 365 * 86400, 0, 1000000), 0);
 		$this->service->import(self::DID, $this->key, self::foreignRecords(), $future);
 		$this->assertLessThan(0, strcmp((string)$this->service->getHead(self::DID)?->rev, $future), 'a year ahead would hold every later commit there');
 
 		$this->setUp();
-		$drifted = Tid::encode((time() + 60) * 1000000, 0);
+		$drifted = Tid::encode(Nid::fromPublishedTime(time() + 60, 0, 1000000), 0);
 		$this->service->import(self::DID, $this->key, self::foreignRecords(), $drifted);
 		$this->assertGreaterThan(0, strcmp((string)$this->service->getHead(self::DID)?->rev, $drifted), 'a clock a minute fast is followed');
 	}

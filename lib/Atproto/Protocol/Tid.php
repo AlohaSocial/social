@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace OCA\Social\Atproto\Protocol;
 
 use InvalidArgumentException;
+use OCA\Social\Tools\Nid;
 
 /**
  * Timestamp identifiers: 53 bits of microseconds since the epoch and a
@@ -18,9 +19,10 @@ use InvalidArgumentException;
  */
 final class Tid {
 	public const ALPHABET = '234567abcdefghijklmnopqrstuvwxyz';
-	private const PATTERN = '/^[234567abcdefghij][234567abcdefghijklmnopqrstuvwxyz]{12}$/D';
+	private const PATTERN = '/^[234567ab][234567abcdefghijklmnopqrstuvwxyz]{12}$/D';
 
-	private static int $last = 0;
+	private const MICROS_LIMIT = '9007199254740992';
+	private static string $last = '0';
 	private static ?int $clockId = null;
 
 	/**
@@ -29,9 +31,9 @@ final class Tid {
 	 */
 	public static function next(): string {
 		[$fraction, $seconds] = explode(' ', microtime());
-		$micros = (int)$seconds * 1000000 + (int)substr($fraction, 2, 6);
-		if ($micros <= self::$last) {
-			$micros = self::$last + 1;
+		$micros = Nid::fromPublishedTime((int)$seconds, (int)substr($fraction, 2, 6), 1000000);
+		if (Nid::compare($micros, self::$last) <= 0) {
+			$micros = Nid::increment(self::$last);
 		}
 		self::$last = $micros;
 		self::$clockId ??= random_int(0, 1023);
@@ -50,41 +52,82 @@ final class Tid {
 			return $tid;
 		}
 		[$micros, $clockId] = self::decode($after);
-		self::$last = $micros + 1;
+		self::$last = Nid::increment($micros);
 
 		return self::encode(self::$last, $clockId);
 	}
 
-	public static function encode(int $micros, int $clockId): string {
-		if ($micros < 0 || $micros >= (1 << 53) || $clockId < 0 || $clockId > 1023) {
+	public static function encode(int|string $micros, int $clockId): string {
+		$micros = Nid::normalize($micros);
+		if (Nid::compare($micros, self::MICROS_LIMIT) >= 0 || $clockId < 0 || $clockId > 1023) {
 			throw new InvalidArgumentException('TID out of range');
 		}
-		$value = ($micros << 10) | $clockId;
+		$value = self::multiplyAdd($micros, 1024, $clockId);
 		$out = '';
 		for ($i = 0; $i < 13; $i++) {
-			$out .= self::ALPHABET[($value >> (60 - 5 * $i)) & 0x1f];
+			[$value, $digit] = self::divideBySmall($value, 32);
+			$out = self::ALPHABET[$digit] . $out;
+		}
+		if ($value !== '0') {
+			throw new InvalidArgumentException('TID out of range');
 		}
 
 		return $out;
 	}
 
 	/**
-	 * @return array{0: int, 1: int} microseconds and clock id
+	 * @return array{0: string, 1: int} microseconds and clock id
 	 * @throws InvalidArgumentException
 	 */
 	public static function decode(string $tid): array {
-		if (!self::isValid($tid)) {
+		if (preg_match(self::PATTERN, $tid) !== 1) {
 			throw new InvalidArgumentException('Not a TID: ' . $tid);
 		}
-		$value = 0;
+		$value = '0';
 		for ($i = 0; $i < 13; $i++) {
-			$value = ($value << 5) | (int)strpos(self::ALPHABET, $tid[$i]);
+			$value = self::multiplyAdd($value, 32, (int)strpos(self::ALPHABET, $tid[$i]));
+		}
+		[$micros, $clockId] = self::divideBySmall($value, 1024);
+		if (Nid::compare($micros, self::MICROS_LIMIT) >= 0) {
+			throw new InvalidArgumentException('TID out of range');
 		}
 
-		return [$value >> 10, $value & 0x3ff];
+		return [$micros, $clockId];
 	}
 
 	public static function isValid(string $tid): bool {
 		return preg_match(self::PATTERN, $tid) === 1;
+	}
+
+	private static function multiplyAdd(string $value, int $multiplier, int $addend): string {
+		$digits = str_split($value);
+		$carry = $addend;
+		for ($index = count($digits) - 1; $index >= 0; $index--) {
+			$current = (int)$digits[$index] * $multiplier + $carry;
+			$digits[$index] = (string)($current % 10);
+			$carry = intdiv($current, 10);
+		}
+		while ($carry > 0) {
+			array_unshift($digits, (string)($carry % 10));
+			$carry = intdiv($carry, 10);
+		}
+
+		return implode('', $digits);
+	}
+
+	/** @return array{0: string, 1: int} quotient and remainder */
+	private static function divideBySmall(string $value, int $divisor): array {
+		$quotient = '';
+		$remainder = 0;
+		foreach (str_split($value) as $digit) {
+			$current = $remainder * 10 + (int)$digit;
+			$next = intdiv($current, $divisor);
+			if ($quotient !== '' || $next > 0) {
+				$quotient .= (string)$next;
+			}
+			$remainder = $current % $divisor;
+		}
+
+		return [$quotient === '' ? '0' : $quotient, $remainder];
 	}
 }

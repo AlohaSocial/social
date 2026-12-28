@@ -28,6 +28,7 @@ use OCA\Social\Atproto\Protocol\Syntax;
 use OCA\Social\Atproto\Protocol\Tid;
 use OCA\Social\Db\AtprotoRepoRequest;
 use OCA\Social\Exceptions\AtprotoException;
+use OCA\Social\Tools\Nid;
 use OCP\IDBConnection;
 use Throwable;
 
@@ -458,7 +459,8 @@ class RepositoryService {
 			if ($replace) {
 				$this->repoRequest->deleteRepository($did);
 			}
-			$follows = Tid::isValid($afterRev) && Tid::decode($afterRev)[0] <= (time() + self::REV_AHEAD) * 1000000;
+			$follows = Tid::isValid($afterRev)
+				&& Nid::compare(Tid::decode($afterRev)[0], Nid::fromPublishedTime(time() + self::REV_AHEAD, 0, 1000000)) <= 0;
 			$rev = Tid::after($follows ? $afterRev : '');
 			$leaves = [];
 			foreach ($records as $path => $bytes) {

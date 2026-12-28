@@ -318,6 +318,11 @@ The tables are created by `lib/Migration/Version1000Date20221118000002.php` — 
 | `social_ext_signup` | Registrations of external users that are not accounts yet: the handle and email they reserve, the password hash, the SHA-256 of the confirmation token, whether the email is confirmed (`verified`) and whether an administrator has to decide (`approval`), the invitation used and a salted hash of the address it came from Since `Version1000Date20261114000002` also the app authorization request a registration started from an app returns to (`return_to`), and the HMAC of the code sent with the confirmation link (`code_hash`) with the wrong codes tried (`code_attempts`). |
 | `social_ext_invite` | Invitation links for external users: the token as it is sent, who made it, how many registrations it admits (`max_uses`, 0 for any number), how many it has (`uses`) and when it expires (`expires`, unix seconds, 0 for never) |
 
+AT Protocol TIDs (`Tid`) combine 53-bit microsecond timestamps and a 10-bit
+clock id into 13 sortable base32 characters. Encoding, decoding, monotonic
+revision advancement and future-revision checks use decimal-string arithmetic,
+so this protocol identifier does not depend on PHP's native integer width.
+
 `Version1000Date20261114000002` adds `return_to`, `code_hash` and `code_attempts` to `social_ext_signup`, so a registration made from a phone app can be confirmed in the page it was made on and lead back to the app — see *Registering from an app* under [External users](#external-users). All three are empty or 0 for registrations made before, which then confirm by their link only.
 
 `Version1000Date20261116000001` adds `creation` to `social_req_queue` with the indexes `(status, creation)` and `(author_prim, status)`, and dates the rows already queued with the time of the upgrade — see *Delivering at scale*.
