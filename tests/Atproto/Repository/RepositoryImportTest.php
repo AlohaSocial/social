@@ -64,6 +64,7 @@ class RepositoryImportTest extends TestCase {
 		$time->method('getTime')->willReturn(1760000000);
 		$connection = $this->createMock(IDBConnection::class);
 		$connection->method('beginTransaction')->willReturnCallback(function (): void {
+			$this->store->operations[] = 'begin';
 			$this->repoSnapshot = [
 				'heads' => $this->store->heads,
 				'records' => $this->store->records,
@@ -73,9 +74,11 @@ class RepositoryImportTest extends TestCase {
 			];
 		});
 		$connection->method('commit')->willReturnCallback(function (): void {
+			$this->store->operations[] = 'commit';
 			$this->repoSnapshot = null;
 		});
 		$connection->method('rollBack')->willReturnCallback(function (): void {
+			$this->store->operations[] = 'rollback';
 			$this->rollbacks++;
 			if ($this->repoSnapshot !== null) {
 				$this->store->heads = $this->repoSnapshot['heads'];
@@ -200,7 +203,7 @@ class RepositoryImportTest extends TestCase {
 
 		$this->service->replace(self::DID, $this->key, self::foreignRecords());
 
-		$this->assertSame(['lock', 'delete'], $this->store->operations);
+		$this->assertSame(['begin', 'lock', 'delete', 'commit'], $this->store->operations);
 	}
 
 	public function testAPathThatIsNotARecordPathIsRefusedAndNothingIsKept(): void {
