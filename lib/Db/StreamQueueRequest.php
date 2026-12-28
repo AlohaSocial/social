@@ -138,7 +138,8 @@ class StreamQueueRequest extends StreamQueueRequestBuilder {
 	/**
 	 * A cached item has nothing left to record, so its row is deleted rather
 	 * than kept as STATUS_SUCCESS; the in-memory status is still set for the
-	 * caller.
+	 * caller. Recovery increments `tries`, which fences out a worker whose
+	 * attempt was reclaimed.
 	 *
 	 * @throws QueueStatusException
 	 */
@@ -146,6 +147,7 @@ class StreamQueueRequest extends StreamQueueRequestBuilder {
 		$qb = $this->getStreamQueueDeleteSql();
 		$qb->limitToId($queue->getId());
 		$qb->limitToStatus(StreamQueue::STATUS_RUNNING);
+		$qb->andWhere($qb->expr()->eq('tries', $qb->createNamedParameter($queue->getTries(), IQueryBuilder::PARAM_INT)));
 
 		$count = $qb->executeStatement();
 
@@ -175,6 +177,7 @@ class StreamQueueRequest extends StreamQueueRequestBuilder {
 			));
 		$qb->limitToId($queue->getId());
 		$qb->limitToStatus(StreamQueue::STATUS_RUNNING);
+		$qb->andWhere($expr->eq('tries', $qb->createNamedParameter($queue->getTries(), IQueryBuilder::PARAM_INT)));
 
 		$count = $qb->executeStatement();
 
@@ -219,6 +222,7 @@ class StreamQueueRequest extends StreamQueueRequestBuilder {
 	 */
 	public function deleteExhausted(int $maxTries = self::MAX_TRIES): int {
 		$qb = $this->getStreamQueueDeleteSql();
+		$qb->limitToStatus(StreamQueue::STATUS_STANDBY);
 		$qb->andWhere(
 			$qb->expr()->gte('tries', $qb->createNamedParameter($maxTries, IQueryBuilder::PARAM_INT))
 		);
@@ -241,10 +245,12 @@ class StreamQueueRequest extends StreamQueueRequestBuilder {
 	/**
 	 * @param StreamQueue $queue
 	 */
-	public function delete(StreamQueue $queue) {
+	public function delete(StreamQueue $queue): bool {
 		$qb = $this->getStreamQueueDeleteSql();
 		$qb->limitToId($queue->getId());
+		$qb->limitToStatus($queue->getStatus());
+		$qb->andWhere($qb->expr()->eq('tries', $qb->createNamedParameter($queue->getTries(), IQueryBuilder::PARAM_INT)));
 
-		$qb->executeStatement();
+		return $qb->executeStatement() > 0;
 	}
 }

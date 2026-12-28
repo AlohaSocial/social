@@ -28,6 +28,79 @@ use Psr\Log\NullLogger;
  */
 #[AllowMockObjectsWithoutExpectations]
 class StreamQueueStaleRunningTest extends TestCase {
+	public function testExhaustedCleanupOnlyDeletesStandbyItems(): void {
+		$where = [];
+		$queryBuilder = $this->createMock(IQueryBuilder::class);
+		$queryBuilder->method('expr')->willReturn(new FakeExpressions());
+		$queryBuilder->method('createNamedParameter')->willReturnCallback(static fn ($value): mixed => $value);
+		$queryBuilder->method('getColumnName')->willReturnCallback(
+			static fn (string $column, string $alias = ''): string => ($alias === '') ? $column : $alias . '.' . $column
+		);
+		$queryBuilder->method('delete')->willReturn($queryBuilder);
+		$queryBuilder->method('andWhere')->willReturnCallback(function (...$predicates) use (&$where, $queryBuilder): IQueryBuilder {
+			foreach ($predicates as $predicate) {
+				$where[] = (string)$predicate;
+			}
+
+			return $queryBuilder;
+		});
+		$queryBuilder->method('executeStatement')->willReturn(1);
+		$connection = $this->createMock(IDBConnection::class);
+		$connection->method('getQueryBuilder')->willReturn($queryBuilder);
+		$request = new StreamQueueRequest(
+			$connection,
+			new NullLogger(),
+			$this->createStub(IURLGenerator::class),
+			$this->createStub(ConfigService::class),
+			$this->createStub(MiscService::class)
+		);
+
+		$request->deleteExhausted(8);
+
+		$this->assertContains('status = 0', $where);
+		$this->assertContains('tries >= 8', $where);
+	}
+
+	public function testSuccessfulCompletionIsFencedByAttemptCount(): void {
+		$where = [];
+		$queryBuilder = $this->createMock(IQueryBuilder::class);
+		$queryBuilder->method('expr')->willReturn(new FakeExpressions());
+		$queryBuilder->method('createNamedParameter')->willReturnCallback(static fn ($value): mixed => $value);
+		$queryBuilder->method('delete')->willReturn($queryBuilder);
+		foreach (['where', 'andWhere'] as $method) {
+			$queryBuilder->method($method)->willReturnCallback(function (...$predicates) use (&$where, $queryBuilder): IQueryBuilder {
+				foreach ($predicates as $predicate) {
+					$where[] = (string)$predicate;
+				}
+
+				return $queryBuilder;
+			});
+		}
+		$queryBuilder->method('executeStatement')->willReturn(1);
+		$connection = $this->createMock(IDBConnection::class);
+		$connection->method('getQueryBuilder')->willReturn($queryBuilder);
+		$request = new StreamQueueRequest(
+			$connection,
+			new NullLogger(),
+			$this->createStub(IURLGenerator::class),
+			$this->createStub(ConfigService::class),
+			$this->createStub(MiscService::class)
+		);
+		$queue = (new StreamQueue('token', StreamQueue::TYPE_CACHE, 'https://remote.example/note/1'))
+			->setId(7)
+			->setTries(4)
+			->setStatus(StreamQueue::STATUS_RUNNING);
+
+		$request->setAsSuccess($queue);
+
+		$this->assertContains('tries = 4', $where, 'an old worker cannot delete a replacement attempt');
+		$where = [];
+		$queue->setStatus(StreamQueue::STATUS_RUNNING);
+		$request->delete($queue);
+
+		$this->assertContains('tries = 4', $where, 'a stale cleanup cannot delete a replacement attempt');
+	}
+
 	public function testAStaleRunningItemStartsItsBackoffWhenItIsReaped(): void {
 		$before = time();
 		$set = [];

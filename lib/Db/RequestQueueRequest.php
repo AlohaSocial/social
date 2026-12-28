@@ -442,7 +442,8 @@ class RequestQueueRequest extends RequestQueueRequestBuilder {
 	 * Marks a delivered row and drops its body: the row is kept for
 	 * `RequestQueueService::RETENTION_SECONDS` as proof of delivery, but nothing
 	 * re-sends it, and the per-inbox bodies were the bulk of the table. An
-	 * abandoned row keeps its body for `social:queue:retry`.
+	 * abandoned row keeps its body for `social:queue:retry`. Recovery increments
+	 * `tries`, which fences out a worker whose attempt was reclaimed.
 	 *
 	 * @throws QueueStatusException|Exception
 	 */
@@ -452,6 +453,7 @@ class RequestQueueRequest extends RequestQueueRequestBuilder {
 		$qb->set('activity', $qb->createNamedParameter(''));
 		$qb->limitToId($queue->getId());
 		$qb->limitToStatus(RequestQueue::STATUS_RUNNING);
+		$qb->andWhere($qb->expr()->eq('tries', $qb->createNamedParameter($queue->getTries(), IQueryBuilder::PARAM_INT)));
 
 		$count = $qb->executeStatement();
 
@@ -479,6 +481,7 @@ class RequestQueueRequest extends RequestQueueRequestBuilder {
 			));
 		$qb->limitToId($queue->getId());
 		$qb->limitToStatus(RequestQueue::STATUS_RUNNING);
+		$qb->andWhere($qb->expr()->eq('tries', $qb->createNamedParameter($queue->getTries(), IQueryBuilder::PARAM_INT)));
 
 		$count = $qb->executeStatement();
 
@@ -557,11 +560,13 @@ class RequestQueueRequest extends RequestQueueRequestBuilder {
 		return $qb->executeStatement();
 	}
 
-	public function delete(RequestQueue $queue): void {
+	public function delete(RequestQueue $queue): bool {
 		$qb = $this->getRequestQueueDeleteSql();
 		$qb->limitToId($queue->getId());
+		$qb->limitToStatus($queue->getStatus());
+		$qb->andWhere($qb->expr()->eq('tries', $qb->createNamedParameter($queue->getTries(), IQueryBuilder::PARAM_INT)));
 
-		$qb->executeStatement();
+		return $qb->executeStatement() > 0;
 	}
 
 	/**

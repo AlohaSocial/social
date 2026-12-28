@@ -35,6 +35,8 @@ class RequestQueueFinishedBodyTest extends TestCase {
 	private RequestQueueRequest $request;
 	/** @var array<string, mixed> column => value, from every `set()` */
 	private array $set = [];
+	/** @var list<string> predicates applied to updates */
+	private array $where = [];
 
 	protected function setUp(): void {
 		$this->set = [];
@@ -48,6 +50,7 @@ class RequestQueueFinishedBodyTest extends TestCase {
 		$this->queryBuilder->method('createNamedParameter')->willReturnCallback(
 			static fn ($value): mixed => ($value instanceof \DateTime) ? '@' . $value->getTimestamp() : $value
 		);
+		$this->queryBuilder->method('delete')->willReturn($this->queryBuilder);
 		$this->queryBuilder->method('set')->willReturnCallback(
 			function (string $column, $value): IQueryBuilder {
 				$this->set[$column] = $value;
@@ -55,6 +58,15 @@ class RequestQueueFinishedBodyTest extends TestCase {
 				return $this->queryBuilder;
 			}
 		);
+		foreach (['where', 'andWhere'] as $method) {
+			$this->queryBuilder->method($method)->willReturnCallback(function (...$predicates): IQueryBuilder {
+				foreach ($predicates as $predicate) {
+					$this->where[] = (string)$predicate;
+				}
+
+				return $this->queryBuilder;
+			});
+		}
 		$this->queryBuilder->method('executeStatement')->willReturn(1);
 
 		$connection = $this->createMock(IDBConnection::class);
@@ -82,10 +94,22 @@ class RequestQueueFinishedBodyTest extends TestCase {
 
 	public function testADeliveredRowDropsItsBody(): void {
 		$queue = $this->row();
+		$queue->setTries(3);
 		$this->request->setAsSuccess($queue);
 
 		$this->assertSame(RequestQueue::STATUS_SUCCESS, $this->set['status']);
 		$this->assertSame('', $this->set['activity']);
+		$this->assertContains('tries = 3', $this->where, 'only the worker that claimed this try can complete it');
+	}
+
+	public function testDeletingARequestIsBoundToItsAttempt(): void {
+		$queue = $this->row();
+		$queue->setStatus(RequestQueue::STATUS_RUNNING);
+		$queue->setTries(3);
+
+		$this->request->delete($queue);
+
+		$this->assertContains('tries = 3', $this->where, 'a stale worker cannot delete a replacement delivery');
 	}
 
 	public function testAFailedDeliveryIsHeldBackWithAJitteredStart(): void {
@@ -99,6 +123,7 @@ class RequestQueueFinishedBodyTest extends TestCase {
 		$last = (int)substr((string)$this->set['last'], 1);
 		$this->assertGreaterThanOrEqual($before, $last);
 		$this->assertLessThanOrEqual($before + 4, $last);
+		$this->assertContains('tries = 0', $this->where, 'only the worker that claimed this try can mark it failed');
 	}
 
 	/**
