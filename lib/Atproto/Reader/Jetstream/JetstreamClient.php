@@ -20,6 +20,9 @@ use OCA\Social\Exceptions\AtprotoException;
 class JetstreamClient {
 	/** the longest message accepted; Jetstream's are a record and its envelope */
 	public const MAX_MESSAGE = 4 * 1024 * 1024;
+	public const MAX_FRAGMENTS = 1024;
+	public const MAX_INCOMPLETE_SECONDS = 120;
+	private const WRITE_TIMEOUT = 10.0;
 	private const MAX_HANDSHAKE_BYTES = 64 * 1024;
 	private const OP_CONTINUATION = 0x0;
 	private const OP_TEXT = 0x1;
@@ -32,6 +35,9 @@ class JetstreamClient {
 	private $socket = null;
 	private string $buffer = '';
 	private ?string $fragments = null;
+	private int $fragmentCount = 0;
+	private ?float $frameStartedAt = null;
+	private ?float $fragmentStartedAt = null;
 
 	/**
 	 * @return array{target: string, hostHeader: string, peerName: string, path: string}
@@ -70,18 +76,25 @@ class JetstreamClient {
 	 */
 	public function connect(string $url, float $timeout = 10.0): void {
 		$address = self::parseWebSocketUrl($url);
+		$this->close();
+		$this->buffer = '';
+		$this->fragments = null;
+		$this->fragmentCount = 0;
+		$this->frameStartedAt = null;
+		$this->fragmentStartedAt = null;
 		$target = $address['target'];
 		$context = stream_context_create(['ssl' => ['peer_name' => $address['peerName'], 'SNI_enabled' => true]]);
+		$deadline = microtime(true) + $timeout;
 		$socket = @stream_socket_client($target, $errno, $error, $timeout, STREAM_CLIENT_CONNECT, $context);
 		if ($socket === false) {
 			throw new AtprotoException('Jetstream not reached at ' . $target . ': ' . $error);
 		}
 		$path = $address['path'];
 		$key = base64_encode(random_bytes(16));
-		fwrite($socket, "GET $path HTTP/1.1\r\nHost: {$address['hostHeader']}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
-			. "Sec-WebSocket-Key: $key\r\nSec-WebSocket-Version: 13\r\nUser-Agent: aloha-social\r\n\r\n");
-		stream_set_timeout($socket, (int)ceil($timeout));
-		$response = $this->readHandshake($socket);
+		$request = "GET $path HTTP/1.1\r\nHost: {$address['hostHeader']}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+			. "Sec-WebSocket-Key: $key\r\nSec-WebSocket-Version: 13\r\nUser-Agent: aloha-social\r\n\r\n";
+		$this->writeHandshake($socket, $request, $deadline);
+		$response = $this->readHandshake($socket, $deadline);
 		$accept = base64_encode(sha1($key . '258EAFA5-E914-47DA-95CA-C5AB0DC85B11', true));
 		if (!self::isValidHandshakeResponse($response, $accept)) {
 			fclose($socket);
@@ -89,29 +102,87 @@ class JetstreamClient {
 		}
 		stream_set_blocking($socket, false);
 		$this->socket = $socket;
-		$this->buffer = '';
-		$this->fragments = null;
 	}
 
 	/** @param resource $socket */
-	private function readHandshake($socket): string {
+	private function writeHandshake($socket, string $request, float $deadline): void {
+		stream_set_blocking($socket, false);
+		for ($written = 0, $length = strlen($request); $written < $length;) {
+			$remaining = $deadline - microtime(true);
+			if ($remaining <= 0) {
+				fclose($socket);
+				throw new AtprotoException('Jetstream handshake timed out');
+			}
+			$seconds = (int)$remaining;
+			$microseconds = (int)(($remaining - (float)$seconds) * 1000000.0);
+			$write = [$socket];
+			$read = $except = null;
+			$ready = @stream_select($read, $write, $except, $seconds, $microseconds);
+			if ($ready === false) {
+				fclose($socket);
+				throw new AtprotoException('Could not write the Jetstream handshake');
+			}
+			if ($ready === 0) {
+				fclose($socket);
+				throw new AtprotoException('Jetstream handshake timed out');
+			}
+
+			$sent = @fwrite($socket, substr($request, $written));
+			if ($sent === false) {
+				fclose($socket);
+				throw new AtprotoException('Could not write the Jetstream handshake');
+			}
+			$written += $sent;
+		}
+	}
+
+	/** @param resource $socket */
+	private function readHandshake($socket, ?float $deadline = null): string {
 		$response = '';
-		while (!str_contains($response, "\r\n\r\n")) {
+		$deadline ??= microtime(true) + 10.0;
+		stream_set_blocking($socket, false);
+		while (true) {
+			$headerEnd = strpos($response, "\r\n\r\n");
+			if ($headerEnd !== false) {
+				$headerEnd += 4;
+				if ($headerEnd > self::MAX_HANDSHAKE_BYTES) {
+					fclose($socket);
+					throw new AtprotoException('Jetstream handshake response too large');
+				}
+				$this->buffer = substr($response, $headerEnd);
+				return substr($response, 0, $headerEnd);
+			}
 			$remaining = self::MAX_HANDSHAKE_BYTES - strlen($response);
 			if ($remaining <= 0) {
 				fclose($socket);
 				throw new AtprotoException('Jetstream handshake response too large');
 			}
+			$wait = $deadline - microtime(true);
+			if ($wait <= 0) {
+				fclose($socket);
+				throw new AtprotoException('Jetstream handshake timed out');
+			}
+			$seconds = (int)$wait;
+			$microseconds = (int)(($wait - (float)$seconds) * 1000000.0);
+			$read = [$socket];
+			$write = $except = null;
+			$ready = @stream_select($read, $write, $except, $seconds, $microseconds);
+			if ($ready === false) {
+				fclose($socket);
+				throw new AtprotoException('Could not read the Jetstream handshake');
+			}
+			if ($ready === 0) {
+				fclose($socket);
+				throw new AtprotoException('Jetstream handshake timed out');
+			}
 
-			$line = fgets($socket, min(8192, $remaining + 1));
-			if ($line === false) {
+			$chunk = @fread($socket, min(8192, $remaining + 1));
+			if ($chunk === false || ($chunk === '' && feof($socket))) {
 				fclose($socket);
 				throw new AtprotoException('Jetstream closed the connection during the handshake');
 			}
-			$response .= $line;
+			$response .= $chunk;
 		}
-
-		return $response;
 	}
 
 	private static function isValidHandshakeResponse(string $response, string $expectedAccept): bool {
@@ -164,17 +235,34 @@ class JetstreamClient {
 		if (!is_resource($this->socket)) {
 			throw new AtprotoException('Not connected');
 		}
+		$this->enforceReadDeadlines();
+		$readTimeout = max(0.0, $timeout);
+		if ($this->frameStartedAt !== null) {
+			$readTimeout = min($readTimeout, max(0.0, (float)self::MAX_INCOMPLETE_SECONDS - (microtime(true) - $this->frameStartedAt)));
+		}
+		if ($this->fragmentStartedAt !== null) {
+			$readTimeout = min($readTimeout, max(0.0, (float)self::MAX_INCOMPLETE_SECONDS - (microtime(true) - $this->fragmentStartedAt)));
+		}
 		$read = [$this->socket];
 		$write = $except = null;
-		$seconds = (int)$timeout;
-		$micro = (int)(($timeout - (float)$seconds) * 1000000.0);
-		if (@stream_select($read, $write, $except, $seconds, $micro) > 0) {
+		$seconds = (int)$readTimeout;
+		$micro = (int)(($readTimeout - (float)$seconds) * 1000000.0);
+		$ready = @stream_select($read, $write, $except, $seconds, $micro);
+		if ($ready === false) {
+			$this->close();
+			throw new AtprotoException('Could not read the Jetstream connection');
+		}
+		$this->enforceReadDeadlines();
+		if ($ready > 0) {
 			$chunk = fread($this->socket, 65536);
 			if ($chunk === false || ($chunk === '' && feof($this->socket))) {
 				$this->close();
 				throw new AtprotoException('Jetstream closed the connection');
 			}
 			$this->buffer .= $chunk;
+			if ($chunk !== '' && $this->frameStartedAt === null) {
+				$this->frameStartedAt = microtime(true);
+			}
 		}
 
 		$messages = [];
@@ -186,8 +274,13 @@ class JetstreamClient {
 				throw $e;
 			}
 			if ($frame === null) {
+				if ($this->buffer !== '' && $this->frameStartedAt === null) {
+					$this->frameStartedAt = microtime(true);
+				}
+				$this->enforceReadDeadlines();
 				break;
 			}
+			$this->frameStartedAt = $this->buffer === '' ? null : microtime(true);
 
 			[$fin, $opcode, $payload] = $frame;
 			switch ($opcode) {
@@ -205,24 +298,41 @@ class JetstreamClient {
 						throw new AtprotoException('Unexpected Jetstream data frame');
 					}
 					if ($fin) {
+						if (!self::isValidUtf8($payload)) {
+							$this->close();
+							throw new AtprotoException('Invalid Jetstream text message');
+						}
 						$messages[] = $payload;
 						break;
 					}
 					$this->fragments = $payload;
+					$this->fragmentCount = 1;
+					$this->fragmentStartedAt = microtime(true);
 					break;
 				case self::OP_CONTINUATION:
 					if ($this->fragments === null) {
 						$this->close();
 						throw new AtprotoException('Unexpected Jetstream continuation frame');
 					}
-					$this->fragments .= $payload;
-					if (strlen($this->fragments) > self::MAX_MESSAGE) {
+					$this->fragmentCount++;
+					if ($this->fragmentCount > self::MAX_FRAGMENTS) {
+						$this->close();
+						throw new AtprotoException('A Jetstream message has too many fragments');
+					}
+					if (strlen($this->fragments) + strlen($payload) > self::MAX_MESSAGE) {
 						$this->close();
 						throw new AtprotoException('A Jetstream message too long');
 					}
+					$this->fragments .= $payload;
 					if ($fin) {
+						if (!self::isValidUtf8($this->fragments)) {
+							$this->close();
+							throw new AtprotoException('Invalid Jetstream text message');
+						}
 						$messages[] = $this->fragments;
 						$this->fragments = null;
+						$this->fragmentCount = 0;
+						$this->fragmentStartedAt = null;
 					}
 					break;
 				case self::OP_BINARY:
@@ -241,9 +351,26 @@ class JetstreamClient {
 	public function close(): void {
 		$socket = $this->socket;
 		$this->socket = null;
+		$this->buffer = '';
+		$this->fragments = null;
+		$this->fragmentCount = 0;
+		$this->frameStartedAt = null;
+		$this->fragmentStartedAt = null;
 		if (is_resource($socket)) {
 			@fwrite($socket, self::frame(self::OP_CLOSE, ''));
 			fclose($socket);
+		}
+	}
+
+	private function enforceReadDeadlines(): void {
+		$now = microtime(true);
+		if ($this->frameStartedAt !== null && $now - $this->frameStartedAt >= self::MAX_INCOMPLETE_SECONDS) {
+			$this->close();
+			throw new AtprotoException('Jetstream frame timed out');
+		}
+		if ($this->fragmentStartedAt !== null && $now - $this->fragmentStartedAt >= self::MAX_INCOMPLETE_SECONDS) {
+			$this->close();
+			throw new AtprotoException('Jetstream message timed out');
 		}
 	}
 
@@ -252,15 +379,34 @@ class JetstreamClient {
 			return;
 		}
 		$frame = self::frame($opcode, $payload);
-		stream_set_blocking($this->socket, true);
-		for ($written = 0; $written < strlen($frame);) {
-			$sent = fwrite($this->socket, substr($frame, $written));
-			if ($sent === false || $sent === 0) {
-				break;
+		$socket = $this->socket;
+		$deadline = microtime(true) + self::WRITE_TIMEOUT;
+		for ($written = 0, $length = strlen($frame); $written < $length;) {
+			$remaining = $deadline - microtime(true);
+			if ($remaining <= 0) {
+				$this->close();
+				throw new AtprotoException('Jetstream write timed out');
+			}
+			$seconds = (int)$remaining;
+			$microseconds = (int)(($remaining - (float)$seconds) * 1000000.0);
+			$write = [$socket];
+			$read = $except = null;
+			$ready = @stream_select($read, $write, $except, $seconds, $microseconds);
+			if ($ready === false) {
+				$this->close();
+				throw new AtprotoException('Could not write the Jetstream connection');
+			}
+			if ($ready === 0) {
+				$this->close();
+				throw new AtprotoException('Jetstream write timed out');
+			}
+			$sent = @fwrite($socket, substr($frame, $written));
+			if ($sent === false) {
+				$this->close();
+				throw new AtprotoException('Could not write the Jetstream connection');
 			}
 			$written += $sent;
 		}
-		stream_set_blocking($this->socket, false);
 	}
 
 	/**
@@ -298,6 +444,12 @@ class JetstreamClient {
 		}
 		$first = ord($buffer[0]);
 		$second = ord($buffer[1]);
+		if (($first & 0x70) !== 0) {
+			throw new AtprotoException('Invalid Jetstream reserved bits');
+		}
+		if (($second & 0x80) !== 0) {
+			throw new AtprotoException('Jetstream server frame is masked');
+		}
 		$length = $second & 0x7f;
 		$offset = 2;
 		if ($length === 126) {
@@ -305,12 +457,18 @@ class JetstreamClient {
 				return null;
 			}
 			$length = unpack('n', substr($buffer, 2, 2))[1];
+			if ($length < 126) {
+				throw new AtprotoException('Non-canonical Jetstream frame length');
+			}
 			$offset = 4;
 		} elseif ($length === 127) {
 			if (strlen($buffer) < 10) {
 				return null;
 			}
 			$length = unpack('J', substr($buffer, 2, 8))[1];
+			if ($length >= 0 && $length < 65536) {
+				throw new AtprotoException('Non-canonical Jetstream frame length');
+			}
 			$offset = 10;
 		}
 		// a 64-bit length with its top bit set unpacks negative, and is no
@@ -324,23 +482,29 @@ class JetstreamClient {
 			throw new AtprotoException('Invalid Jetstream data frame opcode');
 		}
 		if ($opcode >= self::OP_CLOSE && (!in_array($opcode, [self::OP_CLOSE, self::OP_PING, self::OP_PONG], true)
-			|| (($first & 0x80) === 0) || $length > 125)) {
+			|| (($first & 0x80) === 0) || $length > 125 || ($opcode === self::OP_CLOSE && $length === 1))) {
 			throw new AtprotoException('Invalid Jetstream control frame');
 		}
-		$masked = ($second & 0x80) !== 0;
-		$maskLength = $masked ? 4 : 0;
-		if (strlen($buffer) < $offset + $maskLength + $length) {
+		if (strlen($buffer) < $offset + $length) {
 			return null;
 		}
-		$payload = substr($buffer, $offset + $maskLength, $length);
-		if ($masked) {
-			$mask = substr($buffer, $offset, 4);
-			for ($i = 0; $i < $length; $i++) {
-				$payload[$i] = $payload[$i] ^ $mask[$i % 4];
+		$payload = substr($buffer, $offset, $length);
+		if ($opcode === self::OP_CLOSE && $length >= 2) {
+			$code = unpack('n', substr($payload, 0, 2))[1];
+			if ((!($code >= 1000 && $code <= 1014) && !($code >= 3000 && $code <= 4999))
+				|| in_array($code, [1004, 1005, 1006, 1010], true)) {
+				throw new AtprotoException('Invalid Jetstream close code');
+			}
+			if (!self::isValidUtf8(substr($payload, 2))) {
+				throw new AtprotoException('Invalid Jetstream close reason');
 			}
 		}
-		$buffer = substr($buffer, $offset + $maskLength + $length);
+		$buffer = substr($buffer, $offset + $length);
 
 		return [($first & 0x80) !== 0, $opcode, $payload];
+	}
+
+	private static function isValidUtf8(string $text): bool {
+		return preg_match('//u', $text) === 1;
 	}
 }

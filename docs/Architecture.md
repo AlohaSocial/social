@@ -934,6 +934,14 @@ single matching accept value; unrequested extensions and subprotocols are refuse
 Reserved, fragmented or over-125-byte control frames are rejected and close
 the connection. A binary frame, reserved data opcode, orphan continuation or
 a new text frame during fragmentation also closes it.
+The handshake request and response share one absolute ten-second deadline,
+including partial socket writes; bytes of the first frame received with the
+upgrade headers remain buffered for the WebSocket reader. Server frames must
+be unmasked, reserved bits clear and extended lengths canonical. A message is
+limited to 4 MiB and 1,024 fragments, and an incomplete frame or fragmented
+message must finish within 120 seconds. Text payloads and Close reasons must
+be valid UTF-8, and Close codes must be defined or registered. Client frame
+writes, including Pong responses, also have a ten-second deadline.
 The listener resumes from `witnessed_at_us` when present, falling back to
 `time_us` for Jetstream v1; the v2 display timestamp is not a resume cursor.
 The cursor does not advance for timestamps more than one second ahead of the

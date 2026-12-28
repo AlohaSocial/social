@@ -14,19 +14,50 @@ use OCA\Social\Exceptions\AtprotoException;
 use PHPUnit\Framework\TestCase;
 
 class JetstreamClientTest extends TestCase {
-	/** A server frame, never masked. */
-	private static function serverFrame(int $opcode, string $payload, bool $fin = true): string {
+	/** A server frame, masked or plain to exercise the protocol boundary. */
+	private static function serverFrame(int $opcode, string $payload, bool $fin = true, bool $masked = false, int $reservedBits = 0): string {
 		$length = strlen($payload);
-		$head = chr(($fin ? 0x80 : 0) | $opcode);
+		$head = chr(($fin ? 0x80 : 0) | $reservedBits | $opcode);
+		$maskBit = $masked ? 0x80 : 0;
 		if ($length < 126) {
-			$head .= chr($length);
+			$head .= chr($maskBit | $length);
 		} elseif ($length < 65536) {
-			$head .= chr(126) . pack('n', $length);
+			$head .= chr($maskBit | 126) . pack('n', $length);
 		} else {
-			$head .= chr(127) . pack('J', $length);
+			$head .= chr($maskBit | 127) . pack('J', $length);
+		}
+		if (!$masked) {
+			return $head . $payload;
 		}
 
-		return $head . $payload;
+		$mask = "\x12\x34\x56\x78";
+		$maskedPayload = '';
+		for ($i = 0; $i < $length; $i++) {
+			$maskedPayload .= $payload[$i] ^ $mask[$i % 4];
+		}
+
+		return $head . $mask . $maskedPayload;
+	}
+
+	/** @return array{0: bool, 1: int, 2: string} */
+	private static function readClientFrame(string $frame): array {
+		$first = ord($frame[0]);
+		$length = ord($frame[1]) & 0x7f;
+		$offset = 2;
+		if ($length === 126) {
+			$length = unpack('n', substr($frame, 2, 2))[1];
+			$offset = 4;
+		} elseif ($length === 127) {
+			$length = unpack('J', substr($frame, 2, 8))[1];
+			$offset = 10;
+		}
+		$mask = substr($frame, $offset, 4);
+		$payload = substr($frame, $offset + 4, $length);
+		for ($i = 0; $i < $length; $i++) {
+			$payload[$i] = $payload[$i] ^ $mask[$i % 4];
+		}
+
+		return [($first & 0x80) !== 0, $first & 0x0f, $payload];
 	}
 
 	/**
@@ -48,10 +79,9 @@ class JetstreamClientTest extends TestCase {
 			$this->assertSame(0x80, ord($frame[1]) & 0x80, 'masked');
 			$this->assertStringNotContainsString($payload, $frame);
 
-			$this->assertSame([true, 0x1, $payload], JetstreamClient::readFrame($frame));
-			$this->assertSame('', $frame, 'the frame is taken off the buffer');
+			$this->assertSame([true, 0x1, $payload], self::readClientFrame($frame));
 		}
-		$partial = substr(JetstreamClient::frame(0x1, 'hello'), 0, 5);
+		$partial = substr(self::serverFrame(0x1, 'hello'), 0, 5);
 		$this->assertNull(JetstreamClient::readFrame($partial), 'not all there yet');
 	}
 
@@ -67,6 +97,83 @@ class JetstreamClientTest extends TestCase {
 		JetstreamClient::readFrame($buffer);
 	}
 
+	public function testMaskedServerFramesAndReservedBitsAreRejectedAndDisconnect(): void {
+		foreach ([
+			[self::serverFrame(0x1, 'masked', true, true), 'Jetstream server frame is masked'],
+			[self::serverFrame(0x1, 'reserved', true, false, 0x40), 'Invalid Jetstream reserved bits'],
+		] as [$frame, $message]) {
+			[$client, $theirs] = $this->connected();
+			fwrite($theirs, $frame);
+
+			try {
+				try {
+					$client->read(1.0);
+					$this->fail('an invalid server frame was accepted');
+				} catch (AtprotoException $e) {
+					$this->assertSame($message, $e->getMessage());
+				}
+				$this->assertFalse($client->isConnected());
+			} finally {
+				fclose($theirs);
+				$client->close();
+			}
+		}
+	}
+
+	public function testNonCanonicalFrameLengthsAreRejected(): void {
+		foreach ([
+			"\x81\x7e" . pack('n', 125),
+			"\x81\x7f" . pack('J', 65535),
+		] as $buffer) {
+			try {
+				JetstreamClient::readFrame($buffer);
+				$this->fail('a non-canonical frame length was accepted');
+			} catch (AtprotoException $e) {
+				$this->assertSame('Non-canonical Jetstream frame length', $e->getMessage());
+			}
+		}
+	}
+
+	public function testFragmentedMessageHasAFrameCountLimit(): void {
+		[$client, $theirs] = $this->connected();
+		$frames = self::serverFrame(0x1, '', false);
+		for ($i = 0; $i < 1024; $i++) {
+			$frames .= self::serverFrame(0x0, '', false);
+		}
+		fwrite($theirs, $frames);
+
+		try {
+			try {
+				$client->read(1.0);
+				$this->fail('an excessively fragmented message was accepted');
+			} catch (AtprotoException $e) {
+				$this->assertSame('A Jetstream message has too many fragments', $e->getMessage());
+			}
+			$this->assertFalse($client->isConnected());
+		} finally {
+			fclose($theirs);
+			$client->close();
+		}
+	}
+
+	public function testInvalidUtf8TextMessageIsRejectedAndDisconnects(): void {
+		[$client, $theirs] = $this->connected();
+		fwrite($theirs, self::serverFrame(0x1, "\xc3\x28"));
+
+		try {
+			try {
+				$client->read(1.0);
+				$this->fail('invalid UTF-8 was accepted as a text message');
+			} catch (AtprotoException $e) {
+				$this->assertSame('Invalid Jetstream text message', $e->getMessage());
+			}
+			$this->assertFalse($client->isConnected());
+		} finally {
+			fclose($theirs);
+			$client->close();
+		}
+	}
+
 	public function testMessagesArriveWholePingsAreAnsweredAndACloseEndsIt(): void {
 		[$client, $theirs] = $this->connected();
 		$ping = str_repeat('p', 125);
@@ -75,7 +182,7 @@ class JetstreamClientTest extends TestCase {
 
 		$this->assertSame(['{"kind":"commit"}', '{"n":2}'], $client->read(1.0));
 		$answer = fread($theirs, 1024);
-		$this->assertSame([true, 0xA, $ping], JetstreamClient::readFrame($answer), 'the ping is answered');
+		$this->assertSame([true, 0xA, $ping], self::readClientFrame($answer), 'the ping is answered');
 
 		fwrite($theirs, self::serverFrame(0x8, ''));
 		$this->expectException(AtprotoException::class);
@@ -87,6 +194,7 @@ class JetstreamClientTest extends TestCase {
 			self::serverFrame(0x9, str_repeat('x', 126)),
 			self::serverFrame(0x9, 'fragmented', false),
 			self::serverFrame(0xB, 'reserved'),
+			self::serverFrame(0x8, 'x'),
 		] as $frame) {
 			[$client, $theirs] = $this->connected();
 			fwrite($theirs, $frame);
@@ -99,6 +207,30 @@ class JetstreamClientTest extends TestCase {
 					$this->assertSame('Invalid Jetstream control frame', $e->getMessage());
 				}
 				$this->assertFalse($client->isConnected(), 'the invalid frame closes the connection');
+			} finally {
+				fclose($theirs);
+				$client->close();
+			}
+		}
+	}
+
+	public function testInvalidCloseCodesAndReasonsAreRejectedAndDisconnect(): void {
+		foreach ([
+			[self::serverFrame(0x8, pack('n', 1005)), 'Invalid Jetstream close code'],
+			[self::serverFrame(0x8, pack('n', 1010)), 'Invalid Jetstream close code'],
+			[self::serverFrame(0x8, pack('n', 1000) . "\xc3\x28"), 'Invalid Jetstream close reason'],
+		] as [$frame, $message]) {
+			[$client, $theirs] = $this->connected();
+			fwrite($theirs, $frame);
+
+			try {
+				try {
+					$client->read(1.0);
+					$this->fail('an invalid close frame was accepted');
+				} catch (AtprotoException $e) {
+					$this->assertSame($message, $e->getMessage());
+				}
+				$this->assertFalse($client->isConnected());
 			} finally {
 				fclose($theirs);
 				$client->close();
@@ -229,6 +361,85 @@ class JetstreamClientTest extends TestCase {
 			if (is_resource($ours)) {
 				fclose($ours);
 			}
+		}
+	}
+
+	public function testAnIncompleteHandshakeHasAnOverallDeadline(): void {
+		[$ours, $theirs] = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, STREAM_IPPROTO_IP);
+		fwrite($theirs, "HTTP/1.1 101 Switching Protocols\r\nX: partial");
+		$readHandshake = new \ReflectionMethod(JetstreamClient::class, 'readHandshake');
+
+		try {
+			try {
+				$readHandshake->invoke(new JetstreamClient(), $ours, microtime(true) + 0.05);
+				$this->fail('an incomplete handshake exceeded its deadline');
+			} catch (AtprotoException $e) {
+				$this->assertSame('Jetstream handshake timed out', $e->getMessage());
+			}
+			$this->assertFalse(is_resource($ours), 'the timed-out handshake closes its socket');
+		} finally {
+			fclose($theirs);
+			if (is_resource($ours)) {
+				fclose($ours);
+			}
+		}
+	}
+
+	public function testFramesArrivingWithTheUpgradeResponseArePreserved(): void {
+		[$ours, $theirs] = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, STREAM_IPPROTO_IP);
+		$header = "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n\r\n";
+		fwrite($theirs, $header . self::serverFrame(0x1, '{}'));
+		$client = new JetstreamClient();
+		$readHandshake = new \ReflectionMethod(JetstreamClient::class, 'readHandshake');
+
+		try {
+			$this->assertSame($header, $readHandshake->invoke($client, $ours, microtime(true) + 1.0));
+			(new \ReflectionProperty(JetstreamClient::class, 'socket'))->setValue($client, $ours);
+			$this->assertSame(['{}'], $client->read(0.0));
+		} finally {
+			fclose($theirs);
+			$client->close();
+		}
+	}
+
+	public function testAnIncompleteFrameHasATotalDeadline(): void {
+		[$client, $theirs] = $this->connected();
+		(new \ReflectionProperty(JetstreamClient::class, 'buffer'))->setValue($client, "\x81\x7e\x00\x7e");
+		(new \ReflectionProperty(JetstreamClient::class, 'frameStartedAt'))
+			->setValue($client, microtime(true) - JetstreamClient::MAX_INCOMPLETE_SECONDS - 1);
+
+		try {
+			try {
+				$client->read(0.0);
+				$this->fail('an incomplete frame outlived its deadline');
+			} catch (AtprotoException $e) {
+				$this->assertSame('Jetstream frame timed out', $e->getMessage());
+			}
+			$this->assertFalse($client->isConnected());
+		} finally {
+			fclose($theirs);
+			$client->close();
+		}
+	}
+
+	public function testAnIncompleteFragmentedMessageHasATotalDeadline(): void {
+		[$client, $theirs] = $this->connected();
+		(new \ReflectionProperty(JetstreamClient::class, 'fragments'))->setValue($client, 'partial');
+		(new \ReflectionProperty(JetstreamClient::class, 'fragmentCount'))->setValue($client, 1);
+		(new \ReflectionProperty(JetstreamClient::class, 'fragmentStartedAt'))
+			->setValue($client, microtime(true) - JetstreamClient::MAX_INCOMPLETE_SECONDS - 1);
+
+		try {
+			try {
+				$client->read(0.0);
+				$this->fail('an incomplete fragmented message outlived its deadline');
+			} catch (AtprotoException $e) {
+				$this->assertSame('Jetstream message timed out', $e->getMessage());
+			}
+			$this->assertFalse($client->isConnected());
+		} finally {
+			fclose($theirs);
+			$client->close();
 		}
 	}
 }
