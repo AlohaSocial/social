@@ -34,6 +34,7 @@ class AtprotoMoveTest extends TestCase {
 	private MoveAwayService&MockObject $away;
 	/** @var array<string, true> the locks held */
 	private array $held = [];
+	private int $moveReads = 0;
 	private ?string $stateAfterClaim = null;
 	private AtprotoMove $job;
 
@@ -42,7 +43,7 @@ class AtprotoMoveTest extends TestCase {
 		$moves = $this->createMock(AtprotoMoveRequest::class);
 		$moves->method('get')->willReturnCallback(function (int $id): ?Move {
 			if ($id === 7) {
-				$state = $this->stateAfterClaim ?? Move::RUNNING;
+				$state = $this->moveReads++ > 0 ? ($this->stateAfterClaim ?? Move::RUNNING) : Move::RUNNING;
 				return new Move(7, 'did:plc:z72i7hdynmk6r22z27h6tvur', 'alice', Move::IN, 'https://old.example.com', '', 'alice.bsky.social', Move::STEP_POSTS, $state);
 			}
 			return $id === 8 ? new Move(8, 'did:plc:z72i7hdynmk6r22z27h6tvur', 'alice', Move::AWAY, 'https://new.example.com', '', 'alice.new.example.com', Move::STEP_BLOBS, Move::RUNNING) : null;
