@@ -11,6 +11,7 @@ namespace OCA\Social\Atproto\Reader\Jetstream;
 
 use OCA\Social\Service\ConfigService;
 use OCA\Social\Service\DurableCache;
+use OCA\Social\Tools\Nid;
 
 /**
  * Where the Jetstream listener got to and its last report, kept in the
@@ -32,13 +33,13 @@ class JetstreamState {
 	) {
 	}
 
-	/** the witnessed timestamp cursor of the last event kept, 0 for none */
-	public function cursor(): int {
-		return (int)($this->read(self::CURSOR, ConfigService::ATPROTO_JETSTREAM_CURSOR) ?? 0);
+	/** the witnessed timestamp cursor of the last event kept, '0' for none */
+	public function cursor(): string {
+		return Nid::fromNumeric($this->read(self::CURSOR, ConfigService::ATPROTO_JETSTREAM_CURSOR) ?? 0) ?? '0';
 	}
 
-	public function keepCursor(int $cursor): void {
-		$this->durableCache->setShared(self::NAMESPACE, self::CURSOR, $cursor, self::TTL);
+	public function keepCursor(int|string $cursor): void {
+		$this->durableCache->setShared(self::NAMESPACE, self::CURSOR, Nid::normalize($cursor), self::TTL);
 	}
 
 	/**
@@ -63,7 +64,7 @@ class JetstreamState {
 		if ($kept === '') {
 			return null;
 		}
-		$value = $key === self::STATUS ? json_decode($kept, true) : (int)$kept;
+		$value = $key === self::STATUS ? json_decode($kept, true) : Nid::fromNumeric($kept);
 		if ($value !== null) {
 			$this->durableCache->setShared(self::NAMESPACE, $key, $value, self::TTL);
 		}
@@ -71,4 +72,5 @@ class JetstreamState {
 
 		return $value;
 	}
+
 }

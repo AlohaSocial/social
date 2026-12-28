@@ -19,6 +19,13 @@ class NidTest extends TestCase {
 		$this->assertSame('1700000000000000123', Nid::normalize('1700000000000000123'));
 	}
 
+	public function testNumericJsonValuesKeepExactTimestampDigits(): void {
+		$this->assertSame('1760000001000000', Nid::fromNumeric('1760000001000000'));
+		$this->assertSame('1760000001000000', Nid::fromNumeric(1760000001000000.0));
+		$this->assertNull(Nid::fromNumeric(9007199254740992.0));
+		$this->assertNull(Nid::fromNumeric(-1));
+	}
+
 	public function testStoredIdentifiersStayIntegersOnlyWhenTheRuntimeCanHoldThem(): void {
 		$this->assertSame(PHP_INT_MAX, Nid::fromStorage((string)PHP_INT_MAX));
 		$aboveMax = Nid::increment((string)PHP_INT_MAX);
@@ -35,6 +42,13 @@ class NidTest extends TestCase {
 		$this->assertSame('9223372036854775808', Nid::increment('9223372036854775807'));
 		$this->assertSame('999999999999999999', Nid::decrement('1000000000000000000'));
 		$this->assertSame('0', Nid::decrement('1'));
+	}
+
+	public function testSubtractStaysExactForLargeDecimalsAndRejectsUnderflow(): void {
+		$this->assertSame('1759999996000000', Nid::subtract('1760000001000000', '5000000'));
+		$this->assertSame('499999', Nid::subtract('1000000', '500001'));
+		$this->expectException(InvalidArgumentException::class);
+		Nid::subtract('1', '2');
 	}
 
 	public function testComposeLargeNidWithoutNativeIntegerMultiplication(): void {

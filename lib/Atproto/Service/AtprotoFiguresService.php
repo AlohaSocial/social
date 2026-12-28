@@ -18,6 +18,7 @@ use OCA\Social\Atproto\Reader\Jetstream\JetstreamState;
 use OCA\Social\Db\AtprotoRepoRequest;
 use OCA\Social\Db\AtprotoWatchRequest;
 use OCA\Social\Service\DurableCache;
+use OCA\Social\Tools\Nid;
 use OCP\AppFramework\Utility\ITimeFactory;
 
 /**
@@ -117,10 +118,10 @@ class AtprotoFiguresService {
 			return null;
 		}
 		$cursor = $this->jetstream->cursor();
-		if ($cursor <= 0) {
+		if (Nid::compare($cursor, '0') <= 0) {
 			return null;
 		}
 
-		return max(0, $now - intdiv($cursor, 1000000));
+		return max(0, $now - Nid::publishedTimeOf($cursor, 1000000));
 	}
 }

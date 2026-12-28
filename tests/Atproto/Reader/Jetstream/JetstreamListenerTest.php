@@ -18,6 +18,7 @@ use OCA\Social\Atproto\Service\AtprotoConfig;
 use OCA\Social\Db\AtprotoWatchRequest;
 use OCA\Social\Service\ConfigService;
 use OCA\Social\Service\DurableCache;
+use OCA\Social\Tools\Nid;
 use OCP\AppFramework\Utility\ITimeFactory;
 use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
 use PHPUnit\Framework\MockObject\MockObject;
@@ -105,10 +106,14 @@ class JetstreamListenerTest extends TestCase {
 		});
 	}
 
-	private static function event(int $n, ?int $witnessedAt = null): string {
+	private static function timestamp(int $seconds, int $microseconds = 0): string {
+		return Nid::fromPublishedTime($seconds, $microseconds, 1000000);
+	}
+
+	private static function event(int $n, int|string|null $witnessedAt = null): string {
 		$witnessed = $witnessedAt === null ? '' : ',"witnessed_at_us":' . $witnessedAt;
 
-		return '{"did":"did:plc:a","time_us":' . (self::START * 1000000 + $n) . $witnessed . ',"kind":"commit"}';
+		return '{"did":"did:plc:a","time_us":' . self::timestamp(self::START, $n) . $witnessed . ',"kind":"commit"}';
 	}
 
 	public function testTheAddressAsksForTheCollectionsAndForNothingUntilTheAccountsAreNamed(): void {
@@ -117,6 +122,10 @@ class JetstreamListenerTest extends TestCase {
 			JetstreamListener::url('wss://jetstream.test/', 42),
 		);
 		$this->assertStringStartsWith('ws://127.0.0.1:6008/subscribe?wanted', JetstreamListener::url('ws://127.0.0.1:6008/subscribe'));
+		$this->assertStringContainsString(
+			'cursor=1760000000000000',
+			JetstreamListener::url('wss://jetstream.test/', '1760000000000000'),
+		);
 		$this->assertSame(
 			['type' => 'options_update', 'payload' => ['wantedCollections' => JetstreamEvents::COLLECTIONS, 'wantedDids' => ['did:plc:a'], 'maxMessageSizeBytes' => 0]],
 			json_decode(JetstreamListener::optionsUpdate(['did:plc:a']), true),
@@ -133,11 +142,11 @@ class JetstreamListenerTest extends TestCase {
 
 		$this->listener->listen(static fn (): null => null, 0, true);
 
-		$this->assertSame([[(string)(self::START * 1000000 + 3), 0]], $this->kept, 'once, where it got to');
+		$this->assertSame([[self::timestamp(self::START, 3), 0]], $this->kept, 'once, where it got to');
 	}
 
 	public function testTheCursorUsesTheWitnessedAtTimestampWhenAvailable(): void {
-		$witnessedAt = self::START * 1000000 + 7;
+		$witnessedAt = self::timestamp(self::START, 7);
 		$this->connected([[self::event(1, $witnessedAt)], []]);
 
 		$this->listener->listen(static fn (): null => null, 0, true);
@@ -146,7 +155,7 @@ class JetstreamListenerTest extends TestCase {
 	}
 
 	public function testTheCursorIgnoresInvalidWitnessedAtTimestamp(): void {
-		$event = '{"did":"did:plc:a","time_us":' . (self::START * 1000000 + 1)
+		$event = '{"did":"did:plc:a","time_us":' . self::timestamp(self::START, 1)
 			. ',"witnessed_at_us":1e100,"kind":"commit"}';
 		$this->connected([[$event], []]);
 
@@ -156,7 +165,7 @@ class JetstreamListenerTest extends TestCase {
 	}
 
 	public function testMalformedEnvelopeDoesNotAdvanceCursor(): void {
-		$timestamp = self::START * 1000000 + 1;
+		$timestamp = self::timestamp(self::START, 1);
 		$event = '{"did":42,"time_us":' . $timestamp . ',"witnessed_at_us":' . $timestamp . ',"kind":"commit"}';
 		$this->connected([[$event], []]);
 		$this->events->expects($this->never())->method('handle');
@@ -167,14 +176,15 @@ class JetstreamListenerTest extends TestCase {
 	}
 
 	public function testFutureCursorTimestampDoesNotAdvanceTheCursor(): void {
-		$timestamp = self::START * 1000000 + 1;
+		$timestamp = self::timestamp(self::START, 1);
+		$futureTimestamp = self::timestamp(self::START + 100);
 		$event = '{"did":"did:plc:a","time_us":' . $timestamp
-			. ',"witnessed_at_us":' . PHP_INT_MAX . ',"kind":"commit"}';
+			. ',"witnessed_at_us":' . $futureTimestamp . ',"kind":"commit"}';
 		$this->connected([[$event], []]);
 		$this->events->expects($this->once())->method('handle')->with([
 			'did' => 'did:plc:a',
 			'time_us' => $timestamp,
-			'witnessed_at_us' => PHP_INT_MAX,
+			'witnessed_at_us' => Nid::fromStorage($futureTimestamp),
 			'kind' => 'commit',
 		]);
 
@@ -189,8 +199,8 @@ class JetstreamListenerTest extends TestCase {
 		$this->listener->listen(static fn (): null => null, 0, true);
 
 		$this->assertSame([
-			[(string)(self::START * 1000000 + 2), 6],
-			[(string)(self::START * 1000000 + 3), 12],
+			[self::timestamp(self::START, 2), 6],
+			[self::timestamp(self::START, 3), 12],
 		], $this->kept, 'six seconds in, then on the loss; nothing more on stopping, it is kept already');
 	}
 
@@ -201,8 +211,8 @@ class JetstreamListenerTest extends TestCase {
 		$this->listener->listen(static fn (): null => null, 0, true);
 
 		$this->assertSame([
-			[(string)(self::START * 1000000 + JetstreamListener::KEEP_EVENTS), 0],
-			[(string)(self::START * 1000000 + JetstreamListener::KEEP_EVENTS + 1), 0],
+			[self::timestamp(self::START, JetstreamListener::KEEP_EVENTS), 0],
+			[self::timestamp(self::START, JetstreamListener::KEEP_EVENTS + 1), 0],
 		], $this->kept, 'after the burst, and the last one on stopping');
 	}
 
@@ -245,7 +255,7 @@ class JetstreamListenerTest extends TestCase {
 
 		$this->assertSame(0, $this->listener->listen(static fn (): null => null, 0, true));
 
-		$this->assertSame(1760000001000000, $this->shared['cursor'], 'where it got to is kept');
+		$this->assertSame('1760000001000000', $this->shared['cursor'], 'where it got to is kept');
 		$this->assertArrayNotHasKey(ConfigService::ATPROTO_JETSTREAM_CURSOR, $this->values, 'and no longer in app config');
 		$this->assertSame(2, $this->listener->status()['accounts']);
 		$this->assertFalse($this->listener->status()['running'], 'and it says it stopped');

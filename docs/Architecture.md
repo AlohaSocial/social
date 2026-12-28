@@ -944,6 +944,9 @@ be valid UTF-8, and Close codes must be defined or registered. Client frame
 writes, including Pong responses, also have a ten-second deadline.
 The listener resumes from `witnessed_at_us` when present, falling back to
 `time_us` for Jetstream v1; the v2 display timestamp is not a resume cursor.
+Microsecond cursors stay decimal strings in durable state and are compared and
+rewound without native-integer arithmetic, so 32-bit PHP does not restart at
+cursor zero.
 The cursor does not advance for timestamps more than one second ahead of the
 local clock, though the event is still processed. Events without string-valued
 `did` and `kind` are discarded before cursor advancement.

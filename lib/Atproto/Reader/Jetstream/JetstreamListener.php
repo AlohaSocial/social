@@ -11,6 +11,7 @@ namespace OCA\Social\Atproto\Reader\Jetstream;
 
 use OCA\Social\Atproto\Service\AtprotoConfig;
 use OCA\Social\Db\AtprotoWatchRequest;
+use OCA\Social\Tools\Nid;
 use OCP\AppFramework\Utility\ITimeFactory;
 use Psr\Log\LoggerInterface;
 use Throwable;
@@ -123,7 +124,8 @@ class JetstreamListener {
 					continue;
 				}
 				try {
-					$this->client->connect(self::url($base, $cursor > 0 ? $cursor - self::REWIND : 0));
+					$rewind = Nid::compare($cursor, (string)self::REWIND) > 0 ? Nid::subtract($cursor, (string)self::REWIND) : '0';
+					$this->client->connect(self::url($base, $rewind));
 					$this->client->send(self::optionsUpdate($dids));
 					$say('Jetstream connected for ' . count($dids) . ' accounts');
 					$backoff = 1;
@@ -148,7 +150,7 @@ class JetstreamListener {
 				$lost = true;
 			}
 			foreach ($messages as $message) {
-				$event = json_decode($message, true);
+				$event = json_decode($message, true, 512, JSON_BIGINT_AS_STRING);
 				if (!is_array($event)) {
 					continue;
 				}
@@ -158,10 +160,11 @@ class JetstreamListener {
 					continue;
 				}
 				$lastEvent = $this->time->getTime();
-				$latestCursor = ($lastEvent + self::FUTURE_CURSOR_TOLERANCE) * 1000000;
-				$eventCursor = $event['witnessed_at_us'] ?? $event['time_us'] ?? null;
-				if (is_int($eventCursor) && $eventCursor >= 0 && $eventCursor <= $latestCursor) {
-					$cursor = max($cursor, $eventCursor);
+				$latestCursor = Nid::fromPublishedTime($lastEvent + self::FUTURE_CURSOR_TOLERANCE, 0, 1000000);
+				$eventCursor = Nid::fromNumeric($event['witnessed_at_us'] ?? $event['time_us'] ?? null);
+				if ($eventCursor !== null && Nid::compare($eventCursor, $latestCursor) <= 0
+					&& Nid::compare($eventCursor, $cursor) > 0) {
+					$cursor = $eventCursor;
 				}
 				$unkept++;
 				$this->events->handle($event);
@@ -200,13 +203,14 @@ class JetstreamListener {
 	 * asking for the collections this app reads, nothing until the accounts
 	 * are named, and from the cursor when there is one.
 	 */
-	public static function url(string $base, int $cursor = 0): string {
+	public static function url(string $base, int|string $cursor = 0): string {
+		$cursor = Nid::normalize($cursor);
 		$parts = parse_url(rtrim($base, '/'));
 		$path = $parts['path'] ?? '';
 		$url = rtrim($base, '/') . ($path === '' || $path === '/' ? '/subscribe' : '');
 		$query = array_map(static fn (string $collection): string => 'wantedCollections=' . rawurlencode($collection), JetstreamEvents::COLLECTIONS);
 		$query[] = 'requireHello=true';
-		if ($cursor > 0) {
+		if (Nid::compare($cursor, '0') > 0) {
 			$query[] = 'cursor=' . $cursor;
 		}
 
@@ -228,7 +232,7 @@ class JetstreamListener {
 	 * The last report, for the admin page: a listener that stopped
 	 * reporting is one that died.
 	 *
-	 * @return array{running: bool, connected: bool, started: int, seen: int, last_event: int, cursor: int, accounts: int}|null
+	 * @return array{running: bool, connected: bool, started: int, seen: int, last_event: int, cursor: int|string, accounts: int}|null
 	 */
 	public function status(): ?array {
 		$status = $this->state->status();
@@ -243,7 +247,7 @@ class JetstreamListener {
 			'started' => (int)($status['started'] ?? 0),
 			'seen' => (int)($status['seen'] ?? 0),
 			'last_event' => (int)($status['last_event'] ?? 0),
-			'cursor' => (int)($status['cursor'] ?? 0),
+			'cursor' => Nid::fromStorage(Nid::fromNumeric($status['cursor'] ?? 0) ?? '0'),
 			'accounts' => (int)($status['accounts'] ?? 0),
 		];
 	}
@@ -258,7 +262,7 @@ class JetstreamListener {
 		return $dids;
 	}
 
-	private function report(int $started, int $lastEvent, int $cursor, bool $connected, int $accounts, bool $running = true): void {
+	private function report(int $started, int $lastEvent, int|string $cursor, bool $connected, int $accounts, bool $running = true): void {
 		$this->state->report([
 			'running' => $running,
 			'connected' => $connected,
