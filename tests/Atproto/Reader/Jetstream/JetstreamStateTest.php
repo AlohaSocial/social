@@ -49,13 +49,13 @@ class JetstreamStateTest extends TestCase {
 	}
 
 	public function testTheCursorAndTheReportAreKeptInTheTableForLong(): void {
-		$this->assertSame(0, $this->state->cursor());
+		$this->assertSame('0', $this->state->cursor());
 		$this->assertNull($this->state->status());
 
-		$this->state->keepCursor(1760000001000000);
+		$this->state->keepCursor('1760000001000000');
 		$this->state->report(['running' => true, 'seen' => 1760000001]);
 
-		$this->assertSame(1760000001000000, $this->state->cursor());
+		$this->assertSame('1760000001000000', $this->state->cursor());
 		$this->assertSame(['running' => true, 'seen' => 1760000001], $this->state->status());
 		foreach ($this->rows as [, $ttl]) {
 			$this->assertSame(JetstreamState::TTL, $ttl);
@@ -67,18 +67,24 @@ class JetstreamStateTest extends TestCase {
 		$this->values[ConfigService::ATPROTO_JETSTREAM_CURSOR] = '1760000000000000';
 		$this->values[ConfigService::ATPROTO_JETSTREAM_STATUS] = '{"running":true,"seen":1760000000,"accounts":2}';
 
-		$this->assertSame(1760000000000000, $this->state->cursor());
+		$this->assertSame('1760000000000000', $this->state->cursor());
 		$this->assertSame(['running' => true, 'seen' => 1760000000, 'accounts' => 2], $this->state->status());
 
 		$this->assertSame([], $this->values, 'the app-config keys are gone');
-		$this->assertSame(1760000000000000, $this->state->cursor(), 'read from the table from now on');
+		$this->assertSame('1760000000000000', $this->state->cursor(), 'read from the table from now on');
 		$this->assertSame(2, $this->state->status()['accounts']);
 	}
 
 	public function testTheTableWinsOverALeftoverAppConfigValue(): void {
-		$this->state->keepCursor(1760000005000000);
+		$this->state->keepCursor('1760000005000000');
 		$this->values[ConfigService::ATPROTO_JETSTREAM_CURSOR] = '1760000000000000';
 
-		$this->assertSame(1760000005000000, $this->state->cursor());
+		$this->assertSame('1760000005000000', $this->state->cursor());
+	}
+
+	public function testAFloatCursorFromAnOlderCacheRowIsRecoveredWithoutPrecisionLoss(): void {
+		$this->rows['social.atproto.jetstream/cursor'] = [1760000001000000.0, JetstreamState::TTL];
+
+		$this->assertSame('1760000001000000', $this->state->cursor());
 	}
 }

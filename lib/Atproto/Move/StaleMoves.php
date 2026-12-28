@@ -17,6 +17,7 @@ use OCA\Social\Exceptions\AtprotoException;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\BackgroundJob\IJobList;
 use OCP\Lock\ILockingProvider;
+use OCP\Lock\LockedException;
 use Psr\Log\LoggerInterface;
 
 /**
@@ -54,33 +55,51 @@ class StaleMoves {
 	 */
 	public function recover(): int {
 		$recovered = 0;
-		foreach ($this->moves->getStale($this->time->getTime() - self::AFTER, self::LIMIT) as $move) {
-			if ($this->jobList->has(AtprotoMove::class, ['move' => $move->id])
-				|| $this->locks->isLocked(AtprotoMove::lockOf($move->id), ILockingProvider::LOCK_EXCLUSIVE)) {
-				continue;
-			}
+		$staleBefore = $this->time->getTime() - self::AFTER;
+		foreach ($this->moves->getStale($staleBefore, self::LIMIT) as $staleMove) {
+			$lock = AtprotoMove::lockOf($staleMove->id);
 			try {
-				$this->settleHandOver($move);
-			} catch (AtprotoException $e) {
-				$this->logger->info('Stopped Bluesky account move left for the next run: the directory could not be asked', ['did' => $move->did, 'exception' => $e]);
+				$this->locks->acquireLock($lock, ILockingProvider::LOCK_EXCLUSIVE);
+			} catch (LockedException) {
 				continue;
 			}
-			$resumed = (int)($move->progress['resumed'] ?? 0);
-			if ($resumed < self::RESUMES) {
-				$move->progress['resumed'] = $resumed + 1;
-				if (!$this->moves->updateIfRunning($move)) {
+			$queueAgain = false;
+			try {
+				if ($this->jobList->has(AtprotoMove::class, ['move' => $staleMove->id])) {
 					continue;
 				}
+				$move = $this->moves->get($staleMove->id);
+				if ($move === null || $move->state !== Move::RUNNING || $move->updated >= $staleBefore) {
+					continue;
+				}
+				try {
+					$this->settleHandOver($move);
+				} catch (AtprotoException $e) {
+					$this->logger->info('Stopped Bluesky account move left for the next run: the directory could not be asked', ['did' => $move->did, 'exception' => $e]);
+					continue;
+				}
+				$resumed = (int)($move->progress['resumed'] ?? 0);
+				if ($resumed < self::RESUMES) {
+					$move->progress['resumed'] = $resumed + 1;
+					if (!$this->moves->updateIfRunning($move)) {
+						continue;
+					}
+					$queueAgain = true;
+				} else {
+					$this->end($move);
+					if (!$this->moves->updateIfRunning($move)) {
+						continue;
+					}
+					$this->logger->warning('Bluesky account move ended: its job stopped again', ['did' => $move->did, 'direction' => $move->direction, 'step' => $move->step, 'state' => $move->state]);
+				}
+				$recovered++;
+			} finally {
+				$this->locks->releaseLock($lock, ILockingProvider::LOCK_EXCLUSIVE);
+			}
+			if ($queueAgain) {
 				$this->jobList->add(AtprotoMove::class, ['move' => $move->id]);
 				$this->logger->warning('Bluesky account move queued again: its job stopped', ['did' => $move->did, 'direction' => $move->direction, 'step' => $move->step]);
-			} else {
-				$this->end($move);
-				if (!$this->moves->updateIfRunning($move)) {
-					continue;
-				}
-				$this->logger->warning('Bluesky account move ended: its job stopped again', ['did' => $move->did, 'direction' => $move->direction, 'step' => $move->step, 'state' => $move->state]);
 			}
-			$recovered++;
 		}
 
 		return $recovered;

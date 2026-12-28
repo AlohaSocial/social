@@ -9,12 +9,14 @@ declare(strict_types=1);
 
 namespace OCA\Social\Tests\Integration\UserMigration;
 
+use OCA\Social\AppInfo\Application;
 use OCA\Social\Controller\AccountApiController;
 use OCA\Social\Exceptions\MoveErrorException;
 use OCA\Social\Service\AccountService;
 use OCA\Social\Service\MigrationArchiveService;
 use OCA\Social\Service\MigrationService;
 use OCA\Social\Service\PostImportService;
+use OCP\IAppConfig;
 use OCP\Server;
 
 /**
@@ -36,12 +38,32 @@ use OCP\Server;
 class MastodonExportImportTest extends RoundTripTestCase {
 	/** @var string[] */
 	private array $files = [];
+	private bool $hadFederateBlocksSetting = false;
+	private string $federateBlocksSetting = '1';
+
+	#[\Override]
+	protected function setUp(): void {
+		parent::setUp();
+		$config = Server::get(IAppConfig::class);
+		$this->hadFederateBlocksSetting = $config->hasKey(Application::APP_ID, 'federate_blocks');
+		$this->federateBlocksSetting = $config->getValueString(Application::APP_ID, 'federate_blocks', '1');
+		$config->setValueString(Application::APP_ID, 'federate_blocks', '0');
+	}
 
 	#[\Override]
 	protected function tearDown(): void {
-		array_map('unlink', array_filter($this->files, 'is_file'));
-		$this->files = [];
-		parent::tearDown();
+		try {
+			array_map('unlink', array_filter($this->files, 'is_file'));
+			$this->files = [];
+			parent::tearDown();
+		} finally {
+			$config = Server::get(IAppConfig::class);
+			if ($this->hadFederateBlocksSetting) {
+				$config->setValueString(Application::APP_ID, 'federate_blocks', $this->federateBlocksSetting);
+			} else {
+				$config->deleteKey(Application::APP_ID, 'federate_blocks');
+			}
+		}
 	}
 
 	public function testAMastodonExportComesInThroughTheMigrationImports(): void {

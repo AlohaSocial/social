@@ -172,7 +172,7 @@ class AtprotoXrpcController extends Controller {
 			@unlink($path);
 			throw new XrpcException(500, 'InternalServerError', 'No room for the upload');
 		}
-		$copied = stream_copy_to_stream($in, $out, $limit + 1);
+		$copied = stream_copy_to_stream($in, $out, self::copyLength($limit));
 		fclose($in);
 		fclose($out);
 		if ($copied === false || $copied > $limit) {
@@ -181,6 +181,10 @@ class AtprotoXrpcController extends Controller {
 		}
 
 		return $path;
+	}
+
+	private static function copyLength(int $limit): int {
+		return $limit === PHP_INT_MAX ? PHP_INT_MAX : $limit + 1;
 	}
 
 	/**

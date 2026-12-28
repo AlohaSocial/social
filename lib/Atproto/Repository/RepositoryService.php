@@ -28,6 +28,7 @@ use OCA\Social\Atproto\Protocol\Syntax;
 use OCA\Social\Atproto\Protocol\Tid;
 use OCA\Social\Db\AtprotoRepoRequest;
 use OCA\Social\Exceptions\AtprotoException;
+use OCA\Social\Tools\Nid;
 use OCP\IDBConnection;
 use Throwable;
 
@@ -432,12 +433,34 @@ class RepositoryService {
 	 * @throws AtprotoException when the repository is not empty or a path is not one
 	 */
 	public function import(string $did, PrivateKey $signingKey, array $records, string $afterRev = ''): Cid {
-		if ($this->repoRequest->getHead($did) !== null) {
-			throw new AtprotoException('A repository for ' . $did . ' is here already');
-		}
+		return $this->importRepository($did, $signingKey, $records, $afterRev, false);
+	}
+
+	/**
+	 * Replaces a repository as part of one transaction, so an import failure
+	 * leaves the repository that was there before intact.
+	 *
+	 * @param array<string, string> $records path => record bytes (DAG-CBOR)
+	 */
+	public function replace(string $did, PrivateKey $signingKey, array $records, string $afterRev = ''): Cid {
+		return $this->importRepository($did, $signingKey, $records, $afterRev, true);
+	}
+
+	/**
+	 * @param array<string, string> $records path => record bytes (DAG-CBOR)
+	 */
+	private function importRepository(string $did, PrivateKey $signingKey, array $records, string $afterRev, bool $replace): Cid {
 		$this->connection->beginTransaction();
 		try {
-			$follows = Tid::isValid($afterRev) && Tid::decode($afterRev)[0] <= (time() + self::REV_AHEAD) * 1000000;
+			$head = $this->repoRequest->lockHead($did);
+			if (!$replace && $head !== null) {
+				throw new AtprotoException('A repository for ' . $did . ' is here already');
+			}
+			if ($replace) {
+				$this->repoRequest->deleteRepository($did);
+			}
+			$follows = Tid::isValid($afterRev)
+				&& Nid::compare(Tid::decode($afterRev)[0], Nid::fromPublishedTime(time() + self::REV_AHEAD, 0, 1000000)) <= 0;
 			$rev = Tid::after($follows ? $afterRev : '');
 			$leaves = [];
 			foreach ($records as $path => $bytes) {

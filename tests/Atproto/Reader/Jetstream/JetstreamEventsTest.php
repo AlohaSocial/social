@@ -92,6 +92,12 @@ class JetstreamEventsTest extends TestCase {
 		$this->assertFalse($this->events->hasPending());
 	}
 
+	public function testAMalformedDidIsIgnored(): void {
+		$this->events->handle(['did' => ['did:plc:bob'], 'kind' => 'commit']);
+
+		$this->assertFalse($this->events->hasPending());
+	}
+
 	/** One database error must not end the listener: the other feeds are still read. */
 	public function testAFailedWatchLookupIsLoggedAndTheOtherFeedsAreStillRead(): void {
 		$time = $this->createMock(ITimeFactory::class);

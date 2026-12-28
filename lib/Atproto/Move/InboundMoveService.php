@@ -242,8 +242,7 @@ class InboundMoveService {
 		}
 
 		try {
-			$this->repositories->delete($did);
-			$this->repositories->import($did, $this->key($move), []);
+			$this->repositories->replace($did, $this->key($move), []);
 		} catch (AtprotoException $e) {
 			$this->logger->error('Repository for a Bluesky account moving here not made', ['did' => $did, 'exception' => $e]);
 
@@ -312,8 +311,7 @@ class InboundMoveService {
 		}
 		try {
 			$archive = RepoArchive::read((string)file_get_contents($path), $move->did, $this->signingKeyOf($move->did));
-			$this->repositories->delete($move->did);
-			$this->repositories->import($move->did, $this->key($move), $archive['records'], $archive['rev']);
+			$this->repositories->replace($move->did, $this->key($move), $archive['records'], $archive['rev']);
 		} catch (AtprotoException $e) {
 			throw XrpcException::invalidRequest($e->getMessage());
 		}

@@ -46,6 +46,8 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Get version matrix
         id: versions
+        # PR/push runs lint only at the declared minimum and do not need remote matrix discovery.
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || inputs.full == true
         uses: icewind1991/nextcloud-version-matrix@d96fc6d3fd6cb9fc67f92d72aed808e802a5e65b # v1.3.6
       - name: Pick the PHP versions
         id: php

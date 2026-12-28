@@ -289,7 +289,7 @@ The tables are created by `lib/Migration/Version1000Date20221118000002.php` — 
 | `social_atproto_labeler` | The Bluesky labelers each person subscribes to, by DID, with their choice per label value (`ignore`, `warn`, `hide`) as JSON; Bluesky's own moderation service is always applied and needs no row |
 | `social_atproto_app_password` | The app passwords a person made for Bluesky apps, by name, stored as password hashes only — the password is shown once — and whether each is `privileged`, which lets an app signed in with it reach the Bluesky direct messages. Good for this app's Bluesky surface and nothing else of Nextcloud |
 | `social_atproto_session` | The sessions Bluesky apps opened with those passwords, by the id of their refresh token, with the password that opened them: refresh consumes the row atomically, and access checks that the password still exists, so ending a session or revoking its password ends its tokens |
-| `social_atproto_video` | A local post's video on its way through Bluesky's video service: the post and its video document, the state (`queued`, `processing`, `done`, `failed`), the service's job, the blob it stored here, the tries and the reason it failed. The post goes to Bluesky once the row has ended — naming the blob, or as a link — and ended rows are pruned after a week |
+| `social_atproto_video` | A local post's video on its way through Bluesky's video service: the post and its video document, the state (`queued`, `processing`, `done`, `failed`), the service's job, the blob it stored here, the tries and the reason it failed. The post goes to Bluesky once the row has ended — naming the blob, or as a link; a failed publish attempt is re-queued as `Cron\AtprotoPublish` for bounded retries — and ended rows are pruned after a week |
 | `social_atproto_oauth_request` | Bluesky sign-in (OAuth) requests a Bluesky app pushed: the app's `client_id`, how it authenticated, what it asked for, the DPoP key it asked with and its PKCE challenge; once the person agreed, who agreed and the hash of the code handed out, and once that code was exchanged, the session it started — so a second exchange ends that session. Kept a day past expiry, so a PKCE challenge is not taken twice |
 | `social_atproto_oauth_session` | The Bluesky apps signed in through OAuth: account, app, granted scopes, the DPoP key every token is bound to, the hash of the one refresh token that is good and of the one it replaced (presenting that one ends the session), and when it ends — two weeks for a public app, never for a confidential one |
 | `social_atproto_oauth_replay` | One-time values that may not be used twice — DPoP proof ids, client assertion ids — by hash, until they could no longer be fresh |
@@ -318,13 +318,18 @@ The tables are created by `lib/Migration/Version1000Date20221118000002.php` — 
 | `social_ext_signup` | Registrations of external users that are not accounts yet: the handle and email they reserve, the password hash, the SHA-256 of the confirmation token, whether the email is confirmed (`verified`) and whether an administrator has to decide (`approval`), the invitation used and a salted hash of the address it came from Since `Version1000Date20261114000002` also the app authorization request a registration started from an app returns to (`return_to`), and the HMAC of the code sent with the confirmation link (`code_hash`) with the wrong codes tried (`code_attempts`). |
 | `social_ext_invite` | Invitation links for external users: the token as it is sent, who made it, how many registrations it admits (`max_uses`, 0 for any number), how many it has (`uses`) and when it expires (`expires`, unix seconds, 0 for never) |
 
+AT Protocol TIDs (`Tid`) combine 53-bit microsecond timestamps and a 10-bit
+clock id into 13 sortable base32 characters. Encoding, decoding, monotonic
+revision advancement and future-revision checks use decimal-string arithmetic,
+so this protocol identifier does not depend on PHP's native integer width.
+
 `Version1000Date20261114000002` adds `return_to`, `code_hash` and `code_attempts` to `social_ext_signup`, so a registration made from a phone app can be confirmed in the page it was made on and lead back to the app — see *Registering from an app* under [External users](#external-users). All three are empty or 0 for registrations made before, which then confirm by their link only.
 
 `Version1000Date20261116000001` adds `creation` to `social_req_queue` with the indexes `(status, creation)` and `(author_prim, status)`, and dates the rows already queued with the time of the upgrade — see *Delivering at scale*.
 
 `Version1000Date20261215080001` adds `social_emoji_remote`, other servers' custom emoji served from here — see **RemoteEmojiService**.
 
-`Version1000Date20261216010001` adds `social_atproto_blob.temp_since` and `social_atproto_blob_ref` (see *Blob lifecycle*) and replaces the scan-based sweep of unreferenced blobs `Version1000Date20261215070001` added a column for: it drops `social_atproto_blob.unreferenced`, whether or not that step ran, and the sweep's `atproto_blob_sweep_cursor`. Existing blobs start permanent; the upgrade reads every stored record once, writes down the blobs it names, and makes the blobs no record names temporary from the time of the upgrade (a blob the sweep had marked included), so the expiry removes them a day later. It stays in the upgrade rather than a background job: a record deleted while the references were still being filled in would take with it a blob another record still names.
+`Version1000Date20261216010001` adds `social_atproto_blob.temp_since` and `social_atproto_blob_ref` (see *Blob lifecycle*) and replaces the scan-based sweep of unreferenced blobs `Version1000Date20261215070001` added a column for: it drops `social_atproto_blob.unreferenced`, whether or not that step ran, and the sweep's `atproto_blob_sweep_cursor`. Existing blobs start permanent; the upgrade reads every stored record once in 500-row pages, writes down the blobs it names, and finds unnamed blobs with a paginated join rather than retaining all CIDs in application memory. Blobs no record names become temporary from the time of the upgrade (a blob the sweep had marked included), so the expiry removes them a day later. It stays in the upgrade rather than a background job: a record deleted while the references were still being filled in would take with it a blob another record still names.
 
 `Version1000Date20261214400001` replaces the drain's index on `social_req_queue`, `(status, priority, tries, last)`, with `(status, priority, last, id)`, the order `getStandby()` reads in — see *Delivering at scale*.
 
@@ -787,6 +792,12 @@ upload of bytes already registered restarts a temporary blob's grace period
 account archive) lists only permanent blobs; a temporary blob is
 `404 BlobNotFound` to everyone, its owner included. Deleting a repository
 deletes its references; deleting an identity also deletes its blob rows.
+`RepositoryService::replace()` performs that deletion and the new repository
+import in one transaction during moves; a failed replacement leaves previous
+records, blob references, blocks and head intact. Both imports and ordinary
+commits lock the repository head inside their transaction before changing its
+records or blocks, so a replacement cannot interleave with a live commit; an
+initial import rechecks that no head exists while holding the same lock.
 
 Repository writes for social collections are projected through their native
 Social services. The Bluesky posts a write replies to, quotes, likes or reposts
@@ -921,6 +932,32 @@ Jetstream sends is (it carries no signature): `JetstreamEvents` asks the
 account's own PDS, found from a freshly read DID document, with
 `com.atproto.sync.getRepoStatus` (`Reader\RepoStatusCheck`), at most once a
 minute per account, and applies what the PDS says, not what the event said.
+A Jetstream WebSocket upgrade is refused if its response headers exceed 64 KiB;
+the client closes the connection rather than buffering an unbounded handshake.
+The configured URL must be a `ws`/`wss` address without userinfo, fragments,
+raw control characters or an invalid port; IPv6 literals retain brackets in
+the connection authority and `Host` field, but not in TLS peer verification.
+It also validates the exact HTTP 101 status, required upgrade tokens and the
+single matching accept value; unrequested extensions and subprotocols are refused.
+Reserved, fragmented or over-125-byte control frames are rejected and close
+the connection. A binary frame, reserved data opcode, orphan continuation or
+a new text frame during fragmentation also closes it.
+The handshake request and response share one absolute ten-second deadline,
+including partial socket writes; bytes of the first frame received with the
+upgrade headers remain buffered for the WebSocket reader. Server frames must
+be unmasked, reserved bits clear and extended lengths canonical. A message is
+limited to 4 MiB and 1,024 fragments, and an incomplete frame or fragmented
+message must finish within 120 seconds. Text payloads and Close reasons must
+be valid UTF-8, and Close codes must be defined or registered. Client frame
+writes, including Pong responses, also have a ten-second deadline.
+The listener resumes from `witnessed_at_us` when present, falling back to
+`time_us` for Jetstream v1; the v2 display timestamp is not a resume cursor.
+Microsecond cursors stay decimal strings in durable state and are compared and
+rewound without native-integer arithmetic, so 32-bit PHP does not restart at
+cursor zero.
+The cursor does not advance for timestamps more than one second ahead of the
+local clock, though the event is still processed. Events without string-valued
+`did` and `kind` are discarded before cursor advancement.
 A repository the PDS no longer holds is hidden and the poller woken; the
 purge waits for the AppView to say the same. A PDS that does not answer is
 asked twice more and the account is then left to the poller. A
@@ -1813,6 +1850,15 @@ signed with, while it has deliveries queued (`AccountService::
 manageDeletedActors()`); purged after the hour it used to be kept, every
 `Delete` still waiting for a server that was down had nothing to be signed
 with and was dropped.
+
+A delivery worker that dies after claiming a row leaves it `running`; the
+reaper counts that as a failed attempt and resets `last` to the recovery time.
+The retry backoff therefore starts when the interrupted attempt is found, not
+when it began. The attempt count also fences completion, failure and deletion:
+each operation matches the status and `tries` value loaded by that worker, so a
+slow worker cannot mutate a row after the reaper has returned it to the queue
+and another worker has claimed it. The inbound stream queue follows the same
+rule.
 
 The inline delivery and the async drain read only what they act on: the two
 most urgent rows of a token (`getPriorityRequest()`), whether anything of it
@@ -4991,6 +5037,14 @@ $context->registerEventListener(PostPublishedEvent::class, MyListener::class);
 | Repair step | `Migration\ClearForeignFollowCollections` | `appinfo/info.xml` | Empties `follow_id` and `follow_id_prim` of every follow whose followers collection is not on the followed actor's server (host and port): a follow of an actor whose document named another account's collection showed its followers that account's followers-only posts. `Person::import()` and `importFromDatabase()` ignore such a collection now, and every place a follow is written takes `Person::getOwnFollowers()`; this clears the follows stored before. A read-time guard would have to compare hosts in SQL in every query that joins `social_follow`, the fast home page's `EXISTS` past the collection cap included. Paged on the primary key, gated on a marker |
 | Repair step | `Migration\RepublishBlueskyProfiles` | `appinfo/info.xml` | Queues one `AtprotoPublish` `profile` job per active Bluesky identity, once, while Bluesky is on: the profiles published before named the account by its username rather than by the name it federates (`RecordMapper::displayNameOf()`). Gated on a marker |
 | Repair step | `Migration\RepublishAvatarAddresses` | `appinfo/info.xml` | Queues `Cron\RepublishAvatars` once (gated on a marker). The job walks the local accounts, 50 a run, each run queueing the next from where it got to, and for every account whose username is not its login — the only ones whose old icon address, Nextcloud's `/avatar/{uid}/…`, named something not public — re-caches it and sends its followers an actor `Update` (`AccountService::republishActor()`), so their servers read the icon at this app's avatar route of the username. Team accounts, channels and deleted accounts are skipped |
+
+`StaleMoves` shares the same exclusive lock key as `Cron\AtprotoMove`: after
+the stale scan it acquires that lock, checks the job list again, and reloads
+the move before recovery. It persists the retry state while locked, releases
+the lock, then adds the job; the worker reloads its move after claiming the
+lock and exits if it is no longer `RUNNING`. This prevents a stale scan from
+overwriting a live worker's progress or consuming the retry job under a lock
+it does not own.
 
 The four timeline tiles (home, mentions, direct, bookmarks) extend
 `Dashboard\TimelineWidget`, which resolves the viewer, builds the `ProbeOptions`

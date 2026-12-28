@@ -22,6 +22,7 @@ use OCA\Social\Atproto\Protocol\Encoding;
 use OCA\Social\Atproto\Protocol\Mst;
 use OCA\Social\Atproto\Protocol\MstReader;
 use OCA\Social\Atproto\Protocol\Tid;
+use OCA\Social\Tools\Nid;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -43,32 +44,41 @@ class RepoFormatsTest extends TestCase {
 	}
 
 	/**
-	 * @return array<string, array{0: int, 1: int, 2: string}>
+	 * @return array<string, array{0: int|string, 1: int, 2: string}>
 	 */
 	public static function tids(): array {
 		return [
 			'zero' => [0, 0, '2222222222222'],
-			'the largest' => [(1 << 53) - 1, 1023, 'bzzzzzzzzzzzz'],
-			'a real one' => [1688137381887007, 6, '3jzfcijpj2z2a'],
+			'the largest' => ['9007199254740991', 1023, 'bzzzzzzzzzzzz'],
+			'a real one' => ['1688137381887007', 6, '3jzfcijpj2z2a'],
 		];
 	}
 
 	#[DataProvider('tids')]
-	public function testATidIsItsTimeAndClockInSortableBase32(int $micros, int $clock, string $tid): void {
+	public function testATidIsItsTimeAndClockInSortableBase32(int|string $micros, int $clock, string $tid): void {
 		$this->assertSame($tid, Tid::encode($micros, $clock));
-		$this->assertSame([$micros, $clock], Tid::decode($tid));
+		$this->assertSame([Nid::normalize($micros), $clock], Tid::decode($tid));
 		$this->assertTrue(Tid::isValid($tid));
 	}
 
+	public function testA64BitTidRoundTripsWithoutNativeIntegerMath(): void {
+		$tid = Tid::encode('1760000001000000', 123);
+
+		$this->assertSame('3m2qrrhukm25v', $tid);
+		$this->assertSame(['1760000001000000', 123], Tid::decode($tid));
+		$this->assertSame(['1688137381887007', 6], Tid::decode('3jzfcijpj2z2a'));
+		$this->assertFalse(Tid::isValid('jzzzzzzzzzzzzz'), 'a 65-bit value exceeds the 63-bit TID domain');
+	}
+
 	public function testTidsSortAsTheirTimesDo(): void {
-		$earlier = Tid::encode(1688137381887007, 1023);
-		$later = Tid::encode(1688137381887008, 0);
+		$earlier = Tid::encode('1688137381887007', 1023);
+		$later = Tid::encode('1688137381887008', 0);
 
 		$this->assertLessThan(0, strcmp($earlier, $later));
 	}
 
 	public function testARevisionAlwaysMovesForward(): void {
-		$future = Tid::encode((int)(microtime(true) * 1000000) + 3600 * 1000000, 5);
+		$future = Tid::encode(Nid::fromPublishedTime(time() + 3600, 0, 1000000), 5);
 
 		$next = Tid::after($future);
 		$this->assertGreaterThan(0, strcmp($next, $future), 'past a head written by a clock an hour ahead');
@@ -77,7 +87,7 @@ class RepoFormatsTest extends TestCase {
 	}
 
 	public function testTidsOutOfRangeAreRefused(): void {
-		foreach ([[-1, 0], [1 << 53, 0], [0, 1024], [0, -1]] as [$micros, $clock]) {
+		foreach ([['-1', 0], ['9007199254740992', 0], ['0', 1024], ['0', -1]] as [$micros, $clock]) {
 			try {
 				Tid::encode($micros, $clock);
 				$this->fail('encoded ' . $micros . '/' . $clock);
@@ -170,7 +180,8 @@ class RepoFormatsTest extends TestCase {
 	public function testTheLeavesOfATreeAreReadBackFromItsBlocks(): void {
 		$leaves = [];
 		for ($i = 0; $i < 300; $i++) {
-			$leaves['app.bsky.feed.post/' . Tid::encode(1688137381887007 + $i * 7919, $i % 1024)] = Cid::forRaw((string)$i);
+			$micros = Nid::fromPublishedTime(1688137381 + $i, 887007, 1000000);
+			$leaves['app.bsky.feed.post/' . Tid::encode($micros, $i % 1024)] = Cid::forRaw((string)$i);
 		}
 		$leaves['app.bsky.actor.profile/self'] = Cid::forRaw('profile');
 		$tree = (new Mst($leaves))->build();
@@ -187,7 +198,8 @@ class RepoFormatsTest extends TestCase {
 	public function testATreeWithAMissingNodeIsRefused(): void {
 		$leaves = [];
 		for ($i = 0; $i < 100; $i++) {
-			$leaves['app.bsky.feed.post/' . Tid::encode(1688137381887007 + $i, 0)] = Cid::forRaw((string)$i);
+			$micros = Nid::fromPublishedTime(1688137381, 887007 + $i, 1000000);
+			$leaves['app.bsky.feed.post/' . Tid::encode($micros, 0)] = Cid::forRaw((string)$i);
 		}
 		$tree = (new Mst($leaves))->build();
 		$blocks = $tree->blocks;

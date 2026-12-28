@@ -138,7 +138,8 @@ class StreamQueueRequest extends StreamQueueRequestBuilder {
 	/**
 	 * A cached item has nothing left to record, so its row is deleted rather
 	 * than kept as STATUS_SUCCESS; the in-memory status is still set for the
-	 * caller.
+	 * caller. Recovery increments `tries`, which fences out a worker whose
+	 * attempt was reclaimed.
 	 *
 	 * @throws QueueStatusException
 	 */
@@ -146,6 +147,7 @@ class StreamQueueRequest extends StreamQueueRequestBuilder {
 		$qb = $this->getStreamQueueDeleteSql();
 		$qb->limitToId($queue->getId());
 		$qb->limitToStatus(StreamQueue::STATUS_RUNNING);
+		$qb->andWhere($qb->expr()->eq('tries', $qb->createNamedParameter($queue->getTries(), IQueryBuilder::PARAM_INT)));
 
 		$count = $qb->executeStatement();
 
@@ -175,6 +177,7 @@ class StreamQueueRequest extends StreamQueueRequestBuilder {
 			));
 		$qb->limitToId($queue->getId());
 		$qb->limitToStatus(StreamQueue::STATUS_RUNNING);
+		$qb->andWhere($expr->eq('tries', $qb->createNamedParameter($queue->getTries(), IQueryBuilder::PARAM_INT)));
 
 		$count = $qb->executeStatement();
 
@@ -184,21 +187,23 @@ class StreamQueueRequest extends StreamQueueRequestBuilder {
 
 		// the row is back on standby with one more try against it; saying
 		// STATUS_SUCCESS here made the returned model contradict the table
+		$queue->setTries($tries);
 		$queue->setStatus(StreamQueue::STATUS_STANDBY);
 	}
 
 	/**
 	 * Return every item stuck `running` since before $before to standby: a
 	 * drain that died mid-item leaves it `running`, where `getStandby()` never
-	 * sees it. The attempt that died counts as a try, or an item that takes
-	 * the process down would come back for ever.
+	 * sees it. Recovery counts the attempt and starts its retry backoff then.
 	 *
 	 * @return int the number of items re-queued
 	 */
 	public function resetStaleRunning(int $before): int {
 		$qb = $this->getStreamQueueUpdateSql();
+		$now = time();
 		$qb->set('status', $qb->createNamedParameter(StreamQueue::STATUS_STANDBY))
-			->set('tries', $qb->func()->add('tries', $qb->expr()->literal(1)));
+			->set('tries', $qb->func()->add('tries', $qb->expr()->literal(1)))
+			->set('last', $qb->createNamedParameter(new DateTime('@' . $now), IQueryBuilder::PARAM_DATE));
 		$qb->limitToStatus(StreamQueue::STATUS_RUNNING);
 		$qb->andWhere(
 			$qb->expr()->lt('last', $qb->createNamedParameter(
@@ -218,6 +223,7 @@ class StreamQueueRequest extends StreamQueueRequestBuilder {
 	 */
 	public function deleteExhausted(int $maxTries = self::MAX_TRIES): int {
 		$qb = $this->getStreamQueueDeleteSql();
+		$qb->limitToStatus(StreamQueue::STATUS_STANDBY);
 		$qb->andWhere(
 			$qb->expr()->gte('tries', $qb->createNamedParameter($maxTries, IQueryBuilder::PARAM_INT))
 		);
@@ -240,10 +246,12 @@ class StreamQueueRequest extends StreamQueueRequestBuilder {
 	/**
 	 * @param StreamQueue $queue
 	 */
-	public function delete(StreamQueue $queue) {
+	public function delete(StreamQueue $queue): bool {
 		$qb = $this->getStreamQueueDeleteSql();
 		$qb->limitToId($queue->getId());
+		$qb->limitToStatus($queue->getStatus());
+		$qb->andWhere($qb->expr()->eq('tries', $qb->createNamedParameter($queue->getTries(), IQueryBuilder::PARAM_INT)));
 
-		$qb->executeStatement();
+		return $qb->executeStatement() > 0;
 	}
 }

@@ -71,7 +71,7 @@ class AtprotoMove extends QueuedJob {
 		try {
 			// read again: the job that held the lock may have moved it on
 			$move = $this->moves->get($moveId);
-			if ($move === null) {
+			if ($move === null || $move->state !== Move::RUNNING) {
 				return;
 			}
 			if ($move->direction === Move::IN) {

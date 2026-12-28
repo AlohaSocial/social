@@ -34,14 +34,20 @@ class AtprotoMoveTest extends TestCase {
 	private MoveAwayService&MockObject $away;
 	/** @var array<string, true> the locks held */
 	private array $held = [];
+	private int $moveReads = 0;
+	private ?string $stateAfterClaim = null;
 	private AtprotoMove $job;
 
 	protected function setUp(): void {
 		parent::setUp();
 		$moves = $this->createMock(AtprotoMoveRequest::class);
-		$moves->method('get')->willReturnCallback(static fn (int $id): ?Move => $id === 7
-			? new Move(7, 'did:plc:z72i7hdynmk6r22z27h6tvur', 'alice', Move::IN, 'https://old.example.com', '', 'alice.bsky.social', Move::STEP_POSTS, Move::RUNNING)
-			: ($id === 8 ? new Move(8, 'did:plc:z72i7hdynmk6r22z27h6tvur', 'alice', Move::AWAY, 'https://new.example.com', '', 'alice.new.example.com', Move::STEP_BLOBS, Move::RUNNING) : null));
+		$moves->method('get')->willReturnCallback(function (int $id): ?Move {
+			if ($id === 7) {
+				$state = $this->moveReads++ > 0 ? ($this->stateAfterClaim ?? Move::RUNNING) : Move::RUNNING;
+				return new Move(7, 'did:plc:z72i7hdynmk6r22z27h6tvur', 'alice', Move::IN, 'https://old.example.com', '', 'alice.bsky.social', Move::STEP_POSTS, $state);
+			}
+			return $id === 8 ? new Move(8, 'did:plc:z72i7hdynmk6r22z27h6tvur', 'alice', Move::AWAY, 'https://new.example.com', '', 'alice.new.example.com', Move::STEP_BLOBS, Move::RUNNING) : null;
+		});
 		$locks = $this->createMock(ILockingProvider::class);
 		$locks->method('acquireLock')->willReturnCallback(function (string $path, int $type): void {
 			$this->assertSame(ILockingProvider::LOCK_EXCLUSIVE, $type);
@@ -79,6 +85,15 @@ class AtprotoMoveTest extends TestCase {
 		$this->runJob(['move' => 7]);
 
 		$this->assertSame([AtprotoMove::lockOf(7) => true], $this->held, 'the first job\'s lock is left alone');
+	}
+
+	public function testAClaimedJobDoesNotRunAMoveThatWasStopped(): void {
+		$this->stateAfterClaim = Move::CANCELLED;
+		$this->in->expects($this->never())->method('run');
+
+		$this->runJob(['move' => 7]);
+
+		$this->assertSame([], $this->held);
 	}
 
 	public function testTheLockIsReleasedWhenTheRunThrows(): void {

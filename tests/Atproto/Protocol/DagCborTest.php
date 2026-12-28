@@ -16,6 +16,7 @@ use OCA\Social\Atproto\Protocol\Cid;
 use OCA\Social\Atproto\Protocol\DagCbor;
 use OCA\Social\Atproto\Protocol\Tid;
 use OCA\Social\Tests\Atproto\Fixtures;
+use OCA\Social\Tools\Nid;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -230,9 +231,10 @@ class DagCborTest extends TestCase {
 
 		[$micros, $clock] = Tid::decode($first);
 		$this->assertSame($first, Tid::encode($micros, $clock));
-		$this->assertGreaterThan(1700000000000000, $micros);
+		$this->assertGreaterThan(0, Nid::compare($micros, '1700000000000000'));
 
-		$later = Tid::encode($micros + 86400000000, $clock);
+		$laterMicros = Nid::fromPublishedTime(Nid::publishedTimeOf($micros, 1000000) + 86400, 0, 1000000);
+		$later = Tid::encode($laterMicros, $clock);
 		$this->assertGreaterThan(0, strcmp(Tid::after($later), $later), 'after() steps past a head that is ahead of the clock');
 	}
 

@@ -13,6 +13,9 @@ use OCA\Social\Atproto\Crypto\Curve;
 use OCA\Social\Atproto\Crypto\PrivateKey;
 use OCA\Social\Atproto\Firehose\EventService;
 use OCA\Social\Atproto\Lexicon\Lexicon;
+use OCA\Social\Atproto\Model\BlobRef;
+use OCA\Social\Atproto\Model\RepoHead;
+use OCA\Social\Atproto\Model\StoredRecord;
 use OCA\Social\Atproto\Protocol\Car;
 use OCA\Social\Atproto\Protocol\Cid;
 use OCA\Social\Atproto\Protocol\Commit;
@@ -23,6 +26,7 @@ use OCA\Social\Atproto\Repository\RepoWrite;
 use OCA\Social\Db\AtprotoEventRequest;
 use OCA\Social\Db\AtprotoRepoRequest;
 use OCA\Social\Exceptions\AtprotoException;
+use OCA\Social\Tools\Nid;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\IDBConnection;
 use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
@@ -49,6 +53,8 @@ class RepositoryImportTest extends TestCase {
 	private PrivateKey $key;
 	private int $frames = 0;
 	private int $rollbacks = 0;
+	/** @var array{heads: array<string, RepoHead>, records: array<string, array<string, StoredRecord>>, blocks: array<string, array<string, array{kind: string, bytes: string, rev?: string}>>, recordRevs: array<string, array<string, string>>, blobRefs: array<string, array<string, list<string>>>}|null */
+	private ?array $repoSnapshot = null;
 
 	protected function setUp(): void {
 		$this->store = new InMemoryRepoRequest();
@@ -58,8 +64,33 @@ class RepositoryImportTest extends TestCase {
 		$time = $this->createMock(ITimeFactory::class);
 		$time->method('getTime')->willReturn(1760000000);
 		$connection = $this->createMock(IDBConnection::class);
+		$connection->method('beginTransaction')->willReturnCallback(function (): void {
+			$this->store->operations[] = 'begin';
+			$this->repoSnapshot = [
+				'heads' => $this->store->heads,
+				'records' => $this->store->records,
+				'blocks' => $this->store->blocks,
+				'recordRevs' => $this->store->recordRevs,
+				'blobRefs' => $this->store->blobs?->refs ?? [],
+			];
+		});
+		$connection->method('commit')->willReturnCallback(function (): void {
+			$this->store->operations[] = 'commit';
+			$this->repoSnapshot = null;
+		});
 		$connection->method('rollBack')->willReturnCallback(function (): void {
+			$this->store->operations[] = 'rollback';
 			$this->rollbacks++;
+			if ($this->repoSnapshot !== null) {
+				$this->store->heads = $this->repoSnapshot['heads'];
+				$this->store->records = $this->repoSnapshot['records'];
+				$this->store->blocks = $this->repoSnapshot['blocks'];
+				$this->store->recordRevs = $this->repoSnapshot['recordRevs'];
+				if ($this->store->blobs !== null) {
+					$this->store->blobs->refs = $this->repoSnapshot['blobRefs'];
+				}
+				$this->repoSnapshot = null;
+			}
 		});
 		$this->service = new RepositoryService($this->store, new EventService($events, $time), new Lexicon(), $connection, $this->blobLifecycle($this->store));
 	}
@@ -97,13 +128,45 @@ class RepositoryImportTest extends TestCase {
 		$this->assertSame(0, $this->frames, 'nothing on the firehose until the account is activated');
 	}
 
+	public function testFailedReplacementKeepsThePreviousRepository(): void {
+		$blobStore = $this->store->blobs ?? throw new \LogicException('Blob lifecycle was not initialized');
+		$blobCid = Cid::forRaw('old blob');
+		$blobStore->put(new BlobRef(self::DID, $blobCid, 'previous-document', 'image/png', 8));
+		$records = self::foreignRecords();
+		$records['app.bsky.feed.post/3kabcabcabc22'] = DagCbor::encode([
+			'$type' => 'app.bsky.feed.post',
+			'embed' => [
+				'$type' => 'app.bsky.embed.images',
+				'images' => [['image' => ['$type' => 'blob', 'ref' => $blobCid, 'mimeType' => 'image/png', 'size' => 8]]],
+			],
+		]);
+		$this->service->import(self::DID, $this->key, $records);
+		$head = $this->service->getHead(self::DID);
+		$record = $this->service->getRecord(self::DID, 'app.bsky.feed.post', '3jzfcijpj2z2a');
+		$blobRefs = $blobStore->refs[self::DID];
+
+		try {
+			$this->service->replace(self::DID, $this->key, [
+				'not-a-valid.nsid/3kbad' => DagCbor::encode(['$type' => 'com.example.record']),
+			]);
+			$this->fail('replaced the repository with an invalid record path');
+		} catch (AtprotoException) {
+			$this->addToAssertionCount(1);
+		}
+
+		$this->assertSame($head, $this->service->getHead(self::DID));
+		$this->assertSame($record, $this->service->getRecord(self::DID, 'app.bsky.feed.post', '3jzfcijpj2z2a'));
+		$this->assertSame($blobRefs, $blobStore->refs[self::DID]);
+		$this->assertSame(1, $this->rollbacks);
+	}
+
 	public function testARevisionFromTheFutureIsNotFollowed(): void {
-		$future = Tid::encode((time() + 365 * 86400) * 1000000, 0);
+		$future = Tid::encode(Nid::fromPublishedTime(time() + 365 * 86400, 0, 1000000), 0);
 		$this->service->import(self::DID, $this->key, self::foreignRecords(), $future);
 		$this->assertLessThan(0, strcmp((string)$this->service->getHead(self::DID)?->rev, $future), 'a year ahead would hold every later commit there');
 
 		$this->setUp();
-		$drifted = Tid::encode((time() + 60) * 1000000, 0);
+		$drifted = Tid::encode(Nid::fromPublishedTime(time() + 60, 0, 1000000), 0);
 		$this->service->import(self::DID, $this->key, self::foreignRecords(), $drifted);
 		$this->assertGreaterThan(0, strcmp((string)$this->service->getHead(self::DID)?->rev, $drifted), 'a clock a minute fast is followed');
 	}
@@ -133,6 +196,15 @@ class RepositoryImportTest extends TestCase {
 
 		$this->expectException(AtprotoException::class);
 		$this->service->import(self::DID, $this->key, self::foreignRecords());
+	}
+
+	public function testReplacementLocksTheHeadBeforeDeletingTheRepository(): void {
+		$this->service->import(self::DID, $this->key, self::foreignRecords());
+		$this->store->operations = [];
+
+		$this->service->replace(self::DID, $this->key, self::foreignRecords());
+
+		$this->assertSame(['begin', 'lock', 'delete', 'commit'], $this->store->operations);
 	}
 
 	public function testAPathThatIsNotARecordPathIsRefusedAndNothingIsKept(): void {

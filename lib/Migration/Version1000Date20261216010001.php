@@ -102,17 +102,14 @@ class Version1000Date20261216010001 extends SimpleMigrationStep {
 		if (!$schema->hasTable(self::BLOB) || !$schema->hasTable(self::REF) || !$schema->hasTable(self::RECORD)) {
 			return;
 		}
-		$named = $this->recordReferences();
-		$this->expireUnnamed($named, time());
+		$this->recordReferences();
+		$this->expireUnnamed(time());
 	}
 
 	/**
 	 * Writes down the blobs every stored record names.
-	 *
-	 * @return array<string, true> "did\0cid" of each blob a record names
 	 */
-	private function recordReferences(): array {
-		$named = [];
+	private function recordReferences(): void {
 		$after = 0;
 		do {
 			$select = $this->connection->getQueryBuilder();
@@ -130,38 +127,35 @@ class Version1000Date20261216010001 extends SimpleMigrationStep {
 				$pathPrim = AtprotoRepoRequest::pathPrim($did, (string)$row['collection'], (string)$row['rkey']);
 				foreach (BlobRef::cidsInBytes(AtprotoRepoRequest::bytes($row['bytes'])) as $cid) {
 					$this->connection->insertIgnoreConflict(self::REF, ['did' => $did, 'cid' => $cid, 'path_prim' => $pathPrim]);
-					$named[$did . "\0" . $cid] = true;
 				}
 			}
 			$cursor->closeCursor();
 		} while ($rows === self::BATCH);
-
-		return $named;
 	}
 
 	/**
 	 * Makes the permanent blobs no record names temporary from $now.
-	 *
-	 * @param array<string, true> $named "did\0cid" of each blob a record names
 	 */
-	private function expireUnnamed(array $named, int $now): void {
+	private function expireUnnamed(int $now): void {
 		$after = 0;
 		do {
 			$select = $this->connection->getQueryBuilder();
-			$select->select('id', 'did', 'cid')
-				->from(self::BLOB)
-				->where($select->expr()->gt('id', $select->createNamedParameter($after, IQueryBuilder::PARAM_INT)))
-				->andWhere($select->expr()->eq('temp_since', $select->createNamedParameter(0, IQueryBuilder::PARAM_INT)))
-				->orderBy('id', 'ASC')
+			$select->select('b.id')
+				->from(self::BLOB, 'b')
+				->leftJoin('b', self::REF, 'r', $select->expr()->andX(
+					$select->expr()->eq('r.did', 'b.did'),
+					$select->expr()->eq('r.cid', 'b.cid'),
+				))
+				->where($select->expr()->gt('b.id', $select->createNamedParameter($after, IQueryBuilder::PARAM_INT)))
+				->andWhere($select->expr()->eq('b.temp_since', $select->createNamedParameter(0, IQueryBuilder::PARAM_INT)))
+				->andWhere($select->expr()->isNull('r.id'))
+				->orderBy('b.id', 'ASC')
 				->setMaxResults(self::BATCH);
 			$cursor = $select->executeQuery();
 			$rows = $cursor->fetchAll();
 			$cursor->closeCursor();
 			foreach ($rows as $row) {
 				$after = max($after, (int)$row['id']);
-				if (isset($named[(string)$row['did'] . "\0" . (string)$row['cid']])) {
-					continue;
-				}
 				$update = $this->connection->getQueryBuilder();
 				$update->update(self::BLOB)
 					->set('temp_since', $update->createNamedParameter($now, IQueryBuilder::PARAM_INT))

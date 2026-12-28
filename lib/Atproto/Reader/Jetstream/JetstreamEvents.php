@@ -101,12 +101,16 @@ class JetstreamEvents {
 	 * One event as Jetstream sends it.
 	 */
 	public function handle(array $event): void {
-		$did = (string)($event['did'] ?? '');
+		$did = $event['did'] ?? null;
+		$kind = $event['kind'] ?? null;
+		if (!is_string($did) || $did === '' || !is_string($kind) || $kind === '') {
+			return;
+		}
 		if (!isset($this->watched[$did])) {
 			return;
 		}
 		try {
-			match ((string)($event['kind'] ?? '')) {
+			match ($kind) {
 				'commit' => $this->commit($did, is_array($event['commit'] ?? null) ? $event['commit'] : []),
 				'identity' => $this->identity($did),
 				'account' => $this->account($did),

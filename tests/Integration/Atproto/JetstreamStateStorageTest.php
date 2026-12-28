@@ -42,22 +42,22 @@ class JetstreamStateStorageTest extends TestCase {
 		$this->appConfig->setValueString(Application::APP_ID, ConfigService::ATPROTO_JETSTREAM_STATUS, '{"running":true,"seen":1760000000,"accounts":3}');
 		$state = Server::get(JetstreamState::class);
 
-		$this->assertSame(1760000000000000, $state->cursor());
+		$this->assertSame('1760000000000000', $state->cursor());
 		$this->assertSame(3, $state->status()['accounts'] ?? null);
 
 		$this->assertFalse($this->appConfig->hasKey(Application::APP_ID, ConfigService::ATPROTO_JETSTREAM_CURSOR));
 		$this->assertFalse($this->appConfig->hasKey(Application::APP_ID, ConfigService::ATPROTO_JETSTREAM_STATUS));
-		$this->assertSame(1760000000000000, Server::get(DurableCache::class)->getShared(self::NAMESPACE, 'cursor'));
+		$this->assertSame('1760000000000000', Server::get(DurableCache::class)->getShared(self::NAMESPACE, 'cursor'));
 	}
 
 	public function testTheCursorAndTheReportRoundTripThroughTheTable(): void {
 		$state = Server::get(JetstreamState::class);
 
-		$state->keepCursor(1760000001234567);
+		$state->keepCursor('1760000001234567');
 		$state->report(['running' => false, 'seen' => 1760000001, 'accounts' => 0]);
 
 		$fresh = new JetstreamState(Server::get(DurableCache::class), Server::get(ConfigService::class));
-		$this->assertSame(1760000001234567, $fresh->cursor());
+		$this->assertSame('1760000001234567', $fresh->cursor());
 		$this->assertSame(['running' => false, 'seen' => 1760000001, 'accounts' => 0], $fresh->status());
 		$this->assertFalse($this->appConfig->hasKey(Application::APP_ID, ConfigService::ATPROTO_JETSTREAM_CURSOR), 'nothing is written to app config');
 	}

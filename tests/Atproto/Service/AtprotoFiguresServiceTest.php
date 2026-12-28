@@ -20,6 +20,7 @@ use OCA\Social\Controller\AtprotoAdminController;
 use OCA\Social\Db\AtprotoRepoRequest;
 use OCA\Social\Db\AtprotoWatchRequest;
 use OCA\Social\Service\DurableCache;
+use OCA\Social\Tools\Nid;
 use OCP\AppFramework\Http\Attribute\AuthorizedAdminSetting;
 use OCP\AppFramework\Http\Attribute\FrontpageRoute;
 use OCP\AppFramework\Http\Attribute\NoAdminRequired;
@@ -122,7 +123,7 @@ class AtprotoFiguresServiceTest extends TestCase {
 	/** The cursor is the last event's time in microseconds. */
 	public function testTheJetstreamLagIsHowFarBehindTheStoredCursorIs(): void {
 		$this->jetstreamAt('wss://jetstream.example');
-		$this->jetstream->method('cursor')->willReturn((self::NOW - 90) * 1000000 + 123456);
+		$this->jetstream->method('cursor')->willReturn(Nid::fromPublishedTime(self::NOW - 90, 123456, 1000000));
 
 		$reader = $this->service()->figures()['reader'];
 
@@ -132,7 +133,7 @@ class AtprotoFiguresServiceTest extends TestCase {
 
 	public function testAJetstreamWithoutAStoredCursorHasNoLag(): void {
 		$this->jetstreamAt('wss://jetstream.example');
-		$this->jetstream->method('cursor')->willReturn(0);
+		$this->jetstream->method('cursor')->willReturn('0');
 
 		$this->assertNull($this->service()->figures()['reader']['jetstream_lag']);
 	}

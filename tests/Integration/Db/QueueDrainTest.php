@@ -10,9 +10,12 @@ declare(strict_types=1);
 namespace OCA\Social\Tests\Integration\Db;
 
 use DateTime;
+use OCA\Social\Db\Backoff;
 use OCA\Social\Db\CoreRequestBuilder;
 use OCA\Social\Db\RequestQueueRequest;
 use OCA\Social\Db\StreamQueueRequest;
+use OCA\Social\Exceptions\QueueStatusException;
+use OCA\Social\Model\RequestQueue;
 use OCA\Social\Model\StreamQueue;
 use OCA\Social\Service\RequestQueueService;
 use OCP\DB\QueryBuilder\IQueryBuilder;
@@ -59,7 +62,7 @@ class QueueDrainTest extends TestCase {
 	}
 
 	/** @param int|null $lastSecondsAgo null for a row that was never attempted */
-	private function request(string $host, int $tries, ?int $lastSecondsAgo, int $priority = 1): void {
+	private function request(string $host, int $tries, ?int $lastSecondsAgo, int $priority = 1): int {
 		$qb = $this->connection->getQueryBuilder();
 		$qb->insert(CoreRequestBuilder::TABLE_REQUEST_QUEUE)
 			->setValue('token', $qb->createNamedParameter(self::TOKEN))
@@ -78,6 +81,16 @@ class QueueDrainTest extends TestCase {
 		}
 
 		$qb->executeStatement();
+
+		return (int)$qb->getLastInsertId();
+	}
+
+	private function setLast(string $table, int $id, int $timestamp): void {
+		$qb = $this->connection->getQueryBuilder();
+		$qb->update($table)
+			->set('last', $qb->createNamedParameter(new DateTime('@' . $timestamp), IQueryBuilder::PARAM_DATE))
+			->where($qb->expr()->eq('id', $qb->createNamedParameter($id, IQueryBuilder::PARAM_INT)))
+			->executeStatement();
 	}
 
 	/** @return string[] the instance uri of every request the drain took */
@@ -151,6 +164,31 @@ class QueueDrainTest extends TestCase {
 		$this->assertSame(['top.example', 'low.example'], $this->drained());
 	}
 
+	public function testAReapedDeliveryAttemptCannotMutateItsReplacement(): void {
+		$id = $this->request('reaped.example', 0, null);
+		$original = $this->requestById($id);
+		$this->requestQueue->setAsRunning($original);
+		$this->setLast(CoreRequestBuilder::TABLE_REQUEST_QUEUE, $id, time() - 3660);
+		$this->assertSame(1, $this->requestQueue->resetStaleRunning(time() - 3600));
+
+		$this->setLast(
+			CoreRequestBuilder::TABLE_REQUEST_QUEUE,
+			$id,
+			time() - RequestQueueService::retryDelay(1) - 1
+		);
+		$replacement = $this->requestById($id);
+		$this->requestQueue->setAsRunning($replacement);
+
+		$this->assertFalse($this->requestQueue->delete($original));
+		$this->assertQueueStatusRejected(fn () => $this->requestQueue->setAsSuccess($original));
+		$this->assertQueueStatusRejected(fn () => $this->requestQueue->setAsFailure($original));
+
+		$stored = $this->requestQueue->getFromToken(self::TOKEN);
+		$this->assertCount(1, $stored);
+		$this->assertSame(RequestQueue::STATUS_RUNNING, $stored[0]->getStatus());
+		$this->assertSame(1, $stored[0]->getTries());
+	}
+
 	private function countRows(string $table): int {
 		$qb = $this->connection->getQueryBuilder();
 		$qb->selectAlias($qb->createFunction('COUNT(*)'), 'count')
@@ -161,6 +199,26 @@ class QueueDrainTest extends TestCase {
 		$cursor->closeCursor();
 
 		return $count;
+	}
+
+	private function requestById(int $id): RequestQueue {
+		foreach ($this->requestQueue->getStandby() as $request) {
+			if ($request->getId() === $id) {
+				return $request;
+			}
+		}
+
+		$this->fail('Request was not available to the drain');
+	}
+
+	private function assertQueueStatusRejected(callable $complete): void {
+		try {
+			$complete();
+		} catch (QueueStatusException) {
+			return;
+		}
+
+		$this->fail('A completion from a reclaimed attempt was not rejected');
 	}
 
 	// --- the stream (caching) queue
@@ -206,6 +264,13 @@ class QueueDrainTest extends TestCase {
 		$this->assertSame(0, $this->countRows(CoreRequestBuilder::TABLE_STREAM_QUEUE));
 	}
 
+	public function testExhaustedCleanupLeavesALiveAttemptAlone(): void {
+		$this->item(StreamQueueRequest::MAX_TRIES, 60, StreamQueue::STATUS_RUNNING);
+
+		$this->assertSame([], $this->ourStandbyItems());
+		$this->assertSame(1, $this->countRows(CoreRequestBuilder::TABLE_STREAM_QUEUE));
+	}
+
 	public function testACachedItemLeavesTheTableRatherThanStayingForever(): void {
 		$this->item(0, null, StreamQueue::STATUS_RUNNING);
 		$queue = $this->streamQueue->getFromToken(self::TOKEN)[0];
@@ -213,6 +278,45 @@ class QueueDrainTest extends TestCase {
 		$this->streamQueue->setAsSuccess($queue);
 
 		$this->assertSame(0, $this->countRows(CoreRequestBuilder::TABLE_STREAM_QUEUE));
+	}
+
+	public function testAReapedStreamAttemptCannotMutateItsReplacement(): void {
+		$id = $this->item(0, 3660, StreamQueue::STATUS_RUNNING);
+		$original = $this->streamQueueById($id);
+		$this->assertSame(1, $this->streamQueue->resetStaleRunning(time() - 3600));
+
+		$this->setLast(
+			CoreRequestBuilder::TABLE_STREAM_QUEUE,
+			$id,
+			time() - Backoff::inbound()->delay(1) - 1
+		);
+		$replacement = $this->streamQueueById($id);
+		$this->streamQueue->setAsRunning($replacement);
+
+		$this->assertFalse($this->streamQueue->delete($original));
+		$this->assertQueueStatusRejected(fn () => $this->streamQueue->setAsSuccess($original));
+		$this->assertQueueStatusRejected(fn () => $this->streamQueue->setAsFailure($original));
+
+		$stored = $this->streamQueue->getFromToken(self::TOKEN);
+		$this->assertCount(1, $stored);
+		$this->assertSame(StreamQueue::STATUS_RUNNING, $stored[0]->getStatus());
+		$this->assertSame(1, $stored[0]->getTries());
+	}
+
+	private function streamQueueById(int $id): StreamQueue {
+		foreach ($this->ourStandbyItems() as $queue) {
+			if ($queue->getId() === $id) {
+				return $queue;
+			}
+		}
+
+		foreach ($this->streamQueue->getFromToken(self::TOKEN) as $queue) {
+			if ($queue->getId() === $id && $queue->getStatus() === StreamQueue::STATUS_RUNNING) {
+				return $queue;
+			}
+		}
+
+		$this->fail('Stream queue item was not available');
 	}
 
 	public function testAFailedItemSaysItIsBackOnStandby(): void {

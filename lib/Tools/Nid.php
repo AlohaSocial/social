@@ -29,6 +29,25 @@ final class Nid {
 		return $normalized === '' ? '0' : $normalized;
 	}
 
+	/** Normalize a JSON numeric value, preserving exactly represented large floats. */
+	public static function fromNumeric(mixed $value): ?string {
+		if (is_float($value)) {
+			if (!is_finite($value) || $value < 0 || floor($value) !== $value || $value >= 9007199254740992.0) {
+				return null;
+			}
+			$value = sprintf('%.0f', $value);
+		}
+		if (!is_int($value) && !is_string($value)) {
+			return null;
+		}
+
+		try {
+			return self::normalize($value);
+		} catch (InvalidArgumentException) {
+			return null;
+		}
+	}
+
 	/** Keep representable stored identifiers native; retain oversized ones as strings. */
 	public static function fromStorage(int|string $nid): int|string {
 		if (is_int($nid)) {
@@ -80,6 +99,31 @@ final class Nid {
 		}
 
 		return '0';
+	}
+
+	/** Subtract a non-negative decimal amount without machine-integer coercion. */
+	public static function subtract(int|string $left, int|string $right): string {
+		$left = self::normalize($left);
+		$right = self::normalize($right);
+		if (self::compare($left, $right) < 0) {
+			throw new InvalidArgumentException('Cannot subtract a larger decimal value');
+		}
+
+		$leftDigits = str_split($left);
+		$rightDigits = str_split(str_pad($right, strlen($left), '0', STR_PAD_LEFT));
+		$borrow = 0;
+		for ($index = count($leftDigits) - 1; $index >= 0; $index--) {
+			$digit = (int)$leftDigits[$index] - (int)$rightDigits[$index] - $borrow;
+			if ($digit < 0) {
+				$digit += 10;
+				$borrow = 1;
+			} else {
+				$borrow = 0;
+			}
+			$leftDigits[$index] = (string)$digit;
+		}
+
+		return self::normalize(implode('', $leftDigits));
 	}
 
 	/**

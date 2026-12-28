@@ -15,6 +15,7 @@ use OCA\Social\Atproto\Firehose\EventService;
 use OCA\Social\Atproto\Model\Event;
 use OCA\Social\Atproto\Model\Identity;
 use OCA\Social\Atproto\Protocol\Car;
+use OCA\Social\Atproto\Protocol\DagCbor;
 use OCA\Social\Atproto\Repository\RepositoryService;
 use OCA\Social\Atproto\Repository\RepoWrite;
 use OCA\Social\Atproto\Xrpc\XrpcException;
@@ -207,6 +208,20 @@ class RepositoryIntegrationTest extends TestCase {
 			RepoWrite::create('app.bsky.feed.post', ['$type' => 'app.bsky.feed.post', 'text' => 'after the lock', 'createdAt' => '2026-10-08T10:00:00.000Z'], self::ACTOR . '/2'),
 		]);
 		$this->assertSame($second->commitCid->toString(), $this->repositories->getHead(self::DID)?->commitCid);
+		$this->assertSame([], $this->repositories->verify(self::DID, $this->key->publicKey()));
+	}
+
+	public function testReplacementLocksAndReplacesAnExistingRepositoryTransactionally(): void {
+		$this->repositories->write(self::DID, $this->key, [
+			RepoWrite::create('app.bsky.feed.post', ['$type' => 'app.bsky.feed.post', 'text' => 'before', 'createdAt' => '2026-10-08T10:00:00.000Z'], self::ACTOR . '/before'),
+		]);
+		$replacement = DagCbor::encode(['$type' => 'app.bsky.actor.profile', 'displayName' => 'After move']);
+
+		$this->repositories->replace(self::DID, $this->key, ['app.bsky.actor.profile/self' => $replacement], '3kzzzzzzzzz22');
+
+		$this->assertNull($this->repositories->getRecord(self::DID, 'app.bsky.feed.post', 'before'));
+		$this->assertSame($replacement, $this->repositories->getRecord(self::DID, 'app.bsky.actor.profile', 'self')?->bytes);
+		$this->assertSame(1, $this->repositories->getHead(self::DID)?->recordCount);
 		$this->assertSame([], $this->repositories->verify(self::DID, $this->key->publicKey()));
 	}
 
