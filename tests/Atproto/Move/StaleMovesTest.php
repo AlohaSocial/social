@@ -18,6 +18,7 @@ use OCA\Social\Exceptions\AtprotoException;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\BackgroundJob\IJobList;
 use OCP\Lock\ILockingProvider;
+use OCP\Lock\LockedException;
 use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -47,6 +48,10 @@ class StaleMovesTest extends TestCase {
 	private array $locked = [];
 	/** @var array<int, string> the state the table holds a move in now, when the person changed it */
 	private array $storedState = [];
+	/** @var array<int, Move> current table values, refreshed after the stale query */
+	private array $fresh = [];
+	private ?Move $afterLock = null;
+	private bool $lockHeld = false;
 	private int $before = 0;
 	/** where the directory says the DID's PDS is; null when it cannot be asked */
 	private ?string $pointsAt = 'https://social.test';
@@ -56,10 +61,15 @@ class StaleMovesTest extends TestCase {
 		$moves = $this->createMock(AtprotoMoveRequest::class);
 		$moves->method('getStale')->willReturnCallback(function (int $before): array {
 			$this->before = $before;
+			foreach ($this->stale as $move) {
+				$this->fresh[$move->id] = clone $move;
+			}
 
 			return $this->stale;
 		});
+		$moves->method('get')->willReturnCallback(fn (int $id): ?Move => $this->fresh[$id] ?? null);
 		$moves->method('updateIfRunning')->willReturnCallback(function (Move $move): bool {
+			$this->assertTrue($this->lockHeld, 'recovery writes only while holding the move lock');
 			if (($this->storedState[$move->id] ?? Move::RUNNING) !== Move::RUNNING) {
 				return false;
 			}
@@ -70,10 +80,25 @@ class StaleMovesTest extends TestCase {
 		$jobs = $this->createMock(IJobList::class);
 		$jobs->method('has')->willReturnCallback(fn (string $job, mixed $argument): bool => $job === AtprotoMove::class && in_array($argument['move'] ?? 0, $this->waiting, true));
 		$jobs->method('add')->willReturnCallback(function (string $job, mixed $argument): void {
+			$this->assertFalse($this->lockHeld, 'queued work can acquire the move lock immediately');
 			$this->queued[] = [$job, $argument];
 		});
 		$locks = $this->createMock(ILockingProvider::class);
 		$locks->method('isLocked')->willReturnCallback(fn (string $path, int $type): bool => $type === ILockingProvider::LOCK_EXCLUSIVE && in_array($path, array_map(AtprotoMove::lockOf(...), $this->locked), true));
+		$locks->method('acquireLock')->willReturnCallback(function (string $path, int $type): void {
+			if ($type !== ILockingProvider::LOCK_EXCLUSIVE || in_array($path, array_map(AtprotoMove::lockOf(...), $this->locked), true)) {
+				throw new LockedException($path);
+			}
+			$this->lockHeld = true;
+			if ($this->afterLock !== null) {
+				$this->fresh[$this->afterLock->id] = $this->afterLock;
+				$this->afterLock = null;
+			}
+		});
+		$locks->method('releaseLock')->willReturnCallback(function (string $path, int $type): void {
+			$this->assertSame(ILockingProvider::LOCK_EXCLUSIVE, $type);
+			$this->lockHeld = false;
+		});
 		$identities = $this->createMock(IdentityService::class);
 		$identities->method('pointsAt')->willReturnCallback(fn (string $did, string $endpoint): bool => $this->pointsAt !== null
 			? rtrim($this->pointsAt, '/') === rtrim($endpoint, '/')
@@ -83,8 +108,8 @@ class StaleMovesTest extends TestCase {
 		$this->staleMoves = new StaleMoves($moves, $jobs, $locks, $identities, $time, new NullLogger());
 	}
 
-	private static function move(string $direction, string $step, array $progress = []): Move {
-		return new Move(7, self::DID, 'alice', $direction, 'https://pds.example.com/', '', 'alice.bsky.social', $step, Move::RUNNING, 'sealed', $progress, '', self::NOW - 7200, self::NOW - 7200);
+	private static function move(string $direction, string $step, array $progress = [], int $updated = self::NOW - 7200): Move {
+		return new Move(7, self::DID, 'alice', $direction, 'https://pds.example.com/', '', 'alice.bsky.social', $step, Move::RUNNING, 'sealed', $progress, '', self::NOW - 7200, $updated);
 	}
 
 	/**
@@ -118,6 +143,16 @@ class StaleMovesTest extends TestCase {
 		$this->assertSame(0, $this->staleMoves->recover());
 
 		$this->assertSame([[], []], [$this->queued, $this->written]);
+	}
+
+	public function testSnapshotUpdatedBeforeLockAcquisitionIsNotRecoveredOver(): void {
+		$this->stale = [self::move(Move::AWAY, Move::STEP_IDENTITY)];
+		$this->afterLock = self::move(Move::AWAY, Move::STEP_ACTIVATE, ['stage' => 'activated'], self::NOW - 10);
+
+		$this->assertSame(0, $this->staleMoves->recover());
+		$this->assertSame([], $this->written);
+		$this->assertSame([], $this->queued);
+		$this->assertFalse($this->lockHeld);
 	}
 
 	/** Stopped again, a move fails with a code, so the person can try again or call it off. */

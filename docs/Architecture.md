@@ -5038,6 +5038,14 @@ $context->registerEventListener(PostPublishedEvent::class, MyListener::class);
 | Repair step | `Migration\RepublishBlueskyProfiles` | `appinfo/info.xml` | Queues one `AtprotoPublish` `profile` job per active Bluesky identity, once, while Bluesky is on: the profiles published before named the account by its username rather than by the name it federates (`RecordMapper::displayNameOf()`). Gated on a marker |
 | Repair step | `Migration\RepublishAvatarAddresses` | `appinfo/info.xml` | Queues `Cron\RepublishAvatars` once (gated on a marker). The job walks the local accounts, 50 a run, each run queueing the next from where it got to, and for every account whose username is not its login — the only ones whose old icon address, Nextcloud's `/avatar/{uid}/…`, named something not public — re-caches it and sends its followers an actor `Update` (`AccountService::republishActor()`), so their servers read the icon at this app's avatar route of the username. Team accounts, channels and deleted accounts are skipped |
 
+`StaleMoves` shares the same exclusive lock key as `Cron\AtprotoMove`: after
+the stale scan it acquires that lock, checks the job list again, and reloads
+the move before recovery. It persists the retry state while locked, releases
+the lock, then adds the job; the worker reloads its move after claiming the
+lock and exits if it is no longer `RUNNING`. This prevents a stale scan from
+overwriting a live worker's progress or consuming the retry job under a lock
+it does not own.
+
 The four timeline tiles (home, mentions, direct, bookmarks) extend
 `Dashboard\TimelineWidget`, which resolves the viewer, builds the `ProbeOptions`
 and turns a stream row into a tile row; a subclass supplies the probe, the
