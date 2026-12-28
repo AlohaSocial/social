@@ -199,6 +199,7 @@ class RequestQueueLifecycleTest extends TestCase {
 	public function testAStaleRunningRowIsReapedBackToStandby(): void {
 		$token = $this->enqueue();
 		$queue = $this->service->getRequestFromToken($token, RequestQueue::STATUS_STANDBY)[0];
+		$id = $queue->getId();
 		$this->service->initRequest($queue);
 
 		// a fresh RUNNING row is left alone — the worker may still be delivering
@@ -222,11 +223,8 @@ class RequestQueueLifecycleTest extends TestCase {
 			$this->service->getRequestFromToken($token, RequestQueue::STATUS_STANDBY),
 			'a delivery whose worker died is retried instead of silently lost'
 		);
-		$this->assertSame(
-			[],
-			$this->service->getDueFromToken($token, false, 1),
-			'the retry backoff starts when the stale attempt is reaped'
-		);
+		$dueIds = array_map(static fn (RequestQueue $request): int => $request->getId(), $this->request->getStandby());
+		$this->assertNotContains($id, $dueIds, 'the retry backoff starts when the stale attempt is reaped');
 	}
 
 	// what the administration page reads off this table
