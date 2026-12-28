@@ -30,6 +30,8 @@ class InMemoryRepoRequest extends AtprotoRepoRequest {
 	public array $recordRevs = [];
 	/** how often every record's path was read: what a commit must not need */
 	public int $leafReads = 0;
+	/** @var list<string> repository operation order for transaction tests */
+	public array $operations = [];
 	/** the blob tables, whose references go with the repository */
 	public ?InMemoryBlobRequest $blobs = null;
 
@@ -43,6 +45,8 @@ class InMemoryRepoRequest extends AtprotoRepoRequest {
 
 	#[\Override]
 	public function lockHead(string $did): ?RepoHead {
+		$this->operations[] = 'lock';
+
 		return $this->getHead($did);
 	}
 
@@ -207,6 +211,7 @@ class InMemoryRepoRequest extends AtprotoRepoRequest {
 
 	#[\Override]
 	public function deleteRepository(string $did): void {
+		$this->operations[] = 'delete';
 		unset($this->heads[$did], $this->records[$did], $this->blocks[$did], $this->recordRevs[$did]);
 		if ($this->blobs !== null) {
 			unset($this->blobs->refs[$did]);

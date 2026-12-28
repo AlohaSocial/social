@@ -449,11 +449,12 @@ class RepositoryService {
 	 * @param array<string, string> $records path => record bytes (DAG-CBOR)
 	 */
 	private function importRepository(string $did, PrivateKey $signingKey, array $records, string $afterRev, bool $replace): Cid {
-		if (!$replace && $this->repoRequest->getHead($did) !== null) {
-			throw new AtprotoException('A repository for ' . $did . ' is here already');
-		}
 		$this->connection->beginTransaction();
 		try {
+			$head = $this->repoRequest->lockHead($did);
+			if (!$replace && $head !== null) {
+				throw new AtprotoException('A repository for ' . $did . ' is here already');
+			}
 			if ($replace) {
 				$this->repoRequest->deleteRepository($did);
 			}

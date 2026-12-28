@@ -789,7 +789,10 @@ account archive) lists only permanent blobs; a temporary blob is
 deletes its references; deleting an identity also deletes its blob rows.
 `RepositoryService::replace()` performs that deletion and the new repository
 import in one transaction during moves; a failed replacement leaves previous
-records, blob references, blocks and head intact.
+records, blob references, blocks and head intact. Both imports and ordinary
+commits lock the repository head inside their transaction before changing its
+records or blocks, so a replacement cannot interleave with a live commit; an
+initial import rechecks that no head exists while holding the same lock.
 
 Repository writes for social collections are projected through their native
 Social services. The Bluesky posts a write replies to, quotes, likes or reposts

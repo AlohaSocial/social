@@ -194,6 +194,15 @@ class RepositoryImportTest extends TestCase {
 		$this->service->import(self::DID, $this->key, self::foreignRecords());
 	}
 
+	public function testReplacementLocksTheHeadBeforeDeletingTheRepository(): void {
+		$this->service->import(self::DID, $this->key, self::foreignRecords());
+		$this->store->operations = [];
+
+		$this->service->replace(self::DID, $this->key, self::foreignRecords());
+
+		$this->assertSame(['lock', 'delete'], $this->store->operations);
+	}
+
 	public function testAPathThatIsNotARecordPathIsRefusedAndNothingIsKept(): void {
 		try {
 			$this->service->import(self::DID, $this->key, ['../escape' => DagCbor::encode(['a' => 1])]);
