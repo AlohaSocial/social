@@ -201,7 +201,20 @@ class PixelfedDeliveryTest extends TestCase {
 
 		$this->aloha->delete('/api/v1/statuses/' . rawurlencode((string)$ours['id']));
 		$this->drainQueue();
-		$this->assertTrue($this->pixelfed->awaitStatusGone($this->ourIdThere, (string)$theirs['id'], (string)$ours['uri']), 'Pixelfed still serves the deleted video post');
+		$gone = $this->pixelfed->awaitStatusGone($this->ourIdThere, (string)$theirs['id'], (string)$ours['uri']);
+		if (!$gone) {
+			$direct = $this->pixelfed->status((string)$theirs['id']);
+			$timeline = array_values(array_filter(
+				$this->pixelfed->statusesOf($this->ourIdThere),
+				static fn (array $status): bool => ($status['uri'] ?? '') === ($ours['uri'] ?? ''),
+			));
+			$visible = static fn (array $status): array => array_intersect_key($status, array_flip(['id', 'uri', 'visibility', 'deleted', 'type']));
+			$this->fail('Pixelfed still serves the deleted video post: ' . json_encode([
+				'direct_status' => $direct === null ? null : $visible($direct),
+				'author_timeline' => array_map($visible, $timeline),
+			]));
+		}
+		$this->assertTrue($gone, 'Pixelfed still serves the deleted video post');
 	}
 
 	/** Hashtags in a caption are what Pixelfed's discovery is built on. */
