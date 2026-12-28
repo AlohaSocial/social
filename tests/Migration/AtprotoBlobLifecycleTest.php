@@ -75,7 +75,7 @@ class AtprotoBlobLifecycleTest extends TestCase {
 		$unnamed = Cid::forRaw('unnamed');
 		$photo = DagCbor::encode(['$type' => 'com.example.photo', 'file' => ['$type' => 'blob', 'ref' => $named, 'mimeType' => 'image/png', 'size' => 5]]);
 		$post = DagCbor::encode(['$type' => 'app.bsky.feed.post', 'text' => 'no pictures', 'createdAt' => '2024-01-01T00:00:00.000Z']);
-		$connection = new class([ [ ['id' => 3, 'did' => self::DID, 'collection' => 'com.example.photo', 'rkey' => 'one', 'bytes' => $photo], ['id' => 7, 'did' => self::DID, 'collection' => 'app.bsky.feed.post', 'rkey' => '3jzfcijpj2z2a', 'bytes' => $post], ], [ ['id' => 11, 'did' => self::DID, 'cid' => $named->toString()], ['id' => 12, 'did' => self::DID, 'cid' => $unnamed->toString()], ], ]) extends FakeConnection {
+		$connection = new class([ [ ['id' => 3, 'did' => self::DID, 'collection' => 'com.example.photo', 'rkey' => 'one', 'bytes' => $photo], ['id' => 7, 'did' => self::DID, 'collection' => 'app.bsky.feed.post', 'rkey' => '3jzfcijpj2z2a', 'bytes' => $post], ], [ ['id' => 12, 'did' => self::DID, 'cid' => $unnamed->toString()], ], ]) extends FakeConnection {
 			/** @var list<array{0: string, 1: array<string, mixed>}> */
 			public array $inserted = [];
 
@@ -102,7 +102,19 @@ class AtprotoBlobLifecycleTest extends TestCase {
 		$this->assertSame('social_atproto_blob', $writes[0]->table);
 		$this->assertSame(['id = 12'], $writes[0]->wheres);
 		$this->assertGreaterThanOrEqual($before, $writes[0]->sets['temp_since']);
+		$blobReads = array_values(array_filter($connection->queries, static fn (FakeQueryBuilder $query): bool => $query->table === 'social_atproto_blob' && $query->selects !== []));
+		$this->assertCount(1, $blobReads);
+		$this->assertSame(['b.id'], $blobReads[0]->selects);
+		$this->assertSame([[
+			'from' => 'b',
+			'table' => 'social_atproto_blob_ref',
+			'alias' => 'r',
+			'condition' => '(r.did = b.did AND r.cid = b.cid)',
+		]], $blobReads[0]->joins);
+		$this->assertContains('r.id IS NULL', $blobReads[0]->wheres);
+		$this->assertContains('b.temp_since = 0', $blobReads[0]->wheres);
+		$this->assertSame(500, $blobReads[0]->maxResults);
 		$reads = array_values(array_filter($connection->queries, static fn (FakeQueryBuilder $query): bool => $query->statements === 0));
-		$this->assertContains('temp_since = 0', $reads[1]->wheres, 'a blob already temporary keeps its time');
+		$this->assertContains('b.temp_since = 0', $reads[1]->wheres, 'a blob already temporary keeps its time');
 	}
 }

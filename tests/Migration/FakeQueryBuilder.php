@@ -24,6 +24,8 @@ class FakeQueryBuilder {
 	public ?string $table = null;
 	/** @var string[] */
 	public array $selects = [];
+	/** @var array<array{from: string, table: string, alias: string, condition: string}> */
+	public array $joins = [];
 	/** @var array<string, mixed> column => value, as set() received them */
 	public array $sets = [];
 	/** @var array<int, string> one entry per where()/andWhere() predicate */
@@ -56,6 +58,17 @@ class FakeQueryBuilder {
 
 	public function from($table, $alias = null): self {
 		$this->table ??= (string)$table;
+
+		return $this;
+	}
+
+	public function leftJoin($fromAlias, $table, $alias, $condition = null): self {
+		$this->joins[] = [
+			'from' => (string)$fromAlias,
+			'table' => (string)$table,
+			'alias' => (string)$alias,
+			'condition' => (string)$condition,
+		];
 
 		return $this;
 	}
