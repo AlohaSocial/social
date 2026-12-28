@@ -70,6 +70,19 @@ rather than a user value). The flag is also reported only on accounts fetched
 on their own, not on accounts embedded in statuses and notifications, for the
 same reason: reading a user value per embedded account is a query per author.
 
+### Outbound account-move creation is not replayable (2026-12-28)
+
+`MoveAwayService::start()` asks the target PDS to create the account before it
+inserts the local move row. If that local insert fails after the remote
+side-effect succeeds, the new account can be left without a local session to
+resume it. The target's invite lookup accepts only `STEP_INVITED`; after a
+successful create it advances the move, so blindly repeating the request is
+not idempotent. Local and remote databases cannot share a transaction; a safe
+repair needs a durable operation intent plus idempotent target-PDS replay or a
+reconciliation API across both PDS implementations. Discuss that protocol
+change with maintainers before implementation rather than reordering the
+existing writes or retrying blindly.
+
 ### Schema history is an upgrade contract
 
 The 82 migration classes include paths for existing installations, not only
