@@ -15,6 +15,7 @@ use OCA\Social\Atproto\Service\AtprotoConfig;
 use OCA\Social\Db\StreamRequest;
 use OCA\Social\Exceptions\StreamNotFoundException;
 use OCP\AppFramework\Utility\ITimeFactory;
+use OCP\BackgroundJob\IJobList;
 use OCP\BackgroundJob\TimedJob;
 use Psr\Log\LoggerInterface;
 use Throwable;
@@ -34,6 +35,7 @@ class AtprotoVideo extends TimedJob {
 		private Publisher $publisher,
 		private StreamRequest $streamRequest,
 		private LoggerInterface $logger,
+		private IJobList $jobList,
 	) {
 		parent::__construct($time);
 		$this->setInterval(self::INTERVAL);
@@ -51,6 +53,7 @@ class AtprotoVideo extends TimedJob {
 				$this->videos->forget($postId);
 			} catch (Throwable $e) {
 				$this->logger->warning('Post with a video not published to Bluesky', ['post' => $postId, 'exception' => $e]);
+				$this->jobList->scheduleAfter(AtprotoPublish::class, $this->time->getTime(), ['action' => 'publish', 'id' => $postId]);
 			}
 		}
 	}
