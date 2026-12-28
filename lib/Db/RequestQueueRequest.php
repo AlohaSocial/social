@@ -489,6 +489,7 @@ class RequestQueueRequest extends RequestQueueRequestBuilder {
 			throw new QueueStatusException();
 		}
 
+		$queue->setTries($tries);
 		$queue->setStatus(RequestQueue::STATUS_STANDBY);
 	}
 

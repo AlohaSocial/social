@@ -187,6 +187,7 @@ class StreamQueueRequest extends StreamQueueRequestBuilder {
 
 		// the row is back on standby with one more try against it; saying
 		// STATUS_SUCCESS here made the returned model contradict the table
+		$queue->setTries($tries);
 		$queue->setStatus(StreamQueue::STATUS_STANDBY);
 	}
 

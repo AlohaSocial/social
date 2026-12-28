@@ -28,6 +28,56 @@ use Psr\Log\NullLogger;
  */
 #[AllowMockObjectsWithoutExpectations]
 class StreamQueueStaleRunningTest extends TestCase {
+	public function testFailedAttemptUpdatesThePassedQueueObject(): void {
+		$where = [];
+		$queryBuilder = $this->createMock(IQueryBuilder::class);
+		$queryBuilder->method('expr')->willReturn(new class extends FakeExpressions {
+			public function literal($input, $type = null): string {
+				return (string)$input;
+			}
+		});
+		$queryBuilder->method('func')->willReturn(new class {
+			public function add($left, $right): string {
+				return $left . ' + ' . $right;
+			}
+		});
+		$queryBuilder->method('createNamedParameter')->willReturnCallback(static fn ($value): mixed => $value);
+		$queryBuilder->method('getColumnName')->willReturnCallback(
+			static fn (string $column, string $alias = ''): string => ($alias === '') ? $column : $alias . '.' . $column
+		);
+		$queryBuilder->method('update')->willReturn($queryBuilder);
+		$queryBuilder->method('set')->willReturn($queryBuilder);
+		foreach (['where', 'andWhere'] as $method) {
+			$queryBuilder->method($method)->willReturnCallback(function (...$predicates) use (&$where, $queryBuilder): IQueryBuilder {
+				foreach ($predicates as $predicate) {
+					$where[] = (string)$predicate;
+				}
+
+				return $queryBuilder;
+			});
+		}
+		$queryBuilder->method('executeStatement')->willReturn(1);
+		$connection = $this->createMock(IDBConnection::class);
+		$connection->method('getQueryBuilder')->willReturn($queryBuilder);
+		$request = new StreamQueueRequest(
+			$connection,
+			new NullLogger(),
+			$this->createStub(IURLGenerator::class),
+			$this->createStub(ConfigService::class),
+			$this->createStub(MiscService::class)
+		);
+		$queue = (new StreamQueue('token', StreamQueue::TYPE_CACHE, 'https://remote.example/note/1'))
+			->setId(7)
+			->setTries(2)
+			->setStatus(StreamQueue::STATUS_RUNNING);
+
+		$request->setAsFailure($queue);
+
+		$this->assertSame(3, $queue->getTries());
+		$this->assertSame(StreamQueue::STATUS_STANDBY, $queue->getStatus());
+		$this->assertContains('tries = 2', $where);
+	}
+
 	public function testExhaustedCleanupOnlyDeletesStandbyItems(): void {
 		$where = [];
 		$queryBuilder = $this->createMock(IQueryBuilder::class);

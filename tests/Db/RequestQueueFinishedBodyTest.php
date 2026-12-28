@@ -124,6 +124,7 @@ class RequestQueueFinishedBodyTest extends TestCase {
 		$this->assertGreaterThanOrEqual($before, $last);
 		$this->assertLessThanOrEqual($before + 4, $last);
 		$this->assertContains('tries = 0', $this->where, 'only the worker that claimed this try can mark it failed');
+		$this->assertSame(1, $queue->getTries(), 'the in-memory queue matches the committed attempt count');
 	}
 
 	/**
