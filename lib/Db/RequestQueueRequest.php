@@ -536,16 +536,17 @@ class RequestQueueRequest extends RequestQueueRequestBuilder {
 
 	/**
 	 * Returns every request stuck `running` since before $before to standby,
-	 * counted as a failed attempt, so a delivery that kills its worker is not
-	 * retried for ever.
+	 * counted as a failure at recovery so its retry backoff starts then.
 	 *
 	 * @return int the number of requests re-queued
 	 * @throws Exception
 	 */
 	public function resetStaleRunning(int $before): int {
 		$qb = $this->getRequestQueueUpdateSql();
+		$now = time();
 		$qb->set('status', $qb->createNamedParameter(RequestQueue::STATUS_STANDBY));
 		$qb->set('tries', $qb->func()->add('tries', $qb->expr()->literal(1)));
+		$qb->set('last', $qb->createNamedParameter(new DateTime('@' . $now), IQueryBuilder::PARAM_DATE));
 		$qb->limitToStatus(RequestQueue::STATUS_RUNNING);
 		$qb->andWhere(
 			$qb->expr()->lt('last', $qb->createNamedParameter(

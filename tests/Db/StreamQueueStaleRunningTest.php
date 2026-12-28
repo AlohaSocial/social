@@ -24,12 +24,12 @@ use Psr\Log\NullLogger;
 
 /**
  * An item whose processing takes the process down never reaches
- * `setAsFailure()`. It is found `running` later and put back on standby, and
- * that attempt has to count, or the item comes back for ever.
+ * `setAsFailure()`. Recovery counts the attempt and starts its retry delay.
  */
 #[AllowMockObjectsWithoutExpectations]
 class StreamQueueStaleRunningTest extends TestCase {
-	public function testAStaleRunningItemGoesBackToStandbyWithOneMoreTry(): void {
+	public function testAStaleRunningItemStartsItsBackoffWhenItIsReaped(): void {
+		$before = time();
 		$set = [];
 		$queryBuilder = $this->createMock(IQueryBuilder::class);
 		$queryBuilder->method('expr')->willReturn(new class extends FakeExpressions {
@@ -68,5 +68,9 @@ class StreamQueueStaleRunningTest extends TestCase {
 		$this->assertSame(2, $request->resetStaleRunning(time() - 3600));
 		$this->assertSame(StreamQueue::STATUS_STANDBY, $set['status']);
 		$this->assertSame($increment, $set['tries']);
+		$reapedAt = strtotime((string)$set['last']);
+		$this->assertIsInt($reapedAt);
+		$this->assertGreaterThanOrEqual($before, $reapedAt);
+		$this->assertLessThanOrEqual(time(), $reapedAt);
 	}
 }

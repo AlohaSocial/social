@@ -102,15 +102,19 @@ class RequestQueueFinishedBodyTest extends TestCase {
 	}
 
 	/**
-	 * A row left `running` by a process that died is returned counted as an
-	 * attempt: one whose processing kills the worker is otherwise retried
-	 * for ever, since nothing else counts that attempt.
+	 * A row left `running` by a process that died is counted at recovery, so its
+	 * retry delay starts when the failed attempt is found rather than when it began.
 	 */
-	public function testAStaleRunningRowIsReturnedWithATryCounted(): void {
+	public function testAStaleRunningRowStartsItsBackoffWhenItIsReaped(): void {
+		$before = time();
 		$this->request->resetStaleRunning(time() - 3600);
 
 		$this->assertSame(RequestQueue::STATUS_STANDBY, $this->set['status']);
 		$this->assertSame('tries + 1', $this->set['tries'] ?? null, 'the try is counted in the same statement');
+		$this->assertIsString($this->set['last'] ?? null);
+		$reapedAt = (int)substr((string)$this->set['last'], 1);
+		$this->assertGreaterThanOrEqual($before, $reapedAt);
+		$this->assertLessThanOrEqual(time(), $reapedAt);
 	}
 
 	/** `social:queue:retry` hands an abandoned row back, and it goes out with its body. */

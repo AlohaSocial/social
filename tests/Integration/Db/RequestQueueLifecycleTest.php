@@ -222,6 +222,11 @@ class RequestQueueLifecycleTest extends TestCase {
 			$this->service->getRequestFromToken($token, RequestQueue::STATUS_STANDBY),
 			'a delivery whose worker died is retried instead of silently lost'
 		);
+		$this->assertSame(
+			[],
+			$this->service->getDueFromToken($token, false, 1),
+			'the retry backoff starts when the stale attempt is reaped'
+		);
 	}
 
 	// what the administration page reads off this table

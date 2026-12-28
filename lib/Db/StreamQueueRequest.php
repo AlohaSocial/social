@@ -190,15 +190,16 @@ class StreamQueueRequest extends StreamQueueRequestBuilder {
 	/**
 	 * Return every item stuck `running` since before $before to standby: a
 	 * drain that died mid-item leaves it `running`, where `getStandby()` never
-	 * sees it. The attempt that died counts as a try, or an item that takes
-	 * the process down would come back for ever.
+	 * sees it. Recovery counts the attempt and starts its retry backoff then.
 	 *
 	 * @return int the number of items re-queued
 	 */
 	public function resetStaleRunning(int $before): int {
 		$qb = $this->getStreamQueueUpdateSql();
+		$now = time();
 		$qb->set('status', $qb->createNamedParameter(StreamQueue::STATUS_STANDBY))
-			->set('tries', $qb->func()->add('tries', $qb->expr()->literal(1)));
+			->set('tries', $qb->func()->add('tries', $qb->expr()->literal(1)))
+			->set('last', $qb->createNamedParameter(new DateTime('@' . $now), IQueryBuilder::PARAM_DATE));
 		$qb->limitToStatus(StreamQueue::STATUS_RUNNING);
 		$qb->andWhere(
 			$qb->expr()->lt('last', $qb->createNamedParameter(

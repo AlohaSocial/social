@@ -1832,6 +1832,11 @@ manageDeletedActors()`); purged after the hour it used to be kept, every
 `Delete` still waiting for a server that was down had nothing to be signed
 with and was dropped.
 
+A delivery worker that dies after claiming a row leaves it `running`; the
+reaper counts that as a failed attempt and resets `last` to the recovery time.
+The retry backoff therefore starts when the interrupted attempt is found, not
+when it began. The inbound stream queue follows the same rule.
+
 The inline delivery and the async drain read only what they act on: the two
 most urgent rows of a token (`getPriorityRequest()`), whether anything of it
 is still on standby (`RequestQueueRequest::hasToken()`), and one round's
