@@ -16,15 +16,15 @@ use OCP\Server;
 use PHPUnit\Framework\TestCase;
 
 /**
- * `ActorsRequest::userIdsOf()` against the real database: the Nextcloud user a
- * username belongs to, which the username need not be, and nobody's once the
- * account is deleted.
+ * `ActorsRequest` user-id lookups against the real database: the Nextcloud
+ * user a local actor belongs to, and nobody's once the account is deleted.
  */
 class ActorUserIdTest extends TestCase {
 	private const USERNAME = 'uid-itest-al';
 	private const USER_ID = 'uid-itest-alice';
 
 	private ActorsRequest $actorsRequest;
+	private string $actorId;
 
 	protected function setUp(): void {
 		parent::setUp();
@@ -36,6 +36,7 @@ class ActorUserIdTest extends TestCase {
 		$actor->setUserId(self::USER_ID);
 		Server::get(SignatureService::class)->generateKeys($actor);
 		$this->actorsRequest->create($actor);
+		$this->actorId = $actor->getId();
 	}
 
 	protected function tearDown(): void {
@@ -51,6 +52,14 @@ class ActorUserIdTest extends TestCase {
 		$this->assertSame([], $this->actorsRequest->userIdsOf([]));
 	}
 
+	public function testActorIdsNameTheNextcloudUserTheyBelongTo(): void {
+		$this->assertSame(
+			[$this->actorId => self::USER_ID],
+			$this->actorsRequest->userIdsByActorIds([$this->actorId, 'https://cloud.example/users/missing', $this->actorId])
+		);
+		$this->assertSame([], $this->actorsRequest->userIdsByActorIds([]));
+	}
+
 	/** A page names more authors than one `IN ()` is given. */
 	public function testManyUsernamesAreAskedInChunks(): void {
 		$usernames = array_map(static fn (int $i): string => 'uid-itest-nobody-' . $i, range(1, 1200));
@@ -63,5 +72,6 @@ class ActorUserIdTest extends TestCase {
 		$this->actorsRequest->setAsDeleted(self::USERNAME);
 
 		$this->assertSame([], $this->actorsRequest->userIdsOf([self::USERNAME]));
+		$this->assertSame([], $this->actorsRequest->userIdsByActorIds([$this->actorId]));
 	}
 }

@@ -202,6 +202,43 @@ class ActorsRequest extends ActorsRequestBuilder {
 	}
 
 	/**
+	 * The Nextcloud users of these live local actors, keyed by actor id, one
+	 * query per 500 ids.
+	 *
+	 * @param string[] $ids
+	 * @return array<string, string> user id by actor id
+	 */
+	public function userIdsByActorIds(array $ids): array {
+		$userIds = [];
+		foreach (array_chunk(array_values(array_unique($ids)), 500) as $chunk) {
+			$qb = $this->getQueryBuilder();
+			$byPrim = [];
+			foreach ($chunk as $id) {
+				$byPrim[$qb->prim($id)] = $id;
+			}
+
+			$qb->select('a.id_prim', 'a.user_id')
+				->from(self::TABLE_ACTORS, 'a')
+				->where($qb->expr()->in(
+					'a.id_prim',
+					$qb->createNamedParameter(array_map('strval', array_keys($byPrim)), IQueryBuilder::PARAM_STR_ARRAY)
+				))
+				->andWhere($qb->expr()->isNull('a.deleted'));
+
+			$cursor = $qb->executeQuery();
+			while ($row = $cursor->fetch()) {
+				$id = $byPrim[(string)$row['id_prim']] ?? null;
+				if ($id !== null) {
+					$userIds[$id] = (string)$row['user_id'];
+				}
+			}
+			$cursor->closeCursor();
+		}
+
+		return $userIds;
+	}
+
+	/**
 	 * Those of the accounts that are local and approve their followers by
 	 * hand.
 	 *

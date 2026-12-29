@@ -116,6 +116,9 @@ client covers a `blur` match like a `warn` one, and its filter editor saves
   `totalItems`, and the counts stay visible. It is reported on a local
   account's entity where the account is fetched on its own (by id, by
   lookup, and the credentials), not on accounts embedded in other entities.
+  Local friends-of-friends suggestions also exclude accepted relationships
+  from local accounts that hide their collections; a missing cached actor is
+  excluded conservatively.
 - `POST /api/v1/apps` drops a scope this server does not define and keeps
   the rest (`read` when none is left); Mastodon refuses such a registration
   with a 422. A client written for a newer Mastodon thus still registers.

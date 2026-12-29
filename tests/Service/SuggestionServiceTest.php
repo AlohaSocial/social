@@ -18,6 +18,7 @@ use OCA\Social\Model\Client\Suggestion;
 use OCA\Social\Service\AccountRelationService;
 use OCA\Social\Service\ColleagueService;
 use OCA\Social\Service\DirectoryService;
+use OCA\Social\Service\HiddenCollectionsService;
 use OCA\Social\Service\SuggestionService;
 use OCP\IUser;
 use OCP\IUserManager;
@@ -45,6 +46,14 @@ class SuggestionServiceTest extends TestCase {
 
 	/** @var string[] actor ids the graph walk offers */
 	private array $friends = [];
+	/** @var array<string, string[]> candidate => followed source accounts */
+	private array $friendSources = [];
+	/** @var string[] local followed accounts whose collections are hidden */
+	private array $hiddenSources = [];
+	/** @var string[] hidden source prims given to the database query */
+	private array $excludedSources = [];
+	/** @var string[] followed local actor prims with no cached actor record */
+	private array $missingActorPrims = [];
 	/** @var string[] actor ids the locally-active fallback offers */
 	private array $active = [];
 	/** @var string[] actor ids the viewer already follows */
@@ -65,20 +74,46 @@ class SuggestionServiceTest extends TestCase {
 		$this->discoveryRequest = $this->createStub(DiscoveryRequest::class);
 
 		$this->discoveryRequest->method('friendsOfFriendsPrims')
-			->willReturnCallback(fn (): array => array_map('md5', $this->friends));
+			->willReturnCallback(function (string $viewerId, int $limit, array $hiddenSourcePrims = []): array {
+				$this->excludedSources = $hiddenSourcePrims;
+				if ($this->friendSources === []) {
+					return array_map('md5', $this->friends);
+				}
+
+				$visible = array_keys(array_filter(
+					$this->friendSources,
+					static fn (array $sources): bool => array_diff(array_map('md5', $sources), $hiddenSourcePrims) !== []
+				));
+
+				return array_map('md5', $visible);
+			});
 		$this->discoveryRequest->method('activeLocalPrims')
 			->willReturnCallback(fn (): array => array_map('md5', $this->active));
 		$this->discoveryRequest->method('followedPrims')
+			->willReturnCallback(fn (): array => array_map('md5', $this->follows));
+		$this->discoveryRequest->method('acceptedFollowedPrims')
 			->willReturnCallback(fn (): array => array_map('md5', $this->follows));
 		$this->discoveryRequest->method('relatedPrims')
 			->willReturnCallback(fn (): array => array_map('md5', $this->related));
 		$this->discoveryRequest->method('actorsByPrims')
 			->willReturnCallback(function (array $prims): array {
 				$this->asked[] = $prims;
+				$prims = array_values(array_filter(
+					$prims,
+					fn (string $prim): bool => !in_array($prim, $this->missingActorPrims, true)
+				));
+				$followedByPrim = [];
+				foreach ($this->follows as $followed) {
+					$followedByPrim[md5($followed)] = $followed;
+				}
 
-				return array_map(static function (string $prim): Person {
+				return array_map(function (string $prim) use ($followedByPrim): Person {
 					$person = new Person();
-					$person->setId('actor:' . $prim);
+					$id = $followedByPrim[$prim] ?? 'actor:' . $prim;
+					$person->setId($id);
+					if (in_array($id, $this->hiddenSources, true)) {
+						$person->setLocal(true);
+					}
 
 					return $person;
 				}, $prims);
@@ -112,10 +147,20 @@ class SuggestionServiceTest extends TestCase {
 		$viewer->setUserId('alice');
 		$actorsRequest = $this->createStub(ActorsRequest::class);
 		$actorsRequest->method('getFromId')->willReturn($viewer);
+		$hiddenCollections = $this->createStub(HiddenCollectionsService::class);
+		$hiddenCollections->method('hidesForMany')
+			->willReturnCallback(fn (array $actors): array => array_column(
+				array_map(fn (Person $actor): array => [
+					$actor->getId(), in_array($actor->getId(), $this->hiddenSources, true),
+				], $actors),
+				1,
+				0
+			));
 
 		$this->userManager = $this->createStub(IUserManager::class);
 		$this->service = new SuggestionService(
-			$this->discoveryRequest, $directoryService, $colleagueService, $actorsRequest, $this->userManager
+			$this->discoveryRequest, $directoryService, $colleagueService, $actorsRequest, $this->userManager,
+			$hiddenCollections
 		);
 	}
 
@@ -136,6 +181,34 @@ class SuggestionServiceTest extends TestCase {
 		$this->active = ['carol'];
 
 		$this->assertSame([$this->id('bob'), $this->id('carol')], $this->suggested());
+	}
+
+	public function testHiddenFollowCollectionsDoNotContributeToSuggestions(): void {
+		$hiddenSource = 'https://cloud.example/users/hidden';
+		$visibleSource = 'https://cloud.example/users/visible';
+		$this->follows = [$hiddenSource, $visibleSource];
+		$this->hiddenSources = [$hiddenSource];
+		$this->friendSources = [
+			'from-hidden' => [$hiddenSource],
+			'from-visible' => [$visibleSource],
+			'from-hidden-and-visible' => [$hiddenSource, $visibleSource],
+		];
+
+		$this->assertSame(
+			[$this->id('from-visible'), $this->id('from-hidden-and-visible')],
+			$this->suggested()
+		);
+		$this->assertSame([md5($hiddenSource)], $this->excludedSources);
+	}
+
+	public function testMissingLocalActorCacheDoesNotContributeToSuggestions(): void {
+		$missingSource = 'https://cloud.example/users/missing-cache';
+		$this->follows = [$missingSource];
+		$this->missingActorPrims = [md5($missingSource)];
+		$this->friendSources = ['from-missing-cache' => [$missingSource]];
+
+		$this->assertSame([], $this->suggested());
+		$this->assertSame([md5($missingSource)], $this->excludedSources);
 	}
 
 	public function testAnAccountAlreadyFollowedIsNeverSuggested(): void {
@@ -170,9 +243,10 @@ class SuggestionServiceTest extends TestCase {
 
 		$colleagues = $this->createStub(ColleagueService::class);
 		$colleagues->method('accounts')->willReturn([]);
+		$hiddenCollections = $this->createStub(HiddenCollectionsService::class);
 		(new SuggestionService(
 			$this->discoveryRequest, $directoryService, $colleagues, $this->createStub(ActorsRequest::class),
-			$this->createStub(IUserManager::class)
+			$this->createStub(IUserManager::class), $hiddenCollections
 		))->suggestions(self::VIEWER, SuggestionService::LIMIT);
 
 		$this->assertSame(

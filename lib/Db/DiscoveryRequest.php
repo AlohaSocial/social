@@ -54,11 +54,13 @@ class DiscoveryRequest extends DiscoveryRequestBuilder {
 	/**
 	 * The accounts followed by the accounts the viewer follows, by how many of
 	 * them do. The viewer and their own follows are excluded in the statement, so
-	 * they take no slot in the page.
+	 * they take no slot in the page. Hidden source accounts do not contribute.
+	 *
+	 * @param string[] $hiddenSourcePrims local followed actors that hide their lists
 	 *
 	 * @return string[]
 	 */
-	public function friendsOfFriendsPrims(string $viewerId, int $limit): array {
+	public function friendsOfFriendsPrims(string $viewerId, int $limit, array $hiddenSourcePrims = []): array {
 		$qb = $this->getFollowedPrimsSelectSql('f2');
 		$expr = $qb->expr();
 		$viewerPrim = $qb->prim($viewerId);
@@ -71,6 +73,14 @@ class DiscoveryRequest extends DiscoveryRequestBuilder {
 				$expr->eq('f1.accepted', $qb->createNamedParameter(1))
 			)
 		);
+		if ($hiddenSourcePrims !== []) {
+			$qb->andWhere(
+				$expr->notIn(
+					'f1.object_id_prim',
+					$qb->createNamedParameter($hiddenSourcePrims, IQueryBuilder::PARAM_STR_ARRAY)
+				)
+			);
+		}
 
 		// not yourself, and not the people you already follow
 		$qb->andWhere($expr->neq('f2.object_id_prim', $qb->createNamedParameter($viewerPrim)));
@@ -114,6 +124,26 @@ class DiscoveryRequest extends DiscoveryRequestBuilder {
 			->from(self::TABLE_FOLLOWS, 'f');
 		$qb->andWhere(
 			$qb->expr()->eq('f.actor_id_prim', $qb->createNamedParameter($qb->prim($viewerId)))
+		);
+
+		return $this->primsFromRequest($qb, 'object_id_prim');
+	}
+
+	/**
+	 * Accepted follow sources. The service resolves cached actors to check local
+	 * `hide_collections`; sources with no actor row remain so they can be excluded.
+	 *
+	 * @return string[]
+	 */
+	public function acceptedFollowedPrims(string $viewerId): array {
+		$qb = $this->getQueryBuilder();
+		$qb->select('f.object_id_prim')
+			->from(self::TABLE_FOLLOWS, 'f');
+		$qb->andWhere(
+			$qb->expr()->eq('f.actor_id_prim', $qb->createNamedParameter($qb->prim($viewerId)))
+		);
+		$qb->andWhere(
+			$qb->expr()->eq('f.accepted', $qb->createNamedParameter(1))
 		);
 
 		return $this->primsFromRequest($qb, 'object_id_prim');
