@@ -173,15 +173,16 @@ class DiscoveryRequestTest extends TestCase {
 		);
 	}
 
-	public function testAHiddenFollowedAccountDoesNotContributeToFriendsOfFriends(): void {
+	public function testFriendsOfFriendsExcludeHiddenOnlyCandidatesButKeepVisibleOnes(): void {
 		$this->follow(self::VIEWER, self::FRIEND);
 		$this->follow(self::VIEWER, self::OTHER_FRIEND);
 		$this->follow(self::FRIEND, self::POPULAR);
+		$this->follow(self::FRIEND, self::ASKED);
 		$this->follow(self::OTHER_FRIEND, self::POPULAR);
 		$this->follow(self::OTHER_FRIEND, self::NICHE);
 
-		$this->assertSame(
-			[md5(self::NICHE)],
+		$this->assertEqualsCanonicalizing(
+			[md5(self::POPULAR), md5(self::NICHE)],
 			$this->discovery->friendsOfFriendsPrims(self::VIEWER, 10, [md5(self::FRIEND)])
 		);
 	}
