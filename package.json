@@ -100,8 +100,11 @@
 	},
 	"overrides": {
 		"@nextcloud/axios": "2.6.0",
+		"domutils": "4.1.2",
 		"fast-xml-parser": ">=5.7.0",
+		"glob": "14.0.6",
 		"joi": ">=18.2.8",
+		"minimatch": "11.0.10",
 		"uuid": "^14.0.0",
 		"@nextcloud/stylelint-config": {
 			"stylelint": "$stylelint",
