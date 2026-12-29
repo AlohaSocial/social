@@ -14,6 +14,7 @@ use OCA\Social\Atproto\Reader\ActorMapper;
 use OCA\Social\Atproto\Reader\BlueskyActorService;
 use OCA\Social\Db\ActorsRequest;
 use OCA\Social\Db\CacheActorsRequest;
+use OCA\Social\Exceptions\AtprotoException;
 use OCA\Social\Exceptions\CacheActorDoesNotExistException;
 use OCA\Social\Exceptions\InvalidOriginException;
 use OCA\Social\Exceptions\InvalidResourceException;
@@ -602,8 +603,8 @@ class CacheActorServiceTest extends TestCase {
 
 	/**
 	 * An author whose cached row is gone is asked for by every like, boost
-	 * and reply of their post; a fetch that failed is remembered for ten
-	 * minutes so it is one connect attempt, not one per click.
+	 * and reply of their post; a fetch that failed is briefly remembered so it
+	 * is one connect attempt, not one per click.
 	 */
 	public function testAFetchThatFailedIsNotRepeatedWhileItIsRemembered(): void {
 		$service = $this->serviceWithMisses($this->durableCache());
@@ -632,6 +633,76 @@ class CacheActorServiceTest extends TestCase {
 		$this->assertSame(600, CacheActorService::MISS_SECONDS);
 		$this->expectException(RequestContentException::class);
 		$this->serviceWithMisses($cache)->getFromId(self::BOB);
+	}
+
+	public function testNetworkFailureUsesAShortMissTtl(): void {
+		$cache = $this->createMock(DurableCache::class);
+		$cache->method('get')->willReturn(null);
+		$cache->expects($this->once())->method('set')
+			->with(CacheActorService::MISS_NAMESPACE, md5(self::BOB), 1, 30);
+		$this->cacheActorsRequest->method('getFromId')->willThrowException(new CacheActorDoesNotExistException());
+		$this->curlService->method('retrieveObject')->willThrowException(new RequestNetworkException('DNS failure'));
+
+		$this->expectException(RequestNetworkException::class);
+		$this->serviceWithMisses($cache)->getFromId(self::BOB);
+	}
+
+	public function testTemporaryHttpFailureHonorsRetryAfterWhenCachingTheMiss(): void {
+		$cache = $this->createMock(DurableCache::class);
+		$cache->method('get')->willReturn(null);
+		$cache->expects($this->once())->method('set')
+			->with(CacheActorService::MISS_NAMESPACE, md5(self::BOB), 1, 120);
+		$this->cacheActorsRequest->method('getFromId')->willThrowException(new CacheActorDoesNotExistException());
+		$this->curlService->method('retrieveObject')->willThrowException(
+			(new RequestContentException('unavailable', 503))->setRetryAfter(120)
+		);
+
+		$this->expectException(RequestContentException::class);
+		$this->serviceWithMisses($cache)->getFromId(self::BOB);
+	}
+
+	public function testRetryAfterMissTtlIsCappedAtOneDay(): void {
+		$cache = $this->createMock(DurableCache::class);
+		$cache->method('get')->willReturn(null);
+		$cache->expects($this->once())->method('set')
+			->with(CacheActorService::MISS_NAMESPACE, md5(self::BOB), 1, 86400);
+		$this->cacheActorsRequest->method('getFromId')->willThrowException(new CacheActorDoesNotExistException());
+		$this->curlService->method('retrieveObject')->willThrowException(
+			(new RequestContentException('unavailable', 503))->setRetryAfter(100000)
+		);
+
+		$this->expectException(RequestContentException::class);
+		$this->serviceWithMisses($cache)->getFromId(self::BOB);
+	}
+
+	public function testBlueskyNetworkFailureUsesAShortMissTtl(): void {
+		$id = 'https://bsky.app/profile/did:plc:unreachable';
+		$cache = $this->createMock(DurableCache::class);
+		$cache->method('get')->willReturn(null);
+		$cache->expects($this->once())->method('set')
+			->with(CacheActorService::MISS_NAMESPACE, md5($id), 1, 30);
+		$bluesky = $this->createMock(BlueskyActorService::class);
+		$bluesky->method('cached')->willReturn(null);
+		$bluesky->expects($this->once())->method('resolve')->with('did:plc:unreachable')
+			->willThrowException(new AtprotoException('AppView unavailable', 0, new RequestNetworkException('DNS failure')));
+
+		$this->expectException(AtprotoException::class);
+		$this->serviceWithBlueskyMisses($cache, $bluesky)->getFromId($id);
+	}
+
+	public function testBlueskyRateLimitUsesRetryAfterForMissTtl(): void {
+		$id = 'https://bsky.app/profile/did:plc:limited';
+		$cache = $this->createMock(DurableCache::class);
+		$cache->method('get')->willReturn(null);
+		$cache->expects($this->once())->method('set')
+			->with(CacheActorService::MISS_NAMESPACE, md5($id), 1, 120);
+		$bluesky = $this->createMock(BlueskyActorService::class);
+		$bluesky->method('cached')->willReturn(null);
+		$bluesky->expects($this->once())->method('resolve')->with('did:plc:limited')
+			->willThrowException((new AtprotoException('AppView rate limited', 429))->setRetryAfter(120));
+
+		$this->expectException(AtprotoException::class);
+		$this->serviceWithBlueskyMisses($cache, $bluesky)->getFromId($id);
 	}
 
 	/** a refresh is somebody asking for the network on purpose */

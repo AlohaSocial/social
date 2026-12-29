@@ -116,15 +116,17 @@ class AppViewClient {
 		}
 		$status = 0;
 		$contentType = '';
+		$responseHeaders = [];
 		try {
 			$answer = $this->curlService->doRequest($input === null ? 'get' : 'post', $url, [
 				'headers' => $headers + ['Accept' => 'application/json'] + ($input === null ? [] : ['Content-Type' => 'application/json']),
 				'timeout' => $timeout ?? self::TIMEOUT,
 				'json_headers' => false,
 				'accept_errors' => true,
+				'response_headers' => ['Retry-After'],
 				// the interop job runs its own AppView on this machine
 				'allow_local_address' => !str_starts_with($base, 'https://'),
-			] + ($input === null ? [] : ['body' => (string)json_encode($input === [] ? new \stdClass() : $input, JSON_UNESCAPED_SLASHES)]), $contentType, $status);
+			] + ($input === null ? [] : ['body' => (string)json_encode($input === [] ? new \stdClass() : $input, JSON_UNESCAPED_SLASHES)]), $contentType, $status, $responseHeaders);
 		} catch (Throwable $e) {
 			// the message reaches the person; what went wrong on the way is logged
 			$this->logger->info('AppView not reached', ['method' => $method, 'exception' => $e]);
@@ -161,6 +163,7 @@ class AppViewClient {
 		}
 		$this->logger->notice('AppView refused a query', ['method' => $method, 'status' => $status, 'error' => $error, 'message' => $message]);
 
-		throw new AtprotoException('AppView answered ' . (int)$status . ' for ' . $method . ': ' . ($message !== '' ? $message : $error), (int)$status);
+		throw (new AtprotoException('AppView answered ' . (int)$status . ' for ' . $method . ': ' . ($message !== '' ? $message : $error), (int)$status))
+			->setRetryAfter(CurlService::retryAfterValue($responseHeaders['Retry-After'] ?? ''));
 	}
 }

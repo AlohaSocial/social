@@ -17,4 +17,15 @@ use Exception;
  * answer. The message is for the log and the administrator.
  */
 class AtprotoException extends Exception {
+	private int $retryAfter = 0;
+
+	public function getRetryAfter(): int {
+		return $this->retryAfter;
+	}
+
+	public function setRetryAfter(int $seconds): static {
+		$this->retryAfter = max(0, $seconds);
+
+		return $this;
+	}
 }

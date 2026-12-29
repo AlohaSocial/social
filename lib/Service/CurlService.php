@@ -635,13 +635,18 @@ class CurlService {
 		return $answers;
 	}
 
-	/**
-	 * How long an answer asks to be left alone, in seconds: `Retry-After` as
-	 * a number of seconds or as an HTTP date (RFC 9110 §10.2.3), 0 where it
-	 * says nothing usable. Capping is the breaker's business.
-	 */
+	/** The delay named by a response's `Retry-After` header. */
 	public static function retryAfter(IResponse $response): int {
-		$value = trim($response->getHeader('Retry-After'));
+		return self::retryAfterValue($response->getHeader('Retry-After'));
+	}
+
+	/**
+	 * How long a peer asks to be left alone: `Retry-After` as seconds or an HTTP
+	 * date (RFC 9110 §10.2.3), 0 where it says nothing usable. Capping is the
+	 * caller's business.
+	 */
+	public static function retryAfterValue(string $value): int {
+		$value = trim($value);
 		if ($value === '') {
 			return 0;
 		}
