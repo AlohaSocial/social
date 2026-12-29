@@ -149,10 +149,12 @@ class SuggestionService {
 	private function hiddenFollowedPrims(array $followedPrims): array {
 		$hidden = [];
 		$found = [];
-		foreach ($this->discoveryRequest->actorsByPrims($followedPrims) as $actor) {
+		$actors = $this->discoveryRequest->actorsByPrims($followedPrims);
+		$hiddenByActor = $this->hiddenCollections->hidesForMany($actors);
+		foreach ($actors as $actor) {
 			$prim = md5($actor->getId());
 			$found[$prim] = true;
-			if ($this->hiddenCollections->hidesFor($actor)) {
+			if ($hiddenByActor[$actor->getId()] ?? false) {
 				$hidden[] = $prim;
 			}
 		}

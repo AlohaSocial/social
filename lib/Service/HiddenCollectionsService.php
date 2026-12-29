@@ -62,11 +62,55 @@ class HiddenCollectionsService {
 	 * server, and what that server publishes is what is read from it.
 	 */
 	public function hidesFor(Person $actor): bool {
-		if (!$actor->isLocal() || $actor->getId() === '') {
-			return false;
+		return $this->hidesForMany([$actor])[$actor->getId()] ?? false;
+	}
+
+	/**
+	 * Whether each local account hides its lists, resolving cached actors' user
+	 * ids together rather than querying once for each actor.
+	 *
+	 * @param Person[] $actors
+	 * @return array<string, bool> keyed by actor id
+	 */
+	public function hidesForMany(array $actors): array {
+		$ids = [];
+		foreach ($actors as $actor) {
+			$id = $actor->getId();
+			if ($actor->isLocal() && $id !== '' && !isset($this->byActor[$id]) && $actor->getUserId() === '') {
+				$ids[] = $id;
+			}
 		}
 
-		return $this->byActor[$actor->getId()] ??= $this->hides($this->userIdOf($actor));
+		$userIds = [];
+		if ($ids !== []) {
+			try {
+				$userIds = $this->actorsRequest->userIdsByActorIds($ids);
+			} catch (Throwable $e) {
+				$this->logger->debug('could not resolve local accounts for hidden follow lists', [
+					'count' => count($ids),
+					'exception' => $e,
+				]);
+			}
+		}
+
+		$hidden = [];
+		foreach ($actors as $actor) {
+			$id = $actor->getId();
+			if (!$actor->isLocal() || $id === '') {
+				if ($id !== '') {
+					$hidden[$id] = false;
+				}
+				continue;
+			}
+
+			if (!isset($this->byActor[$id])) {
+				$userId = $actor->getUserId() !== '' ? $actor->getUserId() : ($userIds[$id] ?? '');
+				$this->byActor[$id] = $this->hides($userId);
+			}
+			$hidden[$id] = $this->byActor[$id];
+		}
+
+		return $hidden;
 	}
 
 	/**
@@ -89,26 +133,5 @@ class HiddenCollectionsService {
 		}
 
 		return !$this->hidesFor($actor);
-	}
-
-	/**
-	 * The Nextcloud user of a local account. A cached copy of the actor
-	 * carries none, so the actor row is asked.
-	 */
-	private function userIdOf(Person $actor): string {
-		if ($actor->getUserId() !== '') {
-			return $actor->getUserId();
-		}
-
-		try {
-			return $this->actorsRequest->getFromId($actor->getId())->getUserId();
-		} catch (Throwable $e) {
-			$this->logger->debug('no local account behind an actor asked about its lists', [
-				'actor' => $actor->getId(),
-				'exception' => $e,
-			]);
-
-			return '';
-		}
 	}
 }

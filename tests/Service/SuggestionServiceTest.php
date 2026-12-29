@@ -82,7 +82,7 @@ class SuggestionServiceTest extends TestCase {
 
 				$visible = array_keys(array_filter(
 					$this->friendSources,
-					static fn (array $sources): bool => array_intersect(array_map('md5', $sources), $hiddenSourcePrims) === []
+					static fn (array $sources): bool => array_diff(array_map('md5', $sources), $hiddenSourcePrims) !== []
 				));
 
 				return array_map('md5', $visible);
@@ -148,8 +148,14 @@ class SuggestionServiceTest extends TestCase {
 		$actorsRequest = $this->createStub(ActorsRequest::class);
 		$actorsRequest->method('getFromId')->willReturn($viewer);
 		$hiddenCollections = $this->createStub(HiddenCollectionsService::class);
-		$hiddenCollections->method('hidesFor')
-			->willReturnCallback(fn (Person $actor): bool => in_array($actor->getId(), $this->hiddenSources, true));
+		$hiddenCollections->method('hidesForMany')
+			->willReturnCallback(fn (array $actors): array => array_column(
+				array_map(fn (Person $actor): array => [
+					$actor->getId(), in_array($actor->getId(), $this->hiddenSources, true),
+				], $actors),
+				1,
+				0
+			));
 
 		$this->userManager = $this->createStub(IUserManager::class);
 		$this->service = new SuggestionService(
@@ -185,9 +191,13 @@ class SuggestionServiceTest extends TestCase {
 		$this->friendSources = [
 			'from-hidden' => [$hiddenSource],
 			'from-visible' => [$visibleSource],
+			'from-hidden-and-visible' => [$hiddenSource, $visibleSource],
 		];
 
-		$this->assertSame([$this->id('from-visible')], $this->suggested());
+		$this->assertSame(
+			[$this->id('from-visible'), $this->id('from-hidden-and-visible')],
+			$this->suggested()
+		);
 		$this->assertSame([md5($hiddenSource)], $this->excludedSources);
 	}
 

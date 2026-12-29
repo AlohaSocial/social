@@ -10,7 +10,6 @@ declare(strict_types=1);
 namespace OCA\Social\Tests\Service;
 
 use OCA\Social\Db\ActorsRequest;
-use OCA\Social\Exceptions\ActorDoesNotExistException;
 use OCA\Social\Model\ActivityPub\Actor\Person;
 use OCA\Social\Service\ConfigService;
 use OCA\Social\Service\HiddenCollectionsService;
@@ -65,25 +64,29 @@ class HiddenCollectionsServiceTest extends TestCase {
 		$this->assertFalse($this->service->hides('alice'));
 	}
 
-	/** A cached copy of a local actor carries no user id; the actor row does. */
-	public function testACachedLocalActorIsLookedUpByItsId(): void {
+	/** Cached local actors' user ids are resolved together, once per request. */
+	public function testCachedLocalActorsAreResolvedTogether(): void {
 		$this->stored['alice'] = '1';
-		$this->actorsRequest->expects($this->once())->method('getFromId')->with(self::ALICE)
-			->willReturn($this->actor(self::ALICE, true, 'alice'));
+		$bob = 'https://cloud.example/users/bob';
+		$this->actorsRequest->expects($this->once())->method('userIdsByActorIds')->with([self::ALICE, $bob])
+			->willReturn([self::ALICE => 'alice', $bob => 'bob']);
 
-		$cached = $this->actor(self::ALICE, true);
-		$this->assertTrue($this->service->hidesFor($cached));
-		$this->assertTrue($this->service->hidesFor($cached), 'asked once per request');
+		$alice = $this->actor(self::ALICE, true);
+		$this->assertSame(
+			[self::ALICE => true, $bob => false],
+			$this->service->hidesForMany([$alice, $this->actor($bob, true)])
+		);
+		$this->assertTrue($this->service->hidesFor($alice), 'a resolved actor is remembered');
 	}
 
 	public function testARemoteAccountDecidesOnItsOwnServer(): void {
-		$this->actorsRequest->expects($this->never())->method('getFromId');
+		$this->actorsRequest->expects($this->never())->method('userIdsByActorIds');
 
 		$this->assertFalse($this->service->hidesFor($this->actor('https://remote.example/users/bob', false)));
 	}
 
 	public function testAnActorWithNoAccountBehindItHidesNothing(): void {
-		$this->actorsRequest->method('getFromId')->willThrowException(new ActorDoesNotExistException());
+		$this->actorsRequest->method('userIdsByActorIds')->willReturn([]);
 
 		$this->assertFalse($this->service->hidesFor($this->actor(self::ALICE, true)));
 	}
