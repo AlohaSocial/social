@@ -373,15 +373,15 @@ export default {
 							title: t('social', 'Replies in Files'),
 							lede: t('social', 'A photo you post from Files keeps a link to its file. Replies to the post can be read in the file\'s Comments tab, next to the photo they are about.'),
 						}]),
-				// a self-registered external user's media quota
-				...(external
+				// the account's local media quota
+				...(this.serverData?.mediaQuota
 					? [{
 							id: 'storage',
 							group: 'apps',
 							icon: 'IconStorage',
 							component: 'ExternalStorage',
 							title: t('social', 'Your storage'),
-							lede: t('social', 'The photos and videos you uploaded here, against what this server lets each account keep. Media from other servers does not count.'),
+							lede: t('social', 'Media uploaded through Aloha Social counts toward this server\'s per-account limit. Media cached from other servers does not count.'),
 						}]
 					: []),
 				// where this server gives every account a Bluesky identity

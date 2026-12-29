@@ -27,8 +27,8 @@ import { useServerData } from '../composables/useServerData.js'
 import { humanSize } from '../utils/humanSize.js'
 
 /**
- * How much of their media quota a self-registered external user has used, as
- * of page load (`serverData.externalMedia`).
+ * How much of their media quota the account has used, as of page load
+ * (`serverData.mediaQuota`).
  */
 export default {
 	name: 'ExternalStorage',
@@ -46,7 +46,7 @@ export default {
 	computed: {
 		/** @return {{quota: number, used: number}} quota in MB, used in bytes */
 		usage() {
-			return this.serverData?.externalMedia ?? { quota: 0, used: 0 }
+			return this.serverData?.mediaQuota ?? { quota: 0, used: 0 }
 		},
 
 		/** @return {number} 0 to 100 */

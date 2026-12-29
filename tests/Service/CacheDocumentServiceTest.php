@@ -1421,10 +1421,10 @@ class CacheDocumentServiceTest extends TestCase {
 		$this->service->saveRemoteFileToCache($document);
 	}
 
-	/** An external user's upload past their media quota is refused before anything is written. */
-	public function testAnExternalUsersUploadPastTheirQuotaIsRefused(): void {
+	/** A local account's upload past its media quota is refused before anything is written. */
+	public function testAnyLocalUsersUploadPastTheirQuotaIsRefused(): void {
 		$quota = $this->createStub(\OCA\Social\Service\ExternalMediaQuota::class);
-		$quota->method('fits')->willReturnCallback(static fn (string $account): bool => $account !== 'alice');
+		$quota->method('fits')->willReturnCallback(static fn (string $account): bool => $account !== 'oidc-alice');
 		$quota->method('quota')->willReturn(5);
 		$service = new CacheDocumentService(
 			$this->appData,
@@ -1450,9 +1450,9 @@ class CacheDocumentServiceTest extends TestCase {
 
 		$alice = new Document();
 		$alice->setLocal(true);
-		$alice->setAccount('alice');
+		$alice->setAccount('oidc-alice');
 		$this->expectException(\OCA\Social\Exceptions\CacheContentSizeException::class);
-		$this->expectExceptionMessage('5MB of media storage');
+		$this->expectExceptionMessage('5MB media storage quota');
 		$service->filterQuota($alice, 'image/png', 1000);
 	}
 

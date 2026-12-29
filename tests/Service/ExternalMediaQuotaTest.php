@@ -35,12 +35,30 @@ class ExternalMediaQuotaTest extends TestCase {
 		$this->assertFalse($quota->fits('alice', 1048577));
 	}
 
-	public function testOnlyExternalUsersHaveAQuota(): void {
+	public function testEveryLocalAccountHasAQuota(): void {
 		$quota = $this->quota(1, 50 * 1048576);
 
-		$this->assertTrue($quota->fits('bob', 50 * 1048576));
+		$this->assertFalse($quota->fits('bob', 1));
+		$this->assertFalse($quota->fits('oidc-alice', 1));
 		$this->assertTrue($quota->fits('', 50 * 1048576));
 		$this->assertFalse($quota->fits('alice', 1));
+	}
+
+	public function testAnAccountAtOrAboveItsQuotaCannotAddMoreMedia(): void {
+		$this->assertFalse($this->quota(1, 1048576)->fits('alice', 1));
+		$this->assertFalse($this->quota(1, 1048577)->fits('alice', 1));
+	}
+
+	public function testNegativeIncomingSizesAreRefused(): void {
+		$this->assertFalse($this->quota(1, 0)->fits('alice', -1));
+	}
+
+	public function testNegativeStoredUsageIsRefused(): void {
+		$this->assertFalse($this->quota(1, -1)->fits('alice', 1));
+	}
+
+	public function testVeryLargeConfiguredQuotaDoesNotOverflowByteArithmetic(): void {
+		$this->assertTrue($this->quota(PHP_INT_MAX, PHP_INT_MAX)->fits('alice', 1));
 	}
 
 	public function testZeroIsNoQuota(): void {
@@ -53,5 +71,12 @@ class ExternalMediaQuotaTest extends TestCase {
 		$this->assertSame(['quota' => 1024, 'used' => 12345], $quota->usageOf('Alice'));
 		$this->assertNull($quota->usageOf('bob'));
 		$this->assertNull($quota->usageOf(''));
+	}
+
+	public function testUsageCanBeReadForAnyLocalAccountHandle(): void {
+		$quota = $this->quota(1024, 12345);
+
+		$this->assertSame(['quota' => 1024, 'used' => 12345], $quota->usageForAccount('oidc-alice'));
+		$this->assertNull($quota->usageForAccount(''));
 	}
 }

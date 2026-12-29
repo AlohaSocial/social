@@ -1877,7 +1877,7 @@ Set from the External users cards; these are the keys they write.
 |-----|---------|---------|
 | `external_enabled` | `0` | Whether people without an account may register one for Aloha Social. |
 | `external_max` | `100` | How many external accounts may exist. |
-| `external_media_quota` | `1024` | Megabytes of media each external user may upload. `0` is no quota. |
+| `external_media_quota` | `1024` | Megabytes of local Aloha Social media each account may store, regardless of its Nextcloud user backend, including OIDC-provisioned accounts. This legacy key is still set from the External users card; it applies to every local account. `0` is no quota. The stored size of each local attachment or profile banner is counted; Nextcloud-managed avatars, custom video posters, generated previews, video renditions and media cached from other servers are not. This is separate from Nextcloud's personal-file quota because Aloha Social keeps media in app data. Group-specific overrides are not available. Lowering the value does not delete existing media, but accounts already over quota cannot add more; simultaneous uploads can still exceed the limit. |
 | `external_signup_mode` | `approval` | `open`, `approval` or `invite`. |
 | `external_verify_email` | `1` | Whether the email address is confirmed before the account is made. |
 | `external_min_age` | `16` | The age a person confirms at registration. `0` asks nothing. |

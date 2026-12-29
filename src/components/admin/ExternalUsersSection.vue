@@ -36,8 +36,8 @@
 					v-model="form.quota"
 					type="number"
 					min="0"
-					:label="t('social', 'Media each may upload (MB)')"
-					:helperText="t('social', 'Photos and videos they post. 0 is no limit.')" />
+					:label="t('social', 'Media quota for every account (MB)')"
+					:helperText="t('social', 'Applies to every local account, including OIDC users. 0 is no limit.')" />
 				<NcTextField
 					v-model="form.minAge"
 					type="number"

@@ -83,6 +83,16 @@ reconciliation API across both PDS implementations. Discuss that protocol
 change with maintainers before implementation rather than reordering the
 existing writes or retrying blindly.
 
+### Media quota checks are not atomic across uploads
+
+`CacheDocumentService::filterQuota()` reads the account's stored attachment
+sizes before the new document is written. Two concurrent uploads can therefore
+both pass against the same prior usage and put an account over its configured
+limit. The account index keeps the sum targeted as the document table grows,
+but it does not reserve bytes. A strict concurrent ceiling needs a durable
+reservation tied to the media write and cleanup path; do not describe the
+current preflight check as race-safe.
+
 ### Schema history is an upgrade contract
 
 The 82 migration classes include paths for existing installations, not only

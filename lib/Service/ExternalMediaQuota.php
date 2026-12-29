@@ -13,13 +13,11 @@ use OCA\Social\Db\CacheDocumentsRequest;
 use OCA\Social\External\ExternalUserBackend;
 
 /**
- * The media quota of self-registered external users.
+ * The instance-wide media quota for local Aloha Social accounts.
  *
- * One number for every external user, set by the administrator, counted over
- * what they uploaded: the stored size of every local document their account
- * holds. Media that federated in is not charged to anybody. Internal users
- * have no such quota. The account is a Social handle, which for an external
- * user is also the user id.
+ * The legacy setting applies to every local account, regardless of its
+ * Nextcloud user backend. Usage is the stored size of local documents held by
+ * the account; media that federated in is not charged to anybody.
  */
 class ExternalMediaQuota {
 	public function __construct(
@@ -36,7 +34,11 @@ class ExternalMediaQuota {
 
 	/** Whether one more upload of this size fits the account's quota. */
 	public function fits(string $account, int $incoming): bool {
-		if ($account === '' || !$this->userBackend->userExists($account)) {
+		if ($incoming < 0) {
+			return false;
+		}
+
+		if ($account === '') {
 			return true;
 		}
 
@@ -45,11 +47,34 @@ class ExternalMediaQuota {
 			return true;
 		}
 
-		return ($this->cacheDocumentsRequest->localBytesOf($account) + $incoming) <= $quota * 1048576;
+		if ($quota > intdiv(PHP_INT_MAX, 1048576)) {
+			return true;
+		}
+
+		$limit = $quota * 1048576;
+		$used = $this->cacheDocumentsRequest->localBytesOf($account);
+
+		return $used >= 0 && $used <= $limit && $incoming <= $limit - $used;
 	}
 
 	/**
-	 * The quota as one external user sees it, or null for everybody else.
+	 * The quota and usage for a local Social account, addressed by its handle.
+	 *
+	 * @return array{quota: int, used: int}|null quota in MB (0 is none), used in bytes
+	 */
+	public function usageForAccount(string $account): ?array {
+		if ($account === '') {
+			return null;
+		}
+
+		return [
+			'quota' => $this->quota(),
+			'used' => $this->cacheDocumentsRequest->localBytesOf($account),
+		];
+	}
+
+	/**
+	 * The quota as a self-registered external user sees it, or null for anybody else.
 	 *
 	 * @return array{quota: int, used: int}|null quota in MB (0 is none), used in bytes
 	 */
@@ -59,9 +84,6 @@ class ExternalMediaQuota {
 			return null;
 		}
 
-		return [
-			'quota' => $this->quota(),
-			'used' => $this->cacheDocumentsRequest->localBytesOf($account),
-		];
+		return $this->usageForAccount($account);
 	}
 }

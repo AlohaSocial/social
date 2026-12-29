@@ -112,7 +112,7 @@ class ExternalUserService {
 		return max(0, $this->configService->getAppValueInt(ConfigService::SOCIAL_EXTERNAL_MAX));
 	}
 
-	/** Megabytes of media one external user may upload; 0 is no quota. */
+	/** Megabytes of media any local Aloha Social account may upload; 0 is no quota. */
 	public function mediaQuota(): int {
 		return max(0, $this->configService->getAppValueInt(ConfigService::SOCIAL_EXTERNAL_QUOTA));
 	}
