@@ -33,6 +33,7 @@ class AppViewClientTest extends TestCase {
 			$this->callback(static fn (array $options): bool => $options['timeout'] === AppViewClient::INTERACTIVE_TIMEOUT),
 			$this->anything(),
 			$this->anything(),
+			$this->anything(),
 		)->willReturnCallback(static function (string $method, string $url, array $options, &$contentType, &$status): string {
 			$status = 200;
 
@@ -52,6 +53,7 @@ class AppViewClientTest extends TestCase {
 			'get',
 			'https://api.bsky.app/xrpc/app.bsky.feed.searchPosts?q=cats',
 			$this->callback(static fn (array $options): bool => $options['timeout'] === AppViewClient::INTERACTIVE_TIMEOUT),
+			$this->anything(),
 			$this->anything(),
 			$this->anything(),
 		)->willReturnCallback(static function (string $method, string $url, array $options, &$contentType, &$status): string {
@@ -83,6 +85,7 @@ class AppViewClientTest extends TestCase {
 			$this->callback(static fn (array $options): bool => $options['headers']['Authorization'] === 'Bearer signed'
 				&& $options['headers']['atproto-accept-labelers'] === 'did:plc:labeler'
 				&& $options['timeout'] === AppViewClient::INTERACTIVE_TIMEOUT),
+			$this->anything(),
 			$this->anything(),
 			$this->anything(),
 		)->willReturnCallback(static function (string $method, string $url, array $options, &$contentType, &$status): string {
@@ -212,6 +215,34 @@ class AppViewClientTest extends TestCase {
 			$this->fail('answered');
 		} catch (AtprotoException $e) {
 			$this->assertSame('AppView could not be reached for app.bsky.actor.getProfile', $e->getMessage());
+		}
+	}
+
+	public function testAtprotoErrorsRetainRetryAfterForRemoteRateLimits(): void {
+		$config = $this->createMock(AtprotoConfig::class);
+		$config->method('appView')->willReturn('https://public.api.bsky.app');
+		$curl = $this->createMock(CurlService::class);
+		$curl->expects($this->once())->method('doRequest')->with(
+			'get',
+			'https://public.api.bsky.app/xrpc/app.bsky.actor.getProfile?actor=did%3Aplc%3Abob',
+			$this->callback(static fn (array $options): bool => ($options['response_headers'] ?? []) === ['Retry-After']),
+			$this->anything(),
+			$this->anything(),
+			$this->anything(),
+		)->willReturnCallback(static function (string $method, string $url, array $options, &$contentType, &$status, &$responseHeaders): string {
+			$status = 429;
+			$responseHeaders = ['Retry-After' => '120'];
+
+			return '{"error":"RateLimitExceeded"}';
+		});
+		$client = new AppViewClient($config, $this->createMock(ServiceAuth::class), $curl, new NullLogger());
+
+		try {
+			$client->query('app.bsky.actor.getProfile', ['actor' => 'did:plc:bob']);
+			$this->fail('an AppView rate limit is not a successful profile response');
+		} catch (AtprotoException $e) {
+			$this->assertSame(429, $e->getCode());
+			$this->assertSame(120, $e->getRetryAfter());
 		}
 	}
 

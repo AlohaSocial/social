@@ -4,6 +4,12 @@
 -->
 # Changelog
 
+## Unreleased
+
+### Bug fixes
+
+- **federation:** Let remote profile lookups recover sooner after temporary network failures and honor `Retry-After`.
+
 ## 1.0.1 (2026-12-23)
 
 ### Features

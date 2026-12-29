@@ -46,6 +46,7 @@ use OCP\AppFramework\Http;
 use OCP\AppFramework\Utility\ITimeFactory;
 use Psr\Container\ContainerInterface;
 use Psr\Log\LoggerInterface;
+use Throwable;
 
 /**
  * Class CacheActorService
@@ -84,6 +85,10 @@ class CacheActorService {
 	 */
 	public const MISS_NAMESPACE = Application::APP_ID . '/actor-miss';
 	public const MISS_SECONDS = 600;
+	/** A short shared backoff for transport and retryable HTTP failures. */
+	public const TRANSIENT_MISS_SECONDS = 30;
+	/** A remote Retry-After value cannot hold a lookup off for longer than a day. */
+	private const MAX_RETRY_AFTER_SECONDS = 86400;
 
 	use TArrayTools;
 
@@ -105,6 +110,34 @@ class CacheActorService {
 	/** The clock the refresh stamps attempts with; injectable so a test can move it. */
 	private function now(): int {
 		return $this->timeFactory?->getTime() ?? time();
+	}
+
+	private function missSeconds(Throwable $exception): int {
+		for ($cause = $exception; $cause !== null; $cause = $cause->getPrevious()) {
+			if ($cause instanceof RequestNetworkException) {
+				return self::TRANSIENT_MISS_SECONDS;
+			}
+
+			if ($cause instanceof RequestContentException && self::isTemporaryStatus($cause->getCode())) {
+				return $this->temporaryMissSeconds($cause->getRetryAfter());
+			}
+
+			if ($cause instanceof AtprotoException && self::isTemporaryStatus($cause->getCode())) {
+				return $this->temporaryMissSeconds($cause->getRetryAfter());
+			}
+		}
+
+		return self::MISS_SECONDS;
+	}
+
+	private function temporaryMissSeconds(int $retryAfter): int {
+		return $retryAfter > 0
+			? min(self::MAX_RETRY_AFTER_SECONDS, max(self::TRANSIENT_MISS_SECONDS, $retryAfter))
+			: self::TRANSIENT_MISS_SECONDS;
+	}
+
+	private static function isTemporaryStatus(int $status): bool {
+		return in_array($status, [408, 425, 429], true) || $status >= 500;
 	}
 
 	/**
@@ -175,7 +208,7 @@ class CacheActorService {
 			try {
 				$actor = $this->blueskyActor($did, $refresh);
 			} catch (Exception $e) {
-				$this->durableCache?->set(self::MISS_NAMESPACE, md5($id), 1, self::MISS_SECONDS);
+				$this->durableCache?->set(self::MISS_NAMESPACE, md5($id), 1, $this->missSeconds($e));
 
 				throw $e;
 			}
@@ -200,7 +233,7 @@ class CacheActorService {
 			try {
 				$actor = $this->fetchActor($id, $refresh, $deadline);
 			} catch (Exception $e) {
-				$this->durableCache?->set(self::MISS_NAMESPACE, md5($id), 1, self::MISS_SECONDS);
+				$this->durableCache?->set(self::MISS_NAMESPACE, md5($id), 1, $this->missSeconds($e));
 
 				throw $e;
 			}
@@ -663,7 +696,7 @@ class CacheActorService {
 					throw new InvalidResourceException($e->getMessage());
 				}
 			} catch (Exception $e) {
-				$this->durableCache?->set(self::MISS_NAMESPACE, $miss, 1, self::MISS_SECONDS);
+				$this->durableCache?->set(self::MISS_NAMESPACE, $miss, 1, $this->missSeconds($e));
 
 				throw $e;
 			}
@@ -943,7 +976,7 @@ class CacheActorService {
 		try {
 			return $this->blueskyActors->resolve($handle);
 		} catch (Exception $e) {
-			$this->durableCache?->set(self::MISS_NAMESPACE, $miss, 1, self::MISS_SECONDS);
+			$this->durableCache?->set(self::MISS_NAMESPACE, $miss, 1, $this->missSeconds($e));
 
 			throw $e;
 		}
