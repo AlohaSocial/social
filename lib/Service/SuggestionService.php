@@ -41,6 +41,7 @@ class SuggestionService {
 		private ColleagueService $colleagueService,
 		private ActorsRequest $actorsRequest,
 		private IUserManager $userManager,
+		private HiddenCollectionsService $hiddenCollections,
 	) {
 	}
 
@@ -49,10 +50,14 @@ class SuggestionService {
 	 */
 	public function suggestions(string $viewerId, int $limit): array {
 		$limit = max(1, min(self::MAX_LIMIT, $limit));
-		$excluded = $this->excluded($viewerId);
+		$followedPrims = $this->discoveryRequest->followedPrims($viewerId);
+		$excluded = $this->excluded($viewerId, $followedPrims);
+		$hiddenSourcePrims = $this->hiddenFollowedPrims(
+			$this->discoveryRequest->localFollowedPrims($viewerId)
+		);
 
 		$friends = $this->keep(
-			$this->discoveryRequest->friendsOfFriendsPrims($viewerId, $limit * 2), $excluded, $limit
+			$this->discoveryRequest->friendsOfFriendsPrims($viewerId, $limit * 2, $hiddenSourcePrims), $excluded, $limit
 		);
 
 		// Each source only fills the slots the better one before it left empty.
@@ -124,10 +129,10 @@ class SuggestionService {
 	 *
 	 * @return array<string, bool>
 	 */
-	private function excluded(string $viewerId): array {
+	private function excluded(string $viewerId, ?array $followedPrims = null): array {
 		$prims = array_merge(
 			[md5($viewerId)],
-			$this->discoveryRequest->followedPrims($viewerId),
+			$followedPrims ?? $this->discoveryRequest->followedPrims($viewerId),
 			$this->discoveryRequest->relatedPrims($viewerId, [
 				ActorRelation::TYPE_BLOCK,
 				ActorRelation::TYPE_MUTE,
@@ -138,6 +143,24 @@ class SuggestionService {
 		);
 
 		return array_fill_keys($prims, true);
+	}
+
+	/** @param string[] $localFollowedPrims */
+	private function hiddenFollowedPrims(array $localFollowedPrims): array {
+		$hidden = [];
+		$found = [];
+		foreach ($this->discoveryRequest->actorsByPrims($localFollowedPrims) as $actor) {
+			$prim = md5($actor->getId());
+			$found[$prim] = true;
+			if ($this->hiddenCollections->hidesFor($actor)) {
+				$hidden[] = $prim;
+			}
+		}
+
+		return array_values(array_unique(array_merge(
+			$hidden,
+			array_diff($localFollowedPrims, array_keys($found))
+		)));
 	}
 
 	/**

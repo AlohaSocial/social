@@ -21,8 +21,8 @@ use Throwable;
  *
  * Stored per Nextcloud user (`hide_collections`, `'1'` hides). Where it is
  * honoured: the client API's follower and following lists and its familiar
- * followers, and the ActivityPub collections, which keep `totalItems` and
- * list nothing.
+ * followers, friends-of-friends suggestions, and the ActivityPub collections,
+ * which keep `totalItems` and list nothing.
  */
 class HiddenCollectionsService {
 	public const USER_KEY = 'hide_collections';

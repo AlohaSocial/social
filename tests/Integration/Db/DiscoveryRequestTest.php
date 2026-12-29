@@ -173,6 +173,29 @@ class DiscoveryRequestTest extends TestCase {
 		);
 	}
 
+	public function testAHiddenFollowedAccountDoesNotContributeToFriendsOfFriends(): void {
+		$this->follow(self::VIEWER, self::FRIEND);
+		$this->follow(self::VIEWER, self::OTHER_FRIEND);
+		$this->follow(self::FRIEND, self::POPULAR);
+		$this->follow(self::OTHER_FRIEND, self::POPULAR);
+		$this->follow(self::OTHER_FRIEND, self::NICHE);
+
+		$this->assertSame(
+			[md5(self::NICHE)],
+			$this->discovery->friendsOfFriendsPrims(self::VIEWER, 10, [md5(self::FRIEND)])
+		);
+	}
+
+	public function testLocalFollowedPrimsIncludesOnlyAcceptedLocalAccounts(): void {
+		$accepted = $this->local('disc-hidden', false);
+		$pending = $this->local('disc-active', false);
+		$this->follow(self::VIEWER, $accepted->getId());
+		$this->follow(self::VIEWER, $pending->getId(), false);
+		$this->follow(self::VIEWER, self::FRIEND);
+
+		$this->assertSame([md5($accepted->getId())], $this->discovery->localFollowedPrims(self::VIEWER));
+	}
+
 	public function testRelationsAreReadByType(): void {
 		$this->relations->save(self::VIEWER, self::POPULAR, ActorRelation::TYPE_BLOCK);
 		$this->relations->save(self::VIEWER, self::NICHE, ActorRelation::TYPE_MUTE);
