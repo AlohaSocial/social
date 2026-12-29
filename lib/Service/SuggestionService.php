@@ -53,7 +53,7 @@ class SuggestionService {
 		$followedPrims = $this->discoveryRequest->followedPrims($viewerId);
 		$excluded = $this->excluded($viewerId, $followedPrims);
 		$hiddenSourcePrims = $this->hiddenFollowedPrims(
-			$this->discoveryRequest->localFollowedPrims($viewerId)
+			$this->discoveryRequest->acceptedFollowedPrims($viewerId)
 		);
 
 		$friends = $this->keep(
@@ -145,11 +145,11 @@ class SuggestionService {
 		return array_fill_keys($prims, true);
 	}
 
-	/** @param string[] $localFollowedPrims */
-	private function hiddenFollowedPrims(array $localFollowedPrims): array {
+	/** @param string[] $followedPrims */
+	private function hiddenFollowedPrims(array $followedPrims): array {
 		$hidden = [];
 		$found = [];
-		foreach ($this->discoveryRequest->actorsByPrims($localFollowedPrims) as $actor) {
+		foreach ($this->discoveryRequest->actorsByPrims($followedPrims) as $actor) {
 			$prim = md5($actor->getId());
 			$found[$prim] = true;
 			if ($this->hiddenCollections->hidesFor($actor)) {
@@ -159,7 +159,7 @@ class SuggestionService {
 
 		return array_values(array_unique(array_merge(
 			$hidden,
-			array_diff($localFollowedPrims, array_keys($found))
+			array_diff($followedPrims, array_keys($found))
 		)));
 	}
 

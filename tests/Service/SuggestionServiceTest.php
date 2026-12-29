@@ -91,7 +91,7 @@ class SuggestionServiceTest extends TestCase {
 			->willReturnCallback(fn (): array => array_map('md5', $this->active));
 		$this->discoveryRequest->method('followedPrims')
 			->willReturnCallback(fn (): array => array_map('md5', $this->follows));
-		$this->discoveryRequest->method('localFollowedPrims')
+		$this->discoveryRequest->method('acceptedFollowedPrims')
 			->willReturnCallback(fn (): array => array_map('md5', $this->follows));
 		$this->discoveryRequest->method('relatedPrims')
 			->willReturnCallback(fn (): array => array_map('md5', $this->related));

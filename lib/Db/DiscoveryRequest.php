@@ -130,19 +130,15 @@ class DiscoveryRequest extends DiscoveryRequestBuilder {
 	}
 
 	/**
-	 * Accepted follows that belong to local accounts, the only actors whose
-	 * `hide_collections` setting this instance can know.
+	 * Accepted follow sources. The service resolves cached actors to check local
+	 * `hide_collections`; sources with no actor row remain so they can be excluded.
 	 *
 	 * @return string[]
 	 */
-	public function localFollowedPrims(string $viewerId): array {
+	public function acceptedFollowedPrims(string $viewerId): array {
 		$qb = $this->getQueryBuilder();
 		$qb->select('f.object_id_prim')
-			->from(self::TABLE_FOLLOWS, 'f')
-			->innerJoin(
-				'f', self::TABLE_ACTORS, 'a',
-				$qb->expr()->eq('f.object_id_prim', 'a.id_prim')
-			);
+			->from(self::TABLE_FOLLOWS, 'f');
 		$qb->andWhere(
 			$qb->expr()->eq('f.actor_id_prim', $qb->createNamedParameter($qb->prim($viewerId)))
 		);

@@ -186,14 +186,18 @@ class DiscoveryRequestTest extends TestCase {
 		);
 	}
 
-	public function testLocalFollowedPrimsIncludesOnlyAcceptedLocalAccounts(): void {
+	public function testAcceptedFollowedPrimsIncludesUncachedAccountsAndExcludesPendingRequests(): void {
 		$accepted = $this->local('disc-hidden', false);
 		$pending = $this->local('disc-active', false);
 		$this->follow(self::VIEWER, $accepted->getId());
 		$this->follow(self::VIEWER, $pending->getId(), false);
 		$this->follow(self::VIEWER, self::FRIEND);
 
-		$this->assertSame([md5($accepted->getId())], $this->discovery->localFollowedPrims(self::VIEWER));
+		$this->assertEqualsCanonicalizing(
+			[md5($accepted->getId()), md5(self::FRIEND)],
+			$this->discovery->acceptedFollowedPrims(self::VIEWER),
+			'accepted sources are retained for cache resolution, even when the actor row is missing'
+		);
 	}
 
 	public function testRelationsAreReadByType(): void {
