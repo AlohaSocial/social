@@ -598,8 +598,15 @@ class ApiControllerTest extends TestCase {
 			fn (string $key, string $userId = ''): string => in_array($userId, $this->hidingUsers, true) ? '1' : ''
 		);
 		$actors = $this->createStub(\OCA\Social\Db\ActorsRequest::class);
-		$actors->method('getFromId')->willReturnCallback(
-			static fn (string $id): Person => (new Person())->setUserId(substr($id, strrpos($id, '@') + 1))
+		$actors->method('userIdsByActorIds')->willReturnCallback(
+			static function (array $ids): array {
+				$userIds = [];
+				foreach ($ids as $id) {
+					$userIds[$id] = substr($id, strrpos($id, '@') + 1);
+				}
+
+				return $userIds;
+			}
 		);
 
 		return new \OCA\Social\Service\HiddenCollectionsService($config, $actors, new \Psr\Log\NullLogger());
