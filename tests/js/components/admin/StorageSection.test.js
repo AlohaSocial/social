@@ -3,10 +3,15 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 
-import { describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
+import axios from '@nextcloud/axios'
 
 import StorageSection from '../../../../src/components/admin/StorageSection.vue'
+
+vi.mock('@nextcloud/axios', () => ({ default: { post: vi.fn() } }))
+vi.mock('../../../../src/services/toast.js', () => ({ showError: vi.fn(), showSuccess: vi.fn() }))
+vi.mock('../../../../src/services/externalApi.js', () => ({ externalUrl: (path = '') => '/admin/external' + path }))
 
 const MEASURED = {
 	local: { attachments: { files: 100, bytes: 5 * 1024 * 1024 * 1024 }, avatars: { files: 10, bytes: 1024 * 1024 } },
@@ -17,6 +22,7 @@ const MEASURED = {
 }
 
 describe('the storage section', () => {
+	beforeEach(() => vi.clearAllMocks())
 	/**
 	 * The split is the point: "Social is using 40 GB" is not actionable, and
 	 * "31 GB of it is other servers' pictures, and Retention is the lever" is.
@@ -65,5 +71,36 @@ describe('the storage section', () => {
 
 		expect(wrapper.text()).toContain('Nothing has been measured yet')
 		expect(wrapper.text()).not.toContain('posted from here')
+	})
+
+	it('warns that the default quota applies to existing and OIDC accounts', () => {
+		const wrapper = mount(StorageSection, {
+			props: { external: { settings: { quota: 1024 } } },
+		})
+
+		expect(wrapper.text()).toContain('The initial default is 1,024 MB')
+		expect(wrapper.text()).toContain('existing accounts and OIDC-provisioned users')
+	})
+
+	it('updates only the media quota', async () => {
+		const settings = { quota: 2048 }
+		axios.post.mockResolvedValue({ data: settings })
+		const external = { settings: { quota: 1024 } }
+		const wrapper = mount(StorageSection, { props: { external } })
+		wrapper.vm.quota = '2048'
+
+		await wrapper.find('form').trigger('submit')
+
+		expect(axios.post).toHaveBeenCalledWith('/admin/external/media-quota', { quota: 2048 })
+		expect(wrapper.emitted('changed')[0][0]).toEqual({ ...external, settings })
+	})
+
+	it('does not turn a blank quota into unlimited storage', async () => {
+		const wrapper = mount(StorageSection, { props: { external: { settings: { quota: 1024 } } } })
+		wrapper.vm.quota = ''
+
+		await wrapper.find('form').trigger('submit')
+
+		expect(axios.post).not.toHaveBeenCalled()
 	})
 })

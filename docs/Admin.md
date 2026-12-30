@@ -1869,6 +1869,22 @@ both validate the ranges given here, and every one can be set with `occ`.
 | `ai_tags` | *(empty)* | Hashtags that label a post as **made with AI**, comma-separated, added to the built-in list (`#aigenerated`, `#aigeneratedart`, `#generatedbyai`, `#genai`, `#generativeai`, `#madewithai`, `#midjourney`, `#stablediffusion`, `#dalle`, `#dalle3`, `#sora`, `#fluxai`, `#comfyui`). Compared without the `#` and without regard to case; a built-in tag cannot be removed. The generic topic tag `#AI` is always ignored, even if listed here; tags such as `#aiart`, `#aiimage`, `#aiphoto` and `#aivideo` are not built in but an administrator can add them. A reader who turns on **Hide posts made with AI** under Settings → Blocked and muted is shown no post carrying one of these tags, and no post whose picture states machine-generation provenance in its metadata (IPTC `DigitalSourceType` of `trainedAlgorithmicMedia` or `compositeWithTrainedAlgorithmicMedia`, in XMP or inside a C2PA manifest — read when the picture is stored, before the metadata is stripped). **What this can and cannot do:** it recognises *labels* — a hashtag the author or their tool added, a provenance mark a generator wrote into the file — and nothing else. A generated post that carries neither is not recognised; a real photograph tagged `#ai` by its author is not mistaken for generated. There is no classifier here and there should not be one. |
 | `blocklist_sources` | `[]` | The published block lists this instance follows, as JSON: one object per source with its id, where it is fetched from, which format it is in, whether it is on, and what the last run did. Empty until an administrator turns one on under **Block lists**; `Cron\BlocklistSync` re-reads the sources that are on daily. See [following a published list](#commands-by-task). |
 
+### Media & Storage
+
+`external_media_quota` is the legacy configuration key for the per-account
+media quota shown under **Media & Storage**. Its default is `1024` MB and it
+applies to every local Aloha Social account, including existing users and
+accounts provisioned through OIDC or another Nextcloud user backend. `0` means
+no quota. The stored size of local attachments and profile banners is counted;
+generated previews, video variants, custom video posters, Nextcloud-managed
+avatars and media cached from other servers are not. This is separate from
+Nextcloud's personal-file quota because Aloha Social stores media in app data.
+Lowering the limit never deletes existing media, but an account already over
+the limit cannot add chargeable media until usage falls or the limit is raised.
+While a nonzero quota is configured, local writes are serialized per account
+through Nextcloud's locking provider. Multi-node installations need a shared
+locking backend. Group-specific quotas are not available.
+
 ### External users
 
 Set from the External users cards; these are the keys they write.
@@ -1877,7 +1893,6 @@ Set from the External users cards; these are the keys they write.
 |-----|---------|---------|
 | `external_enabled` | `0` | Whether people without an account may register one for Aloha Social. |
 | `external_max` | `100` | How many external accounts may exist. |
-| `external_media_quota` | `1024` | Megabytes of local Aloha Social media each account may store, regardless of its Nextcloud user backend, including OIDC-provisioned accounts. This legacy key is still set from the External users card; it applies to every local account. `0` is no quota. The stored size of each local attachment or profile banner is counted; Nextcloud-managed avatars, custom video posters, generated previews, video renditions and media cached from other servers are not. This is separate from Nextcloud's personal-file quota because Aloha Social keeps media in app data. Group-specific overrides are not available. Lowering the value does not delete existing media, but accounts already over quota cannot add more; simultaneous uploads can still exceed the limit. |
 | `external_signup_mode` | `approval` | `open`, `approval` or `invite`. |
 | `external_verify_email` | `1` | Whether the email address is confirmed before the account is made. |
 | `external_min_age` | `16` | The age a person confirms at registration. `0` asks nothing. |

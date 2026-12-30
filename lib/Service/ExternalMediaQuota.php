@@ -11,6 +11,7 @@ namespace OCA\Social\Service;
 
 use OCA\Social\Db\CacheDocumentsRequest;
 use OCA\Social\External\ExternalUserBackend;
+use OCP\Lock\ILockingProvider;
 
 /**
  * The instance-wide media quota for local Aloha Social accounts.
@@ -24,6 +25,7 @@ class ExternalMediaQuota {
 		private ExternalUserBackend $userBackend,
 		private ConfigService $configService,
 		private CacheDocumentsRequest $cacheDocumentsRequest,
+		private ILockingProvider $lockingProvider,
 	) {
 	}
 
@@ -55,6 +57,21 @@ class ExternalMediaQuota {
 		$used = $this->cacheDocumentsRequest->localBytesOf($account);
 
 		return $used >= 0 && $used <= $limit && $incoming <= $limit - $used;
+	}
+
+	/** Run a local media write while this account's nonzero quota is exclusively held. */
+	public function withAccountLock(string $account, callable $write): mixed {
+		if ($account === '' || $this->quota() === 0) {
+			return $write();
+		}
+
+		$path = 'social-media-quota/' . hash('sha256', $account);
+		$this->lockingProvider->acquireLock($path, ILockingProvider::LOCK_EXCLUSIVE);
+		try {
+			return $write();
+		} finally {
+			$this->lockingProvider->releaseLock($path, ILockingProvider::LOCK_EXCLUSIVE);
+		}
 	}
 
 	/**

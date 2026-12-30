@@ -479,6 +479,11 @@ class CacheDocumentService {
 		);
 	}
 
+	/** Keep quota validation and the local media write serialized while a quota is active. */
+	public function withLocalQuotaLock(string $account, callable $write): mixed {
+		return $this->externalMediaQuota->withAccountLock($account, $write);
+	}
+
 	/**
 	 * How much of this instance's disk the server an image came from may
 	 * take, so one server posting large images cannot fill the disk of every

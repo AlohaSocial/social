@@ -117,6 +117,17 @@ class ExternalUserService {
 		return max(0, $this->configService->getAppValueInt(ConfigService::SOCIAL_EXTERNAL_QUOTA));
 	}
 
+	/** Update the instance-wide local media quota without changing signup settings. */
+	public function saveMediaQuota(int $quota): array {
+		if ($quota < 0 || $quota > self::MAX_QUOTA_MB) {
+			throw new InvalidArgumentException('quota must be 0, or a size in MB up to ' . self::MAX_QUOTA_MB);
+		}
+
+		$this->configService->setAppValue(ConfigService::SOCIAL_EXTERNAL_QUOTA, (string)$quota);
+
+		return $this->settings();
+	}
+
 	public function mode(): string {
 		$mode = $this->configService->getAppValue(ConfigService::SOCIAL_EXTERNAL_MODE);
 

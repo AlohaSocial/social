@@ -83,15 +83,23 @@ reconciliation API across both PDS implementations. Discuss that protocol
 change with maintainers before implementation rather than reordering the
 existing writes or retrying blindly.
 
-### Media quota checks are not atomic across uploads
+### Media quotas do not measure total per-account disk use
 
-`CacheDocumentService::filterQuota()` reads the account's stored attachment
-sizes before the new document is written. Two concurrent uploads can therefore
-both pass against the same prior usage and put an account over its configured
-limit. The account index keeps the sum targeted as the document table grows,
-but it does not reserve bytes. A strict concurrent ceiling needs a durable
-reservation tied to the media write and cleanup path; do not describe the
-current preflight check as race-safe.
+The quota sums the stored size of each local attachment and profile banner. It
+does not include generated previews, video variants, custom video posters or
+Nextcloud-managed avatars, so it is a limit on accounted original media rather
+than a strict ceiling on all disk bytes. Group-specific quota overrides are
+also not supported.
+
+### Media quota locking depends on the configured Nextcloud backend
+
+While a nonzero quota is configured, all local media persistence paths hold an
+exclusive per-account lock from the quota check through the media and database
+writes. This serializes uploads when workers share the configured Nextcloud
+locking provider. A multi-node installation must use a shared locking backend;
+a node-local provider cannot coordinate uploads across nodes. Temporary
+upload files are created before this lock and remain subject to PHP,
+web-server and storage-layer limits.
 
 ### Schema history is an upgrade contract
 

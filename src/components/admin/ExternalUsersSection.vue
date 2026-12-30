@@ -33,12 +33,6 @@
 					:label="t('social', 'Maximum number of external accounts')"
 					:helperText="t('social', 'Registration closes when this many exist.')" />
 				<NcTextField
-					v-model="form.quota"
-					type="number"
-					min="0"
-					:label="t('social', 'Media quota for every account (MB)')"
-					:helperText="t('social', 'Applies to every local account, including OIDC users. 0 is no limit.')" />
-				<NcTextField
 					v-model="form.minAge"
 					type="number"
 					min="0"
@@ -158,7 +152,7 @@ import { showError, showSuccess } from '../../services/toast.js'
 
 /**
  * Whether people without an account may register one for Social, how many,
- * with how much room for media, and how they are admitted.
+ * and how they are admitted.
  */
 export default {
 	name: 'ExternalUsersSection',
@@ -218,7 +212,6 @@ export default {
 			return {
 				enabled: settings.enabled,
 				max: String(settings.max),
-				quota: String(settings.quota),
 				mode: settings.mode,
 				verifyEmail: settings.verifyEmail,
 				minAge: String(settings.minAge),
@@ -238,7 +231,7 @@ export default {
 				const { data } = await axios.post(externalUrl(), {
 					enabled: this.form.enabled,
 					max: parseInt(this.form.max, 10) || 0,
-					quota: parseInt(this.form.quota, 10) || 0,
+					quota: this.external.settings.quota,
 					mode: this.form.mode,
 					verifyEmail: this.form.verifyEmail,
 					minAge: parseInt(this.form.minAge, 10) || 0,

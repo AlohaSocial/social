@@ -5489,10 +5489,14 @@ self-registered accounts that do not have Files access. Aloha Social stores
 media in app data, so Nextcloud's per-user file quota does not limit it. The
 existing configured value is unchanged; a schema migration adds an index on
 `account` so usage sums remain targeted as the document table grows. Lowering
-the value does not delete media already stored. The check precedes the final
-document write but is not an atomic reservation, so simultaneous uploads can
-exceed the limit; persistent cross-worker reservations are not part of this
-change.
+the value does not delete media already stored. While a nonzero quota is
+configured, every local media persistence holds an exclusive per-account lock
+from the usage check through the media and database writes. This serializes
+uploads when workers share the configured Nextcloud locking provider; clustered
+installations must configure a shared locking backend. The lock is released on
+write failures as well. Media staged before the check is still subject to the
+web server and PHP upload limits, and this quota does not reserve that temporary
+space.
 
 **Two-factor authentication.** `ExternalTwoFactorService` reads and writes
 core's mandatory two-factor setting for `social-external` and keeps its
