@@ -12,7 +12,6 @@ namespace OCA\Social\Migration;
 use Closure;
 use OCP\DB\ISchemaWrapper;
 use OCP\Migration\IOutput;
-use OCP\Migration\SimpleMigrationStep;
 
 /**
  * Drops the `social_3_*` tables of Nextcloud Social 0.3 to 0.5, where they
@@ -20,7 +19,7 @@ use OCP\Migration\SimpleMigrationStep;
  * `Version0003Date20200823023911`) created these fourteen; from 0.6 on nothing
  * reads them, and their data is not carried over.
  */
-class Version1000Date20261212000001 extends SimpleMigrationStep {
+class Version1000Date20261212000001 extends SchemaStep {
 	public const TABLES = [
 		'social_3_action',
 		'social_3_actor',
@@ -39,7 +38,7 @@ class Version1000Date20261212000001 extends SimpleMigrationStep {
 	];
 
 	#[\Override]
-	public function changeSchema(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
+	protected function change(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
 		/** @var ISchemaWrapper $schema */
 		$schema = $schemaClosure();
 

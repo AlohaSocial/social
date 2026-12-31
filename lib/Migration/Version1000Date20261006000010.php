@@ -13,7 +13,6 @@ use Closure;
 use OCP\DB\ISchemaWrapper;
 use OCP\DB\Types;
 use OCP\Migration\IOutput;
-use OCP\Migration\SimpleMigrationStep;
 
 /**
  * Records, per revision of a status, the attachments as they were in that
@@ -21,9 +20,9 @@ use OCP\Migration\SimpleMigrationStep;
  * `media_attributes` rewrites the attachment rows in place. Older revisions
  * read as null.
  */
-class Version1000Date20261006000010 extends SimpleMigrationStep {
+class Version1000Date20261006000010 extends SchemaStep {
 	#[\Override]
-	public function changeSchema(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
+	protected function change(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
 		$schema = $schemaClosure();
 
 		if (!$schema->hasTable('social_stream_rev')) {

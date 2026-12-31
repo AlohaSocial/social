@@ -13,7 +13,6 @@ use Closure;
 use OCP\DB\ISchemaWrapper;
 use OCP\DB\Types;
 use OCP\Migration\IOutput;
-use OCP\Migration\SimpleMigrationStep;
 
 /**
  * `social_atproto_chat_cursor`: per local account, how far its Bluesky
@@ -21,12 +20,12 @@ use OCP\Migration\SimpleMigrationStep;
  * when they were last read and when they are due again — the same
  * bookkeeping as `social_atproto_notify_cursor`.
  */
-class Version1000Date20261009000200 extends SimpleMigrationStep {
+class Version1000Date20261009000200 extends SchemaStep {
 	/**
 	 * @param Closure(): ISchemaWrapper $schemaClosure
 	 */
 	#[\Override]
-	public function changeSchema(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
+	protected function change(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
 		$schema = $schemaClosure();
 		if ($schema->hasTable('social_atproto_chat_cursor')) {
 			return null;

@@ -12,7 +12,6 @@ namespace OCA\Social\Migration;
 use Closure;
 use OCP\DB\ISchemaWrapper;
 use OCP\Migration\IOutput;
-use OCP\Migration\SimpleMigrationStep;
 
 /**
  * Drops the `social_a2_*` tables of Nextcloud Social 0.2, where they exist.
@@ -21,7 +20,7 @@ use OCP\Migration\SimpleMigrationStep;
  * the short ones and with `social_a2_stream_tags` and `social_a2_stream_dest`.
  * Nothing has read them since 0.3 moved to the `social_3_*` tables.
  */
-class Version1000Date20261215090001 extends SimpleMigrationStep {
+class Version1000Date20261215090001 extends SchemaStep {
 	public const TABLES = [
 		'social_a2_actions',
 		'social_a2_actors',
@@ -42,7 +41,7 @@ class Version1000Date20261215090001 extends SimpleMigrationStep {
 	];
 
 	#[\Override]
-	public function changeSchema(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
+	protected function change(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
 		/** @var ISchemaWrapper $schema */
 		$schema = $schemaClosure();
 

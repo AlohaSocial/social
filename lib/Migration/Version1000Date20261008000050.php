@@ -13,7 +13,6 @@ use Closure;
 use OCP\DB\ISchemaWrapper;
 use OCP\DB\Types;
 use OCP\Migration\IOutput;
-use OCP\Migration\SimpleMigrationStep;
 
 /**
  * Videos on their way to Bluesky (D11): `social_atproto_video`, one row per
@@ -21,12 +20,12 @@ use OCP\Migration\SimpleMigrationStep;
  * with the service's job, the blob it made and how it ended. The post is
  * published to Bluesky once the row is done, with the video or as a link.
  */
-class Version1000Date20261008000050 extends SimpleMigrationStep {
+class Version1000Date20261008000050 extends SchemaStep {
 	/**
 	 * @param Closure(): ISchemaWrapper $schemaClosure
 	 */
 	#[\Override]
-	public function changeSchema(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
+	protected function change(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
 		$schema = $schemaClosure();
 		if ($schema->hasTable('social_atproto_video')) {
 			return null;

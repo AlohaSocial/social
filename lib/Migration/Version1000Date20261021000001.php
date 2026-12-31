@@ -14,12 +14,11 @@ use OCA\Social\Db\CoreRequestBuilder;
 use OCP\DB\ISchemaWrapper;
 use OCP\DB\Types;
 use OCP\Migration\IOutput;
-use OCP\Migration\SimpleMigrationStep;
 
 /** Keeps a bounded cursor of public status deletions for live Mastodon streams. */
-class Version1000Date20261021000001 extends SimpleMigrationStep {
+class Version1000Date20261021000001 extends SchemaStep {
 	#[\Override]
-	public function changeSchema(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
+	protected function change(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
 		$schema = $schemaClosure();
 		if ($schema->hasTable(CoreRequestBuilder::TABLE_STATUS_DELETIONS)) {
 			return null;

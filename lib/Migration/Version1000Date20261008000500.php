@@ -15,7 +15,6 @@ use OCP\BackgroundJob\IJobList;
 use OCP\DB\ISchemaWrapper;
 use OCP\DB\Types;
 use OCP\Migration\IOutput;
-use OCP\Migration\SimpleMigrationStep;
 
 /**
  * `social_action.poll_prim`: the poll a vote was cast in, as an indexed key,
@@ -23,7 +22,7 @@ use OCP\Migration\SimpleMigrationStep;
  * carry `''`. The votes already stored are filled in by
  * `Cron\BackfillPollVotes`, queued here rather than run in maintenance mode.
  */
-class Version1000Date20261008000500 extends SimpleMigrationStep {
+class Version1000Date20261008000500 extends SchemaStep {
 	public function __construct(
 		private IJobList $jobList,
 	) {
@@ -33,7 +32,7 @@ class Version1000Date20261008000500 extends SimpleMigrationStep {
 	 * @param Closure(): ISchemaWrapper $schemaClosure
 	 */
 	#[\Override]
-	public function changeSchema(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
+	protected function change(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
 		$schema = $schemaClosure();
 		if (!$schema->hasTable('social_action')) {
 			return null;

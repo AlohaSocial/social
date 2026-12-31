@@ -13,19 +13,18 @@ use Closure;
 use OCP\DB\ISchemaWrapper;
 use OCP\DB\Types;
 use OCP\Migration\IOutput;
-use OCP\Migration\SimpleMigrationStep;
 
 /**
  * Moving a Bluesky account (§13): `social_atproto_move`, one row per move of
  * an account away from this server, with the other PDS, the step it got to,
  * what went wrong, and while it runs the session on the other PDS, sealed.
  */
-class Version1000Date20261008000080 extends SimpleMigrationStep {
+class Version1000Date20261008000080 extends SchemaStep {
 	/**
 	 * @param Closure(): ISchemaWrapper $schemaClosure
 	 */
 	#[\Override]
-	public function changeSchema(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
+	protected function change(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
 		$schema = $schemaClosure();
 		if ($schema->hasTable('social_atproto_move')) {
 			return null;

@@ -13,19 +13,18 @@ use Closure;
 use OCP\DB\ISchemaWrapper;
 use OCP\DB\Types;
 use OCP\Migration\IOutput;
-use OCP\Migration\SimpleMigrationStep;
 
 /**
  * Where an import got to (`state`) and when it goes on (`resume_at`), so a
  * run that has to wait, or whose process was killed, continues instead of
  * starting over.
  */
-class Version1000Date20261231000001 extends SimpleMigrationStep {
+class Version1000Date20261231000001 extends SchemaStep {
 	/**
 	 * @param Closure(): ISchemaWrapper $schemaClosure
 	 */
 	#[\Override]
-	public function changeSchema(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
+	protected function change(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
 		$schema = $schemaClosure();
 		if (!$schema->hasTable('social_import')) {
 			return null;

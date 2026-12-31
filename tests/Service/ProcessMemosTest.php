@@ -14,6 +14,7 @@ use OCA\Social\AP;
 use OCA\Social\Atproto\Identity\Mnemonic;
 use OCA\Social\Atproto\Protocol\Tid;
 use OCA\Social\Db\CoreRequestBuilder;
+use OCA\Social\Migration\SchemaStep;
 use OCA\Social\Security\RemoteAddress;
 use OCA\Social\Service\ActionService;
 use OCA\Social\Service\ProcessMemos;
@@ -42,6 +43,9 @@ class ProcessMemosTest extends TestCase {
 		CoreRequestBuilder::class . '::tables' => 'the table list, never written',
 		RecommendationTopicCatalog::class . '::topicIndex' => 'built from a constant',
 		ActionService::class . '::availableStatusAction' => 'a constant list',
+		SchemaStep::class . '::pending' => 'set for the length of an upgrade',
+		SchemaStep::class . '::known' => 'set for the length of an upgrade',
+		SchemaStep::class . '::make' => 'the seam tests make the steps through',
 	];
 
 	public function testEveryStaticPropertyIsEmptiedOrMayStay(): void {

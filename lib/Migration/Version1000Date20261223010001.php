@@ -14,7 +14,6 @@ use OCA\Social\Db\CoreRequestBuilder;
 use OCP\DB\ISchemaWrapper;
 use OCP\DB\Types;
 use OCP\Migration\IOutput;
-use OCP\Migration\SimpleMigrationStep;
 
 /**
  * What the publishing of a scheduled post keeps on its row, so that a failed
@@ -24,12 +23,12 @@ use OCP\Migration\SimpleMigrationStep;
  * tells an attempt whether an earlier one stored it already. The defaults
  * are a post nobody has tried to publish yet.
  */
-class Version1000Date20261223010001 extends SimpleMigrationStep {
+class Version1000Date20261223010001 extends SchemaStep {
 	/**
 	 * @param Closure(): ISchemaWrapper $schemaClosure
 	 */
 	#[\Override]
-	public function changeSchema(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
+	protected function change(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
 		$schema = $schemaClosure();
 		if (!$schema->hasTable(CoreRequestBuilder::TABLE_SCHEDULED)) {
 			return null;

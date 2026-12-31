@@ -16,7 +16,6 @@ use OCP\BackgroundJob\IJobList;
 use OCP\DB\ISchemaWrapper;
 use OCP\DB\Types;
 use OCP\Migration\IOutput;
-use OCP\Migration\SimpleMigrationStep;
 
 /**
  * The interaction counter columns of `social_stream`. As columns they are
@@ -26,7 +25,7 @@ use OCP\Migration\SimpleMigrationStep;
  * copied out of their `details` by `Cron\BackfillCounters`, queued here
  * rather than run in maintenance mode.
  */
-class Version1000Date20261008000600 extends SimpleMigrationStep {
+class Version1000Date20261008000600 extends SchemaStep {
 	/** `details` key => column */
 	public const COLUMNS = [
 		'replies' => 'count_replies',
@@ -47,7 +46,7 @@ class Version1000Date20261008000600 extends SimpleMigrationStep {
 	 * @param Closure(): ISchemaWrapper $schemaClosure
 	 */
 	#[\Override]
-	public function changeSchema(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
+	protected function change(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
 		$schema = $schemaClosure();
 		if (!$schema->hasTable(CoreRequestBuilder::TABLE_STREAM)) {
 			return null;

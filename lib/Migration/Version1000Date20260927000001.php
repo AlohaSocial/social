@@ -12,16 +12,15 @@ namespace OCA\Social\Migration;
 use Closure;
 use OCP\DB\ISchemaWrapper;
 use OCP\Migration\IOutput;
-use OCP\Migration\SimpleMigrationStep;
 
 /**
  * Drops the tables of the feed subscriptions, a feature that shipped in
  * 0.26.60 and was removed in 0.26.94. Guarded, so an instance that never
  * had them is left alone.
  */
-class Version1000Date20260927000001 extends SimpleMigrationStep {
+class Version1000Date20260927000001 extends SchemaStep {
 	#[\Override]
-	public function changeSchema(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
+	protected function change(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
 		/** @var ISchemaWrapper $schema */
 		$schema = $schemaClosure();
 

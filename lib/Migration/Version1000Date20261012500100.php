@@ -17,7 +17,6 @@ use OCP\DB\ISchemaWrapper;
 use OCP\DB\Types;
 use OCP\IDBConnection;
 use OCP\Migration\IOutput;
-use OCP\Migration\SimpleMigrationStep;
 
 /**
  * `social_stream.short_kind`: whether a post is a short video, in a column an
@@ -31,7 +30,7 @@ use OCP\Migration\SimpleMigrationStep;
  *
  * @see Stream::shortKindOf()
  */
-class Version1000Date20261012500100 extends SimpleMigrationStep {
+class Version1000Date20261012500100 extends SchemaStep {
 	/** How many posts one backfill statement looks at. */
 	private const BATCH = 2000;
 
@@ -44,7 +43,7 @@ class Version1000Date20261012500100 extends SimpleMigrationStep {
 	 * @param Closure(): ISchemaWrapper $schemaClosure
 	 */
 	#[\Override]
-	public function changeSchema(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
+	protected function change(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
 		$schema = $schemaClosure();
 		if (!$schema->hasTable(CoreRequestBuilder::TABLE_STREAM)) {
 			return null;

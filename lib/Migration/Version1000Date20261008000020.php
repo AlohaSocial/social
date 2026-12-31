@@ -13,7 +13,6 @@ use Closure;
 use OCP\DB\ISchemaWrapper;
 use OCP\DB\Types;
 use OCP\Migration\IOutput;
-use OCP\Migration\SimpleMigrationStep;
 
 /**
  * Reading Bluesky: what this instance polls the AppView for.
@@ -24,12 +23,12 @@ use OCP\Migration\SimpleMigrationStep;
  * is the same bookkeeping per local account for the notifications the
  * AppView keeps for it: who followed, liked, reposted, replied, mentioned.
  */
-class Version1000Date20261008000020 extends SimpleMigrationStep {
+class Version1000Date20261008000020 extends SchemaStep {
 	/**
 	 * @param Closure(): ISchemaWrapper $schemaClosure
 	 */
 	#[\Override]
-	public function changeSchema(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
+	protected function change(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
 		$schema = $schemaClosure();
 		$changed = false;
 

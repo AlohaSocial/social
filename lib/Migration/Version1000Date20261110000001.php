@@ -16,7 +16,6 @@ use OCP\DB\ISchemaWrapper;
 use OCP\DB\Types;
 use OCP\IDBConnection;
 use OCP\Migration\IOutput;
-use OCP\Migration\SimpleMigrationStep;
 
 /**
  * `social_cache_doc.local_copy_prim` and `resized_copy_prim`: the indexed md5
@@ -24,7 +23,7 @@ use OCP\Migration\SimpleMigrationStep;
  * Existing rows are filled in PHP (SQLite has no md5()), in keyset pages of
  * 500 by `nid`; a rerun writes nothing.
  */
-class Version1000Date20261110000001 extends SimpleMigrationStep {
+class Version1000Date20261110000001 extends SchemaStep {
 	private const TABLE = CoreRequestBuilder::TABLE_CACHE_DOCUMENTS;
 	private const BATCH = 500;
 
@@ -37,7 +36,7 @@ class Version1000Date20261110000001 extends SimpleMigrationStep {
 	 * @param Closure(): ISchemaWrapper $schemaClosure
 	 */
 	#[\Override]
-	public function changeSchema(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
+	protected function change(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
 		$schema = $schemaClosure();
 		if (!$schema->hasTable(self::TABLE)) {
 			return null;
@@ -66,6 +65,8 @@ class Version1000Date20261110000001 extends SimpleMigrationStep {
 	public function postSchemaChange(IOutput $output, Closure $schemaClosure, array $options): void {
 		$table = '*PREFIX*' . self::TABLE;
 
+		$progress = new UpgradeProgress('media files');
+		$seen = 0;
 		$keyed = 0;
 		$after = 0;
 		while (true) {
@@ -78,6 +79,9 @@ class Version1000Date20261110000001 extends SimpleMigrationStep {
 			if ($page === []) {
 				break;
 			}
+
+			$seen += count($page);
+			$progress->at($seen);
 
 			$local = '';
 			$resized = '';

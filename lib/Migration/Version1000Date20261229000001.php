@@ -13,12 +13,11 @@ use Closure;
 use OCA\Social\Db\CoreRequestBuilder;
 use OCP\DB\ISchemaWrapper;
 use OCP\Migration\IOutput;
-use OCP\Migration\SimpleMigrationStep;
 
 /** The account whose local attachment sizes are summed on every quota check. */
-class Version1000Date20261229000001 extends SimpleMigrationStep {
+class Version1000Date20261229000001 extends SchemaStep {
 	#[\Override]
-	public function changeSchema(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
+	protected function change(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
 		$schema = $schemaClosure();
 		$tableName = CoreRequestBuilder::TABLE_CACHE_DOCUMENTS;
 		if (!$schema->hasTable($tableName)) {

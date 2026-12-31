@@ -13,19 +13,18 @@ use Closure;
 use OCP\DB\ISchemaWrapper;
 use OCP\DB\Types;
 use OCP\Migration\IOutput;
-use OCP\Migration\SimpleMigrationStep;
 
 /**
  * Bluesky moderation (§12): the administrator's block list of Bluesky
  * hosts and accounts, `social_atproto_blocklist`, and the labelers each
  * person subscribes to with their choice per label, `social_atproto_labeler`.
  */
-class Version1000Date20261008000030 extends SimpleMigrationStep {
+class Version1000Date20261008000030 extends SchemaStep {
 	/**
 	 * @param Closure(): ISchemaWrapper $schemaClosure
 	 */
 	#[\Override]
-	public function changeSchema(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
+	protected function change(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
 		$schema = $schemaClosure();
 		$changed = false;
 

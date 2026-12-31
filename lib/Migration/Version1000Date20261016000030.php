@@ -16,7 +16,6 @@ use OCP\DB\QueryBuilder\IQueryBuilder;
 use OCP\DB\Types;
 use OCP\IDBConnection;
 use OCP\Migration\IOutput;
-use OCP\Migration\SimpleMigrationStep;
 
 /**
  * `social_starter_pack.member_count`: how many members a pack has, so the
@@ -24,7 +23,7 @@ use OCP\Migration\SimpleMigrationStep;
  * The packs already read in are counted from their `members`; run again,
  * it finds none left to count.
  */
-class Version1000Date20261016000030 extends SimpleMigrationStep {
+class Version1000Date20261016000030 extends SchemaStep {
 	public function __construct(
 		private IDBConnection $connection,
 	) {
@@ -34,7 +33,7 @@ class Version1000Date20261016000030 extends SimpleMigrationStep {
 	 * @param Closure(): ISchemaWrapper $schemaClosure
 	 */
 	#[\Override]
-	public function changeSchema(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
+	protected function change(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
 		$schema = $schemaClosure();
 		if (!$schema->hasTable(CoreRequestBuilder::TABLE_STARTER_PACKS)) {
 			return null;

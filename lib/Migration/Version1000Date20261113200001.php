@@ -14,7 +14,6 @@ use OCA\Social\Db\CoreRequestBuilder;
 use OCP\DB\ISchemaWrapper;
 use OCP\DB\Types;
 use OCP\Migration\IOutput;
-use OCP\Migration\SimpleMigrationStep;
 
 /**
  * `social_stream.source_digest`: the custom emoji and totals a read needs
@@ -23,12 +22,12 @@ use OCP\Migration\SimpleMigrationStep;
  * falls back to `source`; existing rows are filled in the background by
  * `SourceDigestBackfill`, as `occ upgrade` cannot afford it.
  */
-class Version1000Date20261113200001 extends SimpleMigrationStep {
+class Version1000Date20261113200001 extends SchemaStep {
 	/**
 	 * @param Closure(): ISchemaWrapper $schemaClosure
 	 */
 	#[\Override]
-	public function changeSchema(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
+	protected function change(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
 		$schema = $schemaClosure();
 		if (!$schema->hasTable(CoreRequestBuilder::TABLE_STREAM)) {
 			return null;

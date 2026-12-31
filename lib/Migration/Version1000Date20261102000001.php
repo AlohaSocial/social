@@ -16,7 +16,6 @@ use OCP\DB\ISchemaWrapper;
 use OCP\DB\Types;
 use OCP\IDBConnection;
 use OCP\Migration\IOutput;
-use OCP\Migration\SimpleMigrationStep;
 
 /**
  * `social_cache_doc.cached`: when the copy now on disk was written, or null
@@ -26,14 +25,14 @@ use OCP\Migration\SimpleMigrationStep;
  * the purge's oldest-first read. Existing copies get `caching`, else
  * `creation`, else now.
  */
-class Version1000Date20261102000001 extends SimpleMigrationStep {
+class Version1000Date20261102000001 extends SchemaStep {
 	public function __construct(
 		private IDBConnection $connection,
 	) {
 	}
 
 	#[\Override]
-	public function changeSchema(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
+	protected function change(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
 		$schema = $schemaClosure();
 		if (!$schema->hasTable('social_cache_doc')) {
 			return null;

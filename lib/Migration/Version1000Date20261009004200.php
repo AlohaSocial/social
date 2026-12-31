@@ -16,7 +16,6 @@ use OCP\BackgroundJob\IJobList;
 use OCP\DB\ISchemaWrapper;
 use OCP\DB\Types;
 use OCP\Migration\IOutput;
-use OCP\Migration\SimpleMigrationStep;
 
 /**
  * How many posts quote a post: `count_quotes`, a fifth counter beside the
@@ -29,7 +28,7 @@ use OCP\Migration\SimpleMigrationStep;
  * `Cron\BackfillQuotePrims` and then `Cron\BackfillQuoteCounts`, queued here
  * rather than run in maintenance mode.
  */
-class Version1000Date20261009004200 extends SimpleMigrationStep {
+class Version1000Date20261009004200 extends SchemaStep {
 	public const COUNT = 'count_quotes';
 	public const PRIM = 'quote_prim';
 
@@ -42,7 +41,7 @@ class Version1000Date20261009004200 extends SimpleMigrationStep {
 	 * @param Closure(): ISchemaWrapper $schemaClosure
 	 */
 	#[\Override]
-	public function changeSchema(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
+	protected function change(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
 		$schema = $schemaClosure();
 		if (!$schema->hasTable(CoreRequestBuilder::TABLE_STREAM)) {
 			return null;

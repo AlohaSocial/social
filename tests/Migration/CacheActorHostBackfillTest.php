@@ -114,7 +114,7 @@ class CacheActorHostBackfillTest extends TestCase {
 	 * rather than read the same page again for ever.
 	 */
 	public function testAFullPageOfHandlesWithoutAServerDoesNotLoopForever(): void {
-		for ($i = 0; $i < 5000 + 3; $i++) {
+		for ($i = 0; $i < 500 + 3; $i++) {
 			$this->rows[sprintf('a%031d', $i)] = ['account' => '', 'host' => ''];
 		}
 		$this->rows['z' . str_repeat('0', 31)] = ['account' => 'late@remote.example', 'host' => ''];

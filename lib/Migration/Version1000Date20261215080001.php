@@ -14,20 +14,19 @@ use OCA\Social\Db\CoreRequestBuilder;
 use OCP\DB\ISchemaWrapper;
 use OCP\DB\Types;
 use OCP\Migration\IOutput;
-use OCP\Migration\SimpleMigrationStep;
 
 /**
  * `social_emoji_remote`: the custom emoji of other servers, one row per
  * domain and shortcode as Mastodon's `custom_emojis` keeps them, naming the
  * cached copy of the picture this instance serves (`RemoteEmoji`).
  */
-class Version1000Date20261215080001 extends SimpleMigrationStep {
+class Version1000Date20261215080001 extends SchemaStep {
 	/**
 	 * @param Closure(): ISchemaWrapper $schemaClosure
 	 * @param array<string, mixed> $options
 	 */
 	#[\Override]
-	public function changeSchema(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
+	protected function change(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
 		$schema = $schemaClosure();
 		if ($schema->hasTable(CoreRequestBuilder::TABLE_EMOJI_REMOTE)) {
 			return null;

@@ -13,7 +13,6 @@ use Closure;
 use OCA\Social\Db\CoreRequestBuilder;
 use OCP\DB\ISchemaWrapper;
 use OCP\Migration\IOutput;
-use OCP\Migration\SimpleMigrationStep;
 
 /**
  * Brings tables created before 0.23 to the shape a fresh install has, where
@@ -31,7 +30,7 @@ use OCP\Migration\SimpleMigrationStep;
  *
  * Every change is guarded, so this is a no-op on a current instance.
  */
-class Version1000Date20261011500100 extends SimpleMigrationStep {
+class Version1000Date20261011500100 extends SchemaStep {
 	/** Indexes the history dropped, by table. */
 	private const STALE_INDEXES = [
 		CoreRequestBuilder::TABLE_FOLLOWS => ['afoa', 'aoa', 'social_f_oa'],
@@ -45,7 +44,7 @@ class Version1000Date20261011500100 extends SimpleMigrationStep {
 	 * @param Closure(): ISchemaWrapper $schemaClosure
 	 */
 	#[\Override]
-	public function changeSchema(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
+	protected function change(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
 		$schema = $schemaClosure();
 		$changed = false;
 

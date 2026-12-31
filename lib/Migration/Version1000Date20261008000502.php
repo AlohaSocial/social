@@ -16,7 +16,6 @@ use OCP\DB\ISchemaWrapper;
 use OCP\DB\Types;
 use OCP\IDBConnection;
 use OCP\Migration\IOutput;
-use OCP\Migration\SimpleMigrationStep;
 
 /**
  * `social_stream_media`: which cached document each of this instance's own
@@ -25,7 +24,7 @@ use OCP\Migration\SimpleMigrationStep;
  * cannot name it). Existing local posts are linked from their stored
  * attachment copies, keyed by the document's nid.
  */
-class Version1000Date20261008000502 extends SimpleMigrationStep {
+class Version1000Date20261008000502 extends SchemaStep {
 	/** Rows read per page: each carries its attachment copies. */
 	private const BATCH = 500;
 
@@ -38,7 +37,7 @@ class Version1000Date20261008000502 extends SimpleMigrationStep {
 	 * @param Closure(): ISchemaWrapper $schemaClosure
 	 */
 	#[\Override]
-	public function changeSchema(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
+	protected function change(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
 		$schema = $schemaClosure();
 		if ($schema->hasTable('social_stream_media')) {
 			return null;

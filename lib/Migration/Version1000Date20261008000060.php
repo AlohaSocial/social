@@ -13,7 +13,6 @@ use Closure;
 use OCP\DB\ISchemaWrapper;
 use OCP\DB\Types;
 use OCP\Migration\IOutput;
-use OCP\Migration\SimpleMigrationStep;
 
 /**
  * OAuth for Bluesky apps (§6.3): the pushed authorization requests waiting
@@ -23,12 +22,12 @@ use OCP\Migration\SimpleMigrationStep;
  * that is good (`social_atproto_oauth_session`), and the one-time values a
  * proof or a client assertion may not repeat (`social_atproto_oauth_replay`).
  */
-class Version1000Date20261008000060 extends SimpleMigrationStep {
+class Version1000Date20261008000060 extends SchemaStep {
 	/**
 	 * @param Closure(): ISchemaWrapper $schemaClosure
 	 */
 	#[\Override]
-	public function changeSchema(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
+	protected function change(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
 		$schema = $schemaClosure();
 		$changed = false;
 

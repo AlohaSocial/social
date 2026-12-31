@@ -16,7 +16,6 @@ use OCP\DB\ISchemaWrapper;
 use OCP\DB\Types;
 use OCP\IDBConnection;
 use OCP\Migration\IOutput;
-use OCP\Migration\SimpleMigrationStep;
 
 /**
  * `social_stream.poll_ends_at`: when a poll closes, as an indexed Unix time,
@@ -24,7 +23,7 @@ use OCP\Migration\SimpleMigrationStep;
  * its window. NULL for everything that is not a poll or has no end; existing
  * polls are filled from their wire objects.
  */
-class Version1000Date20261008000501 extends SimpleMigrationStep {
+class Version1000Date20261008000501 extends SchemaStep {
 	/** Rows read per page: each carries its wire object. */
 	private const BATCH = 500;
 
@@ -37,7 +36,7 @@ class Version1000Date20261008000501 extends SimpleMigrationStep {
 	 * @param Closure(): ISchemaWrapper $schemaClosure
 	 */
 	#[\Override]
-	public function changeSchema(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
+	protected function change(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
 		$schema = $schemaClosure();
 		if (!$schema->hasTable('social_stream')) {
 			return null;

@@ -15,7 +15,6 @@ use OCP\BackgroundJob\IJobList;
 use OCP\DB\ISchemaWrapper;
 use OCP\DB\Types;
 use OCP\Migration\IOutput;
-use OCP\Migration\SimpleMigrationStep;
 
 /**
  * What the trends are read by.
@@ -30,7 +29,7 @@ use OCP\Migration\SimpleMigrationStep;
  * window and the post each is about, which is all the trending posts are
  * counted from.
  */
-class Version1000Date20261223020001 extends SimpleMigrationStep {
+class Version1000Date20261223020001 extends SchemaStep {
 	public function __construct(
 		private IJobList $jobList,
 	) {
@@ -40,7 +39,7 @@ class Version1000Date20261223020001 extends SimpleMigrationStep {
 	 * @param Closure(): ISchemaWrapper $schemaClosure
 	 */
 	#[\Override]
-	public function changeSchema(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
+	protected function change(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
 		$schema = $schemaClosure();
 		$changed = false;
 

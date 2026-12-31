@@ -16,7 +16,6 @@ use OCP\BackgroundJob\IJobList;
 use OCP\DB\ISchemaWrapper;
 use OCP\DB\Types;
 use OCP\Migration\IOutput;
-use OCP\Migration\SimpleMigrationStep;
 
 /**
  * `social_stream_act.liked_nid` and `bookmarked_nid`: when a post was
@@ -28,7 +27,7 @@ use OCP\Migration\SimpleMigrationStep;
  * The marks already stored get their post's id from `Cron\BackfillMarkNids`,
  * queued here rather than run in maintenance mode.
  */
-class Version1000Date20261013100200 extends SimpleMigrationStep {
+class Version1000Date20261013100200 extends SchemaStep {
 	public function __construct(
 		private IJobList $jobList,
 	) {
@@ -38,7 +37,7 @@ class Version1000Date20261013100200 extends SimpleMigrationStep {
 	 * @param Closure(): ISchemaWrapper $schemaClosure
 	 */
 	#[\Override]
-	public function changeSchema(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
+	protected function change(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
 		$schema = $schemaClosure();
 		if (!$schema->hasTable(CoreRequestBuilder::TABLE_STREAM_ACTIONS)) {
 			return null;

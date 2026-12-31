@@ -14,19 +14,18 @@ use OCA\Social\Db\CoreRequestBuilder;
 use OCP\DB\ISchemaWrapper;
 use OCP\DB\Types;
 use OCP\Migration\IOutput;
-use OCP\Migration\SimpleMigrationStep;
 
 /**
  * `social_list.visibility`: whether a list is its owner's alone (`private`,
  * the default) or `public`, published to Bluesky as a curate list with its
  * members (`BlueskyLists`).
  */
-class Version1000Date20261009000720 extends SimpleMigrationStep {
+class Version1000Date20261009000720 extends SchemaStep {
 	/**
 	 * @param Closure(): ISchemaWrapper $schemaClosure
 	 */
 	#[\Override]
-	public function changeSchema(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
+	protected function change(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
 		$schema = $schemaClosure();
 		if (!$schema->hasTable(CoreRequestBuilder::TABLE_LISTS)) {
 			return null;

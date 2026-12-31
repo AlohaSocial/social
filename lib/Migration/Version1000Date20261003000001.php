@@ -13,15 +13,14 @@ use Closure;
 use OCP\DB\ISchemaWrapper;
 use OCP\DB\Types;
 use OCP\Migration\IOutput;
-use OCP\Migration\SimpleMigrationStep;
 
 /**
  * Records the `redirect_uri` an authorization code was issued for, so the
  * token exchange can require the same one (RFC 6749 §4.1.3).
  */
-class Version1000Date20261003000001 extends SimpleMigrationStep {
+class Version1000Date20261003000001 extends SchemaStep {
 	#[\Override]
-	public function changeSchema(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
+	protected function change(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
 		$schema = $schemaClosure();
 
 		if (!$schema->hasTable('social_client_auth')) {
