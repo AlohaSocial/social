@@ -11,6 +11,7 @@ namespace OCA\Social\Tests\AlohaDirectory;
 
 use OCA\Social\AlohaDirectory\DirectoryConfig;
 use OCA\Social\AlohaDirectory\HeartbeatBuilder;
+use OCA\Social\AlohaDirectory\ProfileBuilder;
 use OCA\Social\Atproto\Service\AtprotoConfig;
 use OCA\Social\Db\ExternalSignupsRequest;
 use OCA\Social\Db\InstanceStatsRequest;
@@ -27,6 +28,7 @@ class HeartbeatBuilderTest extends TestCase {
 	private bool $enabled = true;
 	private int $stale = 0;
 	private bool $countsHidden = false;
+	private ?array $searchOffer = null;
 
 	private function builder(): HeartbeatBuilder {
 		$config = new DirectoryConfig($this->store->mock($this), $this->createStub(PrivateKeyCipher::class));
@@ -51,7 +53,10 @@ class HeartbeatBuilderTest extends TestCase {
 		$configService = $this->createStub(ConfigService::class);
 		$configService->method('getAppValueBool')->willReturnCallback(fn (string $key): bool => $key === ConfigService::SOCIAL_HIDE_INSTANCE_COUNTS && $this->countsHidden);
 
-		return new HeartbeatBuilder($config, $external, $signups, $stats, $health, $atproto, $this->store->mock($this), $version, $time, $configService);
+		$profile = $this->createStub(ProfileBuilder::class);
+		$profile->method('searchOffer')->willReturnCallback(fn (): ?array => $this->searchOffer);
+
+		return new HeartbeatBuilder($config, $external, $signups, $stats, $health, $atproto, $this->store->mock($this), $version, $time, $configService, $profile);
 	}
 
 	protected function setUp(): void {
@@ -75,7 +80,7 @@ class HeartbeatBuilderTest extends TestCase {
 	public function testTheHeartbeatConfirmsTheSearchTheProfileOffers(): void {
 		$this->assertArrayNotHasKey('search', $this->builder()->build('cloud.example.com', ''));
 
-		$this->store->values[DirectoryConfig::PROFILE] = (string)json_encode(['search' => ['offer' => true]]);
+		$this->searchOffer = ['capabilities' => ['accounts'], 'index_policy_url' => 'https://cloud.example.com/about', 'log_retention_days' => 7, 'rate_limit_per_minute' => 30];
 
 		$this->assertSame(['accounts' => true], $this->builder()->build('cloud.example.com', '')['search']);
 	}

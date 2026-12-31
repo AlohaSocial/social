@@ -9,6 +9,8 @@ declare(strict_types=1);
 
 namespace OCA\Social\Service;
 
+use OCA\Social\AlohaDirectory\DirectoryParticipation;
+use OCA\Social\AlohaDirectory\ProfileBuilder;
 use OCA\Social\Atproto\Service\AtprotoConfig;
 use OCA\Social\Db\ActorsRequest;
 use OCA\Social\Exceptions\ActorDoesNotExistException;
@@ -34,6 +36,8 @@ class AboutService {
 		private IAppConfig $appConfig,
 		private CheckService $checkService,
 		private AtprotoConfig $atprotoConfig,
+		private DirectoryParticipation $directory,
+		private ProfileBuilder $directoryProfile,
 	) {
 	}
 
@@ -45,7 +49,8 @@ class AboutService {
 	 *     contact: array{email: string, account: array{username: string, display_name: string}|null},
 	 *     privacy_policy_url: string,
 	 *     legal_notice_url: string,
-	 *     apps: array{mastodon: string, bluesky: string}
+	 *     apps: array{mastodon: string, bluesky: string},
+	 *     search_log_days: int|null
 	 * }
 	 */
 	public function about(): array {
@@ -60,7 +65,13 @@ class AboutService {
 			'privacy_policy_url' => $this->webUrl('privacyUrl'),
 			'legal_notice_url' => $this->webUrl('imprintUrl'),
 			'apps' => $this->appAddresses(),
+			'search_log_days' => $this->searchLogDays(),
 		];
+	}
+
+	/** How many days searches of other Aloha servers stay in the logs; null while this server offers them none. */
+	private function searchLogDays(): ?int {
+		return $this->directory->takesPart() ? ($this->directoryProfile->searchOffer()['log_retention_days'] ?? null) : null;
 	}
 
 	/**

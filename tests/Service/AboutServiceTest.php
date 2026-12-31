@@ -9,6 +9,8 @@ declare(strict_types=1);
 
 namespace OCA\Social\Tests\Service;
 
+use OCA\Social\AlohaDirectory\DirectoryParticipation;
+use OCA\Social\AlohaDirectory\ProfileBuilder;
 use OCA\Social\Atproto\Service\AtprotoConfig;
 use OCA\Social\Db\ActorsRequest;
 use OCA\Social\Exceptions\ActorDoesNotExistException;
@@ -30,6 +32,8 @@ class AboutServiceTest extends TestCase {
 	private array $rules = [];
 	private ?Person $contact = null;
 	private bool $clientApiAtRoot = false;
+	private bool $listed = false;
+	private ?array $searchOffer = null;
 	/** the confirmed Nextcloud address, '' while there is none */
 	private string $cloudAuthority = 'cloud.example';
 
@@ -62,13 +66,29 @@ class AboutServiceTest extends TestCase {
 		$atproto = new AtprotoConfig($config);
 		$config->method('getCloudUrl')->willReturnCallback(fn (): string => 'https://' . $this->cloudAuthority);
 
-		return new AboutService($config, $instance, $actors, $appConfig, $check, $atproto);
+		$directory = $this->createStub(DirectoryParticipation::class);
+		$directory->method('takesPart')->willReturnCallback(fn (): bool => $this->listed);
+		$directoryProfile = $this->createStub(ProfileBuilder::class);
+		$directoryProfile->method('searchOffer')->willReturnCallback(fn (): ?array => $this->searchOffer);
+
+		return new AboutService($config, $instance, $actors, $appConfig, $check, $atproto, $directory, $directoryProfile);
 	}
 
 	private function complete(): void {
 		$this->app[ConfigService::CONTACT_EMAIL] = 'moderators@cloud.example';
 		$this->rules = [['id' => '1', 'text' => 'Be kind']];
 		$this->theming = ['name' => 'Cloud', 'privacyUrl' => 'https://cloud.example/privacy', 'imprintUrl' => 'https://cloud.example/imprint'];
+	}
+
+	public function testTheAboutPageSaysHowLongSearchesOfOtherServersAreKept(): void {
+		$this->searchOffer = ['capabilities' => ['accounts'], 'index_policy_url' => 'https://cloud.example/about', 'log_retention_days' => 3, 'rate_limit_per_minute' => 30];
+		$this->assertNull($this->service()->about()['search_log_days'], 'not listed, so nobody is told to search here');
+
+		$this->listed = true;
+		$this->assertSame(3, $this->service()->about()['search_log_days']);
+
+		$this->searchOffer = null;
+		$this->assertNull($this->service()->about()['search_log_days']);
 	}
 
 	public function testTheAboutPageReadsTheSettingsThatAlreadyExist(): void {
@@ -88,6 +108,7 @@ class AboutServiceTest extends TestCase {
 			'privacy_policy_url' => 'https://cloud.example/privacy',
 			'legal_notice_url' => 'https://cloud.example/imprint',
 			'apps' => ['mastodon' => '', 'bluesky' => ''],
+			'search_log_days' => null,
 		], $this->service()->about());
 		$this->assertSame([], $this->service()->missingBasics());
 	}

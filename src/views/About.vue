@@ -60,6 +60,18 @@
 				<UseInAppCard :apps="about.apps" :titled="false" />
 			</section>
 
+			<section v-if="about.search_log_days !== null" class="about__section" aria-labelledby="about-search">
+				<h2 id="about-search">
+					{{ t('social', 'Searches from other servers') }}
+				</h2>
+				<p>
+					{{ t('social', 'When people on other Aloha servers look for somebody, their server may ask this one. It answers with the public profile of an account that is asked for by its address, and with the accounts here that chose to be suggested to others.') }}
+				</p>
+				<p>
+					{{ searchLogLine }}
+				</p>
+			</section>
+
 			<section v-if="about.privacy_policy_url || about.legal_notice_url" class="about__section" aria-labelledby="about-legal">
 				<h2 id="about-legal">
 					{{ t('social', 'Legal') }}
@@ -80,7 +92,7 @@
 <script>
 import PageHeader from '../components/PageHeader.vue'
 import axios from '@nextcloud/axios'
-import { translate as t } from '@nextcloud/l10n'
+import { translate as t, translatePlural as n } from '@nextcloud/l10n'
 import { generateUrl } from '@nextcloud/router'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
@@ -114,6 +126,7 @@ export default {
 				privacy_policy_url: '',
 				legal_notice_url: '',
 				apps: { mastodon: '', bluesky: '' },
+				search_log_days: null,
 			},
 		}
 	},
@@ -121,6 +134,12 @@ export default {
 	computed: {
 		hasContact() {
 			return this.about.contact.email !== '' || this.about.contact.account !== null
+		},
+
+		searchLogLine() {
+			return this.about.search_log_days === 0
+				? t('social', 'These searches are not kept in the logs.')
+				: n('social', 'These searches stay in the logs for at most %n day.', 'These searches stay in the logs for at most %n days.', this.about.search_log_days)
 		},
 	},
 
