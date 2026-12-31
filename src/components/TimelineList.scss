@@ -246,6 +246,13 @@
 	box-shadow: 0 0 0 2px var(--color-primary-element-light);
 }
 
+/* a photo post has no frame to colour, so it is ringed instead */
+.timeline-entry--focused :deep(.photo-post) {
+	outline: 2px solid var(--color-primary-element);
+	outline-offset: 4px;
+	border-radius: var(--border-radius-large, 8px);
+}
+
 /*
  * Entries stagger their own entrance (TimelineEntry), so only leaving and
  * moving are here.

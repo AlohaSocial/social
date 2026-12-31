@@ -144,11 +144,23 @@ describe('Timeline', () => {
 			['federated'],
 			['notifications'],
 			['direct'],
-			['photos'],
+			['videos'],
 		])('draws none of them on %s', (type) => {
 			const wrapper = mountTimeline({ name: 'timeline', params: { type } })
 
 			expect(cards(wrapper)).toEqual({ shorts: false, memories: false })
+		})
+
+		// read the way a photo feed is read, with the stories on top; the
+		// memories are still the home feed's alone
+		it('draws the Shorts bar, and only that, on the photo feed', async () => {
+			const wrapper = mountTimeline({ name: 'timeline', params: { type: 'photos' } })
+
+			expect(cards(wrapper)).toEqual({ shorts: true, memories: false })
+
+			await wrapper.vm.choosePhotoLayout('grid')
+			expect(cards(wrapper)).toEqual({ shorts: false, memories: false })
+			await wrapper.vm.choosePhotoLayout('list')
 		})
 
 		it('keeps them while the reader is on another scope of the feed', async () => {
@@ -1035,17 +1047,13 @@ describe('Timeline', () => {
 	})
 
 	describe('how the posts are drawn', () => {
-		// the same rule the profile follows: Posts is what somebody wrote, which
-		// is a list; Photos and Videos are what they showed, which is a grid.
-		// These two pages were a list here and a grid on a profile, so the same
-		// picture was a row in one place and a tile in the other.
-		it.each(['photos'])('draws %s as a media list by default', (type) => {
-			const wrapper = mountTimeline({ params: { type } })
+		it('draws photos as a photo feed by default', () => {
+			const wrapper = mountTimeline({ params: { type: 'photos' } })
 
-			expect(wrapper.findComponent(TimelineListStub).props('display')).toBe('list')
+			expect(wrapper.findComponent(TimelineListStub).props('display')).toBe('photos')
 		})
 
-		it('switches Photos between the shared grid and media list without changing the feed', async () => {
+		it('switches Photos between the shared grid and the photo feed without changing the feed', async () => {
 			const wrapper = mountTimeline({ params: { type: 'photos' } })
 			const store = useTimelineStore()
 			const before = store.getTimelineIdentity
@@ -1055,7 +1063,7 @@ describe('Timeline', () => {
 			const reopened = mountTimeline({ params: { type: 'photos' } })
 			expect(reopened.findComponent(TimelineListStub).props('display')).toBe('grid')
 			await reopened.vm.choosePhotoLayout('list')
-			expect(reopened.findComponent(TimelineListStub).props('display')).toBe('list')
+			expect(reopened.findComponent(TimelineListStub).props('display')).toBe('photos')
 		})
 
 		/** Videos is a video site's front page, with an upload button in place of the composer */

@@ -667,6 +667,44 @@ this server rather than by your browser. Followers-only posts and direct
 messages never get one, so a private link in them is never opened. With the `notify_push` app installed, new posts arrive
 live; without it the page checks every 30 seconds.
 
+### The Photos page
+
+**Photos** can be read two ways, with the buttons at its top: as a **media
+feed**, or as **tiles**, the grid you pick a picture from. The page remembers
+which one you chose. The media feed is one post after another, each picture the
+full width of the column (from edge to edge on a phone). Above the posts are the
+faces of the people you follow whose 24-hour shorts are up, as on My Feed. A
+post reads from the top:
+
+- **Who posted it**, how long ago, where it was taken if they said, and the
+  **…** menu with everything a post's menu offers anywhere else.
+- **The picture.** Pictures are shown between upright 4:5 and wide 1.91:1;
+  anything taller or wider is cropped around the point the poster marked as the
+  subject, or around the middle. A small picture is shown at its own size rather
+  than stretched into a blur. Several pictures are one swipe (or the arrows, or
+  the arrow keys) apart, with dots underneath. **Double-tap** (or double-click)
+  the picture to add the post to your favorites; a heart says so. Doing it again
+  never takes it back: the heart under the picture does that. A picture with a
+  description carries an **ALT** badge that shows it. A sensitive picture, or one
+  under a content warning, is covered until you ask for it, unless your settings
+  hide sensitive media altogether.
+- **Favorite, comment, boost, share**, and **bookmark** at the far end.
+- **How many favorites** (*23 favorites*), unless you hide counts.
+- **The caption**, after the poster's name, cut at two lines with **more** to
+  read the rest.
+- **View all 12 comments** opens the comments, beside the feed on a wide screen
+  and as a sheet from the bottom on a phone, with the post's caption first, the
+  replies under it and a reply box at the bottom. With counts hidden it is **View
+  comments**, on every post. Your place in the feed stays where it was; Escape,
+  the close button or a tap on the feed outside the sheet puts them away.
+- **Add a comment…** answers the post straight from the feed; what you sent is
+  shown under the caption.
+
+To open a post on its own page, press the time it was written.
+
+If you have asked your browser to save data, Photos does not fetch the pictures
+of the next posts ahead of you; they arrive as they come into view.
+
 ### For you
 
 **For You** is a personalised feed beside My Feed and the local and global
@@ -1056,8 +1094,9 @@ A filter is four things:
   with a way to read it anyway**) — the post keeps
   its place in the timeline, with the name of the filter where its text would be and
   a **Show anyway** button; nothing of the post is on the page until you press it, so
-  the words you filtered cannot be read on the way past. In the Photos and Videos
-  grids the same post shows a covered tile with no picture. Or it is taken out
+  the words you filtered cannot be read on the way past. In the Photos feed the cover
+  takes the picture's place, and among the Photos tiles and on Videos the same post
+  shows a covered tile with no picture. Or it is taken out
   (**Take it out of the timeline**), and never reaches this app at all. Either way nothing is deleted
   and nobody is told; lift the filter and the post is back as it was.
 
@@ -1506,7 +1545,7 @@ the screen.
 | `k` | Previous post |
 | `l` or `f` | Favorite the post in focus |
 | `b` | Boost the post in focus |
-| `r` | Reply to the post in focus |
+| `r` | Reply to the post in focus (in the Photos feed: open its comments) |
 | `o` or `Enter` | Open the post in focus |
 | `n` | Write a new post |
 | `g` | Go to the home timeline |
