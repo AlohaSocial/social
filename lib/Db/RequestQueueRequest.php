@@ -245,6 +245,61 @@ class RequestQueueRequest extends RequestQueueRequestBuilder {
 	}
 
 	/**
+	 * Aggregate delivery metrics without reading any activity, token or peer
+	 * data. Unlike the diagnostics lists, these counts are not capped.
+	 *
+	 * @return array{waiting: int, running: int, failing: int, abandoned: int, oldestPending: int}
+	 */
+	public function operationalSnapshot(): array {
+		$qb = $this->getQueryBuilder();
+		$qb->select('status')
+			->selectAlias($qb->func()->count('*'), 'total')
+			->selectAlias($qb->func()->min('creation'), 'oldest')
+			->from(self::TABLE_REQUEST_QUEUE)
+			->where($qb->expr()->in('status', $qb->createNamedParameter(
+				[RequestQueue::STATUS_STANDBY, RequestQueue::STATUS_RUNNING, RequestQueue::STATUS_ABANDONED],
+				IQueryBuilder::PARAM_INT_ARRAY
+			)))
+			->groupBy('status');
+
+		$counts = ['waiting' => 0, 'running' => 0, 'failing' => 0, 'abandoned' => 0, 'oldestPending' => 0];
+		$cursor = $qb->executeQuery();
+		try {
+			while ($row = $cursor->fetch()) {
+				$status = (int)$row['status'];
+				$key = match ($status) {
+					RequestQueue::STATUS_STANDBY => 'waiting',
+					RequestQueue::STATUS_RUNNING => 'running',
+					RequestQueue::STATUS_ABANDONED => 'abandoned',
+				};
+				$counts[$key] = (int)$row['total'];
+				if ($status !== RequestQueue::STATUS_ABANDONED) {
+					$oldest = DbTime::toTimestamp($row['oldest'] ?? null);
+					if ($oldest > 0 && ($counts['oldestPending'] === 0 || $oldest < $counts['oldestPending'])) {
+						$counts['oldestPending'] = $oldest;
+					}
+				}
+			}
+		} finally {
+			$cursor->closeCursor();
+		}
+
+		$qb = $this->getQueryBuilder();
+		$qb->selectAlias($qb->func()->count('*'), 'total')
+			->from(self::TABLE_REQUEST_QUEUE)
+			->where($qb->expr()->eq('status', $qb->createNamedParameter(RequestQueue::STATUS_STANDBY, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->gt('tries', $qb->createNamedParameter(0, IQueryBuilder::PARAM_INT)));
+		$cursor = $qb->executeQuery();
+		try {
+			$counts['failing'] = (int)$cursor->fetchOne();
+		} finally {
+			$cursor->closeCursor();
+		}
+
+		return $counts;
+	}
+
+	/**
 	 * How many standby requests were last attempted before `$before` and are
 	 * still waiting. The longest retry wait is fourteen hours, so these are rows
 	 * no drain came back for. Never-attempted rows have no `last` and are not

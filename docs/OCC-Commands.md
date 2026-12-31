@@ -684,6 +684,29 @@ same.
 
 ---
 
+### `social:metrics`
+
+Print a read-only, instance-wide snapshot in Prometheus text exposition format
+0.0.4. No HTTP endpoint, user credentials or external network access is needed.
+
+```
+php occ social:metrics
+```
+
+The command reports exact retained outbound waiting, running, failing and
+abandoned row counts (not the capped per-host diagnostics), earliest known
+pending creation time, and registration and last scheduler run of four
+background jobs. A zero timestamp means unknown/not run, not the Unix epoch.
+The snapshot uses separate reads, so concurrent delivery can change counts
+between them. These are gauges, not historical counters or measured API latency.
+
+Only plain output is supported. A failed read returns exit code 1 with no metric
+data; an unsupported generic output format returns 2. Run as the normal
+Nextcloud OCC service account. See [external monitoring](Admin.md#external-monitoring)
+for safe textfile collection and example alerts.
+
+---
+
 ### `social:queue:retry`
 
 Put queued deliveries back on standby, or drop them.

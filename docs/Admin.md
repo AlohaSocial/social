@@ -2395,6 +2395,63 @@ originals are on the servers that posted them. Leaving them out keeps a backup
 small, at the price of those pictures being missing here after a restore. The
 files posted here exist nowhere else.
 
+## External monitoring
+
+If you run Prometheus or Grafana, an external scheduled process can run
+`occ social:metrics` as the Nextcloud service account. The command performs
+only aggregate database reads and reads Nextcloud's job scheduler. It does
+not execute background work, start network requests, or reveal account IDs,
+tokens, post contents or peer addresses. There is no new HTTP route.
+
+For example, with the [node_exporter textfile collector](https://github.com/prometheus/node_exporter#textfile-collector)
+configured to read a private directory, use an independent systemd timer or
+system cron every five minutes. Adapt paths and permissions to your deployment:
+
+```sh
+#!/bin/sh
+set -eu
+umask 027
+directory=/var/lib/node_exporter/textfile_collector
+tmp=$(mktemp "$directory/aloha_social.XXXXXX")
+trap 'rm -f "$tmp"' EXIT HUP INT TERM
+sudo -u www-data php /var/www/nextcloud/occ social:metrics --no-interaction --no-ansi >"$tmp"
+# Publish only a complete successful collection; the temporary file has no .prom suffix.
+chmod 0640 "$tmp"
+mv -f "$tmp" "$directory/aloha_social.prom"
+```
+
+Arrange for the monitoring service to have read access (for example a
+set-group-ID directory owned by the collector group) without making the
+directory world-readable. The `task` label is distinct from Prometheus's
+scrape-target `job` label. Keep the collector separate from Nextcloud's
+background jobs: if Nextcloud cron stops, its own scheduled export would
+stop as well. If the command fails, keep the previous successful snapshot
+and alert when it becomes stale. Alert on `absent(aloha_social_snapshot_timestamp_seconds)`
+or a snapshot age of more than 900 seconds, as well as an unavailable exporter
+(`up == 0`). Use scrape target labels to distinguish servers.
+
+Example PromQL expressions (adjust thresholds for your deployment):
+
+- `time() - aloha_social_snapshot_timestamp_seconds > 900`: collector is stale.
+- `aloha_social_delivery_queue_rows{state="abandoned"} > 0`: retained deliveries
+  already given up on, not a lifetime count.
+- `(time() - aloha_social_delivery_queue_oldest_pending_timestamp_seconds > 3600) and (aloha_social_delivery_queue_oldest_pending_timestamp_seconds > 0)`:
+  an old pending delivery. Legitimate retry or media hold delays can contribute;
+  investigate rather than automatically retrying it.
+- `aloha_social_job_registered{task="delivery"} == 0`: delivery job is absent.
+- `(time() - aloha_social_job_last_run_timestamp_seconds{task="delivery"} > 2160) and (aloha_social_job_last_run_timestamp_seconds{task="delivery"} > 0)`:
+  the delivery job last ran more than three of its usual twelve-minute
+  intervals ago. A registered job with timestamp zero has not run yet;
+  give a new installation time to run once before alerting.
+
+These are instantaneous gauges, collected in separate database queries, not
+an atomic transaction, so small inconsistencies can occur while work is
+running. The earliest creation timestamp excludes finished rows and is zero if
+no known creation time exists. Scheduler timestamps report when a job was
+last run, not whether all deliveries succeeded. Do not treat them as proof
+that remote federation worked. Keep scrape and dashboard access restricted;
+even aggregate operational volumes may be sensitive.
+
 ## What to watch
 
 Administrators are told by a notification, once per problem, when background
