@@ -525,8 +525,6 @@ class OutboundFederationWireTest extends TestCase {
 		$this->curlService()->webfingerAccount($account);
 
 		$this->assertSame([
-			'https://' . self::REMOTE . '/.well-known/host-meta',
-			'http://' . self::REMOTE . '/.well-known/host-meta',
 			'https://' . self::REMOTE . '/.well-known/webfinger?resource=acct%3Abob%40' . self::REMOTE,
 			'http://' . self::REMOTE . '/.well-known/webfinger?resource=acct%3Abob%40' . self::REMOTE,
 		], $attempts);

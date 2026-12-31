@@ -15,6 +15,15 @@ supports Person, Group, Service, Organization and Application actors. This cover
 people, community/channel accounts and automated accounts without treating every
 profile as a Mastodon user.
 
+Cold resolution uses the standard HTTPS `/.well-known/webfinger` endpoint
+([RFC 7033 §4.1](https://www.rfc-editor.org/rfc/rfc7033#section-4.1)) first.
+A modern peer needs only one WebFinger request before its actor document is
+fetched. Legacy peers may advertise a distinct endpoint in host-meta, including
+a non-default port. Discovery does not repeat a failed standard URL, continue
+after a rate-limit or forbidden response, or bypass the existing transport
+address checks. The existing HTTP-only transport fallback remains a legacy
+interoperability exception, not an RFC 7033 requirement.
+
 An actor's `followers` and `following` collections are only accepted on the
 actor's own server, host and port. Following an actor subscribes to its
 followers collection, so one naming another account's collection would show its

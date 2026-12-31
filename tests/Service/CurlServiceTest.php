@@ -267,21 +267,25 @@ class CurlServiceTest extends TestCase {
 	}
 
 	public function testWebfingerAccountFollowsHostMetaAndCanonicalisesTheAccount(): void {
-		$service = $this->serviceAnsweringWith(fn (string $method, array $urls) => str_contains($urls[0], 'host-meta')
-			? $this->hostMetaJson('https://wf.mastodon.example/.well-known/webfinger?resource={uri}')
-			: $this->jrd('acct:Bob@mastodon.example'));
+		$service = $this->serviceAnsweringWith(function (string $method, array $urls): string {
+			if (str_contains($urls[0], 'host-meta')) {
+				return $this->hostMetaJson('https://wf.mastodon.example:8443/finger?resource={uri}');
+			}
+			if (str_contains($urls[0], 'wf.mastodon.example:8443')) {
+				return $this->jrd('acct:Bob@mastodon.example');
+			}
+			throw new RequestContentException($urls[0], 404);
+		});
 		$account = '@bob@mastodon.example';
-
 		$result = $service->webfingerAccount($account);
-
 		$this->assertSame('Bob@mastodon.example', $account, 'the subject of the JRD wins');
 		$this->assertSame('acct:Bob@mastodon.example', $result['subject']);
-		$this->assertCount(2, $this->requests);
-		$this->assertSame(
-			['https://wf.mastodon.example/.well-known/webfinger?resource=acct%3Abob%40mastodon.example'],
-			$this->requests[1]['urls']
-		);
-		$this->assertFalse($this->requests[1]['options']['json_headers']);
+		$this->assertSame([
+			'https://mastodon.example/.well-known/webfinger?resource=acct%3Abob%40mastodon.example',
+			'https://mastodon.example/.well-known/host-meta',
+			'https://wf.mastodon.example:8443/finger?resource=acct%3Abob%40mastodon.example',
+		], array_column($this->requests, 'url'));
+		$this->assertFalse($this->requests[2]['options']['json_headers']);
 	}
 
 	/**
@@ -313,22 +317,133 @@ class CurlServiceTest extends TestCase {
 		$this->assertSame('bob@mastodon.example', $account);
 	}
 
-	public function testWebfingerAccountFallsBackToTheDefaultPathWithoutHostMeta(): void {
-		$service = $this->serviceAnsweringWith(function (string $method, array $urls) {
-			if (str_contains($urls[0], 'host-meta')) {
-				throw new RequestNetworkException('404');
-			}
-
+	public function testSuccessfulStandardWebfingerDoesNotAskForHostMeta(): void {
+		$service = $this->serviceAnsweringWith(function (string $method, array $urls): string {
+			$this->assertStringNotContainsString('host-meta', $urls[0]);
 			return $this->jrd();
 		});
 		$account = 'bob@mastodon.example';
-
 		$service->webfingerAccount($account);
+		$this->assertSame(['https://mastodon.example/.well-known/webfinger?resource=acct%3Abob%40mastodon.example'], array_column($this->requests, 'url'));
+		$this->assertFalse($this->requests[0]['options']['json_headers']);
+	}
 
-		$this->assertSame([
-			'https://mastodon.example/.well-known/webfinger?resource=acct%3Abob%40mastodon.example',
-			'http://mastodon.example/.well-known/webfinger?resource=acct%3Abob%40mastodon.example',
-		], $this->requests[1]['urls']);
+	public function testANonJsonStandardEndpointCanUseADifferentLegacyEndpoint(): void {
+		$service = $this->serviceAnsweringWith(function (string $method, array $urls): string {
+			if (str_contains($urls[0], 'host-meta')) {
+				return $this->hostMetaJson('https://wf.mastodon.example/finger?resource={uri}');
+			}
+			return str_contains($urls[0], 'wf.mastodon.example') ? $this->jrd() : '<html>';
+		});
+		$account = 'bob@mastodon.example';
+		$this->assertSame('acct:bob@mastodon.example', $service->webfingerAccount($account)['subject']);
+		$this->assertCount(3, $this->requests);
+	}
+
+	public function testOnlyActorResolutionNeedsALegacySelfLinkWhenTheStandardJrdHasNone(): void {
+		$service = $this->serviceAnsweringWith(function (string $method, array $urls): string {
+			if (str_contains($urls[0], 'host-meta')) {
+				return $this->hostMetaJson('https://wf.mastodon.example/finger?resource={uri}');
+			}
+			return str_contains($urls[0], 'wf.mastodon.example') ? $this->jrd() : $this->jrd(self: null);
+		});
+		$account = 'bob@mastodon.example';
+		$this->assertCount(1, $service->webfingerAccount($account)['links']);
+		$this->assertCount(1, $this->requests);
+		$this->assertCount(2, $service->webfingerAccount($account, true)['links']);
+		$this->assertCount(4, $this->requests);
+	}
+
+	/** @return array<string, array{int, string}> */
+	public static function webfingerTerminalStatuses(): array {
+		return [
+			'unauthorized' => [401, ''], 'forbidden' => [403, ''], 'gone' => [410, ''],
+			'rate limited' => [429, '120'], 'server failure' => [500, ''], 'unavailable' => [503, ''],
+			'not found with backoff' => [404, '120'],
+		];
+	}
+
+	#[DataProvider('webfingerTerminalStatuses')]
+	public function testWebfingerDoesNotProbeHostMetaAfterATerminalAnswer(int $status, string $retryAfter): void {
+		$this->client->expects($this->once())->method('request')
+			->with('get', 'https://' . self::PUBLIC_IP . '/.well-known/webfinger?resource=acct%3Abob%40' . self::PUBLIC_IP, $this->anything())
+			->willReturn($this->answer('refused', $status, 'text/plain', ['retry-after' => $retryAfter]));
+		$account = 'bob@' . self::PUBLIC_IP;
+		try {
+			$this->service()->webfingerAccount($account);
+			$this->fail('A terminal response was accepted');
+		} catch (RequestContentException $e) {
+			$this->assertSame($status, $e->getCode());
+			$this->assertSame((int)$retryAfter, $e->getRetryAfter());
+		}
+	}
+
+	public function testWebfingerDoesNotProbeABlockedHost(): void {
+		$this->client->expects($this->never())->method('request');
+		$this->fediverseService->expects($this->once())->method('authorized')->willThrowException(new UnauthorizedFediverseException('blocked'));
+		$account = 'bob@' . self::PUBLIC_IP;
+		$this->expectException(UnauthorizedFediverseException::class);
+		$this->service()->webfingerAccount($account);
+	}
+
+	public function testWebfingerRefusesALocalAddressWithoutAttemptingAnotherPath(): void {
+		$this->client->expects($this->never())->method('request');
+		$account = 'bob@127.0.0.1';
+		$this->expectException(RequestServerException::class);
+		$this->service()->webfingerAccount($account);
+	}
+
+	public function testBothTransportFailuresDoNotLeadToAnotherHostMetaTimeout(): void {
+		$asked = [];
+		$this->client->expects($this->exactly(2))->method('request')->willReturnCallback(
+			function (string $method, string $url, array $options) use (&$asked): IResponse {
+				$asked[] = $url;
+				$this->assertSame(ConfigService::DEFAULT_REQUEST_TIMEOUT, $options['timeout']);
+				throw new Exception('timeout');
+			}
+		);
+		$account = 'bob@' . self::PUBLIC_IP;
+		$this->expectException(RequestNetworkException::class);
+		try {
+			$this->service()->webfingerAccount($account);
+		} finally {
+			$this->assertSame([
+				'https://' . self::PUBLIC_IP . '/.well-known/webfinger?resource=acct%3Abob%40' . self::PUBLIC_IP,
+				'http://' . self::PUBLIC_IP . '/.well-known/webfinger?resource=acct%3Abob%40' . self::PUBLIC_IP,
+			], $asked);
+		}
+	}
+
+	public function testARateLimitedHostMetaAnswerIsNotSwallowed(): void {
+		$this->client->expects($this->exactly(2))->method('request')->willReturnCallback(
+			fn (string $method, string $url): IResponse => str_contains($url, 'host-meta')
+				? $this->answer('limited', 429, 'text/plain', ['retry-after' => '60'])
+				: $this->answer('missing', 404, 'text/plain')
+		);
+		$account = 'bob@' . self::PUBLIC_IP;
+		try {
+			$this->service()->webfingerAccount($account);
+			$this->fail('The rate-limited host was treated as available');
+		} catch (RequestContentException $e) {
+			$this->assertSame(429, $e->getCode());
+			$this->assertSame(60, $e->getRetryAfter());
+		}
+	}
+
+	public function testHostMetaNamingTheSameFailedEndpointDoesNotRepeatIt(): void {
+		$service = $this->serviceAnsweringWith(function (string $method, array $urls): string {
+			if (str_contains($urls[0], 'host-meta')) {
+				return $this->hostMetaJson();
+			}
+			throw new RequestContentException($urls[0], 404);
+		});
+		$account = 'bob@mastodon.example';
+		$this->expectException(RequestContentException::class);
+		try {
+			$service->webfingerAccount($account);
+		} finally {
+			$this->assertCount(2, $this->requests);
+		}
 	}
 
 	public function testWebfingerAccountRequiresAHost(): void {
@@ -493,6 +608,7 @@ class CurlServiceTest extends TestCase {
 		$this->assertSame($bob, $service->retrieveAccount($account));
 		$this->assertSame('bob@mastodon.example', $account);
 		$this->assertSame(self::BOB, end($this->requests)['url']);
+		$this->assertCount(2, $this->requests, 'WebFinger and the actor document');
 	}
 
 	public function testRetrieveAccountAcceptsCaseDifferencesInTheActorId(): void {
@@ -2256,18 +2372,23 @@ class CurlServiceTest extends TestCase {
 		$this->assertSame(['https', 'http'], $protocols);
 	}
 
-	public function testWebfingerFallsBackToTheDefaultPathWhenTheTemplateIsNotHttp(): void {
-		$service = $this->serviceAnsweringWith(fn (string $method, array $urls) => str_contains($urls[0], 'host-meta')
-			? $this->hostMetaJson('gopher://wf.mastodon.example/wf?resource={uri}')
-			: $this->jrd());
+	public function testWebfingerDoesNotRepeatAFailedEndpointWhenTheLegacyTemplateIsNotHttp(): void {
+		$service = $this->serviceAnsweringWith(function (string $method, array $urls): string {
+			if (str_contains($urls[0], 'host-meta')) {
+				return $this->hostMetaJson('gopher://wf.mastodon.example/wf?resource={uri}');
+			}
+			throw new RequestContentException($urls[0], 404);
+		});
 		$account = 'bob@mastodon.example';
-
-		$service->webfingerAccount($account);
-
-		$this->assertSame([
-			'https://mastodon.example/.well-known/webfinger?resource=acct%3Abob%40mastodon.example',
-			'http://mastodon.example/.well-known/webfinger?resource=acct%3Abob%40mastodon.example',
-		], $this->requests[1]['urls']);
+		$this->expectException(RequestContentException::class);
+		try {
+			$service->webfingerAccount($account);
+		} finally {
+			$this->assertSame([
+				'https://mastodon.example/.well-known/webfinger?resource=acct%3Abob%40mastodon.example',
+				'https://mastodon.example/.well-known/host-meta',
+			], array_column($this->requests, 'url'));
+		}
 	}
 
 	/** @return array{url: string, path: string, max: int, on_behalf_of: string} */
