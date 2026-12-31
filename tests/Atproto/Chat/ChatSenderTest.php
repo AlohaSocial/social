@@ -21,13 +21,17 @@ use OCA\Social\Atproto\Moderation\Blocklist;
 use OCA\Social\Atproto\Publisher\TextMapper;
 use OCA\Social\Atproto\Reader\BlueskyActorService;
 use OCA\Social\Atproto\Reader\PostStore;
+use OCA\Social\Db\ActorRelationRequest;
 use OCA\Social\Db\ReactionsRequest;
 use OCA\Social\Db\StreamDestRequest;
 use OCA\Social\Db\StreamRequest;
 use OCA\Social\Exceptions\AtprotoException;
+use OCA\Social\Exceptions\InvalidActionException;
 use OCA\Social\Model\ActivityPub\Actor\Person;
 use OCA\Social\Model\ActivityPub\Object\Note;
 use OCA\Social\Model\ActivityPub\Stream;
+use OCA\Social\Model\ActorRelation;
+use OCA\Social\Model\Details;
 use OCA\Social\Service\CacheActorService;
 use OCA\Social\Service\ConversationService;
 use OCA\Social\Service\DurableCache;
@@ -68,6 +72,13 @@ class ChatSenderTest extends TestCase {
 	 * A sender whose store persists across calls, as a retry of the queued
 	 * job finds it, against a chat service that keeps what it was sent.
 	 */
+	private bool $activeIdentity = true;
+	private bool $blockedRecipient = false;
+	private bool $blockedByAccount = false;
+	private bool $limitedRecipient = false;
+	private bool $missingAck = false;
+	private array $nativeMembers = [self::ALICE, self::BOB];
+
 	private function sender(): ChatSender {
 		$store = $this->store();
 		$appView = $this->createMock(AppViewClient::class);
@@ -84,28 +95,42 @@ class ChatSenderTest extends TestCase {
 					throw new AtprotoException('timed out', 0);
 				}
 
-				return $message;
+				return $this->missingAck ? [] : $message;
 			}
 
 			return match ($method) {
-				'chat.bsky.convo.getConvoForMembers' => ['convo' => ['id' => 'convo1', 'status' => $this->status]],
+				'chat.bsky.convo.getConvoForMembers', 'chat.bsky.convo.getConvo' => ['convo' => ['id' => 'convo1', 'status' => $this->status]],
 				'chat.bsky.convo.acceptConvo' => ['rev' => '3k1'],
 				'chat.bsky.convo.getMessages' => ['messages' => array_slice(array_reverse($this->convo), 0, (int)$params['limit'])],
 				default => [],
 			};
 		});
 		$identities = $this->createMock(IdentityService::class);
-		$identities->method('forActor')->willReturn(new Identity(1, 'https://social.test/users/alice', self::ALICE, 'alice.social.test', 'sealed', '', '', Identity::STATE_ACTIVE, '', 0));
+		$identities->method('forActor')->willReturnCallback(fn (): ?Identity => $this->activeIdentity ? new Identity(1, 'https://social.test/users/alice', self::ALICE, 'alice.social.test', 'sealed', '', '', Identity::STATE_ACTIVE, '', 0) : null);
 		$identities->method('signingKey')->willReturn(PrivateKey::generate(Curve::K256));
 		$cacheActors = $this->createMock(CacheActorService::class);
 		$cacheActors->method('getFromId')->willReturn(new Person());
+		$cacheActors->method('getCachedFromIds')->willReturnCallback(function (array $ids): array {
+			$actors = [];
+			foreach ($ids as $id) {
+				$actor = (new Person())->setId($id);
+				$actor->setDetailArray(Details::ATPROTO, ['limited' => $this->limitedRecipient]);
+				$actors[$id] = $actor;
+			}
+			return $actors;
+		});
+		$blocklist = $this->createMock(Blocklist::class);
+		$blocklist->method('isBlockedActor')->willReturnCallback(fn (): bool => $this->blockedRecipient);
+		$relations = $this->createMock(ActorRelationRequest::class);
+		$relations->method('exists')->willReturnCallback(fn (string $actor, string $recipient, string $type): bool => $this->blockedByAccount && $type === ActorRelation::TYPE_BLOCKED_BY);
 		$poller = $this->createMock(ChatPoller::class);
 		$poller->method('isOn')->willReturnCallback(fn (): bool => $this->on);
+		$poller->method('allMembers')->willReturnCallback(fn (): array => $this->nativeMembers);
 		$poller->method('wake')->willReturnCallback(function (string $did): void {
 			$this->woken[] = $did;
 		});
 
-		return new ChatSender($appView, $identities, $cacheActors, new TextMapper(), $store, $poller, new NullLogger(), $this->time());
+		return new ChatSender($appView, $identities, $cacheActors, new TextMapper(), $store, $poller, new NullLogger(), $this->time(), $blocklist, $relations);
 	}
 
 	private function store(): ChatStore {
@@ -165,6 +190,101 @@ class ChatSenderTest extends TestCase {
 		$note->setContent($content);
 
 		return $note;
+	}
+
+	private static function native(string $content): Note {
+		$note = self::message($content);
+		$note->setToArray(['https://bsky.app/profile/' . self::BOB]);
+		$note->setDetailInt(Details::NATIVE_CHAT, 1);
+		return $note;
+	}
+
+	public function testExplicitNativeTextPreservesItsLeadingMentions(): void {
+		$note = self::native('<p>@carol.test was mentioned, not invited</p>');
+		$this->assertTrue($this->sender()->send($note));
+		$this->assertSame(['members' => [self::BOB]], $this->calls[0][1]);
+		$this->assertSame('@carol.test was mentioned, not invited', $this->calls[1][2]['message']['text']);
+	}
+
+	public function testAChangedNativeConversationNeverReceivesTheMessage(): void {
+		$this->nativeMembers[] = 'did:plc:carol2222222222222222222222';
+		$this->expectException(AtprotoException::class);
+		try {
+			$this->sender()->send(self::native('<p>Private</p>'));
+		} finally {
+			$this->assertNotContains('chat.bsky.convo.sendMessage', $this->methods());
+		}
+	}
+
+	public function testNativeReplyUsesTheMappedConversationInsteadOfOpeningAnother(): void {
+		$note = self::native('<p>Reply</p>');
+		$note->setInReplyTo('https://bsky.app/profile/' . self::BOB . '/convo/convo1/old');
+		$this->assertTrue($this->sender()->send($note));
+		$this->assertSame(['chat.bsky.convo.getConvo', ['convoId' => 'convo1'], null], $this->calls[0]);
+	}
+
+	public function testNativeGroupCreationIsRefusedBeforeAnyCall(): void {
+		$note = self::native('<p>Private</p>');
+		$note->addToArray('https://bsky.app/profile/did:plc:carol2222222222222222222222');
+		$this->expectException(InvalidActionException::class);
+		try {
+			$this->sender()->assertAvailable($note, new Person());
+		} finally {
+			$this->assertSame([], $this->calls);
+		}
+	}
+
+	public function testNativeGroupReplyIsRefusedWhenOnlyTheSenderWasImported(): void {
+		$note = self::native('<p>Private</p>');
+		$note->setInReplyTo('https://bsky.app/profile/' . self::BOB . '/convo/convo1/old');
+		$this->nativeMembers[] = 'did:plc:carol2222222222222222222222';
+		$this->expectException(InvalidActionException::class);
+		$this->sender()->assertAvailable($note, new Person());
+	}
+
+	public function testNativeMessageIsNotRecordedAsSentWithoutAnAckId(): void {
+		$this->missingAck = true;
+		$this->expectException(AtprotoException::class);
+		try {
+			$this->sender()->send(self::native('<p>Private</p>'));
+		} finally {
+			$this->assertSame('', $this->store()->convoOf(self::NOTE));
+		}
+	}
+
+	public function testNativeMessageLongerThanBlueskyLimitIsRefused(): void {
+		$this->expectException(InvalidActionException::class);
+		$this->sender()->assertAvailable(self::native('<p>' . str_repeat('ä', 1001) . '</p>'), new Person());
+	}
+
+	public function testUnavailableNativeChatIsRefusedBeforeLocalStorage(): void {
+		$this->on = false;
+		$this->expectException(InvalidActionException::class);
+		$this->sender()->assertAvailable(self::native('<p>Private</p>'), new Person());
+	}
+
+	public function testNativeChatRequiresActiveIdentity(): void {
+		$this->activeIdentity = false;
+		$this->expectException(InvalidActionException::class);
+		$this->sender()->assertAvailable(self::native('<p>Private</p>'), new Person());
+	}
+
+	public function testLocallyBlockedNativeRecipientIsRefused(): void {
+		$this->blockedRecipient = true;
+		$this->expectException(InvalidActionException::class);
+		$this->sender()->assertAvailable(self::native('<p>Private</p>'), new Person());
+	}
+
+	public function testKnownBlockedByNativeRecipientIsRefused(): void {
+		$this->blockedByAccount = true;
+		$this->expectException(InvalidActionException::class);
+		$this->sender()->assertAvailable(self::native('<p>Private</p>'), new Person());
+	}
+
+	public function testLimitedNativeRecipientIsRefused(): void {
+		$this->limitedRecipient = true;
+		$this->expectException(InvalidActionException::class);
+		$this->sender()->assertAvailable(self::native('<p>Private</p>'), new Person());
 	}
 
 	public function testADirectMessageToSomebodyOnBlueskyIsSentThereWithoutItsAddress(): void {

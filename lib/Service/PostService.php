@@ -9,6 +9,8 @@ declare(strict_types=1);
 
 namespace OCA\Social\Service;
 
+use OCA\Social\Atproto\Chat\ChatSender;
+use OCA\Social\Atproto\Chat\ChatStore;
 use OCA\Social\Atproto\Reader\BlueskyIds;
 use OCA\Social\Atproto\Reader\Postgates;
 use OCA\Social\Atproto\Reader\Threadgates;
@@ -132,6 +134,14 @@ class PostService {
 		// before the recipients are assigned: the parent decides how wide a
 		// reply may be, and a reply to a direct message is a direct message
 		$parent = $this->replyParent($post);
+		$explicitRecipients = $post->getDirectRecipients();
+		if ($post->isBlueskyChat() && $explicitRecipients === null) {
+			throw new InvalidActionException('Native Bluesky messages require explicit direct recipients');
+		}
+		if ($explicitRecipients !== null && ($post->getType() !== Stream::TYPE_DIRECT || $explicitRecipients === []
+			|| ($parent !== null && $parent->getVisibility() !== Stream::TYPE_DIRECT))) {
+			throw new InvalidActionException('An explicit direct message must start or continue a private conversation');
+		}
 		if ($parent !== null) {
 			$post->setType(self::visibilityOfReply($post->getType(), $parent));
 			// before anything is written: an author who blocked the replier,
@@ -188,6 +198,23 @@ class PostService {
 		$note->setPlaceId($post->getPlaceId());
 
 		$this->ensureChannelForVideo($post);
+		if ($explicitRecipients !== null) {
+			$this->streamService->addDirectRecipients($note, $explicitRecipients, $actor->getId());
+			if ($parent !== null) {
+				$expected = array_values(array_unique(array_filter(array_merge(
+					[$parent->getAttributedTo()], $parent->getToAll(), $parent->getCcArray()
+				), static fn (string $id): bool => $id !== '' && $id !== $actor->getId())));
+				$actual = $note->getToArray();
+				sort($expected);
+				sort($actual);
+				if ($expected !== $actual || $parent->getBccArray() !== []) {
+					throw new InvalidActionException('The members of this conversation changed; start a new message');
+				}
+			}
+		}
+		if ($post->isBlueskyChat()) {
+			$note->setDetailInt(Details::NATIVE_CHAT, 1);
+		}
 		$this->streamService->replyTo($note, $post->getReplyTo(), $parent);
 		// who may quote this one, before it is stored: the column is written by
 		// the same insert as everything else on the post
@@ -216,7 +243,9 @@ class PostService {
 			$note->setDetailArray(Details::ATPROTO, $atproto);
 		}
 		$quotedAuthor = $this->applyQuote($note, $post->getQuotedId(), $post->getActor());
-		$this->streamService->addRecipients($note, $post->getType(), $post->getTo());
+		if ($explicitRecipients === null) {
+			$this->streamService->addRecipients($note, $post->getType(), $post->getTo());
+		}
 		if ($post->getType() === Stream::TYPE_DIRECT && $post->getTo() !== [] && $note->getToArray() === [] && $note->getTo() === '') {
 			throw new InvalidActionException('No direct message recipient could be resolved');
 		}
@@ -233,6 +262,23 @@ class PostService {
 			$post->getContent(), $note->getTags(), $note->getDetails(Details::MENTIONS)
 		));
 
+		if ($explicitRecipients !== null) {
+			$native = ChatSender::recipients($note);
+			if ($native !== [] && (count($native) !== count($note->getToArray()) || !$post->isBlueskyChat())) {
+				throw new InvalidActionException('Choose a native Bluesky conversation separately from Fediverse recipients');
+			}
+			if ($post->isBlueskyChat()) {
+				if ($native === [] || $post->getMedias() !== [] || $post->getSpoilerText() !== '' || $post->hasPoll() || $post->getEvent() !== null || $note->awaitsReplyApproval()) {
+					throw new InvalidActionException('Native Bluesky messages require Bluesky recipients and plain text');
+				}
+				$chat = $this->container?->get(ChatSender::class);
+				if (!$chat instanceof ChatSender) {
+					throw new InvalidActionException('Bluesky chat is not available');
+				}
+				$chat->assertAvailable($note, $actor);
+			}
+		}
+
 		// the stored source is what federates on Update, and for a poll the
 		// only place the options and counts are kept. The language, tags and
 		// quote are written to their own columns by StreamRequest from this
@@ -243,7 +289,10 @@ class PostService {
 		// that refuse the original never ask again; 0 for every other post
 		$holdUntil = $this->videoDeliveryHold->holdUntil($note);
 		$interactionRequests = $note->awaitsReplyApproval() ? $this->interactionRequests() : null;
-		if ($interactionRequests !== null && $parent !== null) {
+		if ($post->isBlueskyChat()) {
+			$this->activityService->storeWithoutDelivery($actor, $note, $activity);
+			$token = '';
+		} elseif ($interactionRequests !== null && $parent !== null) {
 			// a reply its parent's author approves on request goes nowhere until
 			// approved (InteractionApprovalService sends it then); the request
 			// carries it to the author meanwhile
@@ -271,7 +320,9 @@ class PostService {
 		if ($holdUntil > 0) {
 			$this->videoDeliveryHold->convertSoon($note);
 		}
-		$this->learnFromReply($actor, $post->getReplyTo());
+		if (!$post->isBlueskyChat()) {
+			$this->learnFromReply($actor, $post->getReplyTo());
+		}
 		// One counter, moved by one, and only for a post that names the public
 		// collection, which is what `StreamRequest::countNotesFromActorId()`
 		// recounts.
@@ -285,7 +336,9 @@ class PostService {
 			$this->requestQuoteApproval($actor, $note, $quotedAuthor);
 		}
 
-		$this->logger->debug('Activity: ' . json_encode($activity));
+		if ($note->getVisibility() !== Stream::TYPE_DIRECT) {
+			$this->logger->debug('Activity: ' . json_encode($activity));
+		}
 
 		// dispatched after the post is stored and addressed, so a listener sees
 		// what was published; never waits on delivery
@@ -302,7 +355,7 @@ class PostService {
 	 * its parent's author goes nowhere, here as there.
 	 */
 	public function completePost(Person $actor, Stream $post): void {
-		if (!$post->awaitsReplyApproval()) {
+		if (!$post->awaitsReplyApproval() && $post->getDetailInt(Details::NATIVE_CHAT) !== 1) {
 			$holdUntil = $this->videoDeliveryHold->holdUntil($post);
 			$this->activityService->deliverCreateOnce($actor, $post, $holdUntil);
 			if ($holdUntil > 0) {
@@ -552,6 +605,9 @@ class PostService {
 		// Mastodon does: a 404, not a fault on this server
 		if ($stream->getAttributedTo() !== $actor->getId()) {
 			throw new StreamNotFoundException();
+		}
+		if (ChatStore::isNativeMessage($stream)) {
+			throw new InvalidActionException('Bluesky chat messages cannot be edited');
 		}
 
 		$this->assertWithinLength(
@@ -1064,7 +1120,7 @@ class PostService {
 	public function fixRecipientAndHashtags(Post $post) {
 		foreach ($this->linkifyService->entitiesIn($post->getContent()) as $entity) {
 			match ($entity['type']) {
-				LinkifyService::TYPE_MENTION => $post->addTo($entity['name']),
+				LinkifyService::TYPE_MENTION => $post->getDirectRecipients() === null ? $post->addTo($entity['name']) : null,
 				LinkifyService::TYPE_HASHTAG => $post->addHashtag($entity['name']),
 				default => null,
 			};

@@ -46,6 +46,8 @@ final class Details {
 	public const ATPROTO_SELF_LABELS = 'self_labels';
 	/** the languages a Bluesky app named for a local post (`langs`), the post's own language among them */
 	public const ATPROTO_LANGS = 'langs';
+	/** Explicit native chat text contains no routing prefix. */
+	public const NATIVE_CHAT = 'native_chat';
 
 	/**
 	 * The page a post is at on the server it came from.

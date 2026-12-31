@@ -9,6 +9,8 @@ declare(strict_types=1);
 
 namespace OCA\Social\Tests\Service;
 
+use OCA\Social\Atproto\Chat\ChatStore;
+use OCA\Social\Db\AtprotoChatMessageRequest;
 use OCA\Social\Db\MediaTagsRequest;
 use OCA\Social\Db\PlacesRequest;
 use OCA\Social\Db\ReactionsRequest;
@@ -18,10 +20,13 @@ use OCA\Social\Model\ActivityPub\ACore;
 use OCA\Social\Model\ActivityPub\Actor\Person;
 use OCA\Social\Model\ActivityPub\Object\Announce;
 use OCA\Social\Model\ActivityPub\Object\Note;
+use OCA\Social\Model\ActivityPub\Stream;
 use OCA\Social\Model\Client\Place;
+use OCA\Social\Model\Details;
 use OCA\Social\Model\StreamCard;
 use OCA\Social\Service\CacheActorService;
 use OCA\Social\Service\CurlService;
+use OCA\Social\Service\DurableCache;
 use OCA\Social\Service\EmojiService;
 use OCA\Social\Service\LinkPreviewService;
 use OCA\Social\Service\PlaceService;
@@ -77,6 +82,39 @@ class PostDecorationServiceTest extends TestCase {
 		$post->setPlaceId($placeId);
 
 		return $post;
+	}
+
+	public function testNativeDeliveryStatesAreBatchedAndOnlyDecoratedForTheAuthor(): void {
+		$queued = $this->post(1);
+		$sent = $this->post(2);
+		$failed = $this->post(3);
+		$other = $this->post(4);
+		foreach ([$queued, $sent, $failed, $other] as $post) {
+			$post->setAttributedTo($post === $other ? self::BOB : self::ALICE);
+			$post->setLocal(true);
+			$post->setVisibility(Stream::TYPE_DIRECT);
+			$post->setPublishedTime(time());
+			$post->setDetailInt(Details::NATIVE_CHAT, 1);
+		}
+		$messages = $this->createMock(AtprotoChatMessageRequest::class);
+		$messages->expects($this->once())->method('sentNoteIds')->with([$queued->getId(), $sent->getId(), $failed->getId()])->willReturn([$sent->getId()]);
+		$cache = $this->createMock(DurableCache::class);
+		$cache->expects($this->exactly(2))->method('getShared')->willReturnCallback(fn (string $space, string $key): bool => $space === ChatStore::FAILED && $key === $failed->getId());
+		$service = new PostDecorationService(
+			new LinkPreviewService($this->cards, $this->createStub(CurlService::class), new NullLogger(), $this->createStub(\OCA\Social\Db\CacheDocumentsRequest::class), $this->createStub(\OCP\IURLGenerator::class)),
+			new PlaceService($this->places, $this->createStub(StreamRequest::class)),
+			new ReactionSummaryService($this->reactions, $this->createStub(EmojiService::class)),
+			$this->mediaTags,
+			$this->cacheActorService,
+			$this->queue,
+			chatMessages: $messages,
+			durableCache: $cache,
+		);
+		$service->decorate([$queued, $sent, $failed, $other], self::ALICE);
+		$this->assertSame('queued', $queued->exportAsLocal()['bluesky_chat_delivery']);
+		$this->assertSame('sent', $sent->exportAsLocal()['bluesky_chat_delivery']);
+		$this->assertSame('failed', $failed->exportAsLocal()['bluesky_chat_delivery']);
+		$this->assertArrayNotHasKey('bluesky_chat_delivery', $other->exportAsLocal());
 	}
 
 	public function testEveryKindIsReadOnceForTheWholeList(): void {

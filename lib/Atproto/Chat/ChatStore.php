@@ -57,8 +57,9 @@ class ChatStore {
 	private const LOCATION = 'social.chat.location';
 	/** a message on its way out: when it was first attempted */
 	private const ATTEMPT = 'social.chat.attempt';
+	public const FAILED = 'social.chat.failed';
 	/** how long an attempt is remembered, past the last retry of `Cron\AtprotoPublish` */
-	private const ATTEMPT_KEPT = 86400;
+	public const ATTEMPT_KEPT = 86400;
 
 	public function __construct(
 		private PostStore $posts,
@@ -84,6 +85,12 @@ class ChatStore {
 
 	public static function messageLocationLooksLikeBluesky(string $noteId): bool {
 		return preg_match('#^https://bsky\.app/profile/did:[a-z]+:[A-Za-z0-9._:%-]+/convo/[^/]+/[^/]+$#', $noteId) === 1;
+	}
+
+	/** Native chat has no generic edit or delete-for-everyone operation. */
+	public static function isNativeMessage(Stream $post): bool {
+		return $post->getVisibility() === Stream::TYPE_DIRECT
+			&& ($post->getDetailInt(\OCA\Social\Model\Details::NATIVE_CHAT) === 1 || self::messageLocationLooksLikeBluesky($post->getId()) || ChatSender::recipients($post) !== []);
 	}
 
 	/**
@@ -354,6 +361,10 @@ class ChatStore {
 		$this->rememberLocation($did, $convoId, $messageId, $noteId);
 		$this->durableCache->setShared(self::CONVO, $noteId, $convoId, self::KEPT);
 		$this->durableCache->removeShared(self::ATTEMPT, $noteId);
+	}
+
+	public function failed(string $noteId): void {
+		$this->durableCache->setShared(self::FAILED, $noteId, true, self::KEPT);
 	}
 
 	/**

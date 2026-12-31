@@ -12,10 +12,12 @@ namespace OCA\Social\Tests\Integration\Service;
 use OCA\Social\Db\CacheActorsRequest;
 use OCA\Social\Db\ConversationsRequest;
 use OCA\Social\Db\StreamRequest;
+use OCA\Social\Model\ActivityPub\ACore;
 use OCA\Social\Model\ActivityPub\Actor\Person;
 use OCA\Social\Model\ActivityPub\Object\Note;
 use OCA\Social\Service\ConversationService;
 use OCA\Social\Tests\Integration\QueryCounter;
+use OCP\IDBConnection;
 use OCP\Server;
 use PHPUnit\Framework\TestCase;
 
@@ -170,6 +172,30 @@ class ConversationUnreadCountTest extends TestCase {
 		$this->assertSame(1, $run->result());
 		// the window, the ten levels above it in two statements, the markers
 		$this->assertLessThanOrEqual(5, $run->count(), $run->summary());
+	}
+
+	public function testLegacyPublicParentDoesNotMergePrivateCorrespondents(): void {
+		$this->message('public', self::READER, ACore::CONTEXT_PUBLIC);
+		$this->message('first', self::READER, self::BOB, 'public');
+		$this->message('second', self::READER, self::CAROL, 'public');
+		// Simulate older versions that stored the public ancestor as their root.
+		$qb = Server::get(IDBConnection::class)->getQueryBuilder();
+		$qb->update('social_stream')
+			->set('root_prim', $qb->createNamedParameter(md5(self::NOTES . 'public')))
+			->where($qb->expr()->in('id', $qb->createNamedParameter([self::NOTES . 'first', self::NOTES . 'second'], \OCP\DB\QueryBuilder\IQueryBuilder::PARAM_STR_ARRAY)))
+			->executeStatement();
+
+		$service = Server::get(ConversationService::class);
+		$rows = $service->getPage($this->viewer(), ConversationService::MAX_LIMIT, pollChats: false)['conversations'];
+		$this->assertCount(2, $rows);
+		$participants = [];
+		foreach ($rows as $row) {
+			$participants[basename($row->getRootId())] = array_map(fn (Person $actor): string => $actor->getId(), $row->getAccounts());
+		}
+		$this->assertSame([self::BOB], $participants['first']);
+		$this->assertSame([self::CAROL], $participants['second']);
+		$this->assertSame([], $this->conversations->getThreadFor(self::BOB, self::NOTES . 'second'));
+		$this->assertSame([], $this->conversations->getThreadFor(self::CAROL, self::NOTES . 'first'));
 	}
 
 	public function testNoMessagesIsNoBadge(): void {

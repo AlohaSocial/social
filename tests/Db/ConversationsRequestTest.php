@@ -41,16 +41,23 @@ class ConversationsRequestTest extends TestCase {
 	 *
 	 * @param array<string, string> $replies child id => parent id
 	 * @param string[]|null $direct the ids the account may see, null for all
+	 * @param string[] $rooted the ids already stored under the requested root
 	 *
 	 * @return ConversationsRequest&MockObject
 	 */
-	private function request(array $replies, ?array $direct = null, bool $rootExists = true) {
+	private function request(array $replies, ?array $direct = null, bool $rootExists = true, array $rooted = []) {
 		$request = $this->getMockBuilder(ConversationsRequest::class)
 			->disableOriginalConstructor()
-			->onlyMethods(['getThreadLinks', 'getRepliesTo', 'getDirectPostsById', 'getRootedAt'])
+			->onlyMethods(['getThreadLinks', 'getAncestorLinks', 'getRepliesTo', 'getDirectPostsById', 'getRootedAt'])
 			->getMock();
-		// no thread here stored its root: these are about the walk
-		$request->method('getRootedAt')->willReturn([]);
+		$request->method('getRootedAt')->willReturnCallback(function () use ($rooted, $replies): array {
+			$links = [];
+			foreach ($rooted as $id) {
+				$links[$id] = $this->link($id, $replies[$id] ?? '');
+			}
+
+			return $links;
+		});
 
 		$request->method('getThreadLinks')
 			->willReturnCallback(function (array $ids) use ($replies, $rootExists): array {
@@ -64,8 +71,10 @@ class ConversationsRequestTest extends TestCase {
 				return $links;
 			});
 
+		$request->method('getAncestorLinks')->willReturnCallback(fn (array $ids): array => $request->getThreadLinks($ids));
+
 		$request->method('getRepliesTo')
-			->willReturnCallback(function (array $ids, int $limit) use ($replies): array {
+			->willReturnCallback(function (array $ids, int $limit, bool $directOnly = false, ?string $loadedRootPrim = null) use ($replies, $rooted): array {
 				$this->levels[] = [$ids, $limit];
 
 				$level = [];
@@ -74,7 +83,7 @@ class ConversationsRequestTest extends TestCase {
 						break;
 					}
 
-					if (in_array($parent, $ids, true)) {
+					if (in_array($parent, $ids, true) && (!$directOnly || $loadedRootPrim === null || !in_array($child, $rooted, true))) {
 						$level[$child] = $this->link($child, $parent);
 					}
 				}
@@ -184,6 +193,30 @@ class ConversationsRequestTest extends TestCase {
 			['https://a/1', 'https://a/2', 'https://a/3'], $this->filtered,
 			'the whole thread is walked, and only then narrowed'
 		);
+	}
+
+	public function testRootedRepliesDoNotConsumeTheBudgetForUnrootedDirectDescendants(): void {
+		$root = 'https://a/1';
+		$rooted = [$root];
+		$replies = [];
+		// A nearly full rooted thread and fresh late-arriving replies.
+		for ($n = 2; $n <= 190; $n++) {
+			$id = 'https://a/' . $n;
+			$rooted[] = $id;
+			$replies[$id] = $root;
+		}
+		for ($n = 191; $n <= 198; $n++) {
+			$replies['https://a/' . $n] = $root;
+		}
+		// The viewer joined below an unrooted message they could not read.
+		$replies['https://a/199'] = 'https://a/198';
+		$request = $this->request($replies, ['https://a/199'], true, $rooted);
+
+		$this->assertSame(['https://a/199'], array_keys($request->getThreadFor(self::ACTOR, $root)));
+		$this->assertCount(199, $this->filtered ?? []);
+		$this->assertCount(3, $this->levels);
+		$this->assertSame(10, $this->levels[0][1]);
+		$this->assertSame(2, $this->levels[1][1]);
 	}
 
 	public function testAThreadTheAccountIsNoPartOfIsEmpty(): void {

@@ -230,3 +230,52 @@ location, video metadata, image filters and focal-point writes. Existing event
 dates and location remain editable. Existing polls and other untouched metadata
 are preserved by omitting them from the update request. This is UI/API reuse, not
 a new publication path or a claim of remote server edit propagation.
+
+
+### Direct-message responsiveness
+
+The conversation lane belongs to its selected thread. Changing threads or
+opening the new-message composer invalidates an outstanding context response
+before it can display messages or mark the old conversation as read. Contexts
+render as soon as they arrive, without waiting for read-marker writes.
+A hidden tab or closed conversation never starts further read markers; a
+later inbox refresh catches up. Push notifications and poll refreshes share
+one in-flight read and at most one queued catch-up, rather than issuing
+parallel lists and contexts when events arrive in a burst.
+
+A successful status response supplies the canonical ID of the accepted direct
+message. The web client can display it and enable the next reply immediately;
+it does not wait for a redundant inbox/context round trip. A new chat uses
+the authoritative inbox conversation ID when it appears, never an invented
+local ID. The next reply can use the accepted status ID in the meantime.
+A lost or refused response retains the original body and idempotency key for
+an unchanged retry in that draft during the component's lifetime. Drafts are
+kept locally under the conversation or exact new recipient; changing a
+recipient does not automatically copy another recipient's text. Older
+unaddressed drafts and drafts from another thread of the same chat can be
+explicitly resumed.
+
+A chat with exclusively native Bluesky recipients sends the typed text,
+not ActivityPub routing mentions, under the explicit `bluesky_chat` request
+flag. It counts up to 1,000 graphemes and 10,000 UTF-8 bytes and keeps
+intentional mentions visible. The server still validates recipients and
+the account's chat service. A returned `bluesky_chat_delivery` state
+indicates waiting, sent or failing, not recipient delivery or a read receipt.
+ActivityPub conversations retain the existing explicit recipient IDs and
+routing mentions. No mixed-group split is attempted.
+
+The component regression tests use delayed synthetic requests: five
+simultaneous refresh triggers yield two serialized list/context waves,
+and an accepted reply remains usable even while a list refresh is pending.
+These are request counts and state-transition checks, not internet latency
+measurements.
+
+Two Chromium browser checks ran against the built app on a disposable
+Nextcloud 35.0.4.3 SQLite instance, with synthetic local accounts,
+external browser requests blocked and remote Nextcloud checks disabled.
+The existing recipient/bystander/anonymous isolation flow and the
+public-post-to-private-chat regression both passed. The latter confirms
+that a third person's textual mention does not widen delivery and that
+the response is direct rather than a reply to the public parent.
+No live Bluesky message was sent; the native protocol is tested with
+controlled upstream responses.

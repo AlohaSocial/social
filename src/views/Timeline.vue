@@ -139,6 +139,8 @@
 		<DirectMessages
 			v-if="type === 'direct'"
 			:selectedConversationId="String($route.query.conversation ?? '')"
+			:recipientId="String($route.query.recipient ?? '')"
+			@recipientConsumed="consumeRecipient"
 			@select="selectConversation" />
 		<TimelineList
 			v-else-if="!followedTagsOnly"
@@ -725,8 +727,18 @@ export default {
 		 *
 		 * @param {string} id conversation id, or empty to close the selected thread
 		 */
+		consumeRecipient(id) {
+			if (String(this.$route.query.recipient ?? '') !== id) {
+				return
+			}
+			const query = { ...this.$route.query }
+			delete query.recipient
+			this.$router.replace({ name: this.$route.name, params: this.$route.params, query })
+		},
+
 		selectConversation(id) {
 			const query = { ...this.$route.query }
+			delete query.recipient
 			if (id) {
 				query.conversation = id
 			} else {

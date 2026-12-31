@@ -10,6 +10,8 @@ declare(strict_types=1);
 namespace OCA\Social\Tests\Service;
 
 use DateTime;
+use OCA\Social\Atproto\Chat\ChatSender;
+use OCA\Social\Atproto\Model\Identity;
 use OCA\Social\Atproto\Reader\Postgates;
 use OCA\Social\Atproto\Reader\Threadgates;
 use OCA\Social\Db\StreamCardsRequest;
@@ -89,6 +91,7 @@ class PostServiceTest extends TestCase {
 	/** @var object[] every event the service dispatched */
 	private array $dispatched = [];
 	private PostService $service;
+	private ChatSender $chatSender;
 
 	/** what the poster's Nextcloud is set to, as IFactory::getUserLanguage() reports it */
 	private StatusRevisionService|Stub $revisionService;
@@ -165,11 +168,13 @@ class PostServiceTest extends TestCase {
 
 		$this->threadgates = $this->createMock(Threadgates::class);
 		$this->container = $this->createMock(ContainerInterface::class);
+		$this->chatSender = $this->createMock(ChatSender::class);
 		$this->postgates = $this->createMock(Postgates::class);
 		$this->replyRules = $this->createMock(ReplyRuleService::class);
 		$this->blockedBy = $this->createMock(BlockedByService::class);
 		$this->container->method('get')->willReturnCallback(fn (string $id): object => match ($id) {
 			Postgates::class => $this->postgates,
+			ChatSender::class => $this->chatSender,
 			ReplyRuleService::class => $this->replyRules,
 			BlockedByService::class => $this->blockedBy,
 			PostReviewService::class => $this->postReview ?? $this->threadgates,
@@ -587,6 +592,133 @@ class PostServiceTest extends TestCase {
 		$this->assertSame(InstancePath::TYPE_INBOX, $paths[0]->getType());
 		$this->assertSame(InstancePath::PRIORITY_HIGH, $paths[0]->getPriority());
 		$this->assertTrue($note->isFilterDuplicate());
+	}
+
+	public function testExplicitDirectMessageDoesNotAddressOtherTextMentions(): void {
+		$this->cacheActorService->expects($this->once())->method('resolve')->with(self::BOB_ID, false)->willReturn($this->bob());
+		$this->cacheActorService->expects($this->never())->method('getFromAccount');
+		$this->expectCreateActivity($note);
+		$post = $this->post('Hi @bob@remote.example, what about @carol@remote.example?', Stream::TYPE_DIRECT);
+		$post->setDirectRecipients([self::BOB_ID]);
+		$this->service->createPost($post);
+		$this->assertSame([self::BOB_ID], $note->getToArray());
+		$this->assertSame([], $note->getCcArray());
+		$this->assertCount(1, $note->getInstancePaths());
+		$this->assertCount(1, $note->getTags('Mention'));
+		$this->assertStringContainsString('@carol@remote.example', $note->getContent());
+	}
+
+	public function testExplicitNativeChatCannotBeEditedThroughGenericStatusAPI(): void {
+		$note = $this->storedNote(self::ACTOR_ID, Stream::TYPE_DIRECT);
+		$note->setDetailInt(Details::NATIVE_CHAT, 1);
+		$this->streamRequest->method('getStreamByNid')->willReturn($note);
+		$this->activityService->expects($this->never())->method('updateActivity');
+		$this->expectException(InvalidActionException::class);
+		$this->expectExceptionMessage('Bluesky chat messages cannot be edited');
+		$this->service->editPost(7, $this->actor(), 'Changed');
+	}
+
+	public function testExplicitNativeBlueskyMessageHasNoActivityPubDeliveryPath(): void {
+		$recipientId = 'https://bsky.app/profile/did:plc:z72i7hdynmk6r22z27h6tvur';
+		$person = (new Person())->setId($recipientId)->setAccount('bob.test')->setNid(42);
+		$person->setInbox('https://bsky.app/inbox');
+		$this->cacheActorService->expects($this->once())->method('resolve')->with('42', false)->willReturn($person);
+		$this->chatSender->expects($this->once())->method('assertAvailable')->willReturn(new Identity(1, self::ACTOR_ID, 'did:plc:ewvi7nxzyoun6zhxrhs64oiz', 'alice.test', 'sealed', '', '', Identity::STATE_ACTIVE, '', 0));
+		$this->activityService->expects($this->never())->method('createActivity');
+		$this->activityService->expects($this->once())->method('storeWithoutDelivery')->willReturnCallback(function (Person $actor, Note $item, ?ACore &$activity = null) use (&$note): void {
+			$note = $item;
+			$activity = new Create();
+			$activity->setObject($item);
+			$activity->setActor($actor);
+		});
+		$post = $this->post('@carol.test is mentioned but not invited', Stream::TYPE_DIRECT);
+		$post->setDirectRecipients(['42']);
+		$post->setBlueskyChat(true);
+		$this->service->createPost($post);
+		$this->assertSame([$recipientId], $note->getToArray());
+		$this->assertSame([], $note->getInstancePaths());
+		$this->assertSame(1, $note->getDetailInt(Details::NATIVE_CHAT));
+	}
+
+	public function testNativeBlueskyPreflightRefusalDoesNotStoreAStatus(): void {
+		$recipientId = 'https://bsky.app/profile/did:plc:z72i7hdynmk6r22z27h6tvur';
+		$person = (new Person())->setId($recipientId)->setAccount('bob.test');
+		$this->cacheActorService->method('resolve')->willReturn($person);
+		$this->chatSender->expects($this->once())->method('assertAvailable')->willThrowException(new InvalidActionException('Bluesky chat is not available'));
+		$this->activityService->expects($this->never())->method('createActivity');
+		$post = $this->post('Hello', Stream::TYPE_DIRECT);
+		$post->setDirectRecipients([$recipientId]);
+		$post->setBlueskyChat(true);
+		$this->expectException(InvalidActionException::class);
+		$this->service->createPost($post);
+	}
+
+	public function testExplicitMixedBlueskyAndActivityPubRecipientsAreRefused(): void {
+		$recipientId = 'https://bsky.app/profile/did:plc:z72i7hdynmk6r22z27h6tvur';
+		$person = (new Person())->setId($recipientId)->setAccount('bob.test');
+		$this->cacheActorService->method('resolve')->willReturnCallback(fn (string $id): Person => $id === $recipientId ? $person : $this->bob());
+		$this->activityService->expects($this->never())->method('createActivity');
+		$post = $this->post('Hello', Stream::TYPE_DIRECT);
+		$post->setDirectRecipients([$recipientId, self::BOB_ID]);
+		$this->expectException(InvalidActionException::class);
+		$this->service->createPost($post);
+	}
+
+	public function testExplicitDirectMessageCannotUseAPublicPostAsParent(): void {
+		$parent = new Note();
+		$parent->setId('https://remote.example/notes/public');
+		$parent->setVisibility(Stream::TYPE_PUBLIC);
+		$this->streamRequest->method('getStreamById')->willReturn($parent);
+		$this->activityService->expects($this->never())->method('createActivity');
+		$post = $this->post('Private message', Stream::TYPE_DIRECT);
+		$post->setReplyTo($parent->getId());
+		$post->setDirectRecipients([self::BOB_ID]);
+		$this->expectException(InvalidActionException::class);
+		$this->service->createPost($post);
+	}
+
+	public function testExplicitDirectReplyKeepsItsPrivateParentAndExactAudience(): void {
+		$parent = new Note();
+		$parent->setId('https://remote.example/notes/private');
+		$parent->setVisibility(Stream::TYPE_DIRECT);
+		$parent->setAttributedTo(self::BOB_ID);
+		$parent->addToArray(self::ACTOR_ID);
+		$this->streamRequest->method('getStreamById')->willReturn($parent);
+		$this->cacheActorService->method('resolve')->willReturn($this->bob());
+		$this->cacheActorService->method('getFromId')->with(self::BOB_ID)->willReturn($this->bob());
+		$this->expectCreateActivity($note);
+		$post = $this->post('Private reply mentioning @carol@remote.example', Stream::TYPE_DIRECT);
+		$post->setReplyTo($parent->getId());
+		$post->setDirectRecipients([self::BOB_ID]);
+		$this->service->createPost($post);
+		$this->assertSame($parent->getId(), $note->getInReplyTo());
+		$this->assertSame([self::BOB_ID], $note->getToArray());
+		$this->assertSame([], $note->getCcArray());
+	}
+
+	public function testUnknownExplicitRecipientPreventsDeliveryToAnyRecipient(): void {
+		$this->cacheActorService->method('resolve')->willReturnCallback(fn (string $id) => $id === self::BOB_ID ? $this->bob() : throw new \RuntimeException());
+		$this->activityService->expects($this->never())->method('createActivity');
+		$post = $this->post('Private message', Stream::TYPE_DIRECT);
+		$post->setDirectRecipients([self::BOB_ID, 'missing']);
+		$this->expectException(InvalidActionException::class);
+		$this->service->createPost($post);
+	}
+
+	public function testExplicitDirectReplyCannotBroadenTheParentAudience(): void {
+		$parent = new Note();
+		$parent->setId('https://remote.example/notes/private');
+		$parent->setVisibility(Stream::TYPE_DIRECT);
+		$parent->setAttributedTo(self::ACTOR_ID);
+		$parent->addToArray('https://elsewhere.example/users/carol');
+		$this->streamRequest->method('getStreamById')->willReturn($parent);
+		$this->cacheActorService->method('resolve')->willReturn($this->bob());
+		$this->activityService->expects($this->never())->method('createActivity');
+		$post = $this->post('Private message', Stream::TYPE_DIRECT);
+		$post->setReplyTo($parent->getId());
+		$post->setDirectRecipients([self::BOB_ID]);
+		$this->expectException(InvalidActionException::class);
+		$this->service->createPost($post);
 	}
 
 	public function testCreatePostPublicFederatesToFollowersAndMentionedInboxes(): void {

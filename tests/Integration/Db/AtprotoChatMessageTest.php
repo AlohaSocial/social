@@ -60,6 +60,15 @@ class AtprotoChatMessageTest extends TestCase {
 		$this->assertSame('second-message', $this->messages->location(self::OTHER, self::NOTE)['messageId']);
 	}
 
+	public function testTheAcknowledgementsOfManyMessagesAreReadTogether(): void {
+		$this->messages->remember(self::DID, self::NOTE, 'first', 'acknowledged');
+		$this->messages->remember(self::OTHER, self::NOTE, 'first', 'acknowledged');
+		$this->messages->remember(self::DID, self::KEPT, 'second', '');
+
+		$this->assertSame([self::NOTE], $this->messages->sentNoteIds([self::NOTE, self::KEPT]));
+		$this->assertSame([], $this->messages->sentNoteIds([]));
+	}
+
 	public function testDeletingMessageRelationsRemovesAllItsMappingsAndKeepsOtherMessages(): void {
 		$this->messages->remember(self::DID, self::NOTE, 'first', 'deleted');
 		$this->messages->remember(self::OTHER, self::NOTE, 'second', 'also-deleted');

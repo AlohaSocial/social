@@ -43,6 +43,11 @@
 					:title="formatDay(message.created_at)">
 					{{ formatMessageTime(message.created_at) }}
 				</time>
+				<span
+					v-if="outgoing && deliveryLabel(message)"
+					class="direct-messages__delivery-state">
+					{{ t('social', 'Bluesky') }} · {{ deliveryLabel(message) }}
+				</span>
 			</div>
 		</div>
 		<p v-if="messages.length === 0" class="direct-messages__state">
@@ -94,10 +99,16 @@ export default {
 			if (ids(now) === ids(before)) {
 				return
 			}
-			this.$nextTick(() => this.showNewestMessage())
+			const thread = /** @type {HTMLElement|undefined} */ (this.$refs.thread)
+			const nearBottom = !thread || thread.scrollHeight - thread.scrollTop - thread.clientHeight <= 64
+			const last = now.at(-1)
+			const newOwnMessage = last?.outgoing && !before.some(({ message }) => String(message.id) === String(last.message.id))
+			if (nearBottom || newOwnMessage) {
+				this.$nextTick(() => this.showNewestMessage())
+			}
 		},
 
-		// an unread chat is drawn only once it is marked read, after its messages came
+		// Opening a chat moves to the newest message as soon as its context arrives.
 		loading(loading) {
 			if (!loading) {
 				this.$nextTick(() => this.showNewestMessage())
@@ -112,6 +123,24 @@ export default {
 			const thread = /** @type {HTMLElement|undefined} */ (this.$refs.thread)
 			if (thread) {
 				thread.scrollTop = thread.scrollHeight
+			}
+		},
+
+		/**
+		 * The server reports queue acceptance separately from a remote send.
+		 *
+		 * @param {object} message a direct message with optional delivery state
+		 */
+		deliveryLabel(message) {
+			switch (message.bluesky_chat_delivery) {
+				case 'queued':
+					return t('social', 'Waiting')
+				case 'sent':
+					return t('social', 'Sent')
+				case 'failed':
+					return t('social', 'Failing')
+				default:
+					return ''
 			}
 		},
 
@@ -227,6 +256,12 @@ export default {
 	color: var(--color-text-maxcontrast);
 	font-size: 0.72rem;
 	line-height: 1.25;
+}
+
+.direct-messages__delivery-state {
+	margin: 0.1rem 0.4rem 0;
+	color: var(--color-text-maxcontrast);
+	font-size: 0.72rem;
 }
 
 /*

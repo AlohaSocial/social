@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace OCA\Social\Controller;
 
 use Exception;
+use OCA\Social\Atproto\Chat\ChatStore;
 use OCA\Social\Atproto\Publisher\Publisher;
 use OCA\Social\Exceptions\InvalidActionException;
 use OCA\Social\Exceptions\InvalidResourceException;
@@ -160,6 +161,23 @@ class StatusApiController extends MastodonApiController {
 				}
 			}
 
+			$directRecipients = null;
+			if (array_key_exists('direct_recipients', $data)) {
+				$directRecipients = $data['direct_recipients'];
+				if ($status->getVisibility() !== 'direct' || $status->getPostAs() !== ''
+					|| $status->getQuotedId() !== '' || !empty($data['scheduled_at'])
+					|| !is_array($directRecipients) || !array_is_list($directRecipients)
+					|| count($directRecipients) < 1 || count($directRecipients) > 20
+					|| array_filter($directRecipients, static fn (mixed $id): bool => !is_string($id) || $id === '') !== []) {
+					throw new InvalidActionException('Invalid explicit direct message recipients');
+				}
+			}
+
+			$blueskyChat = $data['bluesky_chat'] ?? false;
+			if (!is_bool($blueskyChat) || ($blueskyChat && $directRecipients === null)) {
+				throw new InvalidActionException('Native Bluesky messages require explicit direct recipients');
+			}
+
 			// Mastodon answers `scheduled_at` with a ScheduledStatus and publishes
 			// nothing yet; checked before the idempotency lookup, which only remembers
 			// published statuses. Reviewed now, while its author is there to be told.
@@ -200,6 +218,10 @@ class StatusApiController extends MastodonApiController {
 
 			$post = new Post($actor);
 			$post->setContent($status->getStatus());
+			if ($directRecipients !== null) {
+				$post->setDirectRecipients($directRecipients);
+				$post->setBlueskyChat($blueskyChat);
+			}
 			$post->setPoll($status->getPoll());
 			$post->setEvent($status->getEvent());
 			$post->setSpoilerText($status->getSpoilerText());
@@ -760,6 +782,10 @@ class StatusApiController extends MastodonApiController {
 			if ($item->getAttributedTo() !== $actor->getId()) {
 				// Same as an unknown id: whether somebody else's post exists is not told.
 				throw new StreamNotFoundException('Stream not found');
+			}
+
+			if (ChatStore::isNativeMessage($item)) {
+				throw new InvalidActionException('Bluesky messages cannot be deleted for everyone. Use conversation dismissal to remove the chat from this inbox.');
 			}
 
 			// Exported before the delete; not dressed, as a redraft needs only text and media.

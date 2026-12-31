@@ -99,6 +99,31 @@ class AtprotoChatMessageRequest extends CoreRequestBuilder {
 		return $ids;
 	}
 
+	/** @param string[] $noteIds @return string[] local note ids with an acknowledged Bluesky message */
+	public function sentNoteIds(array $noteIds): array {
+		if ($noteIds === []) {
+			return [];
+		}
+		$byPrim = [];
+		foreach ($noteIds as $id) {
+			$byPrim[md5($id)] = $id;
+		}
+		$qb = $this->getQueryBuilder();
+		$qb->select('stream_id_prim')->from(self::TABLE_ATPROTO_CHAT_MESSAGE)
+			->where($qb->expr()->in('stream_id_prim', $qb->createNamedParameter(array_keys($byPrim), IQueryBuilder::PARAM_STR_ARRAY)))
+			->andWhere($qb->expr()->neq('message_id', $qb->createNamedParameter('')));
+		$result = $qb->executeQuery();
+		$ids = [];
+		while ($row = $result->fetch()) {
+			if (isset($byPrim[$row['stream_id_prim']])) {
+				$ids[] = $byPrim[$row['stream_id_prim']];
+			}
+		}
+		$result->closeCursor();
+
+		return array_values(array_unique($ids));
+	}
+
 	/** The Bluesky conversation of a local message for any account; '' for none. */
 	public function convoOf(string $noteId): string {
 		$qb = $this->getQueryBuilder();

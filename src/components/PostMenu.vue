@@ -64,6 +64,12 @@
 		</template>
 
 		<template v-else>
+			<NcActionButton v-if="canModerateAuthor && item.account?.id" closeAfterClick @click="$router.push({ name: 'timeline', params: { type: 'direct' }, query: { recipient: String(item.account.id) } })">
+				<template #icon>
+					<IconCommentAccountOutline :size="20" />
+				</template>
+				{{ t('social', 'New direct message') }}
+			</NcActionButton>
 			<NcActionButton v-if="canQuote" closeAfterClick @click="$emit('quote')">
 				<template #icon>
 					<FormatQuoteClose :size="20" />

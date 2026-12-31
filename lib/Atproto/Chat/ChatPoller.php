@@ -270,7 +270,7 @@ class ChatPoller {
 	}
 
 	/** Fetch the authoritative participant list, including paginated group members. */
-	private function allMembers(Identity $identity, PrivateKey $key, string $convo): array {
+	public function allMembers(Identity $identity, PrivateKey $key, string $convo): array {
 		$members = [];
 		$cursor = '';
 		$seen = [];

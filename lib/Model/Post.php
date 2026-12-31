@@ -28,6 +28,9 @@ class Post implements JsonSerializable {
 	/** the ActivityPub id it is published under; '' for one made when it is */
 	private string $id = '';
 	private array $to = [];
+	/** Explicit account ids, rather than recipients inferred from text. */
+	private ?array $directRecipients = null;
+	private bool $blueskyChat = false;
 	private string $replyTo = '';
 	/**
 	 * The post this one quotes, as whoever asked for it named it: the numeric
@@ -169,6 +172,24 @@ class Post implements JsonSerializable {
 		$this->to = $to;
 
 		return $this;
+	}
+
+	/** @return list<string>|null */
+	public function getDirectRecipients(): ?array {
+		return $this->directRecipients;
+	}
+
+	/** @param list<string> $recipients */
+	public function setDirectRecipients(array $recipients): void {
+		$this->directRecipients = $recipients;
+	}
+
+	public function isBlueskyChat(): bool {
+		return $this->blueskyChat;
+	}
+
+	public function setBlueskyChat(bool $native): void {
+		$this->blueskyChat = $native;
 	}
 
 	/**

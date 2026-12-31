@@ -413,6 +413,8 @@ class Stream extends ACore implements IQueryRow, JsonSerializable {
 	private string $activityId = '';
 	private string $content = '';
 	private string $visibility = '';
+	/** Local client-only delivery status, when read by the native chat's sender. */
+	private ?string $blueskyChatDelivery = null;
 	/** BCP 47, normalised; empty when nobody said — never a guess, see normalizeLanguage() */
 	private string $language = '';
 	/** when the author last edited this, ISO-8601 — the ActivityPub `updated` */
@@ -613,6 +615,10 @@ class Stream extends ACore implements IQueryRow, JsonSerializable {
 	 */
 	public function getVisibility(): string {
 		return $this->visibility;
+	}
+
+	public function setBlueskyChatDelivery(?string $status): void {
+		$this->blueskyChatDelivery = $status;
 	}
 
 	/**
@@ -2797,6 +2803,9 @@ class Stream extends ACore implements IQueryRow, JsonSerializable {
 		// Aloha Social's own: `held` while the post's deliveries wait for its
 		// video to be converted, on the author's copy only. The one exception
 		// to the entity's no-missing-keys rule, because it is transient.
+		if ($this->blueskyChatDelivery !== null) {
+			$result['bluesky_chat_delivery'] = $this->blueskyChatDelivery;
+		}
 		if ($this->isDeliveryHeld()) {
 			$result['delivery'] = 'held';
 		}

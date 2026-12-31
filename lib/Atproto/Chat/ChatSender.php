@@ -13,11 +13,19 @@ use OCA\Social\Atproto\AppView\AppViewClient;
 use OCA\Social\Atproto\Crypto\PrivateKey;
 use OCA\Social\Atproto\Identity\IdentityService;
 use OCA\Social\Atproto\Lexicon\Lexicon;
+use OCA\Social\Atproto\Model\Identity;
+use OCA\Social\Atproto\Moderation\Blocklist;
 use OCA\Social\Atproto\Publisher\TextMapper;
+use OCA\Social\Atproto\Reader\BlueskyActorService;
 use OCA\Social\Atproto\Reader\BlueskyIds;
+use OCA\Social\Db\ActorRelationRequest;
+use OCA\Social\Exceptions\AtprotoException;
+use OCA\Social\Exceptions\InvalidActionException;
 use OCA\Social\Exceptions\ItemUnknownException;
 use OCA\Social\Model\ActivityPub\Actor\Person;
 use OCA\Social\Model\ActivityPub\Stream;
+use OCA\Social\Model\ActorRelation;
+use OCA\Social\Model\Details;
 use OCA\Social\Service\CacheActorService;
 use OCA\Social\Service\ReactionService;
 use OCP\AppFramework\Utility\ITimeFactory;
@@ -51,6 +59,8 @@ class ChatSender {
 		private ChatPoller $poller,
 		private LoggerInterface $logger,
 		private ITimeFactory $time,
+		private Blocklist $blocklist,
+		private ActorRelationRequest $relations,
 	) {
 	}
 
@@ -78,13 +88,82 @@ class ChatSender {
 	 */
 	public function textOf(Stream $post): array {
 		$text = $this->text->fromHtml($post->getContent(), static fn (): ?string => null)['text'];
-		// the mentions that address a message are not part of what it says
-		$text = trim((string)preg_replace('/^(?:\s*@[^\s@]+(?:@[^\s@]+)?)+\s*/u', '', $text));
+		// Explicit native text is exactly what the user typed. Legacy clients
+		// encode routing mentions in the text, and keep their existing behavior.
+		if (!self::isNative($post)) {
+			$text = trim((string)preg_replace('/^(?:\s*@[^\s@]+(?:@[^\s@]+)?)+\s*/u', '', $text));
+		}
 		if (Lexicon::graphemes($text) > self::MAX_GRAPHEMES || strlen($text) > self::MAX_BYTES) {
+			if (self::isNative($post)) {
+				throw new InvalidActionException('Bluesky messages are limited to 1000 characters and 10000 bytes');
+			}
 			$text = TextMapper::cut($text, self::MAX_GRAPHEMES - 1, self::MAX_BYTES - strlen('…')) . '…';
 		}
 
 		return ['text' => $text, 'facets' => TextMapper::facetsOf($text)];
+	}
+
+	private static function isNative(Stream $post): bool {
+		return $post->getDetailInt(Details::NATIVE_CHAT) === 1;
+	}
+
+	/** Refuse an unavailable native chat before storing a local-only message. */
+	public function assertAvailable(Stream $post, Person $actor, bool $verifyParent = true): Identity {
+		if (!$this->poller->isOn()) {
+			throw new InvalidActionException('Bluesky chat is not enabled');
+		}
+		$identity = $this->identities->forActor($actor, false);
+		if ($identity === null || !$identity->isActive()) {
+			throw new InvalidActionException('Link an active Bluesky identity before sending a message');
+		}
+		$recipients = self::recipients($post);
+		if ($recipients === [] || in_array($identity->did, $recipients, true) || count($recipients) !== count($post->getToArray())
+			|| $post->getTo() !== '' || $post->getCcArray() !== [] || $post->getBccArray() !== []) {
+			throw new InvalidActionException('Invalid native Bluesky recipient list');
+		}
+		$ids = array_map(BlueskyIds::actorId(...), $recipients);
+		$actors = $this->cacheActors->getCachedFromIds($ids);
+		foreach ($ids as $id) {
+			$recipient = $actors[$id] ?? null;
+			if (!$recipient instanceof Person || BlueskyActorService::isLimited($recipient) || BlueskyActorService::status($recipient) !== '' || $this->blocklist->isBlockedActor($recipient)
+				|| $this->relations->exists($actor->getId(), $id, ActorRelation::TYPE_BLOCK)
+				|| $this->relations->exists($actor->getId(), $id, ActorRelation::TYPE_BLOCKED_BY)) {
+				throw new InvalidActionException('A Bluesky recipient is not available');
+			}
+		}
+		if (trim($this->textOf($post)['text']) === '') {
+			throw new InvalidActionException('Write a message before sending');
+		}
+		$parent = $post->getInReplyTo();
+		$convo = $parent === '' ? '' : $this->store->convoOf($parent);
+		if (count($recipients) > 1 && $convo === '') {
+			throw new InvalidActionException('Start new Bluesky group conversations in a Bluesky app');
+		}
+		if ($verifyParent && $convo !== '') {
+			try {
+				$members = $this->poller->allMembers($identity, $this->identities->signingKey($identity), $convo);
+			} catch (\Throwable $e) {
+				throw new InvalidActionException('Could not verify this Bluesky conversation. Please try again.');
+			}
+			if (!self::sameMembers($identity->did, $recipients, $members)) {
+				throw new InvalidActionException('The Bluesky conversation membership changed; open the intended conversation again');
+			}
+		}
+
+		return $identity;
+	}
+
+	/** @param list<string> $recipients @param list<string> $members */
+	private static function sameMembers(string $sender, array $recipients, array $members): bool {
+		$expected = array_values(array_unique([...$recipients, $sender]));
+		sort($expected);
+		sort($members);
+
+		return $expected === $members;
+	}
+
+	public function failed(string $noteId): void {
+		$this->store->failed($noteId);
 	}
 
 	/**
@@ -93,29 +172,54 @@ class ChatSender {
 	 * @return bool whether a message was sent
 	 */
 	public function send(Stream $post): bool {
-		if (!$this->poller->isOn() || $post->getVisibility() !== Stream::TYPE_DIRECT || !$post->isLocal()) {
-			return false;
-		}
-		$recipients = self::recipients($post);
-		$message = $this->textOf($post);
-		if ($recipients === [] || $message['text'] === '') {
-			return false;
-		}
-		$identity = $this->identities->forActor($this->cacheActors->getFromId($post->getAttributedTo()), false);
-		if ($identity === null || !$identity->isActive()) {
+		if ($post->getVisibility() !== Stream::TYPE_DIRECT || !$post->isLocal()) {
 			return false;
 		}
 		if ($this->store->convoOf($post->getId()) !== '') {
 			// an earlier attempt sent and recorded it
 			return false;
 		}
+		if (!self::isNative($post) && !$this->poller->isOn()) {
+			return false;
+		}
+		$recipients = self::recipients($post);
+		if ($recipients === []) {
+			return false;
+		}
+		$actor = $this->cacheActors->getFromId($post->getAttributedTo());
+		if (self::isNative($post)) {
+			try {
+				$identity = $this->assertAvailable($post, $actor, false);
+			} catch (InvalidActionException $e) {
+				throw new AtprotoException($e->getMessage(), 422, $e);
+			}
+		} else {
+			$identity = $this->identities->forActor($actor, false);
+		}
+		$message = $this->textOf($post);
+		if ($identity === null || !$identity->isActive() || $message['text'] === '') {
+			return false;
+		}
 		$key = $this->identities->signingKey($identity);
-		$view = $this->appView->chatAs($identity->did, $key, 'chat.bsky.convo.getConvoForMembers', ['members' => $recipients])['convo'] ?? [];
+		$parent = $post->getInReplyTo();
+		$parentConvo = self::isNative($post) && $parent !== '' ? $this->store->convoOf($parent) : '';
+		$method = $parentConvo === '' ? 'chat.bsky.convo.getConvoForMembers' : 'chat.bsky.convo.getConvo';
+		$params = $parentConvo === '' ? ['members' => $recipients] : ['convoId' => $parentConvo];
+		$view = $this->appView->chatAs($identity->did, $key, $method, $params)['convo'] ?? [];
 		$convo = is_array($view) ? (string)($view['id'] ?? '') : '';
 		if ($convo === '') {
+			if (self::isNative($post)) {
+				throw new AtprotoException('Bluesky did not return a conversation', 502);
+			}
 			$this->logger->notice('No Bluesky conversation for a direct message', ['post' => $post->getId()]);
 
 			return false;
+		}
+		if (self::isNative($post)) {
+			$actual = $this->poller->allMembers($identity, $key, $convo);
+			if (!self::sameMembers($identity->did, $recipients, $actual) || ($parentConvo !== '' && $parentConvo !== $convo)) {
+				throw new AtprotoException('Bluesky conversation membership changed; open the intended conversation again', 422);
+			}
 		}
 		if (($view['status'] ?? '') === ChatState::REQUEST) {
 			$this->appView->chatAs($identity->did, $key, 'chat.bsky.convo.acceptConvo', [], ['convoId' => $convo]);
@@ -131,6 +235,9 @@ class ChatSender {
 				'message' => ['text' => $message['text']] + ($message['facets'] === [] ? [] : ['facets' => $message['facets']]),
 			]);
 			$messageId = (string)($sent['id'] ?? '');
+			if ($messageId === '') {
+				throw new AtprotoException('Bluesky did not acknowledge the message', 502);
+			}
 		}
 		// so the log's copy of it is known to be this one
 		$this->store->sent($identity->did, $convo, $messageId, $post->getId());

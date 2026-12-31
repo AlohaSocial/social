@@ -40,6 +40,12 @@ class ConversationsRequest extends ConversationsRequestBuilder {
 	/** How many posts one level of a thread walk may return. */
 	public const MAX_THREAD_WIDTH = 200;
 
+	/** Only a recipient row of type dm establishes that a stored post is direct. */
+	private function directCondition(SocialQueryBuilder $qb, string $alias): string {
+		return 'EXISTS (SELECT 1 FROM ' . $qb->getTableName(self::TABLE_STREAM_DEST) . ' d'
+			. ' WHERE d.stream_id = ' . $alias . '.id_prim AND d.type = ' . (string)$qb->createNamedParameter('dm') . ')';
+	}
+
 	/**
 	 * The posts the given ids name, as their place in a thread, keyed by
 	 * ActivityPub id so a caller can tell which are missing: a parent not
@@ -76,7 +82,7 @@ class ConversationsRequest extends ConversationsRequestBuilder {
 	 *
 	 * @return array<string, array{id: string, idPrim: string, nid: int|string, inReplyTo: string, rootPrim: string}>
 	 */
-	public function getAncestorLinks(array $ids, int $levels): array {
+	public function getAncestorLinks(array $ids, int $levels, bool $directOnly = false): array {
 		$prims = $this->prims($ids);
 		if ($prims === [] || $levels < 1) {
 			return [];
@@ -95,7 +101,8 @@ class ConversationsRequest extends ConversationsRequestBuilder {
 					$child, self::TABLE_STREAM, $alias,
 					$expr->andX(
 						$expr->eq($alias . '.id_prim', $child . '.in_reply_to_prim'),
-						$expr->neq($child . '.in_reply_to_prim', $qb->createNamedParameter(''))
+						$expr->neq($child . '.in_reply_to_prim', $qb->createNamedParameter('')),
+						...($directOnly ? [$this->directCondition($qb, $alias)] : [])
 					)
 				);
 			}
@@ -108,6 +115,10 @@ class ConversationsRequest extends ConversationsRequestBuilder {
 		$qb->where(
 			$expr->in('a0.id_prim', $qb->createNamedParameter($prims, IQueryBuilder::PARAM_STR_ARRAY))
 		);
+
+		if ($directOnly) {
+			$qb->andWhere($this->directCondition($qb, 'a0'));
+		}
 
 		$links = [];
 		$cursor = $qb->executeQuery();
@@ -143,7 +154,7 @@ class ConversationsRequest extends ConversationsRequestBuilder {
 	 *
 	 * @return array<string, array{id: string, idPrim: string, nid: int|string, inReplyTo: string}>
 	 */
-	public function getStoredRoots(array $ids): array {
+	public function getStoredRoots(array $ids, bool $directOnly = false): array {
 		$prims = $this->prims($ids);
 		if ($prims === []) {
 			return [];
@@ -159,6 +170,10 @@ class ConversationsRequest extends ConversationsRequestBuilder {
 			->from(self::TABLE_STREAM, 's')
 			->innerJoin('s', self::TABLE_STREAM, 'r', $expr->eq('r.id_prim', 's.root_prim'))
 			->where($expr->in('s.id_prim', $qb->createNamedParameter($prims, IQueryBuilder::PARAM_STR_ARRAY)));
+
+		if ($directOnly) {
+			$qb->andWhere($this->directCondition($qb, 'r'));
+		}
 
 		$roots = [];
 		$cursor = $qb->executeQuery();
@@ -250,14 +265,17 @@ class ConversationsRequest extends ConversationsRequestBuilder {
 		$topmost = null;
 		for ($depth = 0; $depth < $maxDepth;) {
 			$levels = min(self::ANCESTOR_LEVELS, $maxDepth - $depth);
-			$links = $this->getAncestorLinks([$current], $levels);
+			$links = $this->getAncestorLinks([$current], $levels, true);
 			for ($level = 0; $level < $levels; $level++, $depth++) {
 				$link = $links[$current] ?? null;
 				if ($link === null) {
 					return $topmost;
 				}
 				if ($link['rootPrim'] !== '') {
-					return $link['rootPrim'];
+					$stored = $this->getStoredRoots([$current], true)[$current] ?? null;
+					if ($stored !== null) {
+						return $stored['idPrim'];
+					}
 				}
 
 				$topmost = $link['idPrim'];
@@ -322,7 +340,7 @@ class ConversationsRequest extends ConversationsRequestBuilder {
 	 * @return array<string, array{id: string, idPrim: string, nid: int, inReplyTo: string}>
 	 */
 	public function getThreadFor(string $actorId, string $rootId): array {
-		$thread = $this->getThread($rootId);
+		$thread = $this->getThread($rootId, true);
 		if ($thread === []) {
 			return [];
 		}
@@ -338,13 +356,21 @@ class ConversationsRequest extends ConversationsRequestBuilder {
 	 *
 	 * @return array<string, array{id: string, idPrim: string, nid: int, inReplyTo: string}>
 	 */
-	public function getThread(string $rootId): array {
-		$thread = $this->getThreadLinks([$rootId]);
+	public function getThread(string $rootId, bool $directOnly = false): array {
+		$thread = $directOnly ? $this->getAncestorLinks([$rootId], 1, true) : $this->getThreadLinks([$rootId]);
+		if ($directOnly && $thread === []) {
+			return [];
+		}
 		// the posts that stored this root, newest first and however deep; the
 		// walk below adds those stored before the roots were
-		foreach ($this->getRootedAt($rootId, self::MAX_THREAD_WIDTH) as $id => $link) {
+		$rooted = $this->getRootedAt($rootId, self::MAX_THREAD_WIDTH, $directOnly);
+		foreach ($rooted as $id => $link) {
 			$thread[$id] ??= $link;
 		}
+		// If there is room left after the rooted read, every direct message
+		// with this stored root was already loaded. Do not spend the remaining
+		// reply limit on them; walk only missing or differently rooted rows.
+		$loadedRootPrim = ($directOnly && count($rooted) < self::MAX_THREAD_WIDTH) ? md5($rootId) : null;
 		$parents = array_keys($thread);
 
 		for ($depth = 0; $depth < self::MAX_THREAD_DEPTH && $parents !== []; $depth++) {
@@ -353,7 +379,7 @@ class ConversationsRequest extends ConversationsRequestBuilder {
 				break;
 			}
 
-			$level = $this->getRepliesTo($parents, $remaining);
+			$level = $this->getRepliesTo($parents, $remaining, $directOnly, $loadedRootPrim);
 
 			$parents = [];
 			foreach ($level as $id => $link) {
@@ -376,7 +402,7 @@ class ConversationsRequest extends ConversationsRequestBuilder {
 	 *
 	 * @return array<string, array{id: string, idPrim: string, nid: int|string, inReplyTo: string}>
 	 */
-	protected function getRootedAt(string $rootId, int $limit): array {
+	protected function getRootedAt(string $rootId, int $limit, bool $directOnly = false): array {
 		$prims = $this->prims([$rootId]);
 		if ($prims === []) {
 			return [];
@@ -384,6 +410,9 @@ class ConversationsRequest extends ConversationsRequestBuilder {
 
 		$qb = $this->getThreadLinkSelectSql();
 		$qb->andWhere($qb->expr()->eq('s.root_prim', $qb->createNamedParameter($prims[0])));
+		if ($directOnly) {
+			$qb->andWhere($this->directCondition($qb, 's'));
+		}
 		$qb->orderBy('s.nid', 'desc');
 		$qb->setMaxResults($limit);
 
@@ -622,7 +651,7 @@ class ConversationsRequest extends ConversationsRequestBuilder {
 	 *
 	 * @return array<string, array{id: string, idPrim: string, nid: int, inReplyTo: string}>
 	 */
-	protected function getRepliesTo(array $ids, int $limit): array {
+	protected function getRepliesTo(array $ids, int $limit, bool $directOnly = false, ?string $loadedRootPrim = null): array {
 		$prims = $this->prims($ids);
 		if ($prims === [] || $limit < 1) {
 			return [];
@@ -635,6 +664,15 @@ class ConversationsRequest extends ConversationsRequestBuilder {
 				$qb->createNamedParameter($prims, IQueryBuilder::PARAM_STR_ARRAY)
 			)
 		);
+		if ($directOnly) {
+			$qb->andWhere($this->directCondition($qb, 's'));
+			if ($loadedRootPrim !== null) {
+				$qb->andWhere($qb->expr()->orX(
+					$qb->expr()->isNull('s.root_prim'),
+					$qb->expr()->neq('s.root_prim', $qb->createNamedParameter($loadedRootPrim))
+				));
+			}
+		}
 		$qb->setMaxResults($limit);
 
 		return $this->threadLinksFromRequest($qb);

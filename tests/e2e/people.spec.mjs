@@ -139,6 +139,38 @@ test.describe('other people, in a browser', () => {
 		await anonymous.dispose()
 	})
 
+	test('a private message opened from a public post keeps the chosen audience', async ({ page }) => {
+		test.skip(!await ensureUser(BYSTANDER, BYSTANDER_PASSWORD) && !process.env.CI, 'needs a bystander account')
+		const bystander = await apiAs(BYSTANDER, BYSTANDER_PASSWORD)
+		try {
+			await ensureAccount(bystander, BYSTANDER)
+			const publicText = `Public context ${Date.now()}`
+			const parent = await postStatus(other, { status: publicText })
+			const text = `Private context ${Date.now()} @${BYSTANDER}`
+			await openApp(page, `/@${OTHER_USER}/${parent.id}`)
+			const post = page.locator('.timeline-entry', { hasText: publicText }).first()
+			await expect(post).toBeVisible()
+			await post.hover()
+			await post.locator('button.action-item__menutoggle').first().click()
+			await page.getByRole('menuitem', { name: 'New direct message' }).click()
+			await expect(page.locator('.direct-messages__thread-person')).toContainText(OTHER_USER)
+			await page.getByRole('textbox', { name: 'Write a message…' }).fill(text)
+			const accepted = page.waitForResponse((response) => response.url().endsWith('/api/v1/statuses') && response.request().method() === 'POST')
+			await page.getByRole('button', { name: 'Send', exact: true }).click()
+			const reply = await accepted
+			expect(reply.ok()).toBe(true)
+			const delivered = await reply.json()
+			expect(delivered.visibility).toBe('direct')
+			expect(String(delivered.in_reply_to_id ?? '')).not.toBe(String(parent.id))
+			expect(delivered.mentions.map((account) => account.username)).not.toContain(BYSTANDER)
+			await expect(page.locator('.direct-messages__thread, .direct-messages__message').filter({ hasText: text }).first()).toBeVisible()
+			expect((await other.get(`${APP}/api/v1/statuses/${delivered.id}`)).status()).toBe(200)
+			expect((await bystander.get(`${APP}/api/v1/statuses/${delivered.id}`)).status()).toBe(404)
+		} finally {
+			await bystander.dispose()
+		}
+	})
+
 	test('a like and a mention from somebody else arrive as notifications', async ({ page }) => {
 		// from somebody the reader has let through: an account younger than a
 		// month is held back as a request by default, which is another page

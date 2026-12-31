@@ -168,6 +168,24 @@ class ChatStoreTest extends TestCase {
 		return ['id' => $id, 'rev' => 'r' . $id, 'text' => $text, 'sender' => ['did' => $sender], 'sentAt' => '2026-10-09T10:00:00.000Z'];
 	}
 
+	public function testNativeMessagesCanBeIdentifiedWithoutAnyNetworkLookup(): void {
+		$imported = new Note();
+		$imported->setId(ChatStore::messageId(self::BOB, 'convo1', 'm1'));
+		$imported->setVisibility(Stream::TYPE_DIRECT);
+		$this->assertTrue(ChatStore::isNativeMessage($imported));
+		$local = new Note();
+		$local->setId('https://social.test/posts/one');
+		$local->setVisibility(Stream::TYPE_DIRECT);
+		$this->assertFalse(ChatStore::isNativeMessage($local));
+		$local->setToArray(['https://bsky.app/profile/' . self::BOB]);
+		$this->assertTrue(ChatStore::isNativeMessage($local));
+		$local->setToArray([]);
+		$local->setDetailInt(\OCA\Social\Model\Details::NATIVE_CHAT, 1);
+		$this->assertTrue(ChatStore::isNativeMessage($local));
+		$local->setVisibility(Stream::TYPE_PUBLIC);
+		$this->assertFalse(ChatStore::isNativeMessage($local));
+	}
+
 	public function testAMessageIsADirectNoteToTheAccountThatNamesIt(): void {
 		$store = $this->store();
 

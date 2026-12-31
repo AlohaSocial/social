@@ -441,7 +441,8 @@ class ConversationService {
 
 			$found = $this->conversationsRequest->getAncestorLinks(
 				array_values($wanted),
-				min(ConversationsRequest::ANCESTOR_LEVELS, ConversationsRequest::MAX_THREAD_DEPTH - $depth)
+				min(ConversationsRequest::ANCESTOR_LEVELS, ConversationsRequest::MAX_THREAD_DEPTH - $depth),
+				true
 			);
 			if ($found === []) {
 				break;
@@ -473,7 +474,7 @@ class ConversationService {
 			return $links;
 		}
 
-		foreach ($this->conversationsRequest->getStoredRoots(array_map('strval', $ids)) as $id => $root) {
+		foreach ($this->conversationsRequest->getStoredRoots(array_map('strval', $ids), true) as $id => $root) {
 			$links[$root['id']] ??= ['nid' => $root['nid'], 'inReplyTo' => $root['inReplyTo']];
 			$links[$root['id']]['root'] = $root['id'];
 			$links[$id]['root'] = $root['id'];

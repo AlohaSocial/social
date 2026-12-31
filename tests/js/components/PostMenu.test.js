@@ -58,7 +58,7 @@ const NcActionLink = {
  * @param {object} props the rest of what the menu is told
  * @return {object} the mounted menu
  */
-function mountMenu(item = {}, props = {}) {
+function mountMenu(item = {}, props = {}, mocks = {}) {
 	return mount(PostMenu, {
 		props: {
 			item: {
@@ -72,7 +72,7 @@ function mountMenu(item = {}, props = {}) {
 			currentAccount: ME,
 			...props,
 		},
-		global: { stubs: { NcActions, NcActionButton, NcActionLink, NcActionCaption, NcActionSeparator } },
+		global: { mocks, stubs: { NcActions, NcActionButton, NcActionLink, NcActionCaption, NcActionSeparator } },
 	})
 }
 
@@ -103,6 +103,15 @@ const captions = (wrapper) => wrapper.findAll('.caption').map((one) => one.text(
 
 /** A post the reader wrote, on this server, with a photo in it. */
 const MINE = { account: ME, local: true, media_attachments: [{ id: '1' }] }
+
+it('opens a private chat with the post author, without passing the post or its mentions', async () => {
+	const push = vi.fn()
+	const wrapper = mountMenu({ account: { id: '42', acct: 'bob@remote.example' }, mentions: [{ id: '43', acct: 'carol@remote.example' }] }, {}, { $router: { push } })
+	await itemFor(wrapper, 'New direct message').trigger('click')
+	expect(push).toHaveBeenCalledWith({ name: 'timeline', params: { type: 'direct' }, query: { recipient: '42' } })
+	expect(items(mountMenu({ account: { id: '42', acct: ME.acct } }))).not.toContain('New direct message')
+	expect(items(mountMenu({ account: { id: '42', acct: 'bob@remote.example' } }, { isPublic: true }))).not.toContain('New direct message')
+})
 
 describe('the post menu', () => {
 	describe('somebody else post', () => {
