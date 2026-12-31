@@ -67,6 +67,8 @@ class FediverseDirectoryServiceTest extends TestCase {
 	private array $answers = [];
 	/** Every URL that was actually requested, in order. */
 	private array $asked = [];
+	/** @var list<list<string>> guarded JSON batches requested by refresh */
+	private array $batches = [];
 	/** Hosts this instance refuses to federate with. */
 	private array $blocked = [];
 	/** Handles this instance already holds. */
@@ -102,19 +104,25 @@ class FediverseDirectoryServiceTest extends TestCase {
 
 		$this->curlService = $this->createStub(CurlService::class);
 		$this->curlService->method('retrieveJson')
-			->willReturnCallback(function (string $method, string $url): array {
-				$this->asked[] = $url;
-				foreach ($this->answers as $needle => $answer) {
-					if (str_contains($url, (string)$needle)) {
-						if ($answer instanceof \Throwable) {
-							throw $answer;
-						}
-
-						return $answer;
+			->willReturnCallback(fn (string $method, string $url): array => $this->answer($url));
+		$this->curlService->method('retrieveJsonMany')
+			->willReturnCallback(function (array $urls, array $options): array {
+				$this->assertSame(
+					['timeout' => FediverseDirectoryService::TIMEOUT, 'json_headers' => false, 'headers' => ['Accept' => 'application/json']],
+					$options,
+					'no policy bypass or unsigned alternative client is introduced'
+				);
+				$this->batches[] = $urls;
+				$results = [];
+				foreach ($urls as $url) {
+					try {
+						$results[$url] = $this->answer($url);
+					} catch (RuntimeException) {
+						$results[$url] = null;
 					}
 				}
 
-				throw new RuntimeException('nothing answers ' . $url);
+				return $results;
 			});
 
 		$this->directoryService = $this->createStub(DirectoryService::class);
@@ -163,6 +171,21 @@ class FediverseDirectoryServiceTest extends TestCase {
 		// a cache that keeps nothing, so each test asks what it means to ask;
 		// the one test about caching supplies its own
 		$this->service = $this->build($this->createStub(DurableCache::class));
+	}
+
+	private function answer(string $url): array {
+		$this->asked[] = $url;
+		foreach ($this->answers as $needle => $answer) {
+			if (str_contains($url, (string)$needle)) {
+				if ($answer instanceof \Throwable) {
+					throw $answer;
+				}
+
+				return $answer;
+			}
+		}
+
+		throw new RuntimeException('nothing answers ' . $url);
 	}
 
 	private function build(DurableCache $cache): FediverseDirectoryService {
@@ -358,6 +381,89 @@ class FediverseDirectoryServiceTest extends TestCase {
 		// which API it is asked in
 		$this->assertSame(DirectorySource::KIND_MASTODON, $peers[0]->getKind());
 		$this->assertSame(DirectorySource::KIND_MISSKEY, $peers[1]->getKind());
+	}
+
+	/** Eight cold peers require sixteen requests, but only two dependent dispatch waves. */
+	public function testColdRefreshBatchesIndexesAndDocumentsWithoutOvershooting(): void {
+		$this->peersWanted = '8';
+		$counts = [];
+		$indexes = [];
+		$documents = [];
+		for ($i = 0; $i < 9; $i++) {
+			$host = 'new' . $i . '.example';
+			$counts[$host] = 100 - $i;
+			$this->nodeinfoFor($host, 'mastodon');
+			if ($i < 8) {
+				$indexes[] = 'https://' . $host . '/.well-known/nodeinfo';
+				$documents[] = 'https://' . $host . '/nodeinfo/2.0';
+			}
+		}
+		$this->instanceStatsRequest = $this->createMock(InstanceStatsRequest::class);
+		$this->instanceStatsRequest->method('remoteHostCounts')->willReturn($counts);
+		$this->service = $this->build($this->createStub(DurableCache::class));
+
+		$this->service->refresh();
+
+		$this->assertCount(16, $this->asked, 'same HTTP request count as the sequential fixture');
+		$this->assertSame([$indexes, $documents], $this->batches);
+		$this->assertSame(array_merge($indexes, $documents), $this->asked);
+		$peers = array_values(array_filter($this->service->sources(), static fn (DirectorySource $source): bool => $source->getOrigin() === DirectorySource::ORIGIN_FEDERATION));
+		$this->assertSame(array_slice(array_keys($counts), 0, 8), array_map(static fn (DirectorySource $source): string => $source->getHost(), $peers));
+		$this->service->refresh();
+		$this->assertCount(16, $this->asked, 'fresh successful names do not make further requests');
+	}
+
+	public function testColdRefreshIsolatesFailuresAndNeverFollowsForeignNodeInfoLinks(): void {
+		$this->peersWanted = '2';
+		$this->blocked = ['blocked.example'];
+		$this->instanceStatsRequest = $this->createMock(InstanceStatsRequest::class);
+		$this->instanceStatsRequest->method('remoteHostCounts')->willReturn([
+			'blocked.example' => 100,
+			'malformed.example' => 90,
+			'foreign.example' => 80,
+			'failed.example' => 70,
+			'good.example' => 60,
+			'next.example' => 50,
+			'unneeded.example' => 40,
+		]);
+		$this->service = $this->build($this->createStub(DurableCache::class));
+		$this->answers['malformed.example'] = ['links' => 'not a list'];
+		$this->answers['foreign.example'] = [
+			'links' => [['rel' => 'http://nodeinfo.diaspora.software/ns/schema/2.0', 'href' => 'https://other.example/nodeinfo']],
+		];
+		$this->answers['failed.example'] = new RuntimeException('timeout');
+		$this->nodeinfoFor('good.example', 'mastodon');
+		$this->nodeinfoFor('next.example', 'misskey');
+		$this->nodeinfoFor('unneeded.example', 'mastodon');
+
+		$this->service->refresh();
+
+		$this->assertSame([
+			['https://malformed.example/.well-known/nodeinfo', 'https://foreign.example/.well-known/nodeinfo'],
+			['https://failed.example/.well-known/nodeinfo', 'https://good.example/.well-known/nodeinfo'],
+			['https://good.example/nodeinfo/2.0'],
+			['https://next.example/.well-known/nodeinfo'],
+			['https://next.example/nodeinfo/2.0'],
+		], $this->batches);
+		$this->assertCount(7, $this->asked);
+		$peers = array_values(array_filter($this->service->sources(), static fn (DirectorySource $source): bool => $source->getOrigin() === DirectorySource::ORIGIN_FEDERATION));
+		$this->assertSame(['good.example', 'next.example'], array_map(static fn (DirectorySource $source): string => $source->getHost(), $peers));
+		$this->service->refresh();
+		$this->assertCount(7, $this->asked, 'including the three misses');
+	}
+
+	public function testColdRefreshCountsFreshSupportedPeersBeforeDispatchingUnneededOnes(): void {
+		$this->peersWanted = '2';
+		$this->stored = (string)json_encode(['software' => ['known.example' => ['name' => 'mastodon', 'checked' => time()]]]);
+		$this->instanceStatsRequest = $this->createMock(InstanceStatsRequest::class);
+		$this->instanceStatsRequest->method('remoteHostCounts')->willReturn(['new.example' => 3, 'known.example' => 2, 'extra.example' => 1]);
+		$this->service = $this->build($this->createStub(DurableCache::class));
+		$this->nodeinfoFor('new.example', 'mastodon');
+		$this->nodeinfoFor('extra.example', 'mastodon');
+
+		$this->service->refresh();
+
+		$this->assertSame([['https://new.example/.well-known/nodeinfo'], ['https://new.example/nodeinfo/2.0']], $this->batches);
 	}
 
 	public function testAPeerRunningSomethingUnknownIsLeftOutRatherThanGuessedAt(): void {
