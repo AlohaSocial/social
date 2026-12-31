@@ -18,20 +18,18 @@ use OCA\Social\Service\CacheActorService;
 use OCA\Social\Service\CheckService;
 use OCA\Social\Service\ConfigService;
 use OCA\Social\Service\MiscService;
-use OCA\Social\SetupChecks\ClientApiAtRoot;
-use OCA\Social\SetupChecks\CloudAddressMatches;
-use OCA\Social\SetupChecks\CronRanRecently;
-use OCA\Social\SetupChecks\OutboundQueueNotStuck;
-use OCA\Social\SetupChecks\WebFingerReachable;
+use OCA\Social\SetupChecks\Checks;
 use OCA\Social\Tools\Traits\TArrayTools;
 use OCP\IDBConnection;
 use OCP\SetupCheck\ISetupCheck;
 use OCP\SetupCheck\SetupResult;
+use Psr\Container\ContainerInterface;
 use Symfony\Component\Console\Helper\ProgressBar;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\Console\Question\ConfirmationQuestion;
+use Throwable;
 
 class CheckInstall extends SocialCommand {
 	/** what the command says when nothing is wrong; the exit code is 0 */
@@ -66,11 +64,7 @@ class CheckInstall extends SocialCommand {
 		ConfigService $configService,
 		private MiscService $miscService,
 		IDBConnection $connection,
-		private WebFingerReachable $webFingerReachable,
-		private CloudAddressMatches $cloudAddressMatches,
-		private CronRanRecently $cronRanRecently,
-		private OutboundQueueNotStuck $outboundQueueNotStuck,
-		private ClientApiAtRoot $clientApiAtRoot,
+		private ContainerInterface $container,
 	) {
 		parent::__construct();
 		$this->streamDestRequest = $streamDestRequest;
@@ -96,7 +90,7 @@ class CheckInstall extends SocialCommand {
 			)
 			->addOption(
 				'offline', '', InputOption::VALUE_NONE,
-				'skip the WebFinger and client API probes, the checks that go out on the network'
+				'skip the checks that go out on the network'
 			)
 			->setDescription('Run the setup checks without changing anything; --repair fixes what can be fixed, --index rebuilds the timeline index');
 	}
@@ -153,23 +147,28 @@ class CheckInstall extends SocialCommand {
 	}
 
 	/**
-	 * Runs the same checks Administration → Overview shows, using the same
-	 * classes so the two cannot drift, and prints each with its severity.
+	 * Runs the checks Administration → Overview shows, from the same list so
+	 * the two cannot drift, and prints each with its severity. One that breaks
+	 * counts as an error and does not end the run.
 	 *
-	 * @param bool $offline leave out the WebFinger probe, which is the one
-	 *                      check that goes out on the network
+	 * @param bool $offline leave out the checks that go out on the network
 	 *
 	 * @return bool whether any check reported an error
 	 */
 	private function reportChecks(OutputInterface $output, bool $offline): bool {
 		$checks = $this->checks($offline);
 		if ($offline) {
-			$output->writeln('- <comment>--offline: the WebFinger probe was not run</comment>');
+			$output->writeln('- <comment>--offline: the checks that go out on the network were not run</comment>');
 		}
+		$output->writeln('- the upload size and the memory cache are only checked in Administration → Overview: PHP has other settings on the command line');
 
 		$errors = 0;
 		foreach ($checks as $check) {
-			$result = $check->run();
+			try {
+				$result = $check->run();
+			} catch (Throwable $e) {
+				$result = SetupResult::error('this check could not be run: ' . $e->getMessage());
+			}
 			if ($result->getSeverity() === SetupResult::ERROR) {
 				$errors++;
 			}
@@ -192,13 +191,9 @@ class CheckInstall extends SocialCommand {
 	 * @return list<ISetupCheck>
 	 */
 	private function checks(bool $offline): array {
-		$checks = [$this->cloudAddressMatches, $this->cronRanRecently, $this->outboundQueueNotStuck];
-		if (!$offline) {
-			// both probe over the network, so both are left out by --offline
-			array_unshift($checks, $this->webFingerReachable, $this->clientApiAtRoot);
-		}
+		$classes = array_diff(Checks::ALL, Checks::WEB, $offline ? Checks::NETWORK : []);
 
-		return $checks;
+		return array_map(fn (string $class): ISetupCheck => $this->container->get($class), array_values($classes));
 	}
 
 	private function line(ISetupCheck $check, SetupResult $result): string {

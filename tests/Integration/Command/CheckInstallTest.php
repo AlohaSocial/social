@@ -22,7 +22,7 @@ use OCP\Server;
  */
 class CheckInstallTest extends CommandTestCase {
 	public function testPlainRunChangesNothingAndAgreesWithItsOwnVerdict(): void {
-		// `--offline` because the probe goes out on the network, which a test
+		// `--offline` because some checks go out on the network, which a test
 		// instance cannot answer. Which checks pass here is not this test's
 		// business — a test instance is not set up for federation — so what it
 		// pins is the contract a deployment script depends on: the exit code
@@ -32,7 +32,7 @@ class CheckInstallTest extends CommandTestCase {
 		$code = $this->runNonInteractive($tester, ['--offline' => true]);
 		$display = $tester->getDisplay();
 
-		$this->assertStringContainsString('the WebFinger probe was not run', $display);
+		$this->assertStringContainsString('the checks that go out on the network were not run', $display);
 		$this->assertStringNotContainsString('removed', $display);
 		$this->assertStringNotContainsString('Your current configuration', $display);
 		$this->assertTrue(
