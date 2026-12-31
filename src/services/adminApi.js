@@ -123,3 +123,13 @@ export function blueskyUrl(path = '') {
 export function verifierUrl() {
 	return generateUrl('/apps/social/admin/verifications/verifier')
 }
+
+/**
+ * What keeps this server running: background services and the like.
+ *
+ * @param {string} [path] appended below /apps/social/admin/hosting
+ * @return {string} the whole URL
+ */
+export function hostingUrl(path = '') {
+	return generateUrl('/apps/social/admin/hosting' + path)
+}

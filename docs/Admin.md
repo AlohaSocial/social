@@ -1128,7 +1128,7 @@ administrator came to do, and one group is shown at a time:
 | **Sign-ups** | Who may sign up, Waiting and invited, External accounts, Aloha Directory (only when the server sends them, see [External users](#external-users)) |
 | **Discover and features** | Topics on Discover, What may trend, Custom emoji, GIF library, Announcements, Features, For you |
 | **Federation** | Allowed and blocked servers, Block lists, Relays, Bluesky and Bluesky figures (while Bluesky is on, see [Bluesky](#bluesky)), Deliveries |
-| **Server** | About this server, Server settings, Retention, Storage, Background jobs |
+| **Server** | About this server, Server settings, Retention, Storage, Background services, Background jobs |
 
 On a wide screen the groups are a list beside the page, each with a line saying
 what is in it, and the sections of the open group are listed under it. On a
@@ -1306,7 +1306,7 @@ says what they will cost before they do it.
 
 The page can be **delegated**: hand the Aloha Social section to a group under
 *Administration privileges* and that group can moderate without administering
-the server. Server settings and Relays are the exception — neither is rendered for a
+the server. Server settings, Background services and Relays are the exception — none is rendered for a
 delegate and their endpoints refuse them, because what they hold is a decision
 about the server rather than about a report: a relay changes what every
 federated timeline here holds and where every public post written here is
@@ -1773,6 +1773,9 @@ the moderation routes accept.
 | `media_cache_purged` | *(written by the purge)* | What the last purge of the media cache removed, as JSON with the moment it ran: files and bytes, per kind, and the rows whose files were already gone. Written by `Cron\MediaSweep` and by `occ social:media:purge` (not by a dry run); the Storage card shows it. Bookkeeping, not a setting; stored lazily, so Nextcloud loads it only when it is read. |
 | `media_usage` | *(written by the job)* | The last measurement of what is on disk, as JSON with the moment it was taken. Bookkeeping, not a setting: the walk is a `stat` per stored file and belongs in the cron, so the administration page reads this rather than counting on page load. Stored lazily, so Nextcloud loads it only when it is read; a value an earlier version stored the other way is moved over the first time it is read or written. |
 | `mastodon_stream_heartbeat` | *(written by the daemon)* | When `occ social:mastodon:stream` last said it was serving, as a Unix timestamp, renewed every 30 seconds and set to `0` when it stops. Bookkeeping, not a setting: the instance entity advertises a streaming address (`urls.streaming_api`, `configuration.urls.streaming`) only while this is less than 90 seconds old, so apps on a server without the daemon poll. Stored lazily. |
+| `worker_heartbeat` | *(written by the worker)* | The same for `occ social:worker`, which counts as running for five minutes after it. Stored lazily. |
+| `worker_managed` | `0` | Whether Nextcloud itself keeps `occ social:worker` running. Set with the button under **Background services**. |
+| `stream_managed` | `0` | The same for `occ social:mastodon:stream`. |
 | `directory_known` | *(written by the job)* | What `Cron\Cache` last found out about the servers the Discover page may ask: the `fediverse.info` server list and each federated peer's NodeInfo software, as JSON with when each was read. Bookkeeping, not a setting: the page reads this rather than asking those servers while somebody waits. |
 | `polls_swept` | `0` | How far the closed-poll sweep has got, as a timestamp. |
 | `stream_author_hosts_filled` | `0` | Set to `1` by `Cron\StreamAuthorHosts` once every post carries the host of its author in `social_stream.author_host`. Until then the domain-block and silenced-instance filters also match a post by its actor id, which is slower. Bookkeeping, not a setting. |
@@ -2154,7 +2157,16 @@ nobody is looking at does not poll at all: it catches up once when it is
 returned to, and while the server keeps failing it backs off to one attempt
 in five minutes.
 
-**Run delivery workers.** `Cron\Queue` delivers twenty servers at a time and
+**Run delivery workers.** One is a click away: **Start** next to "Fast delivery"
+under **Administration → Aloha Social → Server → Background services**.
+Nextcloud then runs it, and a background job starts it again within minutes
+when it ends, so cron has to work. **Live updates for apps** beside it does the
+same for `occ social:mastodon:stream`; the web server has to pass
+`/api/v1/streaming` on to it, and the page says so when it does not. Where cron
+runs in another container than the web server, start both as services of your
+own instead: a process Nextcloud starts runs where its cron runs.
+
+`Cron\Queue` delivers twenty servers at a time and
 takes batch after batch for its 240 seconds: with peers that answer within a
 second that is up to 6,000 deliveries a run, some 30,000 an hour, and when every
 batch runs into a dead peer's 30-second timeout still about 160 a run. A peer

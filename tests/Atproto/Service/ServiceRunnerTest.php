@@ -15,6 +15,7 @@ use OCA\Social\Atproto\Reader\Jetstream\JetstreamListener;
 use OCA\Social\Atproto\Service\AtprotoConfig;
 use OCA\Social\Atproto\Service\ServiceRunner;
 use OCA\Social\Service\ConfigService;
+use OCA\Social\Service\ProcessLauncher;
 use OCP\IBinaryFinder;
 use OCP\IL10N;
 use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
@@ -31,6 +32,7 @@ class ServiceRunnerTest extends TestCase {
 	private array $values = ['installed_version' => '1.2.3', ConfigService::ATPROTO_SERVICE_MANAGED => '0'];
 	private bool $running = false;
 	private bool $enabled = true;
+	private bool $possible = true;
 	private string $jetstream = '';
 	private string $root;
 	private string $formerRoot;
@@ -66,7 +68,7 @@ class ServiceRunnerTest extends TestCase {
 		$l10n = $this->createMock(IL10N::class);
 		$l10n->method('t')->willReturnArgument(0);
 
-		return new class($configService, $config, $daemon, $listener, $this->createMock(IBinaryFinder::class), $l10n, $this->createMock(LoggerInterface::class)) extends ServiceRunner {
+		$launcher = new class($this->createMock(IBinaryFinder::class), $this->createMock(LoggerInterface::class)) extends ProcessLauncher {
 			public bool $possible = true;
 
 			#[\Override]
@@ -75,9 +77,12 @@ class ServiceRunnerTest extends TestCase {
 			}
 
 			#[\Override]
-			protected function pause(): void {
+			public function pause(): void {
 			}
 		};
+		$launcher->possible = $this->possible;
+
+		return new ServiceRunner($configService, $config, $daemon, $listener, $launcher, $l10n);
 	}
 
 	/** @return list<string> the commands started, once $count are */
@@ -139,8 +144,8 @@ class ServiceRunnerTest extends TestCase {
 	}
 
 	public function testAServerThatCannotStartProcessesSaysSoAndStaysUnmanaged(): void {
+		$this->possible = false;
 		$runner = $this->runner();
-		$runner->possible = false;
 
 		try {
 			$runner->switchOn();

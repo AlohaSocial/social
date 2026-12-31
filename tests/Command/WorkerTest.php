@@ -14,10 +14,12 @@ use OCA\Social\Cron\MastodonPushNotification;
 use OCA\Social\Model\RequestQueue;
 use OCA\Social\Model\StreamQueue;
 use OCA\Social\Service\ActivityService;
+use OCA\Social\Service\BackgroundServices;
 use OCA\Social\Service\CacheActorService;
 use OCA\Social\Service\ConfigService;
 use OCA\Social\Service\RequestQueueService;
 use OCA\Social\Service\StreamQueueService;
+use OCA\Social\Service\WorkerStatus;
 use OCP\BackgroundJob\IJob;
 use OCP\BackgroundJob\IJobList;
 use OCP\IDBConnection;
@@ -45,6 +47,8 @@ class WorkerTest extends TestCase {
 	private ActivityService|MockObject $activityService;
 	private Worker $worker;
 	private IJobList|MockObject $jobList;
+	private WorkerStatus|MockObject $status;
+	private BackgroundServices|MockObject $services;
 	private CommandTester $tester;
 
 	protected function setUp(): void {
@@ -54,6 +58,8 @@ class WorkerTest extends TestCase {
 		$this->streamQueueService->method('getRequestStandby')->willReturn([]);
 
 		$this->jobList = $this->createMock(IJobList::class);
+		$this->status = $this->createMock(WorkerStatus::class);
+		$this->services = $this->createMock(BackgroundServices::class);
 		$this->worker = new Worker(
 			$this->requestQueueService,
 			$this->streamQueueService,
@@ -63,6 +69,8 @@ class WorkerTest extends TestCase {
 			$this->createStub(IDBConnection::class),
 			new NullLogger(),
 			$this->jobList,
+			$this->status,
+			$this->services,
 		);
 		$this->tester = new CommandTester($this->worker);
 	}
@@ -173,7 +181,7 @@ class WorkerTest extends TestCase {
 		$arguments = [
 			$this->requestQueueService, $streamQueue, $this->activityService, $this->createStub(ConfigService::class),
 			$this->createStub(CacheActorService::class), $this->createStub(IDBConnection::class), new NullLogger(),
-			$this->jobList,
+			$this->jobList, $this->status, $this->services,
 		];
 
 		return new CommandTester(($slice === 0)
@@ -249,5 +257,28 @@ class WorkerTest extends TestCase {
 		$this->activityService->expects($this->once())->method('forgetRecoveredHosts');
 
 		$this->drain();
+	}
+
+	public function testAManagedWorkerReportsAndEndsWhenItIsNotWanted(): void {
+		$this->requestQueueService->method('getRequestStandby')->willReturn([]);
+		$asked = 0;
+		$this->services->expects($this->once())->method('mayGoOn')->with(BackgroundServices::WORKER)
+			->willReturn(function () use (&$asked): bool {
+				return $asked++ === 0;
+			});
+		$this->status->expects($this->once())->method('beat');
+		$this->status->expects($this->once())->method('stopped');
+
+		$this->tester->execute(['--managed' => true]);
+
+		$this->assertSame(2, $asked);
+	}
+
+	public function testDrainingTheQueueOnceIsNotAWorkerToRelyOn(): void {
+		$this->requestQueueService->method('getRequestStandby')->willReturn([]);
+		$this->status->expects($this->never())->method('beat');
+		$this->status->expects($this->never())->method('stopped');
+
+		$this->tester->execute(['--once' => true]);
 	}
 }

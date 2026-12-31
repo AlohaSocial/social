@@ -587,6 +587,32 @@ class CheckService {
 	}
 
 	/**
+	 * Whether the web server hands `/api/v1/streaming` at the root of the
+	 * domain to the streaming daemon, asked of the daemon's health address.
+	 * Only meaningful while the daemon runs.
+	 */
+	public function checkStreamingRoot(): bool {
+		$base = $this->configuredSocialBase();
+		if ($base === '') {
+			return false;
+		}
+		try {
+			$status = 0;
+			$body = $this->curl->doRequest('get', $base . '/api/v1/streaming/health', [
+				'allow_local_address' => $this->isConfiguredBase($base),
+				'verify' => (bool)$this->config->getSystemValue('social.checkssl', true),
+				'json_headers' => false,
+				'accept_errors' => true,
+				'timeout' => 5,
+			], $contentType, $status);
+
+			return $status === Http::STATUS_OK && trim($body) === 'OK';
+		} catch (Exception $e) {
+			return false;
+		}
+	}
+
+	/**
 	 * Whether the answer's own addresses use the scheme it was asked over. A
 	 * proxy that does not pass the scheme (Apache's `mod_proxy` without
 	 * `RequestHeader set X-Forwarded-Proto`) makes Nextcloud build http URLs

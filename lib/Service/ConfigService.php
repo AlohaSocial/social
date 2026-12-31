@@ -378,6 +378,15 @@ class ConfigService {
 	 */
 	public const SOCIAL_MASTODON_STREAM_HEARTBEAT = 'mastodon_stream_heartbeat';
 
+	/** The same for `occ social:worker`. See `WorkerStatus`. */
+	public const WORKER_HEARTBEAT = 'worker_heartbeat';
+
+	/** Whether Nextcloud itself keeps `occ social:worker` running. See `BackgroundServices`. */
+	public const WORKER_MANAGED = 'worker_managed';
+
+	/** Whether Nextcloud itself keeps `occ social:mastodon:stream` running. */
+	public const STREAM_MANAGED = 'stream_managed';
+
 	/**
 	 * Days a cached copy of another server's media is kept before the daily
 	 * purge removes it; it is fetched again when somebody next looks at it.
@@ -541,6 +550,8 @@ class ConfigService {
 	public array $defaults = [
 		self::ATPROTO_ENABLED => '0',
 		self::ATPROTO_SERVICE_MANAGED => '0',
+		self::WORKER_MANAGED => '0',
+		self::STREAM_MANAGED => '0',
 		self::ATPROTO_RELAYS => '["https://bsky.network"]',
 		self::ATPROTO_PLC_DIRECTORY => 'https://plc.directory',
 		self::ATPROTO_APPVIEW => 'https://public.api.bsky.app',

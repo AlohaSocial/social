@@ -9,16 +9,19 @@ declare(strict_types=1);
 
 namespace OCA\Social\Command;
 
+use Closure;
 use OCA\Social\Cron\MastodonPushNotification;
 use OCA\Social\Exceptions\SocialAppConfigException;
 use OCA\Social\Model\RequestQueue;
 use OCA\Social\Security\AsyncRequestSigner;
 use OCA\Social\Service\ActivityService;
+use OCA\Social\Service\BackgroundServices;
 use OCA\Social\Service\CacheActorService;
 use OCA\Social\Service\ConfigService;
 use OCA\Social\Service\ProcessMemos;
 use OCA\Social\Service\RequestQueueService;
 use OCA\Social\Service\StreamQueueService;
+use OCA\Social\Service\WorkerStatus;
 use OCP\BackgroundJob\IJobList;
 use OCP\IDBConnection;
 use Psr\Log\LoggerInterface;
@@ -75,6 +78,8 @@ class Worker extends SocialCommand {
 		private IDBConnection $connection,
 		private LoggerInterface $logger,
 		private IJobList $jobList,
+		private WorkerStatus $status,
+		private BackgroundServices $services,
 	) {
 		parent::__construct();
 	}
@@ -95,6 +100,10 @@ class Worker extends SocialCommand {
 			->addOption(
 				'quiet-log', '', InputOption::VALUE_NONE,
 				'do not print a line per batch'
+			)
+			->addOption(
+				'managed', '', InputOption::VALUE_NONE,
+				'used by Nextcloud when it runs the worker itself: end when that is switched off or the app is updated'
 			);
 	}
 
@@ -104,16 +113,24 @@ class Worker extends SocialCommand {
 		$maxSeconds = max(0, (int)$input->getOption('max-seconds'));
 		$deadline = ($maxSeconds > 0) ? time() + $maxSeconds : 0;
 		$chatty = !$input->getOption('quiet-log');
+		$mayGoOn = $input->getOption('managed') ? $this->services->mayGoOn(BackgroundServices::WORKER) : null;
 
 		$this->listenForStop();
 
 		$idle = self::IDLE_START;
 		$reapedAt = 0;
 		$delivered = 0;
+		$beatAt = 0;
 
 		while (!$this->stopping) {
-			if ($deadline > 0 && time() >= $deadline) {
+			if (($deadline > 0 && time() >= $deadline) || ($mayGoOn !== null && !$mayGoOn())) {
 				break;
+			}
+
+			// a worker that only drains the queue is not one to rely on
+			if (!$once && time() - $beatAt >= WorkerStatus::BEAT_INTERVAL) {
+				$beatAt = time();
+				$this->report(fn () => $this->status->beat($beatAt));
 			}
 
 			if (time() - $reapedAt >= self::REAP_EVERY) {
@@ -152,9 +169,21 @@ class Worker extends SocialCommand {
 			$idle = min(self::IDLE_MAX, $idle * 2);
 		}
 
+		if (!$once) {
+			$this->report($this->status->stopped(...));
+		}
 		$output->writeln($delivered . ' item(s) handled' . ($this->stopping ? ' (stopped)' : ''));
 
 		return 0;
+	}
+
+	/** Writes the heartbeat; a failure is logged and does not stop the deliveries. */
+	private function report(Closure $write): void {
+		try {
+			$write();
+		} catch (Throwable $e) {
+			$this->logger->warning('[social:worker] could not record the heartbeat', ['exception' => $e]);
+		}
 	}
 
 	/**

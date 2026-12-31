@@ -310,7 +310,7 @@ php occ social:stream:prune [-d|--days DAYS] [--dry-run]
 Drain the queues continuously, instead of once every twelve minutes.
 
 ```
-php occ social:worker [--once] [--max-seconds SECONDS] [--quiet-log]
+php occ social:worker [--once] [--max-seconds SECONDS] [--quiet-log] [--managed]
 ```
 
 | Option | Value | Description |
@@ -318,6 +318,7 @@ php occ social:worker [--once] [--max-seconds SECONDS] [--quiet-log]
 | `--once` | none | Drain what is queued now and return, instead of waiting for more — what a cron entry wants |
 | `--max-seconds` | int (0) | Stop after this long, so a supervisor can restart it; `0` runs until stopped |
 | `--quiet-log` | none | Do not print a line per batch |
+| `--managed` | none | Used by Nextcloud when it runs the service itself ("Background services" on the administration page): ends when that is switched off or the app is updated. Not for a system service |
 
 **Why it matters:** `Cron\Queue` runs every twelve minutes with a 240-second
 budget for deliveries (and 120 seconds of its own for the inbound queue). It
@@ -332,7 +333,9 @@ a fraction of a second, so one worker moves thousands of rows an hour rather tha
 a thousand a day — and because claiming a row is already atomic (an
 `UPDATE … WHERE status = standby` that throws when it loses the race),
 **several workers may run at once** and will not collide. Run as many as the
-instance needs, under systemd:
+instance needs, under systemd. For a single one, **Start** next to "Fast delivery"
+under **Background services** on the administration page is enough: Nextcloud
+then runs it.
 
 ```ini
 [Unit]
@@ -434,7 +437,7 @@ costs latency and nothing else. Run it under systemd beside the firehose daemon
 Serve Mastodon's authenticated user and public WebSocket and SSE streams.
 
 ```
-php occ social:mastodon:stream [--bind ADDRESS:PORT] [--max-seconds SECONDS] [--max-connection-seconds SECONDS]
+php occ social:mastodon:stream [--bind ADDRESS:PORT] [--max-seconds SECONDS] [--max-connection-seconds SECONDS] [--managed]
 ```
 
 | Option | Value | Description |
@@ -442,6 +445,7 @@ php occ social:mastodon:stream [--bind ADDRESS:PORT] [--max-seconds SECONDS] [--
 | `--bind` | string (127.0.0.1:8788) | Where to listen; the shipped root proxy rules send `/api/v1/streaming`, `/api/v1/streaming/user`, `/api/v1/streaming/user/notification`, `/api/v1/streaming/direct`, `/api/v1/streaming/list`, `/api/v1/streaming/public`, `/api/v1/streaming/public/local`, `/api/v1/streaming/public/remote`, `/api/v1/streaming/hashtag`, `/api/v1/streaming/hashtag/local` and `/api/v1/streaming/health` here |
 | `--max-seconds` | int (0) | Stop after this long, so a supervisor can restart it; `0` runs until stopped |
 | `--max-connection-seconds` | int (86400) | Close each connection after this long; clients reconnect. `0` keeps connections open until the client leaves |
+| `--managed` | none | Used by Nextcloud when it runs the service itself ("Background services" on the administration page): ends when that is switched off or the app is updated. Not for a system service |
 
 The daemon requires a user access token with `read` or both `read:statuses` and
 `read:notifications` for user streams. Direct and list streams require
