@@ -2286,8 +2286,9 @@ costs. Both trade completeness for a bounded cost, and the default of each
 is the one a medium instance wants.
 
 `occ social:debug:benchmark` seeds a realistic amount of content and times the
-timeline queries against it, which is the only honest way to find out what any
-of this costs on the hardware in front of you.
+timeline queries against it. Run it only on a fresh isolated database named
+`social_benchmark_*` with explicit `SOCIAL_BENCHMARK_ISOLATED=1`; never on
+production. See [Performance.md](Performance.md) for staged fixtures and limits.
 
 ## Backup and restore
 

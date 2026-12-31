@@ -38,35 +38,74 @@ of real media, follow graphs, blocks, retention or database hardware.
 
 ## What the benchmark covers
 
-`occ social:debug:benchmark` seeds plausible actors, posts, recipients, hashtags,
-notifications and search terms, runs an `ANALYZE`, then times the query and
-hydration path for each probe. The [nightly workflow](../.github/workflows/perf-nightly.yml)
-runs it on both supported CI database families and keeps the JSON reports as
-90-day artifacts. A probe over its explicit ceiling or its configured baseline
-factor fails that job.
+The versioned `mixed-v1` fixture extends the existing public-only fixture.
+It seeds 70% public, 10% unlisted, 10% followers-only and 10% direct
+posts. Half of non-direct posts are concentrated among the most active tenth
+of actors; 75% of the ten-message threads include the viewer, with a mix of
+sent and received messages. The remaining threads are synthetic private
+distractors not visible to the viewer. Media is still a minority and consists
+of attachment metadata, not media files. The fixture fixes ID suffixes and author distribution and records the explicit
+epoch (default: current time) and actual verified visibility totals. Supply
+`--epoch=UNIX_TIMESTAMP` to recreate exact timestamps. For representative
+warm-read timing use a recent epoch; old fixtures force the home query through
+additional time windows.
 
-The benchmark is read-focused. It does not measure ActivityPub delivery,
-remote outbox imports, Bluesky relay/AppView indexing, cron backlog, media
-transcoding, first paint, or production latency. The direct-message dataset is
-currently empty. These are known coverage gaps, not known performance failures.
+The OCC command measures the real StreamRequest query and hydration path,
+including the direct timeline and `directBetween()` two-party thread query. Before
+timing, both DM queries must return the exact expected message IDs and order,
+and the same thread query from a nonparticipant must return no messages;
+otherwise the run fails.
+Each probe has one untimed warm-up, followed by 20 timed samples in CI. Reports
+include p50 (legacy `ms` alias), nearest-rank p95, and minimum returned rows;
+an empty mixed-workload probe fails. The older public-only baseline does not
+apply to this new workload; CI uses a coarse 2,000 ms median safety ceiling, not a measured SLA or
+a calibrated regression baseline. More meaningful limits require comparable
+fresh CI results.
+
+This is still a sequential, warm-cache, read-focused synthetic benchmark. It
+does not measure concurrent traffic, ActivityPub delivery, remote imports,
+Bluesky indexing, cron backlog, media decoding/transcoding, first paint or
+production latency. These are separate workload gaps.
 
 ## Running a comparable local benchmark
 
-Use a disposable development Nextcloud database: seeding writes 100,000 rows
-and is not suitable for a production instance. The command and cleanup options
-are documented in [OCC-Commands.md](OCC-Commands.md#socialbenchmark).
+Provision a **fresh disposable Nextcloud instance**, named
+`social_benchmark_local` (or any database name beginning
+`social_benchmark_`). Never use a production or shared database. The command
+refuses every mode including cleanup unless that database name and
+`SOCIAL_BENCHMARK_ISOLATED=1` are both set. The guard checks explicit names and
+opt-in, not ownership or whether your database server hosts other databases.
+
+Create a local Social account and enable the completed search and recipient
+backfills as in [the workflow](../.github/workflows/perf-nightly.yml).
+Run these commands only in the isolated Nextcloud installation:
 
 ```sh
-php occ social:debug:benchmark --viewer=admin --actors=2000 --notes=100000 \
-  --follows=300 --seed-only --force --no-interaction
-php occ social:debug:benchmark --viewer=admin --time-only --runs=5 --output=json_pretty
+export SOCIAL_BENCHMARK_ISOLATED=1
+php occ social:debug:benchmark --viewer=admin --workload=mixed \
+  --actors=200 --notes=5000 --follows=100 --followers=100 \
+  --force --no-interaction --runs=20 --output=json_pretty > smoke.json
 php occ social:debug:benchmark --clean --force --no-interaction
 ```
 
-Record the Social commit, Nextcloud version, PHP version, database version,
-cache/index state, seed parameters and run artifact with any new measurements.
-Compare like with like; do not copy an older benchmark into the baseline file
-without reviewing its guardrail effect.
+Benchmark-related pull requests run the 5,000-post smoke stage. The default
+nightly stage is 100,000 posts; the manual workflow supports
+500,000 and 1,000,000 posts as separate fresh database runs. Use these exact
+stage parameters when comparing versions:
+
+| Posts | Actors | Follows / followers |
+|---:|---:|---:|
+| 5,000 (smoke) | 200 | 100 |
+| 100,000 | 2,000 | 300 |
+| 500,000 | 10,000 | 500 |
+| 1,000,000 | 20,000 | 700 |
+
+The combined seed-and-measure command includes the verified fixture manifest.
+Do not reuse a mixed or legacy seed when changing parameters; clean first, or
+provision a fresh database. `--time-only` deliberately has no seed manifest and
+is not sufficient to establish dataset size. Record the Social commit,
+Nextcloud version, PHP/database versions, cache/index state, seed parameters
+and artifact with measurements. No fresh 100k/500k/1M timings are stated here.
 
 ## Counts of posts on screen
 
@@ -127,8 +166,7 @@ it on screen.
   instance the newest id moves every second, so each subscribed home timeline
   is still read about once per second; up to 256 connections share one loop.
   Measure the pass time at that size before raising the connection limit.
-- **The benchmark does not yet populate direct messages.** Add representative
-  conversations before making claims about inbox scalability.
+- **Synthetic direct threads are not inbox throughput measurements.** Measure conversation-list rendering, unread updates and concurrent senders separately.
 
 For schema and data-flow context, see [Architecture.md](Architecture.md). For
 operator checks and queue health, see [Admin.md](Admin.md).
