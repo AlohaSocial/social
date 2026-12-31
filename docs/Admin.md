@@ -795,18 +795,16 @@ network can reach everything it needs, and
 
 ### Bluesky, step by step
 
+Most of it is done on the Bluesky card in Administration settings → Aloha
+Social. Only the DNS record, the certificate and the web server rules have to be
+set up on the server, because Nextcloud may not change those.
 The order matters: the switch refuses while a step before it is missing.
 Replace `social.example.com` with your domain and `/var/www/nextcloud` with the
 folder of your Nextcloud. The requirements below explain each step.
 
 1. **Allow the account addresses.** Every account gets an address of its own,
-   such as `alice.social.example.com`. Look up the next free number first, and
-   use it instead of `3`:
-
-   ```
-   sudo -u www-data php /var/www/nextcloud/occ config:system:get trusted_domains --output=json_pretty
-   sudo -u www-data php /var/www/nextcloud/occ config:system:set trusted_domains 3 --value='*.social.example.com'
-   ```
+   such as `alice.social.example.com`. Press "Allow the addresses" on the card
+   (press Re-check first if the card shows no checks yet).
 2. **Make the account addresses work.** Point the DNS record
    `*.social.example.com` at this server, get a certificate and add the virtual
    host at the end of `contrib/webserver/apache-social-root.conf`. A wildcard
@@ -823,14 +821,10 @@ folder of your Nextcloud. The requirements below explain each step.
    the web server. If your rules for Mastodon apps use another address than
    `http://127.0.0.1`, such as `http://127.0.0.1:8081`, use that one here too.
    Do not change the `ws://` line.
-4. **Set up the Bluesky service** with the systemd unit below, start it and
-   check that it says `active (running)`. It waits until Bluesky is on:
-
-   ```
-   sudo systemctl daemon-reload
-   sudo systemctl enable --now aloha-social-bluesky
-   systemctl status aloha-social-bluesky
-   ```
+4. **Start the Bluesky service** with "Start the service" on the card. Nextcloud
+   then runs it and starts it again when it stops, which needs background jobs
+   to run with cron. A busy server is better served by the systemd unit below.
+   The service waits until Bluesky is on.
 5. **Test the service from outside.** See the table below for the answers:
 
    ```
@@ -841,8 +835,10 @@ folder of your Nextcloud. The requirements below explain each step.
 7. **Tell Bluesky about this server** with "Tell the relays now" on the same
    page, before the first account is made. Relays only read what happens after
    they have connected.
-8. **Write a public post.** The account gets its Bluesky name with it and
-   appears on Bluesky within a few minutes.
+8. **Put accounts on Bluesky.** An account gets its Bluesky name with its first
+   public post. To do it now, use "Put on Bluesky" or "Put all accounts on
+   Bluesky" in the list of accounts on the card. The entry in the public
+   directory stays there. An account appears on Bluesky within a few minutes.
 
 What the test in step 5 answers:
 
@@ -859,7 +855,7 @@ What the card says while everything is fine, or nearly:
 | Message | What to do |
 | --- | --- |
 | Under "Checked later, nothing to do now" | Nothing. These need Bluesky to be on, an account or a post. |
-| "has not read the account … yet", or "Bluesky does not show the account … yet" | The account existed before the relay connected. Write a public post with it. Without a post, its owner can switch "Be on Bluesky" off and on again in Settings → Apps and account → Bluesky. |
+| "has not read the account … yet", or "Bluesky does not show the account … yet" | The account existed before the relay connected. The server notices and announces it again by itself. To do it now, press "Announce again" behind the account on the card, or write a public post with it. |
 | Bluesky shows "Invalid handle" | Open `https://alice.social.example.com/.well-known/atproto-did`. If it shows a text that starts with `did:plc:`, the next public post corrects the name. If not, the certificate or the virtual host of step 2 is missing. |
 
 ### Bluesky requirements
@@ -879,7 +875,9 @@ open what to do about it, with the commands and rules for this server to copy:
   web-server rules for that host are in `contrib/webserver` (the handles block
   at the end of each file).
 - **`*.<host>` in `trusted_domains`.** Nextcloud answers a request for a host it
-  does not trust with an error page, before the app sees it:
+  does not trust with an error page, before the app sees it. "Allow the
+  addresses" on the card adds the entry. With a read-only `config.php`, or by
+  hand, with the next free number in place of `3`:
 
   ```
   php occ config:system:set trusted_domains 3 --value='*.social.example.com'
@@ -915,6 +913,14 @@ open what to do about it, with the commands and rules for this server to copy:
   fast as the relay reads it without holding up anybody else, and one address may
   start 6 replays a minute. A pass that fails, the database gone for a moment, is
   logged and tried again a second later; the process and its connections stay up.
+  There are two ways to run it. *From the card:* "Start the service" makes
+  Nextcloud start it in the background as the user of the web server, and a
+  background job (`Cron\AtprotoServices`) starts it again when it has stopped,
+  within one cron run. It is replaced by a fresh one once a day and after an
+  update of the app, and "Stop the service" ends it. PHP has to be allowed to
+  start programs (`proc_open`), and the PHP command line has to be installed.
+  *As a system service*, back within seconds and the better choice on a busy
+  server; when it runs, Nextcloud starts nothing beside it.
   Under systemd, as `/etc/systemd/system/aloha-social-bluesky.service`:
 
   ```
@@ -939,7 +945,8 @@ open what to do about it, with the commands and rules for this server to copy:
 - **The Jetstream listener (optional).** With a Jetstream endpoint set on the
   card (`wss://jetstream2.us-east.bsky.network`, Bluesky's own, or one you run),
   `occ social:atproto:listen` brings the posts of the Bluesky accounts people
-  here follow within seconds rather than on the poller's next pass. It is a
+  here follow within seconds rather than on the poller's next pass. Nextcloud
+  runs it too when the service was started from the card; otherwise it is a
   second unit like the one above, with
   `ExecStart=/usr/bin/php occ social:atproto:listen`. It reports to the card's
   "Reading Bluesky" part every fifteen seconds; without it, the poller does all
@@ -958,7 +965,8 @@ open what to do about it, with the commands and rules for this server to copy:
   date with the last day's public posts — a post the listener missed is
   published, an edit within the grace period is replaced, a deleted post's
   record is removed — resends directory operations, prunes the firehose
-  past its window, drops retired keys, and removes Bluesky posts read here
+  past its window, drops retired keys, announces accounts again that the
+  first relay in the list has not heard of, and removes Bluesky posts read here
   that their authors deleted there. The ordinary cron requirement
   covers it.
 - **Direct messages (on by default).** The card's chat service
@@ -975,14 +983,16 @@ open what to do about it, with the commands and rules for this server to copy:
 Start the daemon before: it waits until Bluesky is on, and the switch refuses
 while it is not running. While Bluesky is off, Re-check cannot judge what this
 server only offers with it on, and says so; the switch checks that too.
-The exception is the handle addresses: a new server has no identity to look up
-yet, so the switch only warns about them. Re-check once the identities exist.
-Then `php occ social:atproto:crawl` tells the relays to subscribe, and
+The handle addresses are tested for every account here, up to twenty: a missing
+certificate shows before anybody is on Bluesky. The switch refuses when none of
+them works, and warns when some do not.
+Then "Tell the relays now" or `php occ social:atproto:crawl` tells the relays to
+subscribe, and the list of accounts on the card or
 `php occ social:atproto:identities` gives every existing account its identity
 (new accounts, and any account the command missed, get one on their first public
 post; `--user alice` makes only one). In this order: a relay reads only what
 happens after it has connected, so an account made before that stays unknown to
-it until its next public post. An identity is entered in the public PLC
+it until its next public post, or until the maintenance job announces it again. An identity is entered in the public PLC
 directory and stays there. An identity is `pending` until the PLC directory has taken it —
 at once when the directory answers, else when the maintenance job gets the
 operation through; nothing goes to Bluesky for it before, and the posts
@@ -1750,6 +1760,7 @@ the moderation routes accept.
 | `client_api_root` | *(unset)* | Whether the client API answered at the domain root the last time the *Mastodon apps cannot connect* setup check probed it: `1`, `0`, or unset where nothing has asked yet. Written down rather than only cached because the OAuth discovery document is built from it, and that is a route any client may call. |
 | `client_api_scheme` | *(unset)* | Whether that probe's answer carried addresses in the scheme it was asked over: `0` once a proxy that drops the scheme has been seen (every absolute URL says `http` on an `https` site), which the same setup check reports. |
 | `dest_nid_filled` | `0` | Set to `1` by `Version1000Date20260917000001` once every recipient row carries the post's numeric id, which is what lets the home timeline use its fast page query; a flag, because asking the table for a row with a zero nid is a full scan of the largest table the app has. Bookkeeping, not a setting. |
+| `atproto_service_managed` | `0` | Whether Nextcloud runs the Bluesky service itself: set by "Start the service" and "Stop the service" on the Bluesky card, read by `Cron\AtprotoServices` and by the processes it started, which end when it is `0`. |
 | `atproto_firehose_status` | *(empty)* | The firehose daemon's last report (`occ social:atproto:serve`), as JSON: whether it runs, its pid, when it started and last reported, the head sequence number and how many relays are subscribed. The Bluesky card and the setup check read it; a daemon that has not reported for a minute is shown as stopped. |
 | `atproto_crawl_accepted` | `0` | Unix time of the latest relay crawl request accepted for this PDS. Bookkeeping used by the automatic retry schedule; do not edit it by hand. |
 | `atproto_crawl_attempted` | `0` | Unix time of the latest automatic relay crawl attempt, including attempts no relay accepted. Bookkeeping used to avoid requesting crawls too often; do not edit it by hand. |

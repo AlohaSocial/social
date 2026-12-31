@@ -92,7 +92,7 @@ class FirehoseDaemon {
 	 * @param callable(string): void $say progress for the console
 	 * @return int the exit code
 	 */
-	public function run(string $bind, int $maxSeconds, bool $once, callable $say): int {
+	public function run(string $bind, int $maxSeconds, bool $once, callable $say, ?callable $mayGoOn = null): int {
 		$server = new WebSocketServer(
 			$bind,
 			trustedProxy: $this->trustedProxyCheck(),
@@ -121,6 +121,9 @@ class FirehoseDaemon {
 				if ($now - $looked >= self::LOOK_EVERY) {
 					$looked = $now;
 					$this->look();
+					if ($mayGoOn !== null && !$mayGoOn()) {
+						break;
+					}
 				}
 				$arrived = $server->serve($this->replayPending($server, $head) ? 0.0 : self::POLL_IDLE);
 				if ($this->enabled !== $serving) {

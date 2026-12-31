@@ -11,6 +11,8 @@
 - **migration:** Check that everything is ready before the followers are moved here, and link to the form on the old Mastodon server.
 - **migration:** Say how long moving here takes, what a waiting import waits for, and whether everything arrived.
 - **migration:** Let a waiting import be called off.
+- **atproto:** Set Bluesky up from the administration page: start the Bluesky service, allow the account addresses, and put accounts on Bluesky without the command line.
+- **atproto:** Announce accounts a Bluesky relay has missed again, and test the address of every account before Bluesky is switched on.
 
 ### Bug fixes
 

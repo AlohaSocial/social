@@ -117,6 +117,11 @@ class IdentityService {
 		return $this->identityRequest->getAll($limit, $offset);
 	}
 
+	/** Whether a handle is issued here already. */
+	public function handleTaken(string $handle): bool {
+		return $this->identityRequest->handleExists($handle);
+	}
+
 	public function firstActive(): ?Identity {
 		return $this->identityRequest->firstActive();
 	}
@@ -398,6 +403,14 @@ class IdentityService {
 			return;
 		}
 		$this->identityRequest->setState($identity->did, Identity::STATE_ACTIVE);
+		$this->announce($identity);
+	}
+
+	/**
+	 * Tells the relays that an account is here and active, where its handle
+	 * is to be resolved, and what its repository holds.
+	 */
+	public function announce(Identity $identity): void {
 		$this->events->account($identity->did, true);
 		$this->events->identity($identity->did, $identity->handle);
 		$head = $this->repositories->headCommit($identity->did);

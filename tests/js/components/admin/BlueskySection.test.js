@@ -13,7 +13,7 @@ const { showError, showSuccess } = vi.hoisted(() => ({ showError: vi.fn(), showS
 vi.mock('../../../../src/services/toast.js', () => ({ showError, showSuccess }))
 
 const ROUTE = '/index.php/apps/social/admin/bluesky'
-const stubs = { NcSettingsSection: { template: '<section><slot /></section>' } }
+const stubs = { NcSettingsSection: { template: '<section><slot /></section>' }, BlueskyAccounts: { name: 'BlueskyAccounts', template: '<div />' } }
 
 /**
  * @param {object} overrides what differs from a healthy, switched-on server
@@ -151,7 +151,7 @@ describe('the Bluesky card', () => {
 		const writeText = vi.fn().mockResolvedValue()
 		Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
 		const wrapper = mount(BlueskySection, {
-			props: { settings: admin({ checks: [{ id: 'relay_host', state: 'warning', detail: 'has not crawled this server' }] }) },
+			props: { settings: admin({ checks: [{ id: 'did_resolution', state: 'warning', detail: 'not in the directory' }] }) },
 			global: {
 				stubs: {
 					...stubs,
@@ -163,24 +163,60 @@ describe('the Bluesky card', () => {
 		expect(help.find('.check-help__body').exists()).toBe(false)
 
 		await help.find('.check-help__trigger').trigger('click')
-		expect(help.find('.check-help__body').text()).toContain('A relay carries the posts')
+		expect(help.find('.check-help__body').text()).toContain('Bluesky keeps a public directory')
 
 		await buttonByText(help, 'Copy').trigger('click')
 		await flushPromises()
-		expect(writeText).toHaveBeenLastCalledWith('sudo -u www-data php /var/www/nextcloud/occ social:atproto:crawl')
+		expect(writeText).toHaveBeenLastCalledWith('sudo -u www-data php /var/www/nextcloud/occ social:atproto:plc --repair')
 		expect(showSuccess).toHaveBeenCalledWith('Copied')
 
 		await buttonByText(help, 'Copy everything').trigger('click')
 		await flushPromises()
 		const everything = writeText.mock.lastCall[0]
-		expect(everything).toContain('A relay carries the posts')
-		expect(everything).toContain('occ social:atproto:crawl')
+		expect(everything).toContain('Bluesky keeps a public directory')
+		expect(everything).toContain('occ social:atproto:plc --repair')
 		expect(everything).toContain('docs/Admin.md#bluesky')
 
 		writeText.mockRejectedValueOnce(new Error('denied'))
 		await buttonByText(help, 'Copy').trigger('click')
 		await flushPromises()
 		expect(showError).toHaveBeenCalled()
+	})
+
+	it('starts the service with a press, and offers to stop only one that Nextcloud runs', async () => {
+		const down = [{ id: 'daemon', state: 'error', detail: 'The service is not running.' }]
+		const wrapper = mountCard(admin({ checks: down, status: { daemon: null, service: { managed: false, possible: true } } }))
+		post.mockResolvedValue({ data: admin({ status: { service: { managed: true, possible: true } } }) })
+
+		await buttonByText(wrapper, 'Start the service').trigger('click')
+		await flushPromises()
+
+		expect(post).toHaveBeenCalledWith(ROUTE + '/service', { run: true })
+		expect(buttonByText(wrapper, 'Start the service')).toBeUndefined()
+		await buttonByText(wrapper, 'Stop the service').trigger('click')
+		await flushPromises()
+		expect(post).toHaveBeenLastCalledWith(ROUTE + '/service', { run: false })
+
+		expect(buttonByText(mountCard(admin({ checks: down, status: { daemon: null } })), 'Start the service')).toBeUndefined()
+		expect(buttonByText(mountCard(), 'Stop the service')).toBeUndefined()
+	})
+
+	it('allows the account addresses with a press, and says why it could not', async () => {
+		const checks = [{ id: 'trusted_domains', state: 'error', detail: 'missing' }]
+		const wrapper = mountCard(admin({ checks, status: { install: { path: '', user: '', config_writable: true, handles: [] } } }))
+		post.mockRejectedValue({ response: { status: 422, data: { error: 'read-only' } } })
+
+		await buttonByText(wrapper, 'Allow the addresses').trigger('click')
+		await flushPromises()
+
+		expect(post).toHaveBeenCalledWith(ROUTE + '/trusted-domain', {})
+		expect(showError).toHaveBeenCalled()
+		expect(buttonByText(mountCard(admin({ checks })), 'Allow the addresses')).toBeUndefined()
+	})
+
+	it('lists the accounts only while Bluesky is on', () => {
+		expect(mountCard().findComponent({ name: 'BlueskyAccounts' }).exists()).toBe(true)
+		expect(mountCard(admin({ settings: { enabled: false } })).findComponent({ name: 'BlueskyAccounts' }).exists()).toBe(false)
 	})
 
 	it('says so when nothing has been checked yet', () => {

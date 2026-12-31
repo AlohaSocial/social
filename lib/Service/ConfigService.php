@@ -485,6 +485,8 @@ class ConfigService {
 	 */
 	public const ATPROTO_ENABLED = 'atproto_enabled';
 	public const ATPROTO_RELAYS = 'atproto_relays';
+	/** whether Nextcloud itself keeps the Bluesky processes running */
+	public const ATPROTO_SERVICE_MANAGED = 'atproto_service_managed';
 	public const ATPROTO_PLC_DIRECTORY = 'atproto_plc_directory';
 	public const ATPROTO_APPVIEW = 'atproto_appview';
 	public const ATPROTO_APPVIEW_AUTH = 'atproto_appview_auth';
@@ -536,6 +538,7 @@ class ConfigService {
 
 	public array $defaults = [
 		self::ATPROTO_ENABLED => '0',
+		self::ATPROTO_SERVICE_MANAGED => '0',
 		self::ATPROTO_RELAYS => '["https://bsky.network"]',
 		self::ATPROTO_PLC_DIRECTORY => 'https://plc.directory',
 		self::ATPROTO_APPVIEW => 'https://public.api.bsky.app',

@@ -65,9 +65,10 @@ class JetstreamListener {
 	 * @param callable(string): void $say
 	 * @param int $maxSeconds 0 runs until stopped
 	 * @param bool $once read what is there now, and return
+	 * @param (callable(): bool)|null $mayGoOn asked once a minute; ends when it says no
 	 * @return int the exit code
 	 */
-	public function listen(callable $say, int $maxSeconds = 0, bool $once = false): int {
+	public function listen(callable $say, int $maxSeconds = 0, bool $once = false, ?callable $mayGoOn = null): int {
 		$base = $this->config->jetstream();
 		if (!$this->config->isEnabled() || $base === '') {
 			$say('Bluesky is off, or no Jetstream is configured (atproto_jetstream)');
@@ -95,6 +96,9 @@ class JetstreamListener {
 				break;
 			}
 			if ($now - $refreshed >= self::REFRESH) {
+				if ($mayGoOn !== null && !$mayGoOn()) {
+					break;
+				}
 				$fresh = $this->watchedDids();
 				$refreshed = $now;
 				if ($fresh !== $dids) {
