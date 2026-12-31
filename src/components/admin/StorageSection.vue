@@ -5,15 +5,15 @@
 <template>
 	<div>
 		<div v-if="external" class="storage__quota">
-			<NcNoteCard type="warning">
-				{{ t('social', 'The initial default is 1,024 MB and applies to every local account, including existing accounts and OIDC-provisioned users. Existing media is kept; accounts already over the limit cannot add more until their usage falls or you raise the limit.') }}
+			<NcNoteCard type="info">
+				{{ t('social', 'This applies to every account on this server, existing ones included, except people who registered here themselves: they have a quota of their own under Sign-ups. Media already stored is kept, but an account over the quota cannot add more, and an import leaves out what does not fit.') }}
 			</NcNoteCard>
 			<form class="storage__quota-form" @submit.prevent="saveQuota">
 				<NcTextField
 					v-model="quota"
 					type="number"
 					min="0"
-					:label="t('social', 'Media quota for every local account (MB)')"
+					:label="t('social', 'Media quota for each account (MB)')"
 					:helperText="t('social', '0 is no limit. Stored local attachments and profile banners count; generated previews, video variants, custom posters and Nextcloud avatars are not included.')" />
 				<NcButton type="submit" variant="primary" :disabled="quotaSaving">
 					<template v-if="quotaSaving" #icon>
@@ -152,7 +152,7 @@ export default {
 			default: null,
 		},
 
-		/** admin signup state, carrying the shared quota setting; null for delegates */
+		/** the External users state, whose settings carry the quota of the other accounts; null for delegates */
 		external: {
 			type: Object,
 			default: null,
@@ -163,7 +163,7 @@ export default {
 
 	data() {
 		return {
-			quota: String(this.external?.settings?.quota ?? 1024),
+			quota: String(this.external?.settings?.localQuota ?? 0),
 			quotaSaving: false,
 		}
 	},
@@ -242,7 +242,7 @@ export default {
 			this.quotaSaving = true
 			try {
 				const { data } = await axios.post(externalUrl('/media-quota'), { quota })
-				this.quota = String(data.quota)
+				this.quota = String(data.localQuota)
 				this.$emit('changed', { ...this.external, settings: data })
 				showSuccess(t('social', 'Saved'))
 			} catch (error) {

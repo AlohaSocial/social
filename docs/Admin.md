@@ -1235,7 +1235,7 @@ Federation health widget to `#federation`.
   section says what, one sentence each. The rules and the emoji were `occ`-only
   once, which is why most instances had neither.
 - **Retention** — how long remote statuses nobody here cares about are kept.
-- **Storage** — what is on disk, split into what was posted here (somebody's
+- **Media & Storage** — what is on disk, split into what was posted here (somebody's
   own work, not going anywhere) and what is cached from other servers. Added up
   by the background job once a day, because counting it is one file lookup per
   stored file; the page says when it was measured. `occ social:media:usage`
@@ -1809,7 +1809,7 @@ both validate the ranges given here, and every one can be set with `occ`.
 | `rec_learning_paused` | `0` | Stops For you's activity learning for everyone, including accounts that opted in. |
 | `local_actor_cursor` | `''` | Bookkeeping, not a setting: where the cron's local-account refresh walk got to. It used to read every local account into memory on every pass; it pages now, and this is what makes the next pass carry on rather than start again. |
 | `profile_link_cursor` | `''` | Bookkeeping, not a setting: where the cron's walk over the local accounts whose profile fields carry a link got to, so the next pass checks the next ones. |
-| `video_quota` | `0` | How many megabytes of video **one account** may keep here; `0` is no quota, which is what every instance has in effect today. A different question from `max_video_size`, which is a ceiling on one file: that is about a single request, this about a year of them. Off by default because an instance that has been running without a quota and acquires one on upgrade would start refusing uploads from exactly the accounts that use it most. Checked once, where an upload is written, against the size recorded on each stored file — so a video uploaded before this app recorded sizes counts as nothing until the daily usage job has been past it, which fills the column in as it walks. The **ladders this server builds do not count against it**: they are made because an administrator asked for them, are several times the size of the upload, and would turn a quota somebody was told about into one several times smaller. They are counted in what an administrator is shown, because they are real disk. Who is holding what is under **Administration → Aloha Social → Storage**. |
+| `video_quota` | `0` | How many megabytes of video **one account** may keep here; `0` is no quota, which is what every instance has in effect today. A different question from `max_video_size`, which is a ceiling on one file: that is about a single request, this about a year of them. Off by default because an instance that has been running without a quota and acquires one on upgrade would start refusing uploads from exactly the accounts that use it most. Checked once, where an upload is written, against the size recorded on each stored file — so a video uploaded before this app recorded sizes counts as nothing until the daily usage job has been past it, which fills the column in as it walks. The **ladders this server builds do not count against it**: they are made because an administrator asked for them, are several times the size of the upload, and would turn a quota somebody was told about into one several times smaller. They are counted in what an administrator is shown, because they are real disk. Who is holding what is under **Administration → Aloha Social → Media & Storage**. |
 | `nsfw_policy` | `default` | What happens to media somebody marked sensitive, for readers who have not chosen for themselves. PeerTube's three NSFW policies under Mastodon's names for the same three states: `show_all` (PeerTube's *display*), `default` (its *blur* — covered, the blurhash showing, one press away, and what this app has always done) and `hide_all` (its *hide* — not drawn, and no button to draw it). Anybody can override it for themselves under **Settings** in the app, and "follow the instance" stays a state of its own, so changing this moves everybody who is following it and nobody who has chosen. A **content warning is a different thing** and always covers its post, whatever this says. |
 | `review_videos` | `0` | Whether every post with a video on it waits for a moderator. The third rule of the review queue, beside a new account's first post and the spam rules, and the one an instance that hosts video wants: a video is minutes of somebody's attention and a great deal of somebody else's disk. **Unlike the other two it is not about the account** — a trusted account with a thousand posts behind it is held by it too, every time, because what it is about is the video. A moderator's own video is not held, and neither is a direct message. Under **Administration → Aloha Social → Moderation → Posts waiting for review**, as **Hold every post with a video on it**. |
 | `inbox_throttle` | `300` | Incoming inbox requests allowed per minute, per source address (an IPv6 address by its /64) before the signature is checked, and four times that per verified origin host. `0` accepts everything, which is what an instance behind its own rate limiter wants. |
@@ -1826,7 +1826,7 @@ both validate the ranges given here, and every one can be set with `occ`.
 | `atproto_kept_records` | `100000` | How many lists, list items, starter packs, feed generators, thread and post gates and profile links **one account** may keep in its Bluesky repository, counted together. Bluesky apps write these and this server stores and publishes them as written; the limit is far above what a person collects and there to stop an app that writes without end. A write past it is refused with an `InvalidRequest` error naming the limits; deleting stays possible, and what this server writes itself or a move brings is counted but never refused. `0` is no limit. |
 | `atproto_kept_mb` | `100` | The same cap in megabytes: the total size of those records, as stored. `0` is no limit. |
 | `atproto_move_repo_mb` | `256` | The largest repository, in megabytes, a Bluesky account moving here may bring, whether this server downloads it (*Bring your Bluesky account here*) or a tool sends it (`com.atproto.repo.importRepo`). The repository is read into memory whole and takes about three times its size while it is checked and written, so the limit that applies is also never more than a quarter of PHP's `memory_limit` in the process doing it: the background job for a move started here, the web server for a tool's import. With Nextcloud's recommended 512 MB that is 128 MB; raise `memory_limit` (for `php-cli` and the web server) together with this to take larger accounts. A repository over the limit stops the move with `repo-too-large` (a tool gets **413**). An account of 100,000 posts and likes is roughly 30 to 50 MB. `0` is no limit but memory's. |
-| `domain_media_quota` | `0` | How many megabytes of media **one other server** may keep here. Every picture on a post somebody here follows is fetched and cached, and nothing bounded that by where it came from: one server posting large images at a high rate fills the disk of every instance that follows anybody on it. The server is the host of the file's own address (its `url`), which for a Mastodon instance is often a separate media host. Counted from the figure the daily storage walk takes, plus successfully cached bytes from that host since — rejected or unreadable downloads do not spend quota. The figure is up to a day coarse and errs towards refusing early. Off by default, because an instance that has been federating for a year and acquires a quota on upgrade would start refusing the pictures of the servers it talks to most. Who is holding what is under **Administration → Aloha Social → Storage**. |
+| `domain_media_quota` | `0` | How many megabytes of media **one other server** may keep here. Every picture on a post somebody here follows is fetched and cached, and nothing bounded that by where it came from: one server posting large images at a high rate fills the disk of every instance that follows anybody on it. The server is the host of the file's own address (its `url`), which for a Mastodon instance is often a separate media host. Counted from the figure the daily storage walk takes, plus successfully cached bytes from that host since — rejected or unreadable downloads do not spend quota. The figure is up to a day coarse and errs towards refusing early. Off by default, because an instance that has been federating for a year and acquires a quota on upgrade would start refusing the pictures of the servers it talks to most. Who is holding what is under **Administration → Aloha Social → Media & Storage**. |
 | `secure_mode` | `0` | Refuse ActivityPub fetches that are not signed. Mastodon's secure mode. Turning it on makes this instance invisible to every peer that does not sign what it asks for, and to every anonymous reader; it is a decision about who to federate with, not a hardening step to apply by default. |
 | `publish_blocks` | `0` | Publish the blocked and silenced instances, with their public reasons, on `/api/v1/instance/domain_blocks`, the way Mastodon does, so somebody choosing a server can see who it will not talk to. Whether *this* server wants that read by anybody is a disclosure decision. |
 | `allow_self_signed` | `0` | Accept peers whose certificates do not check out. **Development only**: on a server anybody else uses, this hands every federated request to whoever can answer for the address. |
@@ -1871,19 +1871,25 @@ both validate the ranges given here, and every one can be set with `occ`.
 
 ### Media & Storage
 
-`external_media_quota` is the legacy configuration key for the per-account
-media quota shown under **Media & Storage**. Its default is `1024` MB and it
-applies to every local Aloha Social account, including existing users and
-accounts provisioned through OIDC or another Nextcloud user backend. `0` means
-no quota. The stored size of local attachments and profile banners is counted;
-generated previews, video variants, custom video posters, Nextcloud-managed
-avatars and media cached from other servers are not. This is separate from
-Nextcloud's personal-file quota because Aloha Social stores media in app data.
-Lowering the limit never deletes existing media, but an account already over
-the limit cannot add chargeable media until usage falls or the limit is raised.
-While a nonzero quota is configured, local writes are serialized per account
-through Nextcloud's locking provider. Multi-node installations need a shared
-locking backend. Group-specific quotas are not available.
+`local_media_quota` is how many megabytes of media each local account may
+store. Its default is `0`, no quota: an instance that got one by updating would
+start refusing uploads from the accounts that use it most, and an import would
+leave out what does not fit. Once set, it applies to every local account,
+existing ones and those from OIDC or another Nextcloud user backend included.
+People who registered here themselves have `external_media_quota` instead, set
+under [External users](#external-users-1).
+
+The stored size of local attachments and profile banners is counted. Generated
+previews, video variants, custom video posters, avatars and media cached from
+other servers are not. Both quotas are separate from Nextcloud's quota for
+personal files, because Aloha Social stores media in app data. Lowering one
+never deletes media, but an account over it cannot add more until it uses less
+or the quota is raised.
+
+The uploads of an account with a quota are stored one after the other, through
+Nextcloud's locking provider; several web servers need a shared one. An upload
+that has waited ten seconds goes ahead, so uploads at the same moment can
+exceed the quota by a file.
 
 ### External users
 
@@ -1893,6 +1899,7 @@ Set from the External users cards; these are the keys they write.
 |-----|---------|---------|
 | `external_enabled` | `0` | Whether people without an account may register one for Aloha Social. |
 | `external_max` | `100` | How many external accounts may exist. |
+| `external_media_quota` | `1024` | Megabytes of media each external user may upload. `0` is no quota. |
 | `external_signup_mode` | `approval` | `open`, `approval` or `invite`. |
 | `external_verify_email` | `1` | Whether the email address is confirmed before the account is made. |
 | `external_min_age` | `16` | The age a person confirms at registration. `0` asks nothing. |

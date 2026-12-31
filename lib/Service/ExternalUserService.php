@@ -112,18 +112,28 @@ class ExternalUserService {
 		return max(0, $this->configService->getAppValueInt(ConfigService::SOCIAL_EXTERNAL_MAX));
 	}
 
-	/** Megabytes of media any local Aloha Social account may upload; 0 is no quota. */
+	/** Megabytes of media one external user may upload; 0 is no quota. */
 	public function mediaQuota(): int {
 		return max(0, $this->configService->getAppValueInt(ConfigService::SOCIAL_EXTERNAL_QUOTA));
 	}
 
-	/** Update the instance-wide local media quota without changing signup settings. */
-	public function saveMediaQuota(int $quota): array {
+	/** Megabytes of media every other local account may store; 0 is no quota. */
+	public function localMediaQuota(): int {
+		return max(0, $this->configService->getAppValueInt(ConfigService::SOCIAL_LOCAL_QUOTA));
+	}
+
+	/**
+	 * Writes the media quota of the accounts that are not external users.
+	 *
+	 * @return array<string, mixed> the settings as they now stand
+	 * @throws InvalidArgumentException a value out of range; nothing is written
+	 */
+	public function saveLocalMediaQuota(int $quota): array {
 		if ($quota < 0 || $quota > self::MAX_QUOTA_MB) {
 			throw new InvalidArgumentException('quota must be 0, or a size in MB up to ' . self::MAX_QUOTA_MB);
 		}
 
-		$this->configService->setAppValue(ConfigService::SOCIAL_EXTERNAL_QUOTA, (string)$quota);
+		$this->configService->setAppValue(ConfigService::SOCIAL_LOCAL_QUOTA, (string)$quota);
 
 		return $this->settings();
 	}
@@ -225,6 +235,7 @@ class ExternalUserService {
 			'enabled' => $this->isEnabled(),
 			'max' => $this->maxAccounts(),
 			'quota' => $this->mediaQuota(),
+			'localQuota' => $this->localMediaQuota(),
 			'mode' => $this->mode(),
 			'verifyEmail' => $this->verifiesEmail(),
 			'minAge' => $this->minimumAge(),

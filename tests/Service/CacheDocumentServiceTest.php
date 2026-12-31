@@ -1425,7 +1425,7 @@ class CacheDocumentServiceTest extends TestCase {
 	public function testAnyLocalUsersUploadPastTheirQuotaIsRefused(): void {
 		$quota = $this->createStub(\OCA\Social\Service\ExternalMediaQuota::class);
 		$quota->method('fits')->willReturnCallback(static fn (string $account): bool => $account !== 'oidc-alice');
-		$quota->method('quota')->willReturn(5);
+		$quota->method('quotaOf')->willReturn(5);
 		$service = new CacheDocumentService(
 			$this->appData,
 			$this->curlService,

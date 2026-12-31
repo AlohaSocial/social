@@ -5473,30 +5473,24 @@ their card from the system address book as soon as it is written (the card is
 named `Social:<uid>.vcf`), which keeps them out of the contacts menu and of
 every CardDAV client. Administrators still see them on the Users page.
 
-**Quota.** `ExternalMediaQuota` and `external_media_quota` retain their legacy
-names, but the configured limit applies to every local Aloha Social account,
-regardless of the Nextcloud user backend, including OIDC. The quota lookup uses
-the authenticated local actor's handle, the server-side identity also written
-onto that account's uploads; it does not use a client-supplied account id.
-`CacheDocumentService::filterQuota()` checks every local media upload against
-the stored `size` of the account's local documents, including profile banners
-as well as post attachments. Generated previews and video renditions are not
-counted, nor are Nextcloud-managed avatars, custom video posters or media
-cached from other servers; audio and other supported local uploads are counted.
-The existing per-video quota still applies on top. The account sees its usage
-in Settings through `serverData.mediaQuota`, while `serverData.externalMedia` continues to identify
-self-registered accounts that do not have Files access. Aloha Social stores
-media in app data, so Nextcloud's per-user file quota does not limit it. The
-existing configured value is unchanged; a schema migration adds an index on
-`account` so usage sums remain targeted as the document table grows. Lowering
-the value does not delete media already stored. While a nonzero quota is
-configured, every local media persistence holds an exclusive per-account lock
-from the usage check through the media and database writes. This serializes
-uploads when workers share the configured Nextcloud locking provider; clustered
-installations must configure a shared locking backend. The lock is released on
-write failures as well. Media staged before the check is still subject to the
-web server and PHP upload limits, and this quota does not reserve that temporary
-space.
+**Quota.** `ExternalMediaQuota` holds two numbers, in MB: `external_media_quota`
+for self-registered external users, and `local_media_quota` for every other
+local account, whatever Nextcloud user backend it comes from. The second is off
+until an administrator sets it. `CacheDocumentService::filterQuota()`, the one
+place every local upload passes, checks the quota of the account against the
+stored size of every local document it holds, profile banners included.
+Generated previews, video renditions, custom posters, avatars and media that
+federated in are not counted. The video quota every account has still applies on
+top. People see what they use on their settings page (`serverData.mediaQuota`);
+`serverData.externalMedia` tells who is an external user and has no Files. Aloha
+Social stores media in app data, so the core per-user quota is not involved.
+
+`ExternalMediaQuota::withAccountLock()` runs each media write of an account with
+a quota alone, from the check to the database row, so that two uploads are not
+measured against the same usage. A write waits for the one before it, up to ten
+seconds, and then goes ahead without the lock: clients upload several pictures
+at once and an import runs next to them, and a quota gone over by one file is a
+smaller loss than a picture missing from a post.
 
 **Two-factor authentication.** `ExternalTwoFactorService` reads and writes
 core's mandatory two-factor setting for `social-external` and keeps its
@@ -5539,7 +5533,7 @@ The Aloha Directory (directory.aloha.social) publishes two signed lists: the ser
 
 Every request but the enrolment is signed by `MessageSigner` in the directory's RFC 9421 profile: one signature covering the method, the directory's host, the path, the query and the body digest, with `tag="aloha-directory"` and a random nonce, because the directory accepts every signature once and Ed25519 is deterministic. `DirectoryClient` speaks the API over `CurlService` without following redirects.
 
-`ProfileBuilder` derives the listing profile from what the server says about itself (name, descriptions, rules, languages, contact, the signup mode, email check, minimum age and the media quota for local Aloha Social accounts, Bluesky) and takes what only the operator can say from the administration form (`directory_profile`). Enrolment needs every required field. The profile is sent whenever its `etag` changes and when the directory asks for it. `HeartbeatBuilder` reports the signup state that `/api/v2/instance` reports too, the free accounts (`ExternalUserService::freeAccounts()`, capped by `directory_advertised_accounts`), the approval backlog, the account count and whether federation deliveries are moving.
+`ProfileBuilder` derives the listing profile from what the server says about itself (name, descriptions, rules, languages, contact, the signup mode, email check, minimum age and media quota of Social-only accounts, Bluesky) and takes what only the operator can say from the administration form (`directory_profile`). Enrolment needs every required field. The profile is sent whenever its `etag` changes and when the directory asks for it. `HeartbeatBuilder` reports the signup state that `/api/v2/instance` reports too, the free accounts (`ExternalUserService::freeAccounts()`, capped by `directory_advertised_accounts`), the approval backlog, the account count and whether federation deliveries are moving.
 
 **Being a search provider.** The directory puts a server into `search.json` only while its profile offers a capability, its heartbeat confirms it, and a curator accepted it as a provider. An administrator who turns on *Answer account searches from other Aloha servers* (`search.offer` in `directory_profile`) makes `ProfileBuilder` offer `accounts`, with the policy address and log retention (0 to 7 days) from the form, both then required, and `AccountApiController::LOOKUP_ANONYMOUS_PER_MINUTE` as the rate limit, because that is the anonymous limit of `/api/v1/accounts/lookup`, the question other servers ask together with `/api/v1/directory`. `HeartbeatBuilder` then sends `search: {accounts: true}`. Turned off, the profile carries no `search` group, which the directory reads as offering nothing.
 

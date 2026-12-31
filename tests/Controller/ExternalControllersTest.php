@@ -278,21 +278,21 @@ class ExternalControllersTest extends TestCase {
 
 	public function testMediaQuotaCanBeSavedIndependently(): void {
 		$users = $this->createMock(ExternalUserService::class);
-		$users->expects($this->once())->method('saveMediaQuota')->with(2048)->willReturn(['quota' => 2048]);
+		$users->expects($this->once())->method('saveLocalMediaQuota')->with(2048)->willReturn(['localQuota' => 2048]);
 
-		$response = $this->admin($users)->saveMediaQuota(2048);
+		$response = $this->admin($users)->saveLocalMediaQuota(2048);
 
 		$this->assertSame(Http::STATUS_OK, $response->getStatus());
-		$this->assertSame(['quota' => 2048], $response->getData());
+		$this->assertSame(['localQuota' => 2048], $response->getData());
 	}
 
 	public function testMissingOrInvalidMediaQuotaIsA422(): void {
 		$users = $this->createStub(ExternalUserService::class);
-		$users->method('saveMediaQuota')->willThrowException(new \InvalidArgumentException('quota is out of range'));
+		$users->method('saveLocalMediaQuota')->willThrowException(new \InvalidArgumentException('quota is out of range'));
 		$controller = $this->admin($users);
 
-		$this->assertSame(Http::STATUS_UNPROCESSABLE_ENTITY, $controller->saveMediaQuota()->getStatus());
-		$this->assertSame(Http::STATUS_UNPROCESSABLE_ENTITY, $controller->saveMediaQuota(2048)->getStatus());
+		$this->assertSame(Http::STATUS_UNPROCESSABLE_ENTITY, $controller->saveLocalMediaQuota()->getStatus());
+		$this->assertSame(Http::STATUS_UNPROCESSABLE_ENTITY, $controller->saveLocalMediaQuota(2048)->getStatus());
 	}
 
 	public function testOnlyAnExternalAccountCanBeDisabledOrDeletedHere(): void {

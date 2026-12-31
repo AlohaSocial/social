@@ -381,7 +381,7 @@ export default {
 							icon: 'IconStorage',
 							component: 'ExternalStorage',
 							title: t('social', 'Your storage'),
-							lede: t('social', 'Media uploaded through Aloha Social counts toward this server\'s per-account limit. Media cached from other servers does not count.'),
+							lede: t('social', 'The photos and videos you uploaded here, against what this server lets each account keep. Media from other servers does not count.'),
 						}]
 					: []),
 				// where this server gives every account a Bluesky identity

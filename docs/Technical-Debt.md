@@ -91,15 +91,12 @@ Nextcloud-managed avatars, so it is a limit on accounted original media rather
 than a strict ceiling on all disk bytes. Group-specific quota overrides are
 also not supported.
 
-### Media quota locking depends on the configured Nextcloud backend
+### Media quotas can be exceeded by uploads at the same moment
 
-While a nonzero quota is configured, all local media persistence paths hold an
-exclusive per-account lock from the quota check through the media and database
-writes. This serializes uploads when workers share the configured Nextcloud
-locking provider. A multi-node installation must use a shared locking backend;
-a node-local provider cannot coordinate uploads across nodes. Temporary
-upload files are created before this lock and remain subject to PHP,
-web-server and storage-layer limits.
+An upload waits ten seconds for the one before it and is then stored without
+the lock, and a locking provider that is local to one web server does not
+coordinate several of them. Either way the account can go over its quota by the
+files that were being stored at that moment.
 
 ### Schema history is an upgrade contract
 

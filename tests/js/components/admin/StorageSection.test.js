@@ -73,19 +73,19 @@ describe('the storage section', () => {
 		expect(wrapper.text()).not.toContain('posted from here')
 	})
 
-	it('warns that the default quota applies to existing and OIDC accounts', () => {
+	it('starts from the quota of the ordinary accounts, not the one of external users', () => {
 		const wrapper = mount(StorageSection, {
-			props: { external: { settings: { quota: 1024 } } },
+			props: { external: { settings: { quota: 1024, localQuota: 0 } } },
 		})
 
-		expect(wrapper.text()).toContain('The initial default is 1,024 MB')
-		expect(wrapper.text()).toContain('existing accounts and OIDC-provisioned users')
+		expect(wrapper.find('input').element.value).toBe('0')
+		expect(wrapper.text()).toContain('except people who registered here themselves')
 	})
 
 	it('updates only the media quota', async () => {
-		const settings = { quota: 2048 }
+		const settings = { quota: 1024, localQuota: 2048 }
 		axios.post.mockResolvedValue({ data: settings })
-		const external = { settings: { quota: 1024 } }
+		const external = { settings: { quota: 1024, localQuota: 0 } }
 		const wrapper = mount(StorageSection, { props: { external } })
 		wrapper.vm.quota = '2048'
 
@@ -96,7 +96,7 @@ describe('the storage section', () => {
 	})
 
 	it('does not turn a blank quota into unlimited storage', async () => {
-		const wrapper = mount(StorageSection, { props: { external: { settings: { quota: 1024 } } } })
+		const wrapper = mount(StorageSection, { props: { external: { settings: { quota: 1024, localQuota: 0 } } } })
 		wrapper.vm.quota = ''
 
 		await wrapper.find('form').trigger('submit')

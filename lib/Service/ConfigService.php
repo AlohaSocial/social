@@ -459,6 +459,8 @@ class ConfigService {
 	public const SOCIAL_EXTERNAL_ENABLED = 'external_enabled';
 	public const SOCIAL_EXTERNAL_MAX = 'external_max';
 	public const SOCIAL_EXTERNAL_QUOTA = 'external_media_quota';
+	/** Megabytes of media an account that did not register itself here may store; 0 is no quota */
+	public const SOCIAL_LOCAL_QUOTA = 'local_media_quota';
 	public const SOCIAL_EXTERNAL_MODE = 'external_signup_mode';
 	public const SOCIAL_EXTERNAL_VERIFY = 'external_verify_email';
 	public const SOCIAL_EXTERNAL_MIN_AGE = 'external_min_age';
@@ -636,6 +638,7 @@ class ConfigService {
 		self::SOCIAL_EXTERNAL_ENABLED => '0',
 		self::SOCIAL_EXTERNAL_MAX => '100',
 		self::SOCIAL_EXTERNAL_QUOTA => '1024',
+		self::SOCIAL_LOCAL_QUOTA => '0',
 		self::SOCIAL_EXTERNAL_MODE => 'approval',
 		self::SOCIAL_EXTERNAL_VERIFY => '1',
 		self::SOCIAL_EXTERNAL_MIN_AGE => '16',

@@ -460,7 +460,7 @@ class CacheDocumentService {
 		$account = $document->getAccount();
 		if (!$this->externalMediaQuota->fits($account, $size)) {
 			throw new CacheContentSizeException(
-				'this upload would exceed this account\'s ' . $this->externalMediaQuota->quota()
+				'this upload would exceed this account\'s ' . $this->externalMediaQuota->quotaOf($account)
 				. 'MB media storage quota on this instance'
 			);
 		}
