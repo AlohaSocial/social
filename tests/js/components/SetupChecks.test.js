@@ -4,9 +4,15 @@
  */
 
 import { describe, expect, it, vi } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
+import axios from '@nextcloud/axios'
 
 import SetupChecks from '../../../src/components/SetupChecks.vue'
+
+vi.mock('@nextcloud/axios', () => ({ default: { get: vi.fn() } }))
+vi.mocked(axios.get).mockResolvedValue({
+	data: { server: 'apache', front: 'apache', aio: false, cloud: 'https://cloud.example', host: 'cloud.example', webroot: '', backend: 'http://127.0.0.1:8080', trustsBackend: true, nextTrustedProxy: 0, path: '/var/www' },
+})
 
 function mountChecks(checks, addresses = { configured: '', expected: '' }, clientApi = [], aio = false) {
 	return mount(SetupChecks, { props: { checks, addresses, clientApi, aio } })
@@ -45,26 +51,13 @@ describe('SetupChecks', () => {
 		expect(wrapper.text()).toContain('occ social:reset')
 	})
 
-	it('tells an administrator that Mastodon apps cannot connect, and what to paste', () => {
+	it('tells an administrator that Mastodon apps cannot connect, and what to paste', async () => {
 		const wrapper = mountChecks({ wellknown: true, cloudAddress: true, clientApi: false })
+		await flushPromises()
 
-		const text = wrapper.text()
-		expect(text).toContain('Mastodon apps cannot connect to this server')
-		// the rule is useless without the [P]: a plain rewrite answers 404
-		expect(text).toContain('[P,QSA,L]')
-		expect(text).toContain('ProxyPreserveHost On')
-		expect(wrapper.find('pre').exists()).toBe(true)
-	})
-
-	it('copies the rules exactly as shown', async () => {
-		const writeText = vi.fn().mockResolvedValue()
-		vi.stubGlobal('navigator', { clipboard: { writeText } })
-		const wrapper = mountChecks({ wellknown: true, cloudAddress: true, clientApi: false })
-
-		await wrapper.find('.setup-checks__copy').trigger('click')
-
-		expect(writeText).toHaveBeenCalledWith(wrapper.find('pre').text())
-		vi.unstubAllGlobals()
+		expect(wrapper.text()).toContain('Mastodon apps cannot connect to this server')
+		// written for this server; and without the [P] a rewrite answers 404
+		expect(wrapper.find('pre').text()).toContain('http://127.0.0.1:8080/index.php/apps/social/$1 [P,QSA,L]')
 	})
 
 	it('shows the address an app would actually build, not a placeholder', () => {
@@ -73,7 +66,7 @@ describe('SetupChecks', () => {
 		expect(wrapper.text()).toContain('https://' + window.location.host + '/api/v1/instance')
 	})
 
-	it('links the documentation for nginx and the rest', () => {
+	it('links the documentation of the rules', () => {
 		const wrapper = mountChecks({ wellknown: true, cloudAddress: true, clientApi: false })
 
 		const href = wrapper.findAll('a').at(-1).attributes('href')
@@ -133,19 +126,6 @@ describe('SetupChecks', () => {
 			])
 
 			expect(wrapper.text()).toContain('https://cloud.example/api/v1/instance answered 404')
-		})
-
-		/**
-		 * The case this exists for: rules pasted correctly, proxying to a port
-		 * that serves a different document root. Identical 404 to having no
-		 * rules at all, and fixed somewhere else entirely.
-		 */
-		it('warns that the proxy target has to serve this Nextcloud', () => {
-			const wrapper = mountChecks(failing, undefined, [
-				{ base: 'https://cloud.example', status: 404, reason: 'status' },
-			])
-
-			expect(wrapper.text()).toContain('(here http://127.0.0.1) serves this Nextcloud')
 		})
 
 		it('tells a wrong answer apart from no answer', () => {

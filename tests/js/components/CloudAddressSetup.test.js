@@ -31,19 +31,98 @@ function canSubmit(wrapper) {
 	return wrapper.find('button[type="submit"]').attributes('disabled') === undefined
 }
 
+/**
+ * Presses Test, with this answer of the server.
+ *
+ * @param {object} wrapper the form
+ * @param {object} answer what differs from an address that leads here
+ */
+async function test(wrapper, answer = {}) {
+	vi.mocked(axios.post).mockResolvedValueOnce({ data: { problems: [], domain: 'cloud.example', cloud: { result: 'ok', status: 200 }, accounts: { result: 'ok', status: 200 }, ...answer } })
+	await wrapper.find('.cloud-setup__test').trigger('click')
+	await flushPromises()
+}
+
 describe('CloudAddressSetup', () => {
 	afterEach(() => {
 		mounted.splice(0).forEach((wrapper) => wrapper.unmount())
 		vi.mocked(axios.post).mockReset()
 	})
 
-	it('offers the derived address and says where it came from', () => {
+	it('offers the derived address, says where it came from and wants it tested', async () => {
 		const wrapper = mountSetup()
 
 		expect(wrapper.find('input.setup-input').element.value).toBe('https://cloud.example')
 		expect(wrapper.text()).toContain('Suggested from overwrite.cli.url in config.php.')
+		expect(wrapper.text()).toContain('People here will be @user@cloud.example')
+		expect(canSubmit(wrapper)).toBe(false)
+
+		await test(wrapper)
+
+		expect(axios.post).toHaveBeenCalledWith('/index.php/apps/social/admin/hosting/address', { cloudAddress: 'https://cloud.example', handleDomain: '' })
+		expect(wrapper.text()).toContain('https://cloud.example leads to this server.')
 		expect(canSubmit(wrapper)).toBe(true)
 		expect(wrapper.text()).not.toContain('Use this address anyway')
+	})
+
+	it('tests again after a change', async () => {
+		const wrapper = mountSetup()
+		await test(wrapper)
+		await wrapper.find('input.setup-domain').setValue('example')
+
+		expect(wrapper.text()).toContain('People here will be @user@example')
+		expect(wrapper.text()).not.toContain('leads to this server')
+		expect(canSubmit(wrapper)).toBe(false)
+	})
+
+	it('shows what the domain of the accounts needs, and lets the administrator insist', async () => {
+		const wrapper = mountSetup()
+		await wrapper.find('input.setup-domain').setValue('example.org')
+		await test(wrapper, { domain: 'example.org', accounts: { result: 'status', status: 404 } })
+
+		expect(wrapper.text()).toContain('https://example.org/.well-known/webfinger answered with error 404.')
+		expect(wrapper.find('pre').text()).toContain('https://cloud.example$request_uri')
+		expect(canSubmit(wrapper)).toBe(false)
+
+		await wrapper.find('.cloud-setup__override input').setValue(true)
+		vi.mocked(axios.post).mockResolvedValue({ data: {} })
+		await wrapper.find('form').trigger('submit')
+		await flushPromises()
+
+		expect(axios.post).toHaveBeenLastCalledWith('/index.php/apps/social/api/v1/config/cloudAddress', { cloudAddress: 'https://cloud.example', allowUnsafe: true, handleDomain: 'example.org' })
+	})
+
+	it('does not take something that is no domain for the accounts', async () => {
+		const wrapper = mountSetup()
+		await wrapper.find('input.setup-domain').setValue('not a domain')
+		await test(wrapper, { problems: ['handle_domain'], domain: '', cloud: null, accounts: null })
+
+		expect(wrapper.text()).toContain('This is not a domain.')
+		expect(wrapper.find('.cloud-setup__override').exists()).toBe(false)
+		expect(canSubmit(wrapper)).toBe(false)
+	})
+
+	it('takes back a domain set apart before when the field is emptied', async () => {
+		const wrapper = mountSetup({ proposedHandleDomain: 'old.example' })
+		expect(wrapper.text()).toContain('@user@old.example')
+
+		await wrapper.find('input.setup-domain').setValue('')
+		await test(wrapper)
+		vi.mocked(axios.post).mockResolvedValue({ data: {} })
+		await wrapper.find('form').trigger('submit')
+		await flushPromises()
+
+		expect(axios.post).toHaveBeenLastCalledWith(expect.any(String), expect.objectContaining({ handleDomain: 'cloud.example' }))
+	})
+
+	it('can go on when the test itself breaks', async () => {
+		vi.mocked(axios.post).mockRejectedValueOnce(new Error('500'))
+		const wrapper = mountSetup()
+		await wrapper.find('.cloud-setup__test').trigger('click')
+		await flushPromises()
+
+		expect(wrapper.text()).toContain('The test did not work.')
+		expect(wrapper.find('.cloud-setup__override').exists()).toBe(true)
 	})
 
 	it('holds back an address other servers cannot use until the administrator overrides it', async () => {
@@ -77,13 +156,14 @@ describe('CloudAddressSetup', () => {
 		await wrapper.find('form').trigger('submit')
 		await flushPromises()
 
-		expect(axios.post).toHaveBeenCalledWith('/index.php/apps/social/api/v1/config/cloudAddress', { cloudAddress: 'http://localhost:8080', allowUnsafe: true })
+		expect(axios.post).toHaveBeenCalledWith('/index.php/apps/social/api/v1/config/cloudAddress', { cloudAddress: 'http://localhost:8080', allowUnsafe: true, handleDomain: '' })
 		expect(wrapper.emitted('saved')).toEqual([['http://localhost:8080']])
 	})
 
 	it('shows what the server refused, which has the last word', async () => {
-		vi.mocked(axios.post).mockRejectedValue({ response: { status: 422, data: { problems: ['ip'] } } })
 		const wrapper = mountSetup()
+		await test(wrapper)
+		vi.mocked(axios.post).mockRejectedValue({ response: { status: 422, data: { problems: ['ip'] } } })
 
 		await wrapper.find('form').trigger('submit')
 		await flushPromises()
@@ -94,8 +174,9 @@ describe('CloudAddressSetup', () => {
 	})
 
 	it('says when somebody else set the address first', async () => {
-		vi.mocked(axios.post).mockRejectedValue({ response: { status: 409, data: { code: 'already-set' } } })
 		const wrapper = mountSetup()
+		await test(wrapper)
+		vi.mocked(axios.post).mockRejectedValue({ response: { status: 409, data: { code: 'already-set' } } })
 
 		await wrapper.find('form').trigger('submit')
 		await flushPromises()
@@ -104,8 +185,9 @@ describe('CloudAddressSetup', () => {
 	})
 
 	it('says when the address could not be saved at all', async () => {
-		vi.mocked(axios.post).mockRejectedValue(new Error('network'))
 		const wrapper = mountSetup()
+		await test(wrapper)
+		vi.mocked(axios.post).mockRejectedValue(new Error('network'))
 
 		await wrapper.find('form').trigger('submit')
 		await flushPromises()

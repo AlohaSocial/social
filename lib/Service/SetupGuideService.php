@@ -129,7 +129,7 @@ class SetupGuideService {
 				$origin = $separate ? parse_url($cloud, PHP_URL_SCHEME) . '://' . $domain : $cloud;
 				$answer = $this->probe->webFinger($origin, $domain);
 
-				return ['passed' => $answer['result'] === AddressProbe::OK, 'domain' => $domain, 'separate' => $separate] + $answer;
+				return ['passed' => $answer['result'] === AddressProbe::OK, 'cloud' => $cloud, 'domain' => $domain, 'separate' => $separate] + $answer;
 			case self::CRON:
 				$mode = $this->appConfig->getValueString('core', 'backgroundjobs_mode', 'ajax');
 				$last = $this->appConfig->getValueInt('core', 'lastcron');

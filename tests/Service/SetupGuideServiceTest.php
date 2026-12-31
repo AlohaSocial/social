@@ -112,7 +112,7 @@ class SetupGuideServiceTest extends TestCase {
 		$this->separate = 'example.org';
 		$details = $this->guide()->check('webfinger')['details'];
 		$this->assertSame('https://example.org', $this->probed);
-		$this->assertSame(['domain' => 'example.org', 'separate' => true, 'result' => 'ok', 'status' => 200], $details);
+		$this->assertSame(['cloud' => 'https://cloud.example', 'domain' => 'example.org', 'separate' => true, 'result' => 'ok', 'status' => 200], $details);
 	}
 
 	public function testTheLegalLinksDoNotHoldTheStepBack(): void {

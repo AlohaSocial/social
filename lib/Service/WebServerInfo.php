@@ -40,7 +40,7 @@ class WebServerInfo {
 	 * when unknown. `backend` is where this machine answers as this Nextcloud
 	 * over plain HTTP, '' when nowhere.
 	 *
-	 * @return array{server: string, front: string, aio: bool, cloud: string, host: string, webroot: string, backend: string, trustsBackend: bool, nextTrustedProxy: int, handleDomain: string}
+	 * @return array{server: string, front: string, aio: bool, cloud: string, host: string, webroot: string, backend: string, trustsBackend: bool, nextTrustedProxy: int, handleDomain: string, path: string}
 	 */
 	public function describe(): array {
 		$cloud = CloudAddressRules::origin((string)$this->configService->getCloudUrl(true));
@@ -60,6 +60,7 @@ class WebServerInfo {
 			'trustsBackend' => array_intersect($proxies, ['127.0.0.1', '127.0.0.0/8']) !== [],
 			'nextTrustedProxy' => $proxies === [] ? 0 : (int)max(array_map('intval', array_keys($proxies))) + 1,
 			'handleDomain' => $this->checkService->separateAccountDomain(),
+			'path' => \OC::$SERVERROOT,
 		];
 	}
 

@@ -793,19 +793,21 @@ describe('App', () => {
 			expect(wrapper.find('input.setup-input').element.value).toBe('https://cloud.example.org')
 		})
 
-		it('reloads the app once the address is stored', async () => {
+		it('goes on with the set-up guide once the address is stored', async () => {
 			setServerData({ setup: true, isAdmin: true, proposedCloudAddress: 'https://social.example.org' })
-			const post = vi.spyOn(axios, 'post').mockResolvedValue({ data: { cloudAddress: 'https://social.example.org' } })
+			const post = vi.spyOn(axios, 'post').mockResolvedValue({ data: { problems: [], domain: 'social.example.org', cloud: { result: 'ok', status: 200 }, accounts: { result: 'ok', status: 200 } } })
 			const wrapper = mountApp()
 			await vi.dynamicImportSettled()
 			await flushPromises()
 			const reload = vi.spyOn(wrapper.vm, 'reloadTo').mockImplementation(() => {})
 
+			await wrapper.find('.cloud-setup__test').trigger('click')
+			await flushPromises()
 			await wrapper.find('form').trigger('submit')
 			await flushPromises()
 
-			expect(post).toHaveBeenCalledWith('/index.php/apps/social/api/v1/config/cloudAddress', { cloudAddress: 'https://social.example.org', allowUnsafe: false })
-			expect(reload).toHaveBeenCalledWith('/index.php/apps/social/')
+			expect(post).toHaveBeenCalledWith('/index.php/apps/social/api/v1/config/cloudAddress', { cloudAddress: 'https://social.example.org', allowUnsafe: false, handleDomain: '' })
+			expect(reload).toHaveBeenCalledWith('/index.php/settings/admin/social#setup')
 		})
 
 		it('also shows the .well-known warning on the setup form', async () => {

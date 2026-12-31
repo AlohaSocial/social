@@ -59,6 +59,7 @@ class WebServerInfoTest extends TestCase {
 		$this->assertSame('https://cloud.example', $info['cloud']);
 		$this->assertSame('/nextcloud', $info['webroot']);
 		$this->assertTrue($info['trustsBackend']);
+		$this->assertSame(\OC::$SERVERROOT, $info['path']);
 		$this->assertSame(2, $info['nextTrustedProxy']);
 		$this->assertSame(8088, $this->ports[0], 'the port this request came in on is asked first');
 	}
