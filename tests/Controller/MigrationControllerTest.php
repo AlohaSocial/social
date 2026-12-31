@@ -22,6 +22,7 @@ use OCA\Social\Service\MigrationArchiveService;
 use OCA\Social\Service\MigrationService;
 use OCA\Social\Service\MoveFinishService;
 use OCA\Social\Service\MoveInService;
+use OCA\Social\Service\MoveReadinessService;
 use OCA\Social\Service\PostImportService;
 use OCA\Social\Service\SwitchService;
 use OCP\AppFramework\Http;
@@ -61,6 +62,7 @@ class MigrationControllerTest extends TestCase {
 	private IURLGenerator|Stub $urlGenerator;
 	private SwitchService|Stub $switchService;
 	private BackupService|MockObject $backupService;
+	private MoveReadinessService|MockObject $moveReadinessService;
 
 	protected function setUp(): void {
 		parent::setUp();
@@ -77,6 +79,7 @@ class MigrationControllerTest extends TestCase {
 		$this->urlGenerator->method('linkToRoute')->willReturnCallback(static fn (string $route): string => '/' . $route);
 		$this->switchService = $this->createStub(SwitchService::class);
 		$this->backupService = $this->createMock(BackupService::class);
+		$this->moveReadinessService = $this->createMock(MoveReadinessService::class);
 	}
 
 	/** @var string[] the temporary uploads to clean up */
@@ -120,6 +123,7 @@ class MigrationControllerTest extends TestCase {
 			$this->urlGenerator,
 			$this->switchService,
 			$this->backupService,
+			$this->moveReadinessService,
 		);
 	}
 
@@ -852,6 +856,7 @@ class MigrationControllerTest extends TestCase {
 			'inspecting the old account' => [static fn (MigrationController $c): Response => $c->moveInInspect('@me@old.example'), ['write'], ['read'], Http::STATUS_OK],
 			'moving in' => [static fn (MigrationController $c): Response => $c->moveIn('@me@old.example'), ['write'], ['write:accounts', 'write:follows'], Http::STATUS_ACCEPTED],
 			'finishing the move' => [static fn (MigrationController $c): Response => $c->moveInFinishStart('@me@old.example'), ['write'], ['write:accounts'], Http::STATUS_OK],
+			'whether the move can be finished' => [static fn (MigrationController $c): Response => $c->moveInReadiness(), ['read'], ['read:accounts'], Http::STATUS_OK],
 			'where the finish stands' => [static fn (MigrationController $c): Response => $c->moveInFinishStatus(), ['read'], ['read:accounts'], Http::STATUS_OK],
 			'the imports' => [static fn (MigrationController $c): Response => $c->imports(), ['read'], ['read:statuses'], Http::STATUS_OK],
 			'dismissing an import' => [static fn (MigrationController $c): Response => $c->dismissImport(7), ['write'], ['read', 'write:statuses'], Http::STATUS_OK],
@@ -942,7 +947,7 @@ class MigrationControllerTest extends TestCase {
 			$this->request, $this->userSession, new NullLogger(), $this->accountService, $this->clientService,
 			'alice', $this->archiveService, $this->migrationService, $this->postImportService,
 			$this->importQueueService, $this->moveInService, $this->moveFinishService, $this->urlGenerator,
-			$this->switchService, $this->backupService,
+			$this->switchService, $this->backupService, $this->moveReadinessService,
 		));
 
 		$this->assertSame(Http::STATUS_UNAUTHORIZED, $response->getStatus());

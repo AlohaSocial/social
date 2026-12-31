@@ -97,12 +97,53 @@ class ImportsRequestTest extends TestCase {
 		$this->assertFalse($this->imports->hasActive(self::BOB, ImportJob::KIND_FOLLOWS), 'another account is not blocked');
 	}
 
+	/** A paused run is found again with its place, and a resumed one is taken by one job alone. */
+	public function testAPausedRunKeepsItsPlaceAndIsTakenOnce(): void {
+		$job = $this->job(self::ALICE, ImportJob::KIND_MOVE_IN);
+		$at = time() + 600;
+		$job->setState(['followed' => ['at' => 1000], 'files' => ['run-1-posts-0.json']])->setResumeAt($at);
+		$this->imports->update($job);
+
+		$read = $this->imports->getById($job->getId());
+		$this->assertSame(['at' => 1000], $read?->getState()['followed']);
+		$this->assertSame($at, $read->getResumeAt());
+		$this->assertCount(1, $this->imports->getKeepingFile(self::ALICE));
+
+		$this->assertTrue($this->imports->claim($job->getId()));
+		$this->assertFalse($this->imports->claim($job->getId()));
+		$this->assertFalse($this->imports->deleteUnlessRunning($job->getId()), 'its job would write to a row that is gone');
+
+		$job->setStatus(ImportJob::STATUS_DONE)->setState([])->setResumeAt(0);
+		$this->imports->update($job);
+		$this->assertSame([0, []], [$this->imports->getById($job->getId())?->getResumeAt(), $this->imports->getById($job->getId())?->getState()]);
+	}
+
+	public function testUntouchedImportsAreFoundForOneAccountAndForAll(): void {
+		$alices = $this->job(self::ALICE, ImportJob::KIND_FOLLOWS, ImportJob::STATUS_RUNNING);
+		$bobs = $this->job(self::BOB, ImportJob::KIND_FOLLOWS, ImportJob::STATUS_RUNNING);
+		$ids = static fn (array $jobs): array => array_map(static fn (ImportJob $job): int => $job->getId(), $jobs);
+
+		$all = $ids($this->imports->getUntouched(ImportJob::STATUS_RUNNING, time() + 60));
+		$this->assertContains($alices->getId(), $all);
+		$this->assertContains($bobs->getId(), $all);
+		$this->assertSame([$alices->getId()], $ids($this->imports->getUntouched(ImportJob::STATUS_RUNNING, time() + 60, self::ALICE)));
+		$this->assertSame([], $this->imports->getUntouched(ImportJob::STATUS_RUNNING, time() - 60, self::ALICE));
+	}
+
+	public function testOnlyAnImportThatFollowsRaisesTheFollowLimit(): void {
+		$this->job(self::ALICE, ImportJob::KIND_POSTS);
+		$this->assertFalse($this->imports->followedSince(self::ALICE, time() - 60));
+		$this->job(self::ALICE, ImportJob::KIND_MOVE_IN);
+		$this->assertTrue($this->imports->followedSince(self::ALICE, time() - 60));
+		$this->assertFalse($this->imports->followedSince(self::ALICE, time() + 60));
+	}
+
 	public function testDeletingOneLeavesTheRest(): void {
 		$one = $this->job(self::ALICE, ImportJob::KIND_FOLLOWS);
 		$two = $this->job(self::ALICE, ImportJob::KIND_MUTES);
 
-		$this->assertTrue($this->imports->delete($one->getId()));
-		$this->assertFalse($this->imports->delete($one->getId()));
+		$this->assertTrue($this->imports->deleteUnlessRunning($one->getId()));
+		$this->assertFalse($this->imports->deleteUnlessRunning($one->getId()));
 		$this->assertNull($this->imports->getById($one->getId()));
 		$this->assertNotNull($this->imports->getById($two->getId()));
 	}

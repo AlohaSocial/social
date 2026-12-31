@@ -992,7 +992,7 @@ class SocialMigratorTest extends TestCase {
 		$this->migrationService->expects($this->once())
 			->method('importFollows')
 			->with('alice', $csv)
-			->willReturn(['followed' => 2, 'skipped' => 0, 'failed' => []]);
+			->willReturn(['followed' => 2, 'skipped' => 0, 'failed' => [], 'failed_count' => 0]);
 
 		$this->importing($archive);
 
@@ -1028,7 +1028,7 @@ class SocialMigratorTest extends TestCase {
 			->willReturnCallback(function (string $userId, string $csv) use (&$calls): array {
 				$calls[] = ['follows', $userId, $csv];
 
-				return ['followed' => 1, 'skipped' => 0, 'failed' => []];
+				return ['followed' => 1, 'skipped' => 0, 'failed' => [], 'failed_count' => 0];
 			});
 		$this->migrationService->method('importLists')
 			->willReturnCallback(function (string $userId, string $csv) use (&$calls): array {
@@ -1489,7 +1489,7 @@ class SocialMigratorTest extends TestCase {
 		});
 		$this->accountService->method('getActorFromUserId')->willReturn($this->alice());
 		$this->migrationService->expects($this->once())->method('importFollows')
-			->willReturn(['followed' => 1, 'skipped' => 0, 'failed' => []]);
+			->willReturn(['followed' => 1, 'skipped' => 0, 'failed' => [], 'failed_count' => 0]);
 		$this->accountService->expects($this->never())->method('setLocked');
 
 		$this->importing($archive);
@@ -1508,7 +1508,7 @@ class SocialMigratorTest extends TestCase {
 			->willReturnCallback(static function (string $userId, string $csv, ?callable $progress): array {
 				$progress?->__invoke(1, 1);
 
-				return ['followed' => 1, 'skipped' => 0, 'failed' => []];
+				return ['followed' => 1, 'skipped' => 0, 'failed' => [], 'failed_count' => 0];
 			});
 
 		$this->migrator->reportProgressTo(static function (int $done, int $total) use (&$reported): void {
@@ -1564,7 +1564,7 @@ class SocialMigratorTest extends TestCase {
 			->willReturnCallback(function (string $userId, string $csv) use (&$followed): array {
 				$followed = MigrationService::parseFollowsCsv($csv);
 
-				return ['followed' => count($followed), 'skipped' => 0, 'failed' => []];
+				return ['followed' => count($followed), 'skipped' => 0, 'failed' => [], 'failed_count' => 0];
 			});
 		$blocked = [];
 		$this->actorRelationRequest->method('save')

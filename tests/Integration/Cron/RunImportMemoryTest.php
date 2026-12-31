@@ -50,7 +50,7 @@ class RunImportMemoryTest extends TestCase {
 		$jobs = Server::get(IJobList::class);
 		foreach ($this->imports as $id) {
 			$jobs->remove(RunImport::class, ['import' => $id]);
-			Server::get(ImportsRequest::class)->delete($id);
+			Server::get(ImportsRequest::class)->deleteUnlessRunning($id);
 		}
 		// the account's domain blocks and everything else go with the user
 		Server::get(IUserManager::class)->get($this->userId)?->delete();

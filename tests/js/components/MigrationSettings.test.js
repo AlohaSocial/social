@@ -483,7 +483,7 @@ describe('Migration', () => {
 
 		expect(axios.post).toHaveBeenCalledWith(`${API}/migration/move-in`, { handle: '@alice@old.example', follows: '1', posts: '1', fetch_media: '1' })
 		expect(wrapper.text()).toContain('3 accounts followed and 2 posts brought over')
-		expect(wrapper.find('.migration__move-in-finish').text()).toContain('@alice@cloud.example')
+		expect(wrapper.find('.move-last-step__text').text()).toContain('@alice@cloud.example')
 	})
 
 	it('offers to copy the newer posts of a finished move, posts only, from the same account', async () => {
@@ -509,6 +509,54 @@ describe('Migration', () => {
 		expect(axios.post).toHaveBeenCalledWith(`${API}/migration/move-in`, { handle: '@alice@old.example', follows: '0', posts: '1', fetch_media: '1' })
 	})
 
+	/** The page's reads, with one import on the list. */
+	function listing(one) {
+		axios.get.mockImplementation((url) => Promise.resolve({ data: url.endsWith('/migration/imports') ? { imports: [one] } : { aliases: [] } }))
+	}
+
+	it('says how long a move takes, and what this server lacks for one', async () => {
+		axios.post.mockResolvedValue({ data: { account: { ...oldAccount({ total: 3000, readable: true }, { total: 9000, readable: true }), minutes: 200 } } })
+		axios.get.mockImplementation((url) => Promise.resolve({
+			data: url.endsWith('/move-in/readiness') ? { ready: false, cron: false, reachable: true, source: null } : { aliases: [] },
+		}))
+
+		const wrapper = mountPage()
+		await wrapper.find('.migration__move-in-field input').setValue('@alice@old.example')
+		await buttonNamed(wrapper, 'Look it up').trigger('click')
+		await flushPromises()
+
+		expect(wrapper.text()).toContain('This takes about 4 hours.')
+		const problems = wrapper.findAll('.migration__move-in-problem')
+		expect(problems).toHaveLength(1)
+		expect(problems[0].text()).toContain('set up cron')
+	})
+
+	it('says what a waiting move waits for, and stops it', async () => {
+		listing(job('move_in', 'queued', { total: 1200, done: 850, waiting: { until: '2026-12-31T10:20:00Z', reason: 'follow-limit' } }))
+		axios.delete.mockResolvedValue({ data: { imports: [] } })
+
+		const wrapper = mountPage()
+		await flushPromises()
+		expect(wrapper.find('.migration__result').text()).toMatch(/850 of 1200.*only so many accounts an hour/)
+
+		await buttonNamed(wrapper, 'Stop').trigger('click')
+		await flushPromises()
+		expect(axios.delete).toHaveBeenCalledWith(`${API}/migration/imports/7`)
+	})
+
+	it('names what did not arrive, and moves in again from the same account', async () => {
+		listing(job('move_in', 'done', { options: { acct: 'alice@old.example', follows: true, posts: false } }, { following_complete: false, following_incomplete: 'unreachable', following_found: 300, following_total: 900 }))
+		axios.post.mockResolvedValue({ data: { import: job('move_in', 'queued') } })
+
+		const wrapper = mountPage()
+		await flushPromises()
+		expect(wrapper.find('.migration__missing').text()).toContain('300 of the 900')
+
+		await buttonNamed(wrapper, 'Try again').trigger('click')
+		await flushPromises()
+		expect(axios.post).toHaveBeenCalledWith(`${API}/migration/move-in`, { handle: '@alice@old.example', follows: '1', posts: '0', fetch_media: '1' })
+	})
+
 	it('offers to finish the move from here when the old server is Aloha Social too, and sends the person there', async () => {
 		axios.get.mockImplementation((url) => {
 			if (url.endsWith('/migration/imports')) {
@@ -529,7 +577,7 @@ describe('Migration', () => {
 		const left = vi.spyOn(wrapper.vm, 'leaveFor').mockImplementation(() => {})
 		const finish = buttonNamed(wrapper, 'Finish the move from here')
 		expect(finish).toBeTruthy()
-		expect(wrapper.find('.migration__move-in-finish').text()).toContain('Aloha Social too')
+		expect(wrapper.find('.move-last-step__text').text()).toContain('Aloha Social too')
 
 		await finish.trigger('click')
 		await flushPromises()

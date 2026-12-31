@@ -41,7 +41,10 @@
 							class="migration__result"
 							:error="failureOf(job.report, 'import-failed')"
 							:alert="false" />
-						<span v-else class="migration__result">{{ importSummary(job) }}</span>
+						<span v-else class="migration__result">
+							{{ importSummary(job) }}
+							<span v-for="missing in missingOf(job)" :key="missing" class="migration__missing">{{ missing }}</span>
+						</span>
 						<ul v-if="logOf(job).length > 0" class="migration__log">
 							<li v-for="(line, index) in logOf(job)" :key="index">
 								{{ line }}
@@ -55,6 +58,19 @@
 								{{ n('social', 'and %n more', 'and %n more', job.failed - failuresOf(job).length) }}
 							</li>
 						</ul>
+						<NcButton
+							v-if="isWorthRepeating(job)"
+							:disabled="moveStarting || moveInRunning"
+							@click="moveInAgain(job)">
+							{{ t('social', 'Try again') }}
+						</NcButton>
+						<NcButton
+							v-if="job.status === 'queued'"
+							variant="tertiary"
+							:title="t('social', 'What was brought over already stays')"
+							@click="dismissImport(job.id)">
+							{{ t('social', 'Stop') }}
+						</NcButton>
 						<NcButton
 							v-if="job.status === 'done' || job.status === 'failed'"
 							variant="tertiary"
@@ -138,6 +154,13 @@
 					</div>
 				</div>
 				<template v-if="moveAccount">
+					<p
+						v-for="problem in moveProblems"
+						:key="problem.id"
+						class="migration__move-in-problem"
+						role="alert">
+						{{ problem.text }}
+					</p>
 					<NcCheckboxRadioSwitch
 						v-model="moveFollows"
 						class="migration__move-in-switch"
@@ -159,26 +182,23 @@
 						</template>
 						{{ t('social', 'Move here') }}
 					</NcButton>
+					<p v-if="moveAccount.minutes > 0" class="migration__note">
+						{{ t('social', 'This takes about {duration}. It runs in the background: you can close this page, and it goes on by itself.', { duration: aboutHowLong(moveAccount.minutes) }) }}
+					</p>
 				</template>
 				<p v-if="finish.status === 'done'" class="migration__move-in-finish migration__move-in-finish--done">
 					{{ t('social', 'Done: {acct} told every server that knows you to follow this account instead. Your followers are on their way.', { acct: '@' + finish.acct }) }}
 				</p>
-				<template v-else-if="finishedMoveIn && finishedMoveIn.options?.finishable">
-					<p class="migration__move-in-finish">
-						{{ t('social', 'One step is left: your old server has to move your followers here. It is Aloha Social too, so you can do that from here — you will be asked to log in there and to agree to it.') }}
-					</p>
-					<ServerError v-if="finish.status === 'failed'" class="migration__finish-error" :error="failureOf(finish, 'move-failed')" />
-					<NcButton variant="primary" :disabled="finishing" @click="finishFromHere">
-						<template #icon>
-							<NcLoadingIcon v-if="finishing" :size="20" />
-							<IconAccountArrowLeft v-else :size="20" />
-						</template>
-						{{ t('social', 'Finish the move from here') }}
-					</NcButton>
-				</template>
-				<p v-else-if="finishedMoveIn" class="migration__move-in-finish">
-					{{ t('social', 'One step is left, on your old server: tell it to move your followers here. On Mastodon that is Preferences → Account → Move to a different account; enter {handle} there.', { handle: ownHandle || t('social', 'your handle here') }) }}
-				</p>
+				<MoveLastStep
+					v-else-if="finishedMoveIn && !moveInRunning"
+					:job="finishedMoveIn"
+					:handle="ownHandle"
+					:finishing="finishing"
+					@finish="finishFromHere">
+					<template v-if="finish.status === 'failed'" #finishError>
+						<ServerError class="migration__finish-error" :error="failureOf(finish, 'move-failed')" />
+					</template>
+				</MoveLastStep>
 				<div v-if="finishedMoveIn && finishedMoveIn.options?.posts" class="migration__move-in-again">
 					<p class="migration__note">
 						{{ t('social', 'Posts written on the old account since the copy are not picked up by anything. Running the copy again brings over only what is new; nothing already here is written twice.') }}
@@ -622,6 +642,7 @@ import BackupSettings from './BackupSettings.vue'
 import BlueskyMoveAway from './BlueskyMoveAway.vue'
 import BlueskyMoveIn from './BlueskyMoveIn.vue'
 import BlueskyMoveInbound from './BlueskyMoveInbound.vue'
+import MoveLastStep from './MoveLastStep.vue'
 import ServerError from './ServerError.vue'
 import NcButton from '@nextcloud/vue/components/NcButton'
 import NcCheckboxRadioSwitch from '@nextcloud/vue/components/NcCheckboxRadioSwitch'
@@ -642,6 +663,8 @@ import IconVolumeOff from 'vue-material-design-icons/VolumeOff.vue'
 import { loadState } from '@nextcloud/initial-state'
 import { n, t } from '@nextcloud/l10n'
 import logger from '../services/logger.js'
+import { aboutHowLong, isWorthRepeating, missingOf, progressText } from '../utils/importProgress.js'
+import { serverChecks } from '../utils/moveChecks.js'
 
 /** The three jobs the page offers, by the hash that opens each. */
 const CHOICES = ['bring', 'copy', 'leave']
@@ -673,6 +696,7 @@ export default {
 		IconPostOutline,
 		IconUpload,
 		IconVolumeOff,
+		MoveLastStep,
 		NcButton,
 		NcCheckboxRadioSwitch,
 		NcLoadingIcon,
@@ -698,6 +722,8 @@ export default {
 			moveInspecting: false,
 			/** @type {object|null} the old account as the server described it */
 			moveAccount: null,
+			/** @type {Array<{id: string, text: string}>} what this server lacks for a move here */
+			moveProblems: [],
 			moveFollows: true,
 			movePosts: true,
 			moveStarting: false,
@@ -848,6 +874,12 @@ export default {
 
 		failureOf,
 
+		missingOf,
+
+		isWorthRepeating,
+
+		aboutHowLong,
+
 		/**
 		 * Who the old account is, and what its server lets this one read.
 		 *
@@ -860,6 +892,7 @@ export default {
 			}
 			this.moveInspecting = true
 			this.moveAccount = null
+			this.loadMoveProblems()
 			try {
 				const { data } = await axios.post(generateUrl('apps/social/api/v1/migration/move-in/inspect'), { handle })
 				this.moveAccount = data.account
@@ -869,6 +902,20 @@ export default {
 				showError(errorOf(error, t('social', 'Could not find that account')))
 			} finally {
 				this.moveInspecting = false
+			}
+		},
+
+		/**
+		 * What this server lacks for a move here, said before one is started.
+		 *
+		 * @return {Promise<void>}
+		 */
+		async loadMoveProblems() {
+			try {
+				const { data } = await axios.get(generateUrl('apps/social/api/v1/migration/move-in/readiness'))
+				this.moveProblems = typeof data?.ready === 'boolean' ? serverChecks(data).filter((check) => !check.ok) : []
+			} catch (error) {
+				logger.debug('Could not check this server for a move', { error })
 			}
 		},
 
@@ -944,6 +991,17 @@ export default {
 				return
 			}
 			await this.queueMoveIn('@' + from, false, true)
+		},
+
+		/**
+		 * Moves in once more from the same account: only what is missing is
+		 * brought.
+		 *
+		 * @param {object} job the import as the server lists it
+		 * @return {Promise<void>}
+		 */
+		async moveInAgain(job) {
+			await this.queueMoveIn('@' + job.options.acct, job.options.follows !== false, job.options.posts !== false)
 		},
 
 		/**
@@ -1339,13 +1397,8 @@ export default {
 		 * @return {string}
 		 */
 		importSummary(job) {
-			if (job.status === 'queued') {
-				return t('social', 'Waiting to start — it runs in the background on the next cron run.')
-			}
-			if (job.status === 'running') {
-				return job.total > 0
-					? t('social', '{done} of {total} …', { done: job.done, total: job.total })
-					: t('social', 'Starting …')
+			if (job.status === 'queued' || job.status === 'running') {
+				return progressText(job)
 			}
 			if (job.kind === 'archive') {
 				return t('social', 'Your archive has been imported')
@@ -1598,6 +1651,17 @@ export default {
 	.migration__note {
 		margin-bottom: 8px;
 	}
+}
+
+.migration__move-in-problem {
+	margin: 8px 0;
+	color: var(--color-error-text, var(--color-error));
+}
+
+.migration__missing {
+	display: block;
+	font-weight: normal;
+	color: var(--color-text-maxcontrast);
 }
 
 .migration__move-in-finish--done {
