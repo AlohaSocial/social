@@ -1173,10 +1173,12 @@ class DocumentService {
 		$document->setPublic($public);
 		$document->setDescription($description);
 
-		$this->cacheService->saveFromTempToCache($document, $tmpPath);
-		$this->cacheDocumentsRequest->save($document);
+		return $this->cacheService->withLocalQuotaLock($document->getAccount(), function () use ($document, $tmpPath): Document {
+			$this->cacheService->saveFromTempToCache($document, $tmpPath);
+			$this->cacheDocumentsRequest->save($document);
 
-		return $document;
+			return $document;
+		});
 	}
 
 	/**
@@ -1200,10 +1202,12 @@ class DocumentService {
 		$document->generateUniqueId('/documents/local');
 		$document->setPublic($public);
 
-		$this->cacheService->saveAsIsFromTemp($document, $tmpPath);
-		$this->cacheDocumentsRequest->save($document);
+		return $this->cacheService->withLocalQuotaLock($document->getAccount(), function () use ($document, $tmpPath): Document {
+			$this->cacheService->saveAsIsFromTemp($document, $tmpPath);
+			$this->cacheDocumentsRequest->save($document);
 
-		return $document;
+			return $document;
+		});
 	}
 
 	/**

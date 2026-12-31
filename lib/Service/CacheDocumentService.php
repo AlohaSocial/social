@@ -445,9 +445,7 @@ class CacheDocumentService {
 	}
 
 	/**
-	 * The per-account video quota, applied before anything is written, to
-	 * local uploads only: a remote attachment cached here must not count
-	 * against the person who follows its author.
+	 * Enforces local account media limits or the remote-host limit before storage.
 	 *
 	 * @throws CacheContentSizeException
 	 */
@@ -458,13 +456,12 @@ class CacheDocumentService {
 			return;
 		}
 
-		// what a self-registered external user may upload in all, on top of
-		// the video quota every account has
+		// the total local-media quota, on top of the video quota every account has
 		$account = $document->getAccount();
 		if (!$this->externalMediaQuota->fits($account, $size)) {
 			throw new CacheContentSizeException(
-				'this account has used its ' . $this->externalMediaQuota->quota()
-				. 'MB of media storage on this instance'
+				'this upload would exceed this account\'s ' . $this->externalMediaQuota->quotaOf($account)
+				. 'MB media storage quota on this instance'
 			);
 		}
 
@@ -480,6 +477,11 @@ class CacheDocumentService {
 			'this account has used its ' . $this->videoQuotaService->quota()
 			. 'MB of video storage on this instance'
 		);
+	}
+
+	/** Keep quota validation and the local media write serialized while a quota is active. */
+	public function withLocalQuotaLock(string $account, callable $write): mixed {
+		return $this->externalMediaQuota->withAccountLock($account, $write);
 	}
 
 	/**

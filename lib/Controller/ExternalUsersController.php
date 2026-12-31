@@ -27,9 +27,9 @@ use OCP\IUserManager;
 use OCP\IUserSession;
 
 /**
- * The External users cards of the Social settings page. Administrators only,
- * like `ServerSettingsController`; the irreversible changes and the
- * two-factor switch ask for the administrator's password again.
+ * The External users and Media & Storage cards of the Social settings page.
+ * Administrators only, like `ServerSettingsController`; the irreversible
+ * changes and the two-factor switch ask for the administrator's password again.
  */
 class ExternalUsersController extends Controller {
 	public function __construct(
@@ -80,6 +80,20 @@ class ExternalUsersController extends Controller {
 				$enabled, $max, $quota, $mode, $verifyEmail, $minAge, array_values(array_map('strval', $reserved)), $userInvites, $signupNotice, $signupNoticeRequired,
 				$proofOfWork, $proofOfWorkBits,
 			));
+		} catch (InvalidArgumentException $e) {
+			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_UNPROCESSABLE_ENTITY);
+		}
+	}
+
+	/** Writes the media quota of the local accounts that are not external users. */
+	#[FrontpageRoute(verb: 'POST', url: '/admin/external/media-quota')]
+	public function saveLocalMediaQuota(?int $quota = null): DataResponse {
+		if ($quota === null) {
+			return new DataResponse(['message' => 'quota is required'], Http::STATUS_UNPROCESSABLE_ENTITY);
+		}
+
+		try {
+			return new DataResponse($this->externalUserService->saveLocalMediaQuota($quota));
 		} catch (InvalidArgumentException $e) {
 			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_UNPROCESSABLE_ENTITY);
 		}

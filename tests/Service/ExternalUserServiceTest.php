@@ -393,6 +393,27 @@ class ExternalUserServiceTest extends TestCase {
 		$this->assertSame(14, $settings['proofOfWorkBits']);
 	}
 
+	public function testMediaQuotaIsSavedWithoutChangingSignupSettings(): void {
+		$this->app[ConfigService::SOCIAL_EXTERNAL_ENABLED] = '0';
+		$this->app[ConfigService::SOCIAL_EXTERNAL_MAX] = '37';
+		$this->app[ConfigService::SOCIAL_EXTERNAL_QUOTA] = '512';
+
+		$settings = $this->service()->saveLocalMediaQuota(4096);
+
+		$this->assertSame(4096, $settings['localQuota']);
+		$this->assertSame(512, $settings['quota'], 'external users keep theirs');
+		$this->assertSame('0', $this->app[ConfigService::SOCIAL_EXTERNAL_ENABLED]);
+		$this->assertSame('37', $this->app[ConfigService::SOCIAL_EXTERNAL_MAX]);
+		$this->assertSame('4096', $this->app[ConfigService::SOCIAL_LOCAL_QUOTA]);
+	}
+
+	public function testInvalidMediaQuotaIsNotSaved(): void {
+		$this->configService->expects($this->never())->method('setAppValue');
+
+		$this->expectException(\InvalidArgumentException::class);
+		$this->service()->saveLocalMediaQuota(ExternalUserService::MAX_QUOTA_MB + 1);
+	}
+
 	public function testSwitchingOnLetsExternalUsersIntoARestrictedSocial(): void {
 		$this->appManager = $this->createMock(IAppManager::class);
 		$this->appManager->method('getAppRestriction')->willReturn(['staff']);

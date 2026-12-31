@@ -5473,13 +5473,24 @@ their card from the system address book as soon as it is written (the card is
 named `Social:<uid>.vcf`), which keeps them out of the contacts menu and of
 every CardDAV client. Administrators still see them on the Users page.
 
-**Quota.** `ExternalMediaQuota` is one number for every external user, in MB,
-checked in `CacheDocumentService::filterQuota()` — the one place every local
-upload passes — against the stored size of every local document the account
-holds. The video quota every account has still applies on top. Media that
-federated in is not charged to anybody. The person sees what they use on
-their Aloha Social settings page (`serverData.externalMedia`). Aloha Social stores media in
-app data, so the core per-user quota is not involved.
+**Quota.** `ExternalMediaQuota` holds two numbers, in MB: `external_media_quota`
+for self-registered external users, and `local_media_quota` for every other
+local account, whatever Nextcloud user backend it comes from. The second is off
+until an administrator sets it. `CacheDocumentService::filterQuota()`, the one
+place every local upload passes, checks the quota of the account against the
+stored size of every local document it holds, profile banners included.
+Generated previews, video renditions, custom posters, avatars and media that
+federated in are not counted. The video quota every account has still applies on
+top. People see what they use on their settings page (`serverData.mediaQuota`);
+`serverData.externalMedia` tells who is an external user and has no Files. Aloha
+Social stores media in app data, so the core per-user quota is not involved.
+
+`ExternalMediaQuota::withAccountLock()` runs each media write of an account with
+a quota alone, from the check to the database row, so that two uploads are not
+measured against the same usage. A write waits for the one before it, up to ten
+seconds, and then goes ahead without the lock: clients upload several pictures
+at once and an import runs next to them, and a quota gone over by one file is a
+smaller loss than a picture missing from a post.
 
 **Two-factor authentication.** `ExternalTwoFactorService` reads and writes
 core's mandatory two-factor setting for `social-external` and keeps its
