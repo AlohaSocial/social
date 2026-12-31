@@ -128,7 +128,7 @@ class ExternalMediaQuotaTest extends TestCase {
 	public function testAQuotaControlledWriteHoldsTheAccountLockUntilItReturns(): void {
 		$lock = $this->createMock(ILockingProvider::class);
 		$locked = false;
-		$key = 'social-media-quota/' . hash('sha256', 'alice');
+		$key = 'social-media-quota-' . md5('alice');
 		$lock->expects($this->once())
 			->method('acquireLock')
 			->with($key, ILockingProvider::LOCK_EXCLUSIVE)
@@ -157,10 +157,10 @@ class ExternalMediaQuotaTest extends TestCase {
 		$lock = $this->createMock(ILockingProvider::class);
 		$lock->expects($this->once())
 			->method('acquireLock')
-			->with('social-media-quota/' . hash('sha256', 'alice'), ILockingProvider::LOCK_EXCLUSIVE);
+			->with('social-media-quota-' . md5('alice'), ILockingProvider::LOCK_EXCLUSIVE);
 		$lock->expects($this->once())
 			->method('releaseLock')
-			->with('social-media-quota/' . hash('sha256', 'alice'), ILockingProvider::LOCK_EXCLUSIVE);
+			->with('social-media-quota-' . md5('alice'), ILockingProvider::LOCK_EXCLUSIVE);
 
 		$this->expectException(\RuntimeException::class);
 		$this->quota(10, 0, $lock)->withAccountLock('alice', static function (): void {
@@ -189,6 +189,14 @@ class ExternalMediaQuotaTest extends TestCase {
 		$lock->expects($this->never())->method('releaseLock');
 
 		$this->assertSame('stored', $this->quota(10, 0, $lock)->withAccountLock('alice', static fn (): string => 'stored'));
+	}
+
+	/** `file_locks.key` is a varchar(64): a longer name fails on PostgreSQL and is never released on MySQL. */
+	public function testTheNameOfTheLockFitsNextcloudsLockTable(): void {
+		$lock = $this->createMock(ILockingProvider::class);
+		$lock->expects($this->once())->method('acquireLock')->with($this->callback(static fn (string $path): bool => strlen($path) <= 64));
+
+		$this->quota(10, 0, $lock)->withAccountLock(str_repeat('a', 200), static fn (): string => 'stored');
 	}
 
 	public function testAnAccountWithoutAQuotaIsNotLocked(): void {

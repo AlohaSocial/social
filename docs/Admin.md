@@ -1908,7 +1908,7 @@ or the quota is raised.
 The uploads of an account with a quota are stored one after the other, through
 Nextcloud's locking provider; several web servers need a shared one. An upload
 that has waited ten seconds goes ahead, so uploads at the same moment can
-exceed the quota by a file.
+exceed the quota by the size of the files being stored.
 
 ### External users
 

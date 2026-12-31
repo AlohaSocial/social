@@ -5489,8 +5489,8 @@ Social stores media in app data, so the core per-user quota is not involved.
 a quota alone, from the check to the database row, so that two uploads are not
 measured against the same usage. A write waits for the one before it, up to ten
 seconds, and then goes ahead without the lock: clients upload several pictures
-at once and an import runs next to them, and a quota gone over by one file is a
-smaller loss than a picture missing from a post.
+at once and an import runs next to them, and a quota gone over by a few files
+is a smaller loss than a picture missing from a post.
 
 **Two-factor authentication.** `ExternalTwoFactorService` reads and writes
 core's mandatory two-factor setting for `social-external` and keeps its
