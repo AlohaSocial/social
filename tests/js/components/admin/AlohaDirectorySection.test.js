@@ -121,11 +121,16 @@ describe('the Aloha Directory section', () => {
 	})
 
 	it('names what the profile still needs and does not enrol without it', async () => {
-		get.mockResolvedValue({ data: section({ profile: { form: {}, sent: {}, missing: ['operator.name', 'moderation.moderators'] } }) })
+		get.mockResolvedValue({ data: section({ profile: { form: {}, sent: {}, missing: ['operator.commitment_until', 'moderation.moderators', 'terms.rules'] } }) })
 		const wrapper = mount(AlohaDirectorySection)
 		await flushPromises()
 
-		expect(wrapper.text()).toContain('operator.name, moderation.moderators')
+		expect(wrapper.text()).toContain('The profile still needs 3 entries.')
+		expect(wrapper.findAll('.aloha-directory__missing li').map((item) => item.text())).toEqual([
+			'Who runs it: Committed to run it until (YYYY-MM)',
+			'Moderation: Moderators',
+			'Server rules, under "About this server"',
+		])
 		expect(buttonByText(wrapper, 'Ask now')).toBeUndefined()
 	})
 
