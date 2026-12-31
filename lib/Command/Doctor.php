@@ -41,23 +41,30 @@ class Doctor extends SocialCommand {
 		$offline = (bool)$input->getOption('offline');
 		$repaired = $input->getOption('fix') ? $this->doctor->repair() : null;
 
-		if ($input->getOption('report')) {
-			$output->write($this->report->create($offline), false, OutputInterface::OUTPUT_RAW);
-
-			return 0;
-		}
-
 		$checks = $this->doctor->checks($offline);
 		$count = array_count_values(array_column($checks, 'severity')) + [SetupResult::ERROR => 0, SetupResult::WARNING => 0];
-		$failed = $count[SetupResult::ERROR] > 0 ? 1 : 0;
+		$failed = $count[SetupResult::ERROR] > 0 || ($repaired['failed'] ?? []) !== [] ? 1 : 0;
+		if ($input->getOption('report')) {
+			$output->write($this->report->create($checks), false, OutputInterface::OUTPUT_RAW);
+
+			return $failed;
+		}
 		if ($input->getOption('output') !== self::OUTPUT_FORMAT_PLAIN) {
-			$this->writeArrayInOutputFormat($input, $output, ['repaired' => $repaired ?? [], 'checks' => $checks]);
+			$this->writeArrayInOutputFormat($input, $output, ($repaired ?? ['repaired' => [], 'failed' => []]) + ['checks' => $checks]);
 
 			return $failed;
 		}
 
 		if ($repaired !== null) {
-			$output->writeln($repaired === [] ? 'Nothing needed repairing.' : array_map(static fn (string $line): string => 'Repaired: ' . $line, $repaired));
+			foreach ($repaired['repaired'] as $line) {
+				$output->writeln('Repaired: ' . $line);
+			}
+			foreach ($repaired['failed'] as $line) {
+				$output->writeln('<error>Not repaired:</error> ' . $line);
+			}
+			if ($repaired === ['repaired' => [], 'failed' => []]) {
+				$output->writeln('Nothing needed repairing.');
+			}
 			$output->writeln('');
 		}
 		foreach ($checks as $check) {

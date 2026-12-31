@@ -147,8 +147,8 @@ setting. `--report`, or **Create a support report**, writes a text for a bug
 report, with versions, checks and queues and without names, addresses or
 folders.
 
-`occ social:check:install` runs five of the same classes (`lib/SetupChecks/`),
-prints each with its severity and exits `1` if any of them reports an error, so
+`occ social:check:install` runs the same classes (`lib/SetupChecks/`), except
+the two named below, prints each with its severity and exits `1` if any of them reports an error, so
 a deployment script can run it. It changes nothing unless `--repair` is given.
 `--offline` leaves out the ones that go out on the network. The checks of the
 upload size and the memory cache are only on the page, because the command line
@@ -1835,7 +1835,7 @@ the moderation routes accept.
 | `media_usage` | *(written by the job)* | The last measurement of what is on disk, as JSON with the moment it was taken. Bookkeeping, not a setting: the walk is a `stat` per stored file and belongs in the cron, so the administration page reads this rather than counting on page load. Stored lazily, so Nextcloud loads it only when it is read; a value an earlier version stored the other way is moved over the first time it is read or written. |
 | `mastodon_stream_heartbeat` | *(written by the daemon)* | When `occ social:mastodon:stream` last said it was serving, as a Unix timestamp, renewed every 30 seconds and set to `0` when it stops. Bookkeeping, not a setting: the instance entity advertises a streaming address (`urls.streaming_api`, `configuration.urls.streaming`) only while this is less than 90 seconds old, so apps on a server without the daemon poll. Stored lazily. |
 | `health_alert_mail` | `0` | Whether administrators also get an email about a problem, see [What to watch](#what-to-watch). |
-| `health_alerts` | *(written by the job)* | The problems found, since when, and whether the administrators were told, as JSON. Bookkeeping, not a setting. |
+| `health_alerts` | *(written by the job)* | The problems found, since when, and whether the administrators were told, whom that did not reach, and which notification still has to go, as JSON. Bookkeeping, not a setting. |
 | `health_cron_asked` | *(written by page loads)* | When a page load last looked at whether cron runs. Bookkeeping, not a setting. |
 | `setup_guide` | *(empty)* | How far the [set-up guide](#the-set-up-guide) is, as JSON; empty on a server that was set up before there was one. Bookkeeping, not a setting. |
 | `test_message` | *(written by the guide)* | The last test message to another server and what became of it, as JSON. Bookkeeping, not a setting; stored lazily. |

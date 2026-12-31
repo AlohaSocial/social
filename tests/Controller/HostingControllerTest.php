@@ -42,7 +42,7 @@ class HostingControllerTest extends TestCase {
 		$services->method('switchOff')->willReturnCallback(fn (): bool => $this->done);
 		$services->method('status')->willReturn([]);
 		$doctor = $this->createMock(DoctorService::class);
-		$doctor->method('repair')->willReturn(['one thing']);
+		$doctor->method('repair')->willReturn(['repaired' => ['one thing'], 'failed' => ['another']]);
 		$doctor->method('checks')->willReturn([['id' => 'A']]);
 		$guide = $this->createMock(SetupGuideService::class);
 		$guide->method('check')->willReturnCallback(static fn (string $step): array => $step === 'cron' ? ['passed' => true, 'details' => []] : throw new InvalidArgumentException('unknown step'));
@@ -75,7 +75,7 @@ class HostingControllerTest extends TestCase {
 	}
 
 	public function testARepairAnswersWithTheChecksAfterIt(): void {
-		$this->assertSame(['repaired' => ['one thing'], 'checks' => [['id' => 'A']]], $this->controller()->repair()->getData());
+		$this->assertSame(['repaired' => ['one thing'], 'failed' => ['another'], 'checks' => [['id' => 'A']], 'mail' => false, 'backup' => false], $this->controller()->repair()->getData());
 	}
 
 	public function testWhatStartsProgramsAsksForThePassword(): void {

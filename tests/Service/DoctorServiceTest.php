@@ -41,6 +41,9 @@ class DoctorServiceTest extends TestCase {
 	private array $jobs = [];
 	private int $freed = 0;
 	private bool $workerGone = false;
+	private bool $mayStart = true;
+	private int $started = 0;
+	private bool $queueBroken = false;
 	private bool $commandLine = false;
 
 	private function doctor(): DoctorService {
@@ -67,10 +70,13 @@ class DoctorServiceTest extends TestCase {
 		// every backfill has raised its flag
 		$config->method('getAppValue')->willReturn('1');
 		$requests = $this->createMock(RequestQueueService::class);
-		$requests->method('reapStaleRunning')->willReturnCallback(fn (): int => $this->freed);
+		$requests->method('reapStaleRunning')->willReturnCallback(fn (): int => $this->queueBroken ? throw new RuntimeException('no') : $this->freed);
 		$services = $this->createMock(BackgroundServices::class);
-		$services->method('isManaged')->willReturnCallback(fn (string $id): bool => $this->workerGone && $id === BackgroundServices::WORKER);
-		$services->expects($this->any())->method('ensure');
+		$services->method('missing')->willReturnCallback(fn (): array => $this->workerGone ? [BackgroundServices::WORKER] : []);
+		$services->method('isPossible')->willReturnCallback(fn (): bool => $this->mayStart);
+		$services->method('ensure')->willReturnCallback(function (): void {
+			$this->started++;
+		});
 		$l10n = $this->createMock(IL10N::class);
 		$l10n->method('t')->willReturnArgument(0);
 		$l10n->method('n')->willReturnCallback(static fn (string $one, string $many, int $count): string => str_replace('%n', (string)$count, $count === 1 ? $one : $many));
@@ -121,7 +127,7 @@ class DoctorServiceTest extends TestCase {
 	public function testAHealthyServerNeedsNoRepair(): void {
 		$this->jobs = [Queue::class, BackfillWatch::class];
 
-		$this->assertSame([], $this->doctor()->repair());
+		$this->assertSame(['repaired' => [], 'failed' => []], $this->doctor()->repair());
 	}
 
 	public function testWhatIsMissingIsPutBack(): void {
@@ -129,12 +135,29 @@ class DoctorServiceTest extends TestCase {
 		$this->freed = 3;
 		$this->workerGone = true;
 
-		$this->assertSame([
+		$this->assertSame(['repaired' => [
 			'1 missing background job was registered.',
 			'3 deliveries that were interrupted are tried again.',
-			'The background services that had stopped were started again.',
-		], $this->doctor()->repair());
+			'The background services that had stopped are being started. Check again in a minute.',
+		], 'failed' => []], $this->doctor()->repair());
 		$this->assertContains(Queue::class, $this->jobs);
+		$this->assertSame(1, $this->started);
+	}
+
+	public function testWhatCannotBeRepairedIsNotCalledRepaired(): void {
+		$this->jobs = [BackfillWatch::class];
+		$this->queueBroken = true;
+		$this->workerGone = true;
+		$this->mayStart = false;
+
+		$this->assertSame([
+			'repaired' => ['1 missing background job was registered.'],
+			'failed' => [
+				'One repair failed. Look at the Nextcloud log.',
+				'A background service has stopped, and PHP is not allowed to start programs on this server. Set the service up as a system service instead.',
+			],
+		], $this->doctor()->repair());
+		$this->assertSame(0, $this->started);
 	}
 
 	public function testEveryCheckIsAClassOfItsOwn(): void {
