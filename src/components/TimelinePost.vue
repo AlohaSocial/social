@@ -273,8 +273,8 @@
 							     unmounting the pressed button would drop the focus -->
 							<NcButton
 								:disabled="!canLike && !isLiked"
-								:title="refusedBecause.like || (isLiked ? t('social', 'Undo Like') : t('social', 'Like — hold for a reaction'))"
-								:aria-label="isLiked ? t('social', 'Undo Like') : t('social', 'Like')"
+								:title="refusedBecause.like || (isLiked ? t('social', 'Remove from favorites') : t('social', 'Favorite — hold for a reaction'))"
+								:aria-label="isLiked ? t('social', 'Remove from favorites') : t('social', 'Favorite')"
 								:aria-pressed="isLiked ? 'true' : 'false'"
 								variant="tertiary"
 								:class="{ 'post-action--popped': isLiked && celebrate === 'like' }"
@@ -880,7 +880,7 @@ export default {
 					? ''
 					: (isShareable(this.item) ? t('social', 'The author does not allow boosts of this post') : t('social', 'Only public and unlisted posts can be boosted')),
 
-				like: (this.canLike || this.isLiked) ? '' : t('social', 'The author does not allow likes of this post'),
+				like: (this.canLike || this.isLiked) ? '' : t('social', 'The author does not allow this post to be favorited'),
 			}
 		},
 	},

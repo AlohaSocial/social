@@ -225,7 +225,7 @@ describe('TimelineEntry', () => {
 
 	describe('a notification about a post', () => {
 		it.each([
-			['favourite', 'heart-icon', 'Bob liked your post'],
+			['favourite', 'heart-icon', 'Bob favorited your post'],
 			['reblog', 'repeat-icon', 'Bob boosted your post'],
 			['mention', 'at-icon', 'Bob mentioned you'],
 			['status', 'message-outline-icon', 'Bob posted a status'],

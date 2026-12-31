@@ -243,7 +243,7 @@ class LikeInterface extends AbstractActivityPubInterface implements IActivityPub
 			$notification->setAttributedTo($author->getId())
 				->setSubType(Like::TYPE)
 				->setId($post->getId() . '/notification+like')
-				->setSummary('{accounts} liked your post')
+				->setSummary('{accounts} favorited your post')
 				->setObjectId($post->getId())
 				->setTo($post->getAttributedTo())
 				->setLocal(true);

@@ -48,7 +48,7 @@ class PermissionDescriber {
 			case Permissions::ATPROTO:
 				return $plain($this->l10n->t('Know which account you are'));
 			case Permissions::GENERIC:
-				return $plain($this->l10n->t('Post, like, follow, upload and read as you, everywhere on Bluesky'), true);
+				return $plain($this->l10n->t('Post, favorite, follow, upload and read as you, everywhere on Bluesky'), true);
 			case Permissions::EMAIL:
 				return $plain($this->l10n->t('See your e-mail address'));
 			case Permissions::CHAT:
@@ -139,7 +139,7 @@ class PermissionDescriber {
 		return match ($nsid) {
 			'*' => $this->l10n->t('records of any kind'),
 			'app.bsky.feed.post' => $this->l10n->t('posts'),
-			'app.bsky.feed.like' => $this->l10n->t('likes'),
+			'app.bsky.feed.like' => $this->l10n->t('favorites'),
 			'app.bsky.feed.repost' => $this->l10n->t('reposts'),
 			'app.bsky.graph.follow' => $this->l10n->t('follows'),
 			'app.bsky.graph.block' => $this->l10n->t('blocks'),

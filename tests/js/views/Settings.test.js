@@ -279,7 +279,7 @@ describe('Settings', () => {
 			await wrapper.find('.settings__search input').setValue('replies')
 			await flushPromises()
 
-			expect(headings(wrapper)).toEqual(['Likes and followers', 'Replies in Files'])
+			expect(headings(wrapper)).toEqual(['Favorites and followers', 'Replies in Files'])
 			expect(wrapper.findAll('.settings__section-group').map((label) => label.text())).toEqual(['Reading', 'Apps'])
 			expect(wrapper.find('.settings__results').text()).toBe('2 settings match “replies”')
 			expect(wrapper.find('.settings__group-link--current').exists()).toBe(false)

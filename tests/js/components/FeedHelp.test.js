@@ -43,7 +43,7 @@ describe('FeedHelp', () => {
 	it('says what For you learns from, and links to its settings', () => {
 		const text = mountHelp({ scope: 'interests' }).find('.feed-help__body').text()
 
-		expect(text).toContain('based on the hashtags of posts you read, like and save')
+		expect(text).toContain('based on the hashtags of posts you read, favorite and save')
 		expect(text).toContain('For you settings')
 		expect(text).not.toContain('still learning')
 	})

@@ -211,7 +211,7 @@ class StoryServiceTest extends TestCase {
 			->willReturn(['follower' => false, 'following' => false]);
 
 		$this->expectException(ItemNotFoundException::class);
-		$this->expectExceptionMessageMatches('/no stories/');
+		$this->expectExceptionMessageMatches('/no shorts/');
 
 		$this->service->forAccount($this->person(self::BOB), $this->person(self::ALICE));
 	}

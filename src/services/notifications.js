@@ -221,7 +221,7 @@ function groupedSummary(notification) {
 
 	switch (notification.type) {
 		case 'favourite':
-			return t('social', '{who} liked your post', { who })
+			return t('social', '{who} favorited your post', { who })
 		case 'reblog':
 			return t('social', '{who} boosted your post', { who })
 		case 'follow':
@@ -270,7 +270,7 @@ export function notificationSummary(notification) {
 		case 'follow_request':
 			return t('social', '{account} requested to follow you', { account })
 		case 'favourite':
-			return t('social', '{account} liked your post', { account })
+			return t('social', '{account} favorited your post', { account })
 		case 'poll':
 			return t('social', '{account} ended the poll', { account })
 		case 'update':
@@ -290,7 +290,7 @@ export function notificationSummary(notification) {
 		case 'admin.report':
 			return t('social', '{account} filed a report', { account })
 		case 'bluesky:repost_liked':
-			return t('social', '{account} liked your boost', { account })
+			return t('social', '{account} favorited your boost', { account })
 		case 'bluesky:repost_reposted':
 			return t('social', '{account} boosted your boost', { account })
 		case 'bluesky:verified':

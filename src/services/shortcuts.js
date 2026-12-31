@@ -30,7 +30,7 @@ export const SHORTCUTS = [
 	{ keys: [PALETTE_KEY], event: PALETTE_EVENT, label: t('social', 'Jump to a page, action or account'), chord: true },
 	{ keys: ['j'], event: 'shortcut:next', label: t('social', 'Next post') },
 	{ keys: ['k'], event: 'shortcut:previous', label: t('social', 'Previous post') },
-	{ keys: ['l', 'f'], event: 'shortcut:like', label: t('social', 'Like the post in focus') },
+	{ keys: ['l', 'f'], event: 'shortcut:like', label: t('social', 'Favorite the post in focus') },
 	{ keys: ['b'], event: 'shortcut:boost', label: t('social', 'Boost the post in focus') },
 	{ keys: ['r'], event: 'shortcut:reply', label: t('social', 'Reply to the post in focus') },
 	{ keys: ['o', 'Enter'], event: 'shortcut:open', label: t('social', 'Open the post in focus') },

@@ -293,7 +293,7 @@ php occ social:stream:prune [-d|--days DAYS] [--dry-run]
   (default 90; `0` keeps them) are deleted. The notification count is printed
   on its own line.
 - `--dry-run` only counts what would be deleted, including the notifications.
-- A status is kept when a local user liked, boosted, replied to or bookmarked
+- A status is kept when a local user favorited, boosted, replied to or bookmarked
   it, when a local user follows its author, when a local status replies to it
   or boosts it, or when it is a direct message. Local content is never touched.
 - The same pruning runs from the `Cron\Cache` background job (bounded to 5000
@@ -551,9 +551,9 @@ php occ social:atproto:block [<target>] [--unblock] [--reason=REASON] [--list]
 | `--reason` | string | Why, shown in the list |
 | `--list` | none | List the blocks (also what no target does) |
 
-A blocked account is not resolved, its posts are not read, its follows, likes
-and replies are dropped on arrival, and it does not appear in search. Blocking
-one that is followed here purges it as a domain block purges a Fediverse
+A blocked account is not resolved, its posts are not read, its follows,
+favorites and replies are dropped on arrival, and it does not appear in search.
+Blocking one that is followed here purges it as a domain block purges a Fediverse
 account: its posts, the follows, and the watch. A host blocks every account
 whose PDS it is, and the hosts under it. The list is never published.
 
@@ -756,7 +756,7 @@ php occ social:counts:refresh [-f|--force] [-l|--limit LIMIT]
 | `-l`, `--limit` | required | Stop after this many remote posts, and as many local posts on Bluesky. `0`, the default, means all that are due, which is what a backfill wants |
 
 A post's counts were a snapshot of the moment it was imported and nothing ever
-looked again, so a status sitting at two likes an hour ago still reads as two.
+looked again, so a status sitting at two favorites an hour ago still reads as two.
 This asks each post's origin server for the `likes` and `shares` totals of its
 own document and replaces the stored figure with what comes back — the answer
 is only taken if the document's `id` is the one that was asked for, and a post
@@ -764,7 +764,7 @@ that answers with nothing keeps the count it had and is asked about again at
 the next window rather than every pass.
 
 The stated total is split as `stated - local` before it is stored, so what is
-displayed stays the origin's number while the likes, boosts and replies made
+displayed stays the origin's number while the favorites, boosts and replies made
 here keep counting on top of it. Without `--force` only the remote posts of
 the last seven days not asked about within the window are, as in the cron's
 pass; with it every remote post is, however old, which is the backfill after a
@@ -1628,7 +1628,7 @@ What stays:
 ## Debugging and development
 
 These commands are for trying things by hand and for development
-instances: they post, like and boost as a user, print a timeline or the
+instances: they post, favorite and boost as a user, print a timeline or the
 audience of one post, or seed test content. They live under `social:debug:`
 so that `occ list social` keeps them apart from the commands an
 administrator runs.
@@ -1703,7 +1703,7 @@ Prints the activity as pretty JSON plus `token: <request token>`.
 
 ### `social:debug:note:like`
 
-Like a note, or undo a like.
+Favorite a post, or remove it from favorites.
 
 ```
 php occ social:debug:note:like [--unlike] <user_id> <note_id>
@@ -1711,12 +1711,12 @@ php occ social:debug:note:like [--unlike] <user_id> <note_id>
 
 | Argument | Required | Description |
 |----------|----------|-------------|
-| `user_id` | Yes | Nextcloud user ID liking the note |
+| `user_id` | Yes | Nextcloud user ID favoriting the post |
 | `note_id` | Yes | Id of the note |
 
 | Option | Value | Description |
 |--------|-------|-------------|
-| `--unlike` | none | Undo the like instead of creating one |
+| `--unlike` | none | Remove the post from favorites instead |
 
 Prints the activity as pretty JSON plus `token: <request token>`.
 
@@ -1896,7 +1896,7 @@ the last four are queued on demand instead:
 | Media sweep | `OCA\Social\Cron\MediaSweep` | Daily. Removes the cached documents whose post, cached actor or story is gone, fills in the media type of rows stored without one, and applies the two media cache limits (`media_cache_days`, default 30; `media_cache_mb`, default 5120) like `social:media:purge` does, for up to 15 minutes a run. |
 | Cache maintenance | `OCA\Social\Cron\Cache` | Every 12 minutes, with a 300-second budget. Same steps as `social:cache:refresh` (deleted actors, local actor cache, remote actors and their details, documents, hashtags), and additionally closes polls, prunes remote statuses past retention, evicts cached remote accounts nobody here refers to, syncs the timelines of the cached remote actors somebody here follows, verifies profile links, reconciles group lists, finds out which servers the Discover page may ask and deletes the expired rows of the durable cache. A run that spends its budget logs which steps it skipped, and the next run starts with the first of them, so the steps at the end of the list are not the ones that never run. No key rotation is performed. |
 | Queue processing | `OCA\Social\Cron\Queue` | Every 12 minutes. Processes the outbound request queue **and** the stream queue, like `social:queue:process`. |
-| Expired stories | `OCA\Social\Cron\ExpiredStories` | Hourly. Deletes the stories whose day is up, at most 500 per run. The second of the two guards on a story's expiry: every read already filters on `expires_at`, so an instance whose cron has stopped shows nothing it should not — but without this the rows and their pictures would pile up for ever, and "it disappears after a day" would be true of what people can see and false of what is stored. |
+| Expired 24-hour shorts | `OCA\Social\Cron\ExpiredStories` | Hourly. Deletes the 24-hour shorts whose day is up, at most 500 per run. The second of the two guards on a short's expiry: every read already filters on `expires_at`, so an instance whose cron has stopped shows nothing it should not — but without this the rows and their pictures would pile up for ever, and "it disappears after a day" would be true of what people can see and false of what is stored. |
 | Scheduled posts | `OCA\Social\Cron\ScheduledPosts` | Every 5 minutes. Publishes the posts whose `scheduled_at` has passed, at most 50 per run. Shorter than the other two on purpose: a scheduled post may be published up to one cron period late, and a longer period would promise a precision the five-minute minimum on `scheduled_at` implies but the app could not keep. |
 | Block lists | `OCA\Social\Cron\BlocklistSync` | Daily. Re-reads the block lists an administrator follows and applies what they say; does nothing while no source is on. |
 | External registrations | `OCA\Social\Cron\ExternalSignups` | Hourly. Forgets registrations of external users whose email was not confirmed within a day, and invitations that expired or were used up. A registration waiting for an administrator is kept until somebody decides on it. |

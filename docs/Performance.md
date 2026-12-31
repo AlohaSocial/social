@@ -70,7 +70,7 @@ without reviewing its guardrail effect.
 
 ## Counts of posts on screen
 
-The web app keeps the like, boost, reply and quote numbers under visible posts
+The web app keeps the favorite, boost, reply and quote numbers under visible posts
 current without re-reading whole statuses:
 
 - **What it asks.** `GET /api/v1/social/status_counts` with up to twenty ids

@@ -208,7 +208,7 @@ class NotificationPoller {
 				$this->notifications->onBlueskyEvent(
 					$liked ? Stream::SUBTYPE_BLUESKY_REPOST_LIKED : Stream::SUBTYPE_BLUESKY_REPOST_REPOSTED,
 					$identity->actorId, $actorId, $postId,
-					$liked ? '{account} liked your boost' : '{account} boosted your boost',
+					$liked ? '{account} favorited your boost' : '{account} boosted your boost',
 					$uri,
 				);
 

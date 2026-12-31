@@ -73,7 +73,7 @@ the default for readers who have not chosen (`interests_default`). Turning it
 off keeps the learned hashtags, which the feed goes on using, until the reader
 clears them with **Clear what was learned**.
 
-Behavioral learning has its own user consent (**Also learn from likes, saves
+Behavioral learning has its own user consent (**Also learn from favorites, saves
 and the videos I watch**) and can be paused or cleared. The administrator's
 **Show a For you feed** switch controls whether the feed is offered at all and
 does not silently opt a person into behavioral learning. Learned data is private to the account and is not federated. Export,

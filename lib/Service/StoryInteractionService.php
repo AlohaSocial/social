@@ -119,7 +119,7 @@ class StoryInteractionService {
 	public function forStory(Person $owner, int $storyId): array {
 		$story = $this->storiesRequest->getLiveById($storyId);
 		if ($story->getOwnerId() !== $owner->getId()) {
-			throw new ItemNotFoundException('unknown story');
+			throw new ItemNotFoundException('unknown short');
 		}
 
 		$interactions = $this->interactionsRequest->forStory($storyId);
@@ -311,13 +311,13 @@ class StoryInteractionService {
 		}
 
 		if (!$this->follows($viewer->getId(), $story->getOwnerId())) {
-			throw new ItemNotFoundException('unknown story');
+			throw new ItemNotFoundException('unknown short');
 		}
 
 		try {
 			return $this->cacheActorService->getFromId($story->getOwnerId());
 		} catch (Throwable $e) {
-			throw new ItemNotFoundException('unknown story');
+			throw new ItemNotFoundException('unknown short');
 		}
 	}
 

@@ -6,7 +6,7 @@
 	<!-- the heading and the #notification-policy anchor belong to the settings section -->
 	<div class="policy-settings" :aria-busy="saving !== '' ? 'true' : undefined">
 		<p class="policy-settings__hint">
-			{{ t('social', 'Held people can still write to you. Their posts, likes and follows wait in Activities until you look; they do not ring, push or mail.') }}
+			{{ t('social', 'Held people can still write to you. Their posts, favorites and follows wait in Activities until you look; they do not ring, push or mail.') }}
 		</p>
 
 		<p v-if="loading" class="policy-settings__hint">

@@ -136,10 +136,10 @@ servers, sending them the search text. To search only this server, set
 
 - **The name.** The app is called Aloha Social, and its entry in the
   Nextcloud top bar is called "Aloha". The address is the same.
-- **Numbers are hidden.** By default nobody sees how many likes, boosts or
+- **Numbers are hidden.** By default nobody sees how many favorites, boosts or
   replies a post has, in the web interface or in phone apps, and the web
   interface does not show other people's follower counts. Each person can show
-  them again under **Settings → Reading → Likes and followers → Show the
+  them again under **Settings → Reading → Favorites and followers → Show the
   numbers**.
 - **Phone apps may ask to sign in again.** An app not used for 90 days is
   signed out after the upgrade, and an app that signed in more than a year ago

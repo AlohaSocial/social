@@ -723,12 +723,14 @@ describe('VideoShorts', () => {
 
 			const button = wrapper.findAll('.short__like')[0]
 			expect(button.attributes('aria-pressed')).toBe('false')
+			expect(button.attributes('aria-label')).toBe('Favorite')
 			await button.trigger('click')
 			await flushPromises()
 
 			expect(store.postLike).toHaveBeenCalledWith({ status: expect.objectContaining({ id: wrapper.vm.shorts[0].status.id }) })
 			expect(wrapper.findAll('.short')[0].findAll('.short__heart--float')).toHaveLength(3)
 			expect(wrapper.findAll('.short__like')[0].attributes('aria-pressed')).toBe('true')
+			expect(wrapper.findAll('.short__like')[0].attributes('aria-label')).toBe('Remove from favorites')
 			expect(feel).toHaveBeenCalledWith('like')
 		})
 

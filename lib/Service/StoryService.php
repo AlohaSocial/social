@@ -385,7 +385,7 @@ class StoryService {
 		// matched nothing
 		$story = $this->storiesRequest->getLiveById($id);
 		if ($story->getOwnerId() !== $owner->getId()) {
-			throw new ItemNotFoundException('unknown story');
+			throw new ItemNotFoundException('unknown short');
 		}
 
 		$this->storiesRequest->delete($owner->getId(), $id);
@@ -437,7 +437,7 @@ class StoryService {
 			if ($links['following'] !== true) {
 				// not "forbidden": whether an account has a story up is itself
 				// something only its followers are told
-				throw new ItemNotFoundException('no stories');
+				throw new ItemNotFoundException('no shorts');
 			}
 		}
 
@@ -458,7 +458,7 @@ class StoryService {
 			$owner->setId($story->getOwnerId());
 			$links = $this->followService->getLinksBetweenPersons($viewer, $owner);
 			if ($links['following'] !== true) {
-				throw new ItemNotFoundException('unknown story');
+				throw new ItemNotFoundException('unknown short');
 			}
 		}
 
@@ -480,7 +480,7 @@ class StoryService {
 	public function viewers(Person $owner, int $id): array {
 		$story = $this->storiesRequest->getLiveById($id);
 		if ($story->getOwnerId() !== $owner->getId()) {
-			throw new ItemNotFoundException('unknown story');
+			throw new ItemNotFoundException('unknown short');
 		}
 
 		$viewers = [];

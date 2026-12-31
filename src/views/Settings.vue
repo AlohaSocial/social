@@ -335,8 +335,8 @@ export default {
 					group: 'reading',
 					icon: 'IconCounts',
 					component: 'CountsSettings',
-					title: t('social', 'Likes and followers'),
-					lede: t('social', 'Whether you see how many likes, boosts, replies and followers posts and people have. Off unless you turn it on.'),
+					title: t('social', 'Favorites and followers'),
+					lede: t('social', 'Whether you see how many favorites, boosts, replies and followers posts and people have. Off unless you turn it on.'),
 				},
 				{
 					id: 'break-reminder',

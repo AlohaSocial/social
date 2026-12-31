@@ -1345,8 +1345,8 @@ describe('timeline store actions', () => {
 	})
 
 	describe.each([
-		['postLike', 'favourite', 'favourited', 'favourites_count', false, 1, 'Could not like the post'],
-		['postUnlike', 'unfavourite', 'favourited', 'favourites_count', true, -1, 'Could not remove the like'],
+		['postLike', 'favourite', 'favourited', 'favourites_count', false, 1, 'Could not favorite the post'],
+		['postUnlike', 'unfavourite', 'favourited', 'favourites_count', true, -1, 'Could not remove the post from favorites'],
 		['postBoost', 'reblog', 'reblogged', 'reblogs_count', false, 1, 'Could not boost the post'],
 		['postUnBoost', 'unreblog', 'reblogged', 'reblogs_count', true, -1, 'Could not undo the boost'],
 	])('%s', (action, endpoint, flag, counter, initialFlag, delta, errorMessage) => {
@@ -1627,7 +1627,7 @@ describe('timeline store actions', () => {
 			// exactly the pre-unlike state: restoring the status AND re-liking
 			// it used to leave favourites_count one too high
 			expect(tl().statuses['1']).toMatchObject({ favourited: true, favourites_count: 3 })
-			expect(showError).toHaveBeenCalledWith('Could not remove the like')
+			expect(showError).toHaveBeenCalledWith('Could not remove the post from favorites')
 		})
 
 		it('puts it back on the liked posts, not into the list the reader has gone on to', async () => {

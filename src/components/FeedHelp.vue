@@ -67,7 +67,7 @@ export default {
 		description() {
 			return {
 				home: t('social', 'Posts from the people and hashtags you follow, newest first.'),
-				interests: t('social', 'Posts we think you will like, based on the hashtags of posts you read, like and save. It can include people you do not follow. What it learns stays on this server.'),
+				interests: t('social', 'Posts we think you will like, based on the hashtags of posts you read, favorite and save. It can include people you do not follow. What it learns stays on this server.'),
 				timeline: t('social', 'Public posts from everybody on this server, newest first.'),
 				federated: t('social', 'Public posts from other servers that reach this one, newest first.'),
 			}[this.scope] ?? ''

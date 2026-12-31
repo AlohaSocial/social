@@ -53,7 +53,7 @@ describe('the first-use notice', () => {
 
 	it('says what is learned and where it stays', () => {
 		const text = mountNotice().text()
-		expect(text).toContain('from the posts you open, like, boost, reply to, save or scroll past')
+		expect(text).toContain('from the posts you open, favorite, boost, reply to, save or scroll past')
 		expect(text).toContain('and from the videos you watch')
 		expect(text).toContain('This stays on this server and nobody else sees it.')
 	})

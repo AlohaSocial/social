@@ -37,8 +37,8 @@ describe('ProfileStatusCard', () => {
 		useSettingsStore().setServerData({ hideCounts: true })
 		const wrapper = mount(ProfileStatusCard, { props: { status }, global: { stubs } })
 
-		expect(wrapper.text()).toContain('Likes')
-		expect(wrapper.text()).not.toContain('Likes (3)')
+		expect(wrapper.text()).toContain('Favorites')
+		expect(wrapper.text()).not.toContain('Favorites (3)')
 		expect(wrapper.text()).toContain('Comments')
 		expect(wrapper.text()).not.toContain('Comments (2)')
 	})
@@ -46,9 +46,9 @@ describe('ProfileStatusCard', () => {
 	it('provides a real post link, counts, and lazy like details', async () => {
 		const wrapper = mount(ProfileStatusCard, { props: { status }, global: { stubs } })
 		expect(wrapper.find('.timeline-entry-stub').exists()).toBe(true)
-		expect(wrapper.find('.timeline-entry-stub').text()).toContain('Likes (3)')
+		expect(wrapper.find('.timeline-entry-stub').text()).toContain('Favorites (3)')
 		expect(wrapper.find('.profile-status-card__open').attributes('href')).toBe(status.url)
-		expect(wrapper.text()).toContain('Likes (3)')
+		expect(wrapper.text()).toContain('Favorites (3)')
 		expect(wrapper.text()).toContain('Comments (2)')
 		await wrapper.find('.profile-status-card__toolbar button').trigger('click')
 		expect(wrapper.find('.reacted-by-stub').exists()).toBe(true)
