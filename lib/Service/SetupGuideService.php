@@ -181,7 +181,7 @@ class SetupGuideService {
 	private function systemUser(): string {
 		$user = function_exists('posix_getpwuid') ? posix_getpwuid(posix_geteuid()) : false;
 
-		return is_array($user) ? (string)$user['name'] : '';
+		return is_array($user) ? $user['name'] : '';
 	}
 
 	/** @throws InvalidArgumentException */

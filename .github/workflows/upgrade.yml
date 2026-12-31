@@ -8,10 +8,11 @@
 # seeded has to read back through the client API (tests/Upgrade/verify.py),
 # and the integration suite has to pass on the upgraded instance.
 #
-# Two starting points. "Latest" is whatever GitHub marks as the latest release
+# Three starting points. "Latest" is whatever GitHub marks as the latest release
 # when the job runs, so a new release moves it without an edit here; it runs on
 # every database the app supports, because the migrations since that release
-# are the ones an administrator's `occ upgrade` runs next. 0.10.0 is
+# are the ones an administrator's `occ upgrade` runs next. 0.24.1 is the last
+# release whose fresh install did not raise the backfill flags. 0.10.0 is
 # the oldest release the squashed schema has to bring up to date: its tables
 # predate every step the squash replaced. It runs on Nextcloud up to 34, so
 # the app is upgraded there and Nextcloud to 35 after it, the order an
@@ -53,6 +54,7 @@ jobs:
           - { from: latest, server: stable35, database: pgsql }
           - { from: latest, server: stable35, database: mysql }
           - { from: latest, server: stable35, database: mariadb }
+          - { from: v0.24.1, server: stable35, database: mariadb }
           - { from: v0.10.0, server: stable34, database: sqlite }
           - { from: v0.10.0, server: stable34, database: pgsql }
           # the squash adds an autoincrement key to two tables of 0.10.0,
@@ -254,6 +256,9 @@ jobs:
             echo "The upgraded schema of the app differs from what a fresh install creates"
             exit 1
           fi
+
+      - name: The timelines use their fast queries
+        run: test "$(./occ config:app:get "$APP_NAME" dest_nid_filled | tail -n 1)" = 1
 
       - name: Seeded data reads back
         if: ${{ !matrix.large }}

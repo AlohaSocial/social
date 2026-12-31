@@ -93,6 +93,7 @@
 					}"
 					:item="entry"
 					:type="type"
+					:photoPost="photoPost"
 					:index="index"
 					:immediate="swapping"
 					:depth="depths[entry.id] ?? 0"
@@ -103,7 +104,7 @@
 		</transition-group>
 		<!-- Not while a switch is settling: the previous posts stay dimmed until
 		     the new ones arrive, so only a cold list draws a skeleton. -->
-		<TimelineSkeleton v-if="display === 'list' && loading && timeline.length === 0 && !holding" />
+		<TimelineSkeleton v-if="readsDown && loading && timeline.length === 0 && !holding" />
 		<!-- An error is its own state with a retry, so paging resumes without a reload. -->
 		<div v-if="error !== null" class="timeline-error timeline-state-card" role="alert">
 			<AlertCircleOutline class="timeline-state-card__icon" :size="24" aria-hidden="true" />
@@ -139,6 +140,7 @@
 </template>
 
 <script>
+import { defineAsyncComponent } from 'vue'
 import { showError } from '../services/toast.js'
 import { offTimelinePush, onTimelinePush, PUSH_DIRECT, PUSH_HOME, PUSH_KINDS, PUSH_NOTIFICATION } from '../services/timelinePush.js'
 
@@ -155,6 +157,9 @@ import VideoBrowse from './VideoBrowse.vue'
 import WaveLoading from './WaveLoading.vue'
 import AlohaScene from './illustrations/AlohaScene.vue'
 import PullToRefresh from './PullToRefresh.vue'
+
+// only the Photos page draws its posts this way
+const PhotoPost = defineAsyncComponent(() => import(/* webpackChunkName: "photo-post" */'./PhotoPost.vue'))
 
 /** How long a list counts as swapping after a held-over list is replaced, in ms: a little longer than the rise-in transition. */
 const SWAP_SETTLE = 320
@@ -313,11 +318,11 @@ export default {
 			default: false,
 		},
 
-		/** How to draw the posts: entries, a Pixelfed-style grid, or the Videos page's cards. */
+		/** How to draw the posts: entries, a photo feed, a Pixelfed-style grid, or the Videos page's cards. */
 		display: {
 			type: String,
 			default: 'list',
-			validator: (value) => ['list', 'grid', 'videos'].includes(String(value)),
+			validator: (value) => ['list', 'photos', 'grid', 'videos'].includes(String(value)),
 		},
 
 		/** Whose profile the grid links its tiles into. */
@@ -577,6 +582,16 @@ export default {
 	},
 
 	computed: {
+		/** @return {object|null} what draws each post, where the list is a photo feed */
+		photoPost() {
+			return this.display === 'photos' ? PhotoPost : null
+		},
+
+		/** @return {boolean} whether the posts are read one after another, as entries or as a photo feed */
+		readsDown() {
+			return this.display === 'list' || this.display === 'photos'
+		},
+
 		/**
 		 * Whether the list can be pulled down to ask for what is newer: a
 		 * chronological list of posts, which has a top for them to arrive at.
@@ -584,7 +599,7 @@ export default {
 		 * @return {boolean}
 		 */
 		canPull() {
-			return this.display === 'list' && !this.showParents && !this.isThread
+			return this.readsDown && !this.showParents && !this.isThread
 				&& this.timelineStore.type !== 'single-post' && this.chronological
 		},
 
@@ -1366,7 +1381,7 @@ export default {
 		syncTracked() {
 			// not the held-over list, and not a grid, where all tiles are in view
 			// at once and only opening one counts (`onTrackedClick`)
-			if (!this.tracker || !this.$el || this.holding || this.display !== 'list') {
+			if (!this.tracker || !this.$el || this.holding || !this.readsDown) {
 				return
 			}
 
@@ -1429,7 +1444,7 @@ export default {
 
 		/** Refresh the counts of the posts on screen without waiting for cron. */
 		refreshVisiblePostCounts() {
-			if (document.visibilityState !== 'visible' || this.display !== 'list' || this.showParents) {
+			if (document.visibilityState !== 'visible' || !this.readsDown || this.showParents) {
 				return
 			}
 
@@ -1484,7 +1499,7 @@ export default {
 			}
 
 			const target = /** @type {HTMLElement} */ (event.target)
-			if (target.closest('.post-attachments, .media-grid__link, .video-card__link')) {
+			if (target.closest('.post-attachments, .photo-post__media, .media-grid__link, .video-card__link')) {
 				this.tracker?.record(status, 'media')
 				return
 			}
@@ -1606,7 +1621,7 @@ export default {
 		 * Only for the list, where every post takes up room.
 		 */
 		recheckSentinel() {
-			if (this.display !== 'list' || this.allLoaded || this.paused || this.error !== null) {
+			if (!this.readsDown || this.allLoaded || this.paused || this.error !== null) {
 				return
 			}
 			this.unwatchSentinel()

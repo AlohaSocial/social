@@ -13,14 +13,16 @@ use OCA\Social\Cron\Queue;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\BackgroundJob\IJob;
 use OCP\BackgroundJob\IJobList;
+use OCP\IAppConfig;
 use OCP\IL10N;
 use OCP\SetupCheck\ISetupCheck;
 use OCP\SetupCheck\SetupResult;
 
 /**
  * Whether `Cron\Queue`, which delivers everything this instance sends, has
- * run lately. Without it nothing is delivered and nothing says so; the
- * server's own cron check only says whether any job ran.
+ * run lately, and whether Nextcloud runs its jobs from the system cron.
+ * Without the job nothing is delivered and nothing says so; the server's own
+ * cron check only says whether any job ran.
  */
 class CronRanRecently implements ISetupCheck {
 	public const DOC = Docs::ADMIN_GUIDE . '#the-delivery-job-has-not-run';
@@ -33,10 +35,18 @@ class CronRanRecently implements ISetupCheck {
 	 */
 	public const MAX_AGE = 3600;
 
+	/**
+	 * The ways Nextcloud runs jobs from a web request, one job per request, as
+	 * its settings page names them. Running `cron.php` on the command line
+	 * switches the setting to `cron` by itself.
+	 */
+	private const WEB_MODES = ['ajax' => 'AJAX', 'webcron' => 'Webcron'];
+
 	public function __construct(
 		private IL10N $l10n,
 		private IJobList $jobList,
 		private ITimeFactory $timeFactory,
+		private IAppConfig $appConfig,
 	) {
 	}
 
@@ -52,6 +62,20 @@ class CronRanRecently implements ISetupCheck {
 
 	#[\Override]
 	public function run(): SetupResult {
+		$delivery = $this->delivery();
+		$mode = $this->appConfig->getValueString('core', 'backgroundjobs_mode', 'ajax');
+		if ($delivery->getSeverity() === SetupResult::ERROR || !isset(self::WEB_MODES[$mode])) {
+			return $delivery;
+		}
+
+		return SetupResult::warning(
+			$this->l10n->t('Nextcloud runs its background jobs with %1$s, which is too slow for Aloha Social. Posts can reach other servers hours late. Choose "Cron" under Administration → Basic settings and set up cron on the server.', [self::WEB_MODES[$mode]]),
+			self::DOC
+		);
+	}
+
+	/** Whether the send job has run lately, however Nextcloud runs its jobs. */
+	public function delivery(): SetupResult {
 		$jobs = $this->jobList->getJobs(Queue::class, 1, 0);
 		if ($jobs === []) {
 			return SetupResult::error(

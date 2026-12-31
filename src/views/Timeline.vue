@@ -3,7 +3,7 @@
   - SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 <template>
-	<div class="social__wrapper" :class="{ 'social__wrapper--direct': type === 'direct', 'social__wrapper--reading': display === 'list' && type !== 'direct', 'social__wrapper--videos': display === 'videos', 'social__wrapper--scoped': isFeed }">
+	<div class="social__wrapper" :class="{ 'social__wrapper--direct': type === 'direct', 'social__wrapper--reading': ['list', 'photos'].includes(display) && type !== 'direct', 'social__wrapper--videos': display === 'videos', 'social__wrapper--scoped': isFeed }">
 		<!-- the first thing a new account sees; gone for good once closed -->
 		<FirstRun v-if="showInfo" @done="hideInfo" />
 
@@ -125,11 +125,11 @@
 
 		<FollowRequests v-if="type === 'notifications' && ['all', 'follows'].includes(notificationFilter)" />
 
-		<!-- the shorts bar and the memories belong to the reader's
-		     own feed only; kept alive across scopes so coming back to My Feed draws
+		<!-- the shorts bar is above the reader's own feed and the photo feed,
+		     the memories above the first only; kept alive across scopes so coming back to My Feed draws
 		     them at once instead of refetching and pushing the posts down -->
 		<KeepAlive>
-			<ShortsBar v-if="isHome" />
+			<ShortsBar v-if="isHome || display === 'photos'" />
 		</KeepAlive>
 
 		<KeepAlive>
@@ -366,14 +366,18 @@ export default {
 			]
 		},
 
-		/** @return {string} shared list, media grid or video browse presentation */
+		/** @return {string} shared list, photo feed, media grid or video browse presentation */
 		display() {
 			// the Videos page has its own "New video" in place of the composer
 			if (this.type === 'videos') {
 				return 'videos'
 			}
 
-			return this.type === 'photos' ? this.selectedPhotoLayout : 'list'
+			if (this.type === 'photos') {
+				return this.selectedPhotoLayout === 'grid' ? 'grid' : 'photos'
+			}
+
+			return 'list'
 		},
 
 		/**

@@ -63,7 +63,7 @@ class MoveReadinessServiceTest extends TestCase {
 		$config = $this->createStub(ConfigService::class);
 		$config->method('getAppValue')->willReturn($this->url);
 		$cron = $this->createStub(CronRanRecently::class);
-		$cron->method('run')->willReturn($this->cron ? SetupResult::success() : SetupResult::warning());
+		$cron->method('delivery')->willReturn($this->cron ? SetupResult::success() : SetupResult::warning());
 		$curl = $this->createStub(CurlService::class);
 		$curl->method('retrieveObject')->willReturn(['totalItems' => 4200]);
 		$follows = $this->createStub(FollowsRequest::class);

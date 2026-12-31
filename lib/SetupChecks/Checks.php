@@ -12,8 +12,8 @@ namespace OCA\Social\SetupChecks;
 use OCP\SetupCheck\ISetupCheck;
 
 /**
- * Every setup check of the app, for the registration, `occ social:doctor`
- * and the administration page.
+ * Every setup check of the app, for the registration, `occ social:doctor`,
+ * `occ social:check:install` and the administration page.
  */
 final class Checks {
 	/** @var list<class-string<ISetupCheck>> */

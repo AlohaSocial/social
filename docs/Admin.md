@@ -116,6 +116,7 @@ that look like nothing else.
 not *Webcron*. Everything this instance sends leaves through `Cron\Queue`,
 which runs every 12 minutes; with AJAX jobs, delivery happens only when
 somebody happens to load a page, and on a quiet instance that can be hours.
+Both run a single job per request. The setup check warns about either.
 See [*the delivery job has not run*](#the-delivery-job-has-not-run).
 
 **Outbound HTTP.** The server must be able to reach the rest of the fediverse
@@ -149,8 +150,9 @@ folders.
 `occ social:check:install` runs five of the same classes (`lib/SetupChecks/`),
 prints each with its severity and exits `1` if any of them reports an error, so
 a deployment script can run it. It changes nothing unless `--repair` is given.
-`--offline` leaves out the WebFinger and client API probes, the two that go
-out on the network.
+`--offline` leaves out the ones that go out on the network. The checks of the
+upload size and the memory cache are only on the page, because the command line
+has PHP settings of its own.
 
 **Aloha Social: Aloha Directory.** On a server that is to be listed in the
 [Aloha Directory](#aloha-directory), which is the default while anybody can
@@ -571,8 +573,9 @@ from that moment.
 
 Nothing posted here leaves the server while it is not running, and nobody is
 told: the author sees their post in their own timeline and nowhere else. Check
-that background jobs are set to Cron, that the system cron is actually running
-`cron.php`, and that no other job is monopolising the runs.
+that background jobs are set to Cron (the check warns while they are set to
+AJAX or Webcron, even if the job has just run), that the system cron is
+actually running `cron.php`, and that no other job is monopolising the runs.
 
 ### Deliveries are stuck
 
@@ -1855,7 +1858,7 @@ the moderation routes accept.
 | `backups_cursor` | *(empty)* | The user id `Cron\Backups` visited last. A run queues at most 200 backups, in user id order, and the next one goes on from the user after this one, wrapping round to the first. Bookkeeping, not a setting. |
 | `client_api_root` | *(unset)* | Whether the client API answered at the domain root the last time the *Mastodon apps cannot connect* setup check probed it: `1`, `0`, or unset where nothing has asked yet. Written down rather than only cached because the OAuth discovery document is built from it, and that is a route any client may call. |
 | `client_api_scheme` | *(unset)* | Whether that probe's answer carried addresses in the scheme it was asked over: `0` once a proxy that drops the scheme has been seen (every absolute URL says `http` on an `https` site), which the same setup check reports. |
-| `dest_nid_filled` | `0` | Set to `1` by `Version1000Date20260917000001` once every recipient row carries the post's numeric id, which is what lets the home timeline use its fast page query; a flag, because asking the table for a row with a zero nid is a full scan of the largest table the app has. Bookkeeping, not a setting. |
+| `dest_nid_filled` | `0` | Set to `1` by `Version1000Date20260917000001`, or by the repair step `RaiseRecipientNidFlag` on a server first installed with 0.24.1, once every recipient row carries the post's numeric id, which is what lets the home timeline use its fast page query; a flag, because asking the table for a row with a zero nid is a full scan of the largest table the app has. Bookkeeping, not a setting. |
 | `atproto_service_managed` | `0` | Whether Nextcloud runs the Bluesky service itself: set by "Start the service" and "Stop the service" on the Bluesky card, read by `Cron\AtprotoServices` and by the processes it started, which end when it is `0`. |
 | `atproto_firehose_status` | *(empty)* | The firehose daemon's last report (`occ social:atproto:serve`), as JSON: whether it runs, its pid, when it started and last reported, the head sequence number and how many relays are subscribed. The Bluesky card and the setup check read it; a daemon that has not reported for a minute is shown as stopped. |
 | `atproto_crawl_accepted` | `0` | Unix time of the latest relay crawl request accepted for this PDS. Bookkeeping used by the automatic retry schedule; do not edit it by hand. |
@@ -2050,7 +2053,7 @@ administrator reaches for.
 
 ```bash
 occ social:check:install            # the setup checks; reads only, changes nothing
-occ social:check:install --offline  # the same without the two network probes
+occ social:check:install --offline  # the same without the ones that use the network
 occ social:queue:status             # what the outbound queue is doing
 occ social:debug:details <id>       # who can see one post and where it lands
 ```
