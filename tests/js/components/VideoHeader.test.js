@@ -140,7 +140,7 @@ describe('the video page', () => {
 				licence: 'CC BY-SA',
 			}))
 
-			expect(facts(wrapper)).toEqual(['2 views', '1 like', 'Art', 'de', 'CC BY-SA'])
+			expect(facts(wrapper)).toEqual(['2 views', '1 favorite', 'Art', 'de', 'CC BY-SA'])
 		})
 
 		/** Nothing known about it: a blank line, not a row of zeroes. */
@@ -239,11 +239,13 @@ describe('the video page', () => {
 			store.postLike = vi.fn().mockResolvedValue(undefined)
 			store.postUnlike = vi.fn().mockResolvedValue(undefined)
 
+			expect(wrapper.find('.watch__like').attributes('aria-label')).toBe('Favorite')
 			wrapper.find('.watch__like').trigger('click')
 			await flushPromises()
 			expect(store.postLike).toHaveBeenCalledWith({ status: wrapper.props('status') })
 
 			await wrapper.setProps({ status: status({}, { favourited: true }) })
+			expect(wrapper.find('.watch__like').attributes('aria-label')).toBe('Remove from favorites')
 			wrapper.find('.watch__like').trigger('click')
 			await flushPromises()
 			expect(store.postUnlike).toHaveBeenCalled()

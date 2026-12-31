@@ -13,7 +13,7 @@
 		</NcCheckboxRadioSwitch>
 		<p class="shortcuts-settings__hint">
 			{{ enabled
-				? t('social', 'On: a single key likes, boosts or opens the post you moved to with j or k.')
+				? t('social', 'On: a single key favorites, boosts or opens the post you moved to with j or k.')
 				: t('social', 'Off: keys do nothing here except what your browser does with them.') }}
 		</p>
 		<p v-if="offInNextcloud" class="shortcuts-settings__hint">

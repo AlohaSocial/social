@@ -37,7 +37,7 @@ The compact instance unmounts while the popup is open, avoiding two editors
 writing the same draft. Replies, quotes, Files handoffs,
 video uploads and the keyboard shortcut use the shared modal host. Search no
 longer owns a hidden editor. PostEditForm adapts the same Composer inside that
-modal for editing supported fields. Stories keep their existing dialog.
+modal for editing supported fields. 24-hour shorts keep their existing dialog.
 
 Initial context is supplied before the lazy editor mounts. New posts, replies,
 quotes and re-drafts keep separate drafts. Closing preserves ordinary drafts;
@@ -144,7 +144,7 @@ On a phone (`isPhone()`, 600 px) the page carries `shorts--phone` and the
 player fills the height below the Nextcloud header and above the phone bar,
 edge to edge. The heading is visually hidden; the scope links and an icon-only
 New short float over the top of the video on a scrim that lets taps through,
-clear of Nextcloud's sidebar toggle. Like, sound and the For you menu move
+clear of Nextcloud's sidebar toggle. Favorite, sound and the For you menu move
 into a right-hand rail whose foot is a page-level Next button; the row of
 previous/play/next controls is not drawn, and the position stays as a
 visually hidden status. The caption clamps to two lines, and Show more opens a
@@ -153,7 +153,7 @@ the author and Open the post; focus moves into it, Escape, Close or the scrim
 close it and focus returns to Show more, and it closes on another short or
 when the window widens. Wider screens are unchanged.
 Long display names/handles truncate within the author row rather than covering
-controls. Scope links, sound and like controls have at least 44 px touch targets.
+controls. Scope links, sound and favorite controls have at least 44 px touch targets.
 
 ## Optional explanatory and activity cards
 

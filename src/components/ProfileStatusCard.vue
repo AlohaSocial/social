@@ -13,7 +13,7 @@
 			<div class="profile-status-card__details">
 				<div class="profile-status-card__toolbar" :aria-label="t('social', 'Post actions')">
 					<NcButton variant="tertiary" :aria-expanded="likesOpen" @click="likesOpen = !likesOpen">
-						{{ hidesCounts ? t('social', 'Likes') : t('social', 'Likes ({count})', { count: status.favourites_count || 0 }) }}
+						{{ hidesCounts ? t('social', 'Favorites') : t('social', 'Favorites ({count})', { count: status.favourites_count || 0 }) }}
 					</NcButton>
 					<NcButton variant="tertiary" :aria-expanded="commentsOpen" @click="toggleComments">
 						{{ hidesCounts ? t('social', 'Comments') : t('social', 'Comments ({count})', { count: commentCount }) }}

@@ -20,7 +20,7 @@
 			</NcButton>
 		</div>
 		<p class="social-admin__hint">
-			{{ t('social', 'Kept anyway: direct messages, posts somebody here liked, boosted, bookmarked or replied under, and posts by people somebody here follows. Posts written here are never deleted.') }}
+			{{ t('social', 'Kept anyway: direct messages, posts somebody here favorited, boosted, bookmarked or replied under, and posts by people somebody here follows. Posts written here are never deleted.') }}
 		</p>
 	</div>
 </template>

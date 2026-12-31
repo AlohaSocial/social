@@ -13,8 +13,8 @@
 		</NcCheckboxRadioSwitch>
 		<p class="counts-settings__hint">
 			{{ hidden
-				? t('social', 'Hidden: no likes, dislikes, boosts or replies are counted for you — on your posts, on anybody else\'s, and in your phone apps — and other people\'s profiles show no follower number. Who liked a post is still there to look at, and so is your own follower count.')
-				: t('social', 'Shown: posts say how many likes, dislikes, boosts and replies they have, and profiles how many followers, here and in your phone apps.') }}
+				? t('social', 'Hidden: no favorites, dislikes, boosts or replies are counted for you — on your posts, on anybody else\'s, and in your phone apps — and other people\'s profiles show no follower number. Who favorited a post is still there to look at, and so is your own follower count.')
+				: t('social', 'Shown: posts say how many favorites, dislikes, boosts and replies they have, and profiles how many followers, here and in your phone apps.') }}
 		</p>
 	</div>
 </template>

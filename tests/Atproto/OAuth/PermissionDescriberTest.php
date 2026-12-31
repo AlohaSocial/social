@@ -34,7 +34,7 @@ class PermissionDescriberTest extends TestCase {
 
 		$this->assertSame([
 			['Know which account you are', false],
-			['Create: likes', true],
+			['Create: favorites', true],
 			['Use app.bsky.feed.getTimeline at Bluesky, as you', false],
 			['Upload photos', true],
 			['See your e-mail address', false],

@@ -379,7 +379,7 @@ describe('TimelinePost', () => {
 			// this on purpose: opening the post is exactly what it is for
 			const { wrapper, $router, dispatch } = mountPost()
 
-			await actionButton(wrapper, 'Like').trigger('click')
+			await actionButton(wrapper, 'Favorite').trigger('click')
 			await flushPromises()
 
 			expect(dispatch).toHaveBeenCalled()
@@ -391,7 +391,7 @@ describe('TimelinePost', () => {
 			// while the click is still on its way up; the detached icon is in
 			// no button any more, and the post used to open on top of the like
 			const { wrapper, $router, dispatch } = mountPost()
-			const icon = actionButton(wrapper, 'Like').find('svg').element
+			const icon = actionButton(wrapper, 'Favorite').find('svg').element
 			icon.addEventListener('click', () => icon.remove())
 
 			icon.dispatchEvent(new MouseEvent('click', { bubbles: true, button: 0 }))
@@ -971,11 +971,11 @@ describe('TimelinePost', () => {
 
 		it('keeps the like button in place as the state changes', async () => {
 			const { wrapper } = mountPost()
-			const like = () => wrapper.findAll('button').find((button) => /Like/.test(button.attributes('aria-label') ?? ''))
+			const like = () => wrapper.findAll('button').find((button) => /avorite/.test(button.attributes('aria-label') ?? ''))
 
 			const before = like().element
 			expect(like().attributes('aria-pressed')).toBe('false')
-			expect(like().attributes('aria-label')).toBe('Like')
+			expect(like().attributes('aria-label')).toBe('Favorite')
 
 			await wrapper.setProps({ item: makeItem({ favourited: true }) })
 
@@ -983,7 +983,7 @@ describe('TimelinePost', () => {
 			// unmount the one just pressed and drop the reader's focus with it
 			expect(like().element).toBe(before)
 			expect(like().attributes('aria-pressed')).toBe('true')
-			expect(like().attributes('aria-label')).toBe('Undo Like')
+			expect(like().attributes('aria-label')).toBe('Remove from favorites')
 		})
 
 		it('says whether a post is boosted, not only how the icon is filled', async () => {
@@ -1171,7 +1171,7 @@ describe('TimelinePost', () => {
 			const lastGroup = groups[groups.length - 1]
 			expect(lastGroup.classes()).toContain('post-action-group--reply')
 			expect(lastGroup.find('.post-action-count').text()).toBe('3')
-			expect(groups.map((group) => group.find('button').attributes('aria-label'))).toEqual(['Bookmark', 'Share', 'Boost', 'Like', 'Reply'])
+			expect(groups.map((group) => group.find('button').attributes('aria-label'))).toEqual(['Bookmark', 'Share', 'Boost', 'Favorite', 'Reply'])
 		})
 
 		it('bookmarks from the action row and says when the post is bookmarked', async () => {
@@ -1395,10 +1395,10 @@ describe('TimelinePost', () => {
 	describe('like', () => {
 		it('likes a post that is not liked yet', async () => {
 			const { wrapper, item, store, dispatch } = mountPost()
-			expect(actionButton(wrapper, 'Like').find('.heart-outline-icon').exists()).toBe(true)
-			expect(actionButton(wrapper, 'Undo Like').exists()).toBe(false)
+			expect(actionButton(wrapper, 'Favorite').find('.heart-outline-icon').exists()).toBe(true)
+			expect(actionButton(wrapper, 'Remove from favorites').exists()).toBe(false)
 
-			await actionButton(wrapper, 'Like').trigger('click')
+			await actionButton(wrapper, 'Favorite').trigger('click')
 
 			expect(dispatch).toHaveBeenCalledTimes(1)
 			expect(store.postLike).toHaveBeenCalledWith(expect.objectContaining({ status: item }))
@@ -1406,10 +1406,10 @@ describe('TimelinePost', () => {
 
 		it('removes the like from a liked post', async () => {
 			const { wrapper, item, store, dispatch } = mountPost({ item: makeItem({ favourited: true }) })
-			expect(actionButton(wrapper, 'Like').exists()).toBe(false)
-			expect(actionButton(wrapper, 'Undo Like').find('.heart-icon').exists()).toBe(true)
+			expect(actionButton(wrapper, 'Favorite').exists()).toBe(false)
+			expect(actionButton(wrapper, 'Remove from favorites').find('.heart-icon').exists()).toBe(true)
 
-			await actionButton(wrapper, 'Undo Like').trigger('click')
+			await actionButton(wrapper, 'Remove from favorites').trigger('click')
 
 			expect(dispatch).toHaveBeenCalledTimes(1)
 			expect(store.postUnlike).toHaveBeenCalledWith(expect.objectContaining({ status: item }))
@@ -1417,7 +1417,7 @@ describe('TimelinePost', () => {
 
 		it('confirms the like with the heart, and only when liking', async () => {
 			const { wrapper } = mountPost()
-			await actionButton(wrapper, 'Like').trigger('click')
+			await actionButton(wrapper, 'Favorite').trigger('click')
 			await flushPromises()
 
 			expect(wrapper.find('.post-action__burst').exists()).toBe(true)
@@ -1429,7 +1429,7 @@ describe('TimelinePost', () => {
 
 			// undoing is not something to celebrate
 			const undoing = mountPost({ item: makeItem({ favourited: true }) })
-			await actionButton(undoing.wrapper, 'Undo Like').trigger('click')
+			await actionButton(undoing.wrapper, 'Remove from favorites').trigger('click')
 			await flushPromises()
 
 			expect(undoing.wrapper.find('.post-action__burst').exists()).toBe(false)
@@ -1442,14 +1442,14 @@ describe('TimelinePost', () => {
 			})).mockResolvedValue(makeItem())
 			const { wrapper } = mountPost({ dispatch })
 
-			await actionButton(wrapper, 'Like').trigger('click')
-			await actionButton(wrapper, 'Like').trigger('click')
+			await actionButton(wrapper, 'Favorite').trigger('click')
+			await actionButton(wrapper, 'Favorite').trigger('click')
 			await flushPromises()
 			expect(dispatch).toHaveBeenCalledTimes(1)
 
 			answer(makeItem())
 			await flushPromises()
-			await actionButton(wrapper, 'Like').trigger('click')
+			await actionButton(wrapper, 'Favorite').trigger('click')
 			await flushPromises()
 			expect(dispatch).toHaveBeenCalledTimes(2)
 		})
@@ -1458,7 +1458,7 @@ describe('TimelinePost', () => {
 			// the store reports its own error and resolves undefined
 			const { wrapper } = mountPost({ dispatch: vi.fn().mockResolvedValue(undefined) })
 
-			await actionButton(wrapper, 'Like').trigger('click')
+			await actionButton(wrapper, 'Favorite').trigger('click')
 			await flushPromises()
 
 			expect(wrapper.find('.post-action-group--like').classes()).toContain('post-action-group--refused')
@@ -2147,7 +2147,7 @@ describe('TimelinePost', () => {
 
 			expect(actionButton(wrapper, 'Reply').exists()).toBe(true)
 			expect(actionButton(wrapper, 'Boost').exists()).toBe(true)
-			expect(actionButton(wrapper, 'Like').exists()).toBe(true)
+			expect(actionButton(wrapper, 'Favorite').exists()).toBe(true)
 		})
 
 		it('leaves out a button the author refused', () => {
@@ -2160,12 +2160,12 @@ describe('TimelinePost', () => {
 
 			// still there, so nothing moves from one post to the next — but
 			// disabled, each saying why
-			for (const label of ['Reply', 'Boost', 'Like']) {
+			for (const label of ['Reply', 'Boost', 'Favorite']) {
 				expect(actionButton(wrapper, label).attributes('disabled'), label).toBeDefined()
 			}
 			expect(actionButton(wrapper, 'Reply').attributes('title')).toBe('The author does not take replies to this post')
 			expect(actionButton(wrapper, 'Boost').attributes('title')).toBe('The author does not allow boosts of this post')
-			expect(actionButton(wrapper, 'Like').attributes('title')).toBe('The author does not allow likes of this post')
+			expect(actionButton(wrapper, 'Favorite').attributes('title')).toBe('The author does not allow this post to be favorited')
 		})
 
 		it('keeps the ones the author allowed', () => {
@@ -2178,7 +2178,7 @@ describe('TimelinePost', () => {
 
 			expect(actionButton(wrapper, 'Reply').attributes('disabled')).toBeUndefined()
 			expect(actionButton(wrapper, 'Boost').attributes('disabled')).toBeDefined()
-			expect(actionButton(wrapper, 'Like').attributes('disabled')).toBeUndefined()
+			expect(actionButton(wrapper, 'Favorite').attributes('disabled')).toBeUndefined()
 		})
 
 		/** One way to react, not two: the heart offers the reactions, the bar no longer has a button of its own. */
@@ -2186,7 +2186,7 @@ describe('TimelinePost', () => {
 			const { wrapper } = mountPost()
 
 			expect(wrapper.find('.reaction--add').exists()).toBe(false)
-			expect(actionButton(wrapper, 'Like').attributes('title')).toBe('Like — hold for a reaction')
+			expect(actionButton(wrapper, 'Favorite').attributes('title')).toBe('Favorite — hold for a reaction')
 		})
 
 		/** Undoing is how this instance stops having sent one. */
@@ -2199,7 +2199,7 @@ describe('TimelinePost', () => {
 				}),
 			})
 
-			expect(actionButton(wrapper, 'Undo Like').exists()).toBe(true)
+			expect(actionButton(wrapper, 'Remove from favorites').exists()).toBe(true)
 		})
 	})
 
@@ -2219,7 +2219,7 @@ describe('TimelinePost', () => {
 
 		it('offers the reactions, and the click that ends the hold does not like as well', async () => {
 			const { wrapper, dispatch } = mountPost()
-			const heart = actionButton(wrapper, 'Like')
+			const heart = actionButton(wrapper, 'Favorite')
 			await heart.trigger('pointerdown')
 			vi.advanceTimersByTime(1000)
 			expect(asked).toHaveBeenCalledTimes(1)
@@ -2231,7 +2231,7 @@ describe('TimelinePost', () => {
 
 		it('likes on the next press when the hold was released over the picker', async () => {
 			const { wrapper, dispatch } = mountPost()
-			const heart = actionButton(wrapper, 'Like')
+			const heart = actionButton(wrapper, 'Favorite')
 			await heart.trigger('pointerdown')
 			vi.advanceTimersByTime(1000)
 			await heart.trigger('pointerleave')
@@ -2244,7 +2244,7 @@ describe('TimelinePost', () => {
 
 		it('likes from the keyboard once the picker has closed', async () => {
 			const { wrapper, dispatch } = mountPost()
-			const heart = actionButton(wrapper, 'Like')
+			const heart = actionButton(wrapper, 'Favorite')
 			await heart.trigger('pointerdown')
 			vi.advanceTimersByTime(1000)
 			asked.mock.calls[0][0].closed()

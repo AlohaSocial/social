@@ -329,7 +329,7 @@ class NotifierTest extends TestCase {
 		$notification->expects($this->once())->method('setParsedSubject')
 			->with('14 new notifications in Aloha Social');
 		$notification->expects($this->once())->method('setParsedMessage')
-			->with('3 mentions, 6 favourites, 4 boosts, 1 new follower');
+			->with('3 mentions, 6 favorites, 4 boosts, 1 new follower');
 		$notification->expects($this->once())->method('setLink')
 			->with('https://cloud.example/apps/social/timeline/notifications');
 		$notification->expects($this->once())->method('setRichSubject')
@@ -394,7 +394,7 @@ class NotifierTest extends TestCase {
 		$notification->expects($this->once())->method('setParsedSubject')
 			->with('2 new notifications in Aloha Social');
 		$notification->expects($this->once())->method('setParsedMessage')
-			->with("2 favourites\n3 people are waiting to reach you");
+			->with("2 favorites\n3 people are waiting to reach you");
 
 		$this->notifier->prepare($notification, 'en');
 	}

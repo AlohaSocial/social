@@ -207,7 +207,7 @@
 						{{ t('social', 'You are not on Bluesky: your profile and posts are not shown there, and nothing new goes there. Bluesky apps are signed out of your account, and your Bluesky messages and notifications are not read.') }}
 					</p>
 					<p class="bluesky-settings__hint">
-						{{ t('social', 'You can still follow and read Bluesky accounts here, but your likes, replies and messages to them stay here. Switched back on, your handle, profile and earlier posts are back; posts written while off stay off Bluesky.') }}
+						{{ t('social', 'You can still follow and read Bluesky accounts here, but your favorites, replies and messages to them stay here. Switched back on, your handle, profile and earlier posts are back; posts written while off stay off Bluesky.') }}
 					</p>
 				</template>
 				<p v-else class="bluesky-settings__hint">
@@ -1090,7 +1090,7 @@ export default {
 			const scopes = session.scopes ?? []
 			const grants = []
 			if (scopes.includes('transition:generic')) {
-				grants.push(t('social', 'Post, like, follow and read as you'))
+				grants.push(t('social', 'Post, favorite, follow and read as you'))
 			} else if (scopes.includes('atproto')) {
 				grants.push(t('social', 'Know who you are'))
 			}

@@ -2110,7 +2110,7 @@ describe('TimelineList', () => {
 		it('addresses the viewer on their own empty profile', async () => {
 			const { wrapper } = mountList({ route: { name: 'profile', params: { account: 'alice' } } })
 			await flushPromises()
-			expect(emptyTitle(wrapper)).toBe('You have not tooted yet')
+			expect(emptyTitle(wrapper)).toBe('You haven\'t posted yet')
 		})
 
 		/** the username, chosen on the setup screen, is not the user id `alice` */
@@ -2120,7 +2120,7 @@ describe('TimelineList', () => {
 			const { wrapper: other } = mountList({ serverData, route: { name: 'profile', params: { account: 'alice' } } })
 			await flushPromises()
 
-			expect(emptyTitle(own)).toBe('You have not tooted yet')
+			expect(emptyTitle(own)).toBe('You haven\'t posted yet')
 			expect(emptyTitle(other)).toBe('No posts are available here yet')
 		})
 
@@ -2368,7 +2368,7 @@ describe('TimelineList', () => {
 
 			const second = mountList({ route: { name: 'profile', params: { account: 'alice' } } })
 			await flushPromises()
-			expect(emptyTitle(second.wrapper)).toBe('You have not tooted yet')
+			expect(emptyTitle(second.wrapper)).toBe('You haven\'t posted yet')
 		})
 
 		it('says a thread has no replies rather than leaving a blank area', async () => {

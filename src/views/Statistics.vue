@@ -226,7 +226,7 @@
 				<ul class="stats__figures">
 					<li>
 						<strong>{{ number(stats.engagement.likes) }}</strong>
-						<span>{{ t('social', 'likes received') }}</span>
+						<span>{{ t('social', 'favorites received') }}</span>
 						<em>{{ t('social', '{n} per post', { n: decimal(stats.engagement.likes_per_post) }) }}</em>
 					</li>
 					<li>
@@ -268,7 +268,7 @@
 					</li>
 				</ul>
 				<p class="stats__note">
-					{{ t('social', 'The real number may be higher, because other servers do not report every like. The rate is based on your number of followers.') }}
+					{{ t('social', 'The real number may be higher, because other servers do not report every favorite. The rate is based on your number of followers.') }}
 				</p>
 			</section>
 
@@ -460,7 +460,7 @@
 						</div>
 					</dl>
 					<p class="stats__note">
-						{{ t('social', 'Likes, boosts and replies, by the server of whoever made them. {n}% came from accounts on this server.', { n: decimal(stats.engagement_sources.local_share) }) }}
+						{{ t('social', 'Favorites, boosts and replies, by the server of whoever made them. {n}% came from accounts on this server.', { n: decimal(stats.engagement_sources.local_share) }) }}
 					</p>
 				</template>
 				<p v-for="network in networksReached" :key="network.network" class="stats__note">
@@ -1335,8 +1335,8 @@ export default {
 
 			const cards = [
 				{ key: 'reach', label: t('social', 'Estimated reach'), hint: t('social', 'Sum of the per-post estimates') },
-				{ key: 'interactions', label: t('social', 'Interactions'), hint: t('social', 'Likes, boosts and replies together') },
-				{ key: 'likes', label: t('social', 'Likes'), hint: t('social', 'As far as this server was told') },
+				{ key: 'interactions', label: t('social', 'Interactions'), hint: t('social', 'Favorites, boosts and replies together') },
+				{ key: 'likes', label: t('social', 'Favorites'), hint: t('social', 'As far as this server was told') },
 				{ key: 'boosts', label: t('social', 'Boosts'), hint: t('social', 'As far as this server was told') },
 			]
 

@@ -202,7 +202,7 @@ describe('BlueskySettings', () => {
 			expect(presenceSwitch(wrapper).element.checked).toBe(false)
 			expect(wrapper.text()).toContain('You are not on Bluesky: your profile and posts are not shown there')
 			expect(wrapper.text()).toContain('Bluesky apps are signed out of your account')
-			expect(wrapper.text()).toContain('your likes, replies and messages to them stay here')
+			expect(wrapper.text()).toContain('your favorites, replies and messages to them stay here')
 			expect(wrapper.text()).toContain('posts written while off stay off Bluesky')
 			// the handle stays: the address is still theirs
 			expect(wrapper.find('a.bluesky-settings__code').text()).toBe('@alice.cloud.example.org')
@@ -853,7 +853,7 @@ describe('BlueskySettings', () => {
 			expect(bsky.text()).toContain('Signed in ')
 			expect(bsky.text()).toContain('Last used 2 hours ago')
 			expect(bsky.findAll('.bluesky-settings__oauth-grants li').map((li) => li.text()))
-				.toEqual(['Post, like, follow and read as you', 'See your e-mail address'])
+				.toEqual(['Post, favorite, follow and read as you', 'See your e-mail address'])
 
 			expect(local.find('.bluesky-settings__oauth-client-id').text())
 				.toBe('http://localhost?redirect_uri=http%3A%2F%2F127.0.0.1%2Fcallback')

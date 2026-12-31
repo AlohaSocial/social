@@ -119,7 +119,7 @@ describe('Dashboard', () => {
 				avatarUrl: 'https://cloud.example.org/avatar/carol/64',
 				avatarUsername: 'Carol',
 				overlayIconUrl: '',
-				mainText: 'Carol liked your post',
+				mainText: 'Carol favorited your post',
 				subText: 'carol',
 			},
 			{

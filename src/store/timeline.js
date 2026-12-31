@@ -1673,7 +1673,7 @@ export const useTimelineStore = defineStore('timeline', {
 				return response
 			} catch (error) {
 				this.unlikeStatus({ status })
-				showError(t('social', 'Could not like the post'))
+				showError(t('social', 'Could not favorite the post'))
 				logger.error('Failed to like status', { error })
 			} finally {
 				this.stopActing(status.id, 'like')
@@ -1738,7 +1738,7 @@ export const useTimelineStore = defineStore('timeline', {
 				} else {
 					this.likeStatus({ status })
 				}
-				showError(t('social', 'Could not remove the like'))
+				showError(t('social', 'Could not remove the post from favorites'))
 				logger.error('Failed to unlike status', { error })
 			} finally {
 				this.stopActing(status.id, 'like')

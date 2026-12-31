@@ -167,11 +167,11 @@ here with `goat account deactivate`, needs this server's
 
 **Bringing a Bluesky account here** works the same way the other round,
 from *Migration → Bring your Bluesky account here*, or driven by a migration tool on the
-other side. The account's repository (its posts, likes and follows, without
+other side. The account's repository (its posts, favorites and follows, without
 the pictures, which come one by one) may be as large as the administrator
 allows: 256 MB by default (`atproto_move_repo_mb`, see
 [Admin.md](Admin.md#server-settings)), and no more than the server's PHP
-memory allows, since it is read whole. An account of 100,000 posts and likes
+memory allows, since it is read whole. An account of 100,000 posts and favorites
 is roughly 30 to 50 MB. A larger one stops the move with *Your account is larger
 than this server takes*; once the administrator has raised the limit, try
 again.

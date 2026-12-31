@@ -23,7 +23,7 @@
 				{{ n('social', '%n view', '%n views', video.views) }}
 			</span>
 			<span v-if="video.likes !== undefined">
-				{{ n('social', '%n like', '%n likes', video.likes) }}
+				{{ n('social', '%n favorite', '%n favorites', video.likes) }}
 			</span>
 			<span v-if="dislikes && !hidesCounts">
 				{{ n('social', '%n dislike', '%n dislikes', dislikes) }}
@@ -52,8 +52,8 @@
 					:title="likeRefusal || undefined">
 					<NcButton
 						class="watch__like"
-						:title="likeRefusal || (isLiked ? t('social', 'Undo Like') : t('social', 'Like'))"
-						:aria-label="isLiked ? t('social', 'Undo Like') : t('social', 'Like')"
+						:title="likeRefusal || (isLiked ? t('social', 'Remove from favorites') : t('social', 'Favorite'))"
+						:aria-label="isLiked ? t('social', 'Remove from favorites') : t('social', 'Favorite')"
 						:aria-pressed="isLiked ? 'true' : 'false'"
 						:disabled="sending || (!canLike && !isLiked)"
 						variant="tertiary"
@@ -241,7 +241,7 @@ export default {
 		likeRefusal() {
 			return this.canLike || this.isLiked
 				? ''
-				: t('social', 'The author does not allow likes of this post')
+				: t('social', 'The author does not allow this post to be favorited')
 		},
 
 		/** @return {string} why the boost is not on offer; empty when it is or can be undone */
