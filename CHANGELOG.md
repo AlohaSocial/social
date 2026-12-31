@@ -21,6 +21,7 @@
 - **notifications:** Tell of at most 20 new followers an hour one by one, so that a move here does not flood the bell; all of them are on the list in the app.
 - **migration:** Keep a reply under the post it answers when they are imported in different runs.
 - **federation:** Let remote profile lookups recover sooner after temporary network failures and honor `Retry-After`.
+- **federation:** Ask again for the approval of a quote when the other server does not answer, so a quote of a Mastodon post no longer stays pending.
 
 ## 1.0.1 (2026-12-23)
 
