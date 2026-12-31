@@ -477,12 +477,6 @@
 	background: var(--color-background-dark);
 }
 
-.delete-hint {
-	padding: 0 12px 12px;
-	color: var(--color-text-maxcontrast);
-	line-height: 1.5;
-}
-
 /* touch screens cannot hover, so the actions are a plain, always visible row
    (`pointer: coarse` catches devices that claim hover) */
 @media (hover: none), (pointer: coarse) {

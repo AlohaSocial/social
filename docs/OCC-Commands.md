@@ -1539,19 +1539,19 @@ php occ social:check:install [--repair] [--config] [--offline] [--index] [-f|--f
 |--------|-------|-------------|
 | `--repair` | none | Remove the follows and the notes whose account is no longer cached, and give every local account the self-follow its Home timeline needs. Without it they are only counted |
 | `--config` | none | Print the app configuration as pretty JSON after the checks |
-| `--offline` | none | Leave out the WebFinger and client API probes, the two checks that go out on the network |
+| `--offline` | none | Leave out the checks that go out on the network: WebFinger, the client API, whether strict servers can reach this one, and Bluesky |
 | `--index` | none | Rebuild the timeline index from the posts instead of running the checks (asks first) |
 | `-f`, `--force` | none | Skip the confirmation of `--index` (required with `--no-interaction`) |
 
 Without `--index`, the command:
 
 - counts the follows and the notes whose account is no longer cached, walking both tables 200 rows at a time. Without `--repair` it only prints the count, `N follows and M notes point to an account that is no longer cached`, and says that `occ social:check:install --repair` removes them. Nothing is written. With `--repair` it deletes them (`CheckService::checkInstallationStatus()`), prints how many, and makes every local account follow itself,
-- runs the checks that Administration → Overview shows (`lib/SetupChecks/`) and prints each with its severity: whether `.well-known/webfinger` answers for an account of this instance, whether the Mastodon client API answers at the root of the server, whether the address Aloha Social builds ids from still matches the one the server reports, whether the delivery job has run lately, and whether anything in the outbound queue is stuck. A check that fails links to [Admin.md](Admin.md),
+- runs the checks that Administration → Overview shows (`lib/SetupChecks/`) and prints each with its severity. The checks of the upload size and the memory cache are left to that page, because the command line has PHP settings of its own. A check that fails links to [Admin.md](Admin.md), where [each is described](Admin.md#the-setup-checks),
 - prints a verdict line, `all N checks passed` or `M of N checks reported an error`, and **exits 1** when any check reported an error, so the command can stand in a deployment script,
 - with `--config`, prints the current app configuration as pretty JSON. Without it the configuration is not printed.
 
-`--offline` leaves out the two network probes for a machine with no route
-out; the other three read only the database and the configuration.
+`--offline` is for a machine with no route out; the checks that are left read
+only the database, the configuration and the server itself.
 
 A large count straight after restoring a backup usually means that the
 `social_cache_actor` table was restored from another moment than the rest.

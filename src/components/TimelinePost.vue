@@ -176,39 +176,7 @@
 				class="post-actions-reveal"
 				:class="{ 'post-actions-reveal--held': menuOpen }">
 				<div class="post-actions">
-					<PostMenu
-						:item="item"
-						:currentAccount="currentAccount"
-						:isPublic="serverData.public"
-						:canTranslate="canTranslate"
-						:translating="translating"
-						:translated="translation !== null"
-						:archiving="archiving"
-						:interests="serverData.interests"
-						:timelineType="type"
-						:recommendationFeedbackEnabled="canUseRecommendationFeedback"
-						:recommendationFeedbackLoading="recommendationContextLoading"
-						:feedbackContext="recommendationContext"
-						@update:open="onMenuToggle"
-						@quote="quote"
-						@edit="editPost"
-						@archive="toggleArchive"
-						@manageQuotes="managingQuotes = true"
-						@manageReplies="managingReplies = true"
-						@hideReply="hideReply"
-						@tagPeople="taggingPeople = true"
-						@delete="showDeleteDialog = true"
-						@translate="toggleTranslation"
-						@delivery="showDeliveryDialog = true"
-						@react="askForReaction()"
-						@muteConversation="toggleConversationMute"
-						@collect="showCollectionDialog = true"
-						@pin="togglePin"
-						@lessLikeThis="lessLikeThis"
-						@recommendationFeedback="applyRecommendationFeedback"
-						@mute="showMuteDialog = true"
-						@block="showBlockDialog = true"
-						@report="showReportDialog = true" />
+					<PostMenu v-bind="menuProps" v-on="menuListeners" />
 					<div class="post-actions__groups">
 						<div class="post-action-group">
 							<NcButton
@@ -311,59 +279,7 @@
 		<div v-if="embeddedActions" class="post-footer post-footer--profile-actions">
 			<slot name="profileActions" />
 		</div>
-		<MuteDialog
-			v-if="showMuteDialog"
-			v-model:open="showMuteDialog"
-			:account="item.account"
-			:status="item"
-			:timelineType="type" />
-		<CollectionPickerDialog
-			v-if="showCollectionDialog"
-			v-model:open="showCollectionDialog"
-			:status="item" />
-		<TagPeopleDialog
-			v-if="taggingPeople"
-			:nid="item.nid"
-			:people="taggedPeople"
-			@close="taggingPeople = false"
-			@tagged="onTagged" />
-		<QuoteControlDialog
-			v-if="managingQuotes"
-			:nid="item.nid"
-			:approval="item.quote_approval"
-			@close="managingQuotes = false" />
-		<ReplyControlDialog
-			v-if="managingReplies"
-			:nid="item.nid"
-			:replyPolicy="item.reply_policy ?? 'everyone'"
-			@changed="onReplyPolicy"
-			@close="managingReplies = false" />
-		<NcDialog
-			v-model:open="showBlockDialog"
-			:name="t('social', 'Block {account}?', { account: item.account.acct })"
-			:buttons="blockButtons">
-			<p class="report-hint">
-				{{ t('social', 'Their posts leave your timelines, they are unfollowed both ways, and they can no longer follow you or see your posts.') }}
-			</p>
-		</NcDialog>
-		<ReportDialog
-			v-if="showReportDialog"
-			v-model:open="showReportDialog"
-			:account="item.account"
-			:status="item" />
-		<DeliveryDialog
-			v-if="showDeliveryDialog"
-			v-model:open="showDeliveryDialog"
-			:statusId="item.id" />
-		<!-- deleting is irreversible and federates, so it asks first -->
-		<NcDialog
-			v-model:open="showDeleteDialog"
-			:name="t('social', 'Delete this post?')"
-			:buttons="deleteButtons">
-			<p class="delete-hint">
-				{{ t('social', 'The post is removed from this server and a deletion is sent to every server that received it. This cannot be undone.') }}
-			</p>
-		</NcDialog>
+		<PostDialogs v-model:open="dialog" :item="item" :type="type" />
 	</article>
 </template>
 
@@ -371,13 +287,13 @@
 
 import IconAccountBoxMultiple from 'vue-material-design-icons/AccountBoxMultiple.vue'
 import PostAttachment from './PostAttachment.vue'
+import PostDialogs from './PostDialogs.vue'
 import PostMenu from './PostMenu.vue'
 import PostCard from './PostCard.vue'
 import TimelineEventCard from './TimelineEventCard.vue'
 import TimelinePostHeader from './TimelinePostHeader.vue'
 import ReactionBar from './ReactionBar.vue'
 import NcButton from '@nextcloud/vue/components/NcButton'
-import NcDialog from '@nextcloud/vue/components/NcDialog'
 import EyeOff from 'vue-material-design-icons/EyeOff.vue'
 import axios from '@nextcloud/axios'
 import { generateUrl } from '@nextcloud/router'
@@ -412,16 +328,6 @@ import { useInstanceStore } from '../store/instance.js'
 import { isPersonalizedFeed, useTimelineStore } from '../store/timeline.js'
 import { useCurrentUser } from '../composables/useCurrentUser.js'
 import { useServerData } from '../composables/useServerData.js'
-import { defineAsyncComponent } from 'vue'
-
-// the dialogs below are loaded only when a post first opens one
-const DeliveryDialog = defineAsyncComponent(() => import(/* webpackChunkName: "account-dialogs" */'./DeliveryDialog.vue'))
-const MuteDialog = defineAsyncComponent(() => import(/* webpackChunkName: "account-dialogs" */'./MuteDialog.vue'))
-const ReportDialog = defineAsyncComponent(() => import(/* webpackChunkName: "account-dialogs" */'./ReportDialog.vue'))
-const CollectionPickerDialog = defineAsyncComponent(() => import(/* webpackChunkName: "account-dialogs" */'./CollectionPickerDialog.vue'))
-const TagPeopleDialog = defineAsyncComponent(() => import(/* webpackChunkName: "account-dialogs" */'./TagPeopleDialog.vue'))
-const QuoteControlDialog = defineAsyncComponent(() => import(/* webpackChunkName: "account-dialogs" */'./QuoteControlDialog.vue'))
-const ReplyControlDialog = defineAsyncComponent(() => import(/* webpackChunkName: "account-dialogs" */'./ReplyControlDialog.vue'))
 
 /** How long the heart is held before it offers the reactions. */
 const HOLD_MS = 450
@@ -431,22 +337,15 @@ export default {
 	components: {
 		Bookmark,
 		BookmarkOutline,
-		DeliveryDialog,
 		ShareVariantOutline,
 		IconAccountBoxMultiple,
 		TimelineEventCard,
 		TimelinePostHeader,
-		QuoteControlDialog,
-		ReplyControlDialog,
-		TagPeopleDialog,
-		CollectionPickerDialog,
-		MuteDialog,
-		ReportDialog,
 		ReactionBar,
 		PostAttachment,
+		PostDialogs,
 		PostMenu,
 		PostCard,
-		NcDialog,
 		EyeOff,
 		NcButton,
 		Repeat,
@@ -526,23 +425,16 @@ export default {
 			warningLifted: false,
 			/** and so does one the reader's own keyword filters matched */
 			filterLifted: false,
-			showReportDialog: false,
-			showMuteDialog: false,
+			/** which of the menu's dialogs is up, by the names `PostDialogs` knows; '' for none */
+			dialog: '',
 			/** the menu's own button, which the focus goes back to after a dialog */
 			menuOpener: null,
-			showCollectionDialog: false,
-			showBlockDialog: false,
-			showDeleteDialog: false,
 			archiving: false,
 			untagging: false,
-			taggingPeople: false,
-			managingQuotes: false,
-			managingReplies: false,
 			/** the Translation entity once it has arrived, null before */
 			translation: null,
 			/** whether the provider is working on it right now */
 			translating: false,
-			showDeliveryDialog: false,
 			recommendationContext: null,
 			recommendationContextLoading: false,
 			localPoll: this.item?.poll ?? null,
@@ -734,29 +626,52 @@ export default {
 			return allowedByAuthor(this.item, 'like')
 		},
 
-		/**
-		 * @return {boolean} whether one of the dialogs the menu opens, or the
-		 * edit form, is on screen
-		 */
-		dialogOpen() {
-			return this.showBlockDialog || this.showReportDialog || this.showDeleteDialog
+		/** @return {object} what `PostMenu` is told, the same for every layout a post is drawn in */
+		menuProps() {
+			return {
+				item: this.item,
+				currentAccount: this.currentAccount,
+				isPublic: this.serverData.public,
+				canTranslate: this.canTranslate,
+				translating: this.translating,
+				translated: this.translation !== null,
+				archiving: this.archiving,
+				interests: this.serverData.interests,
+				timelineType: this.type,
+				recommendationFeedbackEnabled: this.canUseRecommendationFeedback,
+				recommendationFeedbackLoading: this.recommendationContextLoading,
+				feedbackContext: this.recommendationContext,
+			}
 		},
 
-		/** @return {import('../types/Nextcloud.js').DialogButton[]} */
-		blockButtons() {
-			return [
-				{
-					label: t('social', 'Cancel'),
-					callback: () => {
-						this.showBlockDialog = false
-					},
-				},
-				{
-					label: t('social', 'Block'),
-					variant: 'error',
-					callback: () => this.blockAuthor(),
-				},
-			]
+		/** @return {object} what answers `PostMenu`, for `v-on` */
+		menuListeners() {
+			const opens = (dialog) => () => {
+				this.dialog = dialog
+			}
+
+			return {
+				'update:open': this.onMenuToggle,
+				quote: this.quote,
+				edit: this.editPost,
+				archive: this.toggleArchive,
+				manageQuotes: opens('quotes'),
+				manageReplies: opens('replies'),
+				hideReply: this.hideReply,
+				tagPeople: opens('tag'),
+				delete: opens('delete'),
+				translate: this.toggleTranslation,
+				delivery: opens('delivery'),
+				react: () => this.askForReaction(),
+				muteConversation: this.toggleConversationMute,
+				collect: opens('collect'),
+				pin: this.togglePin,
+				lessLikeThis: this.lessLikeThis,
+				recommendationFeedback: this.applyRecommendationFeedback,
+				mute: opens('mute'),
+				block: opens('block'),
+				report: opens('report'),
+			}
 		},
 
 		/**
@@ -800,23 +715,6 @@ export default {
 		/** @return {string} the post's own address, '' when it has none */
 		postLink() {
 			return String(this.item.url || this.item.uri || '')
-		},
-
-		/** @return {import('../types/Nextcloud.js').DialogButton[]} */
-		deleteButtons() {
-			return [
-				{
-					label: t('social', 'Cancel'),
-					callback: () => {
-						this.showDeleteDialog = false
-					},
-				},
-				{
-					label: t('social', 'Delete'),
-					variant: 'error',
-					callback: () => this.remove(),
-				},
-			]
 		},
 
 		/**
@@ -887,9 +785,10 @@ export default {
 
 	watch: {
 		// a closed dialog returns focus to the menu item that opened it, which
-		// is gone by then, so the menu's button takes it
-		dialogOpen(open) {
-			if (!open) {
+		// is gone by then, so the menu's button takes it; the others see to it
+		// themselves
+		dialog(open, before) {
+			if (open === '' && ['block', 'report', 'delete'].includes(before)) {
 				this.$nextTick(() => returnFocusTo(this.menuOpener))
 			}
 		},
@@ -943,20 +842,6 @@ export default {
 				logger.error('Could not hide or show a reply', { error })
 				showError(t('social', 'Could not change whether the reply is shown'))
 			}
-		},
-
-		/**
-		 * @param {string} policy who may reply now
-		 */
-		onReplyPolicy(policy) {
-			this.timelineStore.updateStatusReplyPolicy({ statusId: this.item.id, replyPolicy: policy })
-		},
-
-		/**
-		 * @param {Array} people who the post names now, as the server says
-		 */
-		onTagged(people) {
-			this.timelineStore.updateStatusTagged({ statusId: this.item.id, taggedPeople: people })
 		},
 
 		/**
@@ -1139,19 +1024,6 @@ export default {
 			eventBus.emit('composer-quote', this.item)
 		},
 
-		/**
-		 * Blocks the author, once the dialog has agreed; the store takes their
-		 * posts out of every timeline.
-		 */
-		async blockAuthor() {
-			const relationship = await this.accountStore.blockAccount({ id: this.item.account.id })
-			// the store said what went wrong; the dialog stays for another try
-			if (relationship?.id) {
-				this.showBlockDialog = false
-				showSuccess(t('social', 'You have blocked {account}', { account: this.item.account.acct }))
-			}
-		},
-
 		async boost() {
 			const undo = this.isBoosted
 			await this.act('boost', undo ? 'postUnBoost' : 'postBoost', !undo)
@@ -1224,12 +1096,6 @@ export default {
 
 		editPost() {
 			eventBus.emit('composer-edit', { edit: this.item, opener: this.menuOpener })
-		},
-
-		/** Deletes the post here and everywhere it was delivered. */
-		async remove() {
-			this.showDeleteDialog = false
-			await this.timelineStore.postDelete(this.item)
 		},
 
 		/**
