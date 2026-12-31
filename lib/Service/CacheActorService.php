@@ -170,6 +170,11 @@ class CacheActorService {
 		return $this->getFromIdWithinTimeout($id, $refresh, null);
 	}
 
+	/** Resolve a searched URL without losing the raw answer needed by the post resolver. */
+	public function getFromIdForSearch(string $id, SearchUrlDocument $searchDocument): Person {
+		return $this->getFromIdWithinTimeout($id, false, null, $searchDocument);
+	}
+
 	/** Resolve a Fediverse actor with a maximum time for remote document fetches. */
 	public function getActivityPubActorWithTimeout(string $id, int $timeout): Person {
 		if (BlueskyIds::isActorId($id)) {
@@ -179,7 +184,7 @@ class CacheActorService {
 		return $this->getFromIdWithinTimeout($id, false, max(1, $timeout));
 	}
 
-	private function getFromIdWithinTimeout(string $id, bool $refresh, ?int $timeout): Person {
+	private function getFromIdWithinTimeout(string $id, bool $refresh, ?int $timeout, ?SearchUrlDocument $searchDocument = null): Person {
 		$deadline = $timeout === null ? null : hrtime(true) + (max(1, $timeout) * 1_000_000_000);
 		$posAnchor = strpos($id, '#');
 		if ($posAnchor !== false) {
@@ -231,7 +236,7 @@ class CacheActorService {
 			}
 
 			try {
-				$actor = $this->fetchActor($id, $refresh, $deadline);
+				$actor = $this->fetchActor($id, $refresh, $deadline, $searchDocument);
 			} catch (Exception $e) {
 				$this->durableCache?->set(self::MISS_NAMESPACE, md5($id), 1, $this->missSeconds($e));
 
@@ -252,12 +257,16 @@ class CacheActorService {
 	 * Fetches an actor this instance does not hold, checks it is the actor at
 	 * that id, and stores it.
 	 */
-	private function fetchActor(string $id, bool $refresh, ?int $deadline = null): Person {
+	private function fetchActor(string $id, bool $refresh, ?int $deadline = null, ?SearchUrlDocument $searchDocument = null): Person {
 		try {
 			$timeout = $this->remainingFetchTimeout($deadline);
-			$object = $timeout === null
-				? $this->curlService->retrieveObject($id)
-				: $this->curlService->retrieveObject($id, true, $timeout);
+			if ($timeout === null && !$refresh && $searchDocument !== null) {
+				$object = $searchDocument->retrieve($this->curlService, $id);
+			} else {
+				$object = $timeout === null
+					? $this->curlService->retrieveObject($id)
+					: $this->curlService->retrieveObject($id, true, $timeout);
+			}
 		} catch (RequestContentException $e) {
 			// in case of refresh but remote tells us that actor is gone, we delete it.
 			if ($refresh && $e->getCode() === Http::STATUS_GONE) {

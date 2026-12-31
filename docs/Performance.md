@@ -67,6 +67,38 @@ does not measure concurrent traffic, ActivityPub delivery, remote imports,
 Bluesky indexing, cron backlog, media decoding/transcoding, first paint or
 production latency. These are separate workload gaps.
 
+## Cold URL retrieval
+
+An untyped Mastodon-compatible search with `resolve=true` checks both actors
+and statuses when a URL is pasted. For a cold lookup, the two checks can
+share one raw ActivityPub response within that invocation, while validating
+the object independently and fetching a different canonical id or author
+when required.
+
+The following request counts were measured using the production
+`CurlService` with a controlled OCP HTTP transport double; the post was
+initially absent and every scenario had a fresh service instance. The
+separate-fetch path represents the previous behavior. Both paths returned
+the same post and applied the viewer-aware read.
+
+| Cold lookup | Separate fetches | Shared response |
+|---|---:|---:|
+| Direct post URL, author already known | 2 | 1 |
+| Direct post URL, new author | 3 | 2 |
+| Same-origin post URL alias, author already known | 3 | 2 |
+| Same-origin post URL alias, new author | 4 | 3 |
+
+The saved request is the duplicate GET of the pasted URL; canonical id
+validation and author reads remain. These counts do not measure real network
+latency. Failed requests are not reused, and the raw response is never
+persisted or shared with a later search.
+
+Reproduce from the app root with installed development dependencies:
+
+```sh
+php vendor/bin/phpunit -c tests/phpunit.xml tests/Service/ColdUrlSearchTest.php
+```
+
 ## Running a comparable local benchmark
 
 Provision a **fresh disposable Nextcloud instance**, named

@@ -92,6 +92,7 @@ use OCA\Social\Service\RelationshipService;
 use OCA\Social\Service\ReportService;
 use OCA\Social\Service\ScheduledStatusService;
 use OCA\Social\Service\SearchService;
+use OCA\Social\Service\SearchUrlDocument;
 use OCA\Social\Service\StreamService;
 use OCA\Social\Service\TeamService;
 use OCA\Social\Service\TimelineRevisionService;
@@ -4111,14 +4112,26 @@ class ApiControllerTest extends TestCase {
 		$this->loggedInAs();
 		$resolved = $this->createStub(Stream::class);
 		$resolved->method('setExportFormat')->willReturnSelf();
-		$this->searchService->method('searchUri')->willReturn([]);
+		$scope = null;
+		$this->searchService->expects($this->once())->method('searchUri')
+			->willReturnCallback(static function (string $url, bool $resolve, bool $queue, ?SearchUrlDocument $document) use (&$scope): array {
+				$scope = $document;
+
+				return [];
+			});
 		$this->searchService->method('searchAccounts')->willReturn([]);
 		$this->searchService->method('searchStreamContent')->willReturn([]);
 		$this->searchService->method('searchHashtags')->willReturn([]);
 		$this->searchService->expects($this->once())
 			->method('resolveStatus')
-			->with('https://remote.example/notes/1')
-			->willReturn($resolved);
+			->willReturnCallback(function (string $url, bool $asViewer, ?SearchUrlDocument $document) use (&$scope, $resolved): Stream {
+				$this->assertSame('https://remote.example/notes/1', $url);
+				$this->assertTrue($asViewer);
+				$this->assertInstanceOf(SearchUrlDocument::class, $scope);
+				$this->assertSame($scope, $document);
+
+				return $resolved;
+			});
 
 		$data = $this->controller()->searchV2('https://remote.example/notes/1', '', 20, true)->getData();
 
