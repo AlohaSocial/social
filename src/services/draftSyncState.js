@@ -14,6 +14,8 @@ import { userKey } from '../utils/browserStore.js'
 
 /** `off` when the person turned it off in this browser */
 const SWITCH = 'social.drafts.sync'
+/** Opt-outs that could not be persisted, scoped to this page and account. */
+const offlineSwitch = new Set()
 /** what this browser last agreed with the files about, draft by draft */
 const LEDGER = 'social.drafts.ledger'
 
@@ -100,13 +102,14 @@ export function wasSynced(id) {
 
 /** @return {boolean} the switch, on unless turned off */
 export function refreshSwitch() {
-	let kept = null
+	const key = userKey(SWITCH)
+	let enabled = false
 	try {
-		kept = window.localStorage.getItem(userKey(SWITCH))
+		enabled = !offlineSwitch.has(key) && window.localStorage.getItem(key) !== 'off'
 	} catch {
-		// no storage, nothing to sync either
+		// If the opt-out cannot be read, do not sync.
 	}
-	draftSyncState.enabled = kept !== 'off'
+	draftSyncState.enabled = enabled
 	return draftSyncState.enabled
 }
 
@@ -114,16 +117,18 @@ export function refreshSwitch() {
  * @param {boolean} enabled whether drafts are to be kept in Files from this browser
  */
 export function setSwitch(enabled) {
+	const key = userKey(SWITCH)
 	try {
 		if (enabled) {
-			window.localStorage.removeItem(userKey(SWITCH))
+			window.localStorage.removeItem(key)
 		} else {
-			window.localStorage.setItem(userKey(SWITCH), 'off')
+			window.localStorage.setItem(key, 'off')
 		}
+		offlineSwitch.delete(key)
 	} catch {
-		// it holds until the page is left
+		offlineSwitch.add(key)
 	}
-	draftSyncState.enabled = enabled
+	refreshSwitch()
 }
 
 /** @return {boolean} whether drafts of whoever is signed in are kept in Files */

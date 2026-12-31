@@ -632,6 +632,12 @@ class SetupChecksTest extends TestCase {
 		$this->assertStringContainsString('a complete profile, a contact address', $result->getDescription());
 	}
 
+	public function testDirectoryWithdrawalRemainsVisibleUntilConfirmed(): void {
+		$result = $this->directoryCheck(false, DirectoryParticipation::PHASE_WITHDRAWING);
+		$this->assertSame(SetupResult::INFO, $result->getSeverity());
+		$this->assertStringContainsString('Withdrawal is pending', $result->getDescription());
+	}
+
 	public function testTheDirectoryCheckIsQuietOtherwise(): void {
 		foreach ([
 			$this->directoryCheck(false, obstacles: [DirectoryParticipation::NEEDS_PROFILE]),

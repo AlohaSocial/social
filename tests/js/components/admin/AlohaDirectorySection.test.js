@@ -105,6 +105,28 @@ describe('the Aloha Directory section', () => {
 		wrapper.unmount()
 	})
 
+	it('keeps the switch off and reports a pending withdrawal when the directory is unreachable', async () => {
+		const off = section({
+			participation: { phase: 'withdrawing', error: 'busy' },
+			settings: { listed: false, chosen: true, advertisedAccounts: null, alohaList: true, listMirror: '' },
+		})
+		get.mockResolvedValue({ data: section({ participation: { phase: 'enrolled', listing: 'listed' } }) })
+		post.mockRejectedValue({ response: { status: 503, data: off } })
+		const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+		const wrapper = mount(AlohaDirectorySection, { attachTo: document.body })
+		await flushPromises()
+
+		listing(wrapper).find('input').element.click()
+		await flushPromises()
+
+		expect(listing(wrapper).find('input').element.checked).toBe(false)
+		expect(wrapper.text()).toContain('Withdrawal is pending.')
+		expect(wrapper.text()).toContain('busy')
+		expect(buttonByText(wrapper, 'Ask for the result')).toBeDefined()
+		confirm.mockRestore()
+		wrapper.unmount()
+	})
+
 	it('says when it asks again after a failure', async () => {
 		const enrolAgainAt = Math.floor(Date.now() / 1000) + 7200
 		get.mockResolvedValue({ data: section({ participation: { phase: 'none', error: 'busy', enrolAgainAt } }) })

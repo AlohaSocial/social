@@ -19,7 +19,7 @@ const ATTEMPTS = 3
 /** Answers that will be the same for every other file, so the sync ends there. */
 const FINAL = [0, 401, 503]
 
-/** Whoever this sync was for is not signed in on this page any more. */
+/** The account changed or draft sync is no longer permitted on this page. */
 export class AccountChanged extends Error {}
 
 /**
@@ -34,7 +34,7 @@ export class AccountChanged extends Error {}
  * @property {import('./folder.js').DraftFolder} folder where the files are
  * @property {Ledger} ledger what both last agreed on; brought up to date
  * @property {() => Promise<Set<string>>} open the drafts open in a composer
- * @property {() => boolean} isCurrent whether the account is still the one signed in
+ * @property {() => boolean} isCurrent whether this sync is still permitted
  */
 
 /**
@@ -57,7 +57,7 @@ function localDrafts() {
 	const unwritten = []
 	for (const context of draftSlots()) {
 		const draft = readDraft(context)
-		if (draft === null) {
+		if (draft === null || !draft.id) {
 			continue
 		}
 		if (isWritten(context, draft)) {
@@ -106,28 +106,38 @@ class Run {
 	 * the one signed in: everything here is read and written under its name.
 	 *
 	 * @template T
-	 * @param {Promise<T>} promise what to wait for
+	 * @param {() => Promise<T>} work what to wait for
 	 * @return {Promise<T>}
 	 */
-	async #wait(promise) {
-		const settled = await promise.then((value) => ({ value }), (error) => ({ error }))
-		if (!this.isCurrent()) {
-			throw new AccountChanged()
-		}
+	async #wait(work) {
+		this.#checkCurrent()
+		const settled = await work().then((value) => ({ value }), (error) => ({ error }))
+		this.#checkCurrent()
 		if ('error' in settled) {
 			throw settled.error
 		}
 		return settled.value
 	}
 
+	#checkCurrent() {
+		if (!this.isCurrent()) {
+			throw new AccountChanged()
+		}
+	}
+
 	async perform() {
-		const listing = await this.#wait(this.folder.list())
+		const listing = await this.#wait(() => this.folder.list())
 		const base = this.#base()
 
 		/** @type {Record<string, import('./merge.js').RemoteDraft>} */
 		const remote = {}
 		const unreadable = []
 		for (const [id, etag] of Object.entries(listing)) {
+			if (etag === null) {
+				this.problem ||= 'partly'
+				unreadable.push(id)
+				continue
+			}
 			if (etag !== null && base[id]?.etag === etag) {
 				remote[id] = { etag, file: null }
 				continue
@@ -142,7 +152,8 @@ class Run {
 			}
 		}
 
-		const open = await this.#wait(this.open())
+		const open = await this.#wait(() => this.open())
+		this.#checkCurrent()
 		const { local, unwritten } = localDrafts()
 		// deleted since the files were listed, or gone from here: next time
 		const ledger = this.#base()
@@ -168,6 +179,7 @@ class Run {
 			}
 		}
 		// never uploaded, so nobody has to hear of it
+		this.#checkCurrent()
 		forgetRemoved(removed.filter((id) => !(id in listing) && this.ledger.entries[id] === undefined && !open.has(id)))
 	}
 
@@ -177,7 +189,7 @@ class Run {
 	 */
 	async #read(id) {
 		try {
-			return await this.#wait(this.folder.read(id))
+			return await this.#wait(() => this.folder.read(id))
 		} catch (error) {
 			if (!(error instanceof FolderError) || FINAL.includes(error.status)) {
 				throw error
@@ -218,6 +230,7 @@ class Run {
 	 * @param {import('../draftSyncState.js').LedgerEntry|null} entry what is agreed on now, null for nothing
 	 */
 	#agree(id, entry) {
+		this.#checkCurrent()
 		if (entry === null) {
 			delete this.ledger.entries[id]
 		} else {
@@ -233,6 +246,7 @@ class Run {
 	 * @return {Promise<boolean>} whether it was done, which the rest of its step waits for
 	 */
 	async #carryOut(action) {
+		this.#checkCurrent()
 		try {
 			switch (action.type) {
 				case 'saveLocal':
@@ -242,7 +256,7 @@ class Run {
 				case 'upload':
 					return await this.#upload(action)
 				case 'removeRemote':
-					await this.#wait(this.folder.remove(action.id, action.over))
+					await this.#wait(() => this.folder.remove(action.id, action.over))
 					this.#agree(action.id, null)
 					forgetRemoved([action.id])
 					return true
@@ -277,7 +291,8 @@ class Run {
 	 * @return {Promise<boolean>}
 	 */
 	async #isStill(id, expected) {
-		const open = await this.#wait(this.open())
+		const open = await this.#wait(() => this.open())
+		this.#checkCurrent()
 		const context = slotOf(id)
 		const now = context === null ? null : readDraft(context).savedAt
 		return !open.has(id) && now === expected
@@ -291,6 +306,7 @@ class Run {
 		if (!(await this.#isStill(id, expected))) {
 			return false
 		}
+		this.#checkCurrent()
 		const slot = slotOf(id)
 		const draft = draftOf(id, updatedAt, content, slot === null ? null : readDraft(slot))
 		const context = slot !== null && fits(slot, draft) ? slot : ownSlot(id)
@@ -317,6 +333,7 @@ class Run {
 		if (!(await this.#isStill(id, expected))) {
 			return false
 		}
+		this.#checkCurrent()
 		if (!removeSlot(slotOf(id))) {
 			return false
 		}
@@ -335,7 +352,7 @@ class Run {
 		if (!(await this.#isStill(file.id, deleted ? null : file.updatedAt))) {
 			return false
 		}
-		const etag = await this.#wait(this.folder.write(file.id, encode(file), over))
+		const etag = await this.#wait(() => this.folder.write(file.id, encode(file), over))
 		this.#agree(file.id, { stamp: stampOf(file), deleted, etag })
 		if (deleted) {
 			forgetRemoved([file.id])
@@ -386,6 +403,9 @@ export async function synchronise(options) {
 		if (!run.stale) {
 			break
 		}
+	}
+	if (!options.isCurrent()) {
+		throw new AccountChanged()
 	}
 	options.ledger.lastSyncedAt = Date.now()
 	writeLedger(options.ledger)

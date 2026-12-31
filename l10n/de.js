@@ -3474,6 +3474,7 @@ OC.L10N.register(
     "Look for the previous secret in your backups of config.php. Without it the keys are lost." : "Das frühere „secret“ steht in älteren Sicherungen der config.php. Ohne es sind die Schlüssel verloren.",
     "Run occ commands in the folder of your Nextcloud, as the user your web server runs as." : "occ-Befehle im Nextcloud-Ordner ausführen, als der Benutzer, unter dem der Webserver läuft.",
     "What to do about “{check}”" : "Was bei „{check}“ zu tun ist",
-    "Bluesky apps can sign in" : "Bluesky-Apps können sich anmelden"
+    "Bluesky apps can sign in" : "Bluesky-Apps können sich anmelden",
+    "Withdrawal is pending. The directory is asked again until it confirms." : "Die Abmeldung steht noch aus. Das Verzeichnis wird so lange erneut angefragt, bis es sie bestätigt."
 },
 "nplurals=2; plural=(n != 1);");

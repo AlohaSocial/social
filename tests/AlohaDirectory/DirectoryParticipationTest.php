@@ -137,6 +137,7 @@ class DirectoryParticipationTest extends TestCase {
 		$this->contact = 'admin@example.com';
 		$this->participation->sync();
 		$this->assertSame(DirectoryParticipation::PHASE_VERIFYING, $this->participation->phase());
+		$this->assertNull($this->config->advertiseChoice());
 	}
 
 	public function testAFailedEnrolmentIsTriedAgainLessAndLessOften(): void {
@@ -230,7 +231,7 @@ class DirectoryParticipationTest extends TestCase {
 				return ['status' => 'verified'];
 			});
 			$this->client->expects($this->never())->method('putProfile');
-			$this->client->expects($this->exactly($during === 'verificationStatus' ? 1 : 0))->method('withdraw');
+			$this->client->expects($this->exactly($during === 'enrol' ? 0 : 1))->method('withdraw');
 
 			$this->participation->sync();
 			$this->participation->sync();
@@ -243,20 +244,71 @@ class DirectoryParticipationTest extends TestCase {
 		}
 	}
 
-	public function testSwitchingTheListingOffWithOccEndsAVerification(): void {
+	public function testSwitchingTheListingOffWithOccRetriesWithdrawalOfAVerifiedEnrolment(): void {
 		$this->enrol();
+		$key = $this->config->key(DirectoryConfig::PENDING_KEY)?->keyId();
 		$this->store->values[DirectoryConfig::ADVERTISE] = '0';
-		$this->client->method('verificationStatus')->willReturn(['status' => 'verified']);
-		$this->client->expects($this->once())->method('withdraw')
-			->with('cloud.example.com', $this->isInstanceOf(DirectoryKey::class))
-			->willThrowException(new DirectoryApiException(0, 'unreachable', 'down'));
+		$this->client->expects($this->once())->method('verificationStatus')->willReturn(['status' => 'verified']);
+		$calls = 0;
+		$this->client->expects($this->exactly(2))->method('withdraw')
+			->with('cloud.example.com', $this->callback(fn (DirectoryKey $candidate): bool => $candidate->keyId() === $key))
+			->willReturnCallback(static function () use (&$calls): array {
+				return $calls++ > 0 ? [] : throw new DirectoryApiException(0, 'unreachable', 'down');
+			});
 		$this->client->expects($this->never())->method('putProfile');
 
 		$this->participation->sync();
+		$this->assertFalse($this->participation->takesPart());
+		$this->assertSame(DirectoryParticipation::PHASE_WITHDRAWING, $this->participation->phase());
+		$this->assertSame($key, $this->config->key(DirectoryConfig::PENDING_KEY)?->keyId());
+		$this->assertSame('', $this->config->challenge());
 
+		$this->cloudUrl = 'https://renamed.example.com';
+		$this->now += 299;
+		$this->participation->sync();
+		$this->assertSame(1, $calls);
+		$this->now++;
+		$this->participation->sync();
 		$this->assertSame(DirectoryParticipation::PHASE_NONE, $this->participation->phase());
 		$this->assertNull($this->config->key());
 		$this->assertNull($this->config->key(DirectoryConfig::PENDING_KEY));
+	}
+
+	public function testOptingOutBeforeTheFirstPollKeepsTheKeyUntilVerificationFinishes(): void {
+		$this->enrol();
+		$this->client->expects($this->exactly(2))->method('verificationStatus')
+			->willReturnOnConsecutiveCalls(['status' => 'queued'], ['status' => 'failed']);
+		$this->client->expects($this->never())->method('withdraw');
+		$this->client->expects($this->never())->method('putProfile');
+
+		$this->participation->setListed(false);
+		$this->participation->sync();
+		$this->assertSame(DirectoryParticipation::PHASE_WITHDRAWING, $this->participation->phase());
+		$this->assertNotNull($this->config->key(DirectoryConfig::PENDING_KEY));
+
+		$this->participation->sync();
+		$this->assertSame(DirectoryParticipation::PHASE_NONE, $this->participation->phase());
+		$this->assertNull($this->config->key(DirectoryConfig::PENDING_KEY));
+	}
+
+	public function testOptingOutDuringDnsPreflightDoesNotTransmitContactInformation(): void {
+		$this->configService->method('forgetAppValues')->willReturnCallback(function (): void {
+			if (isset($this->store->values[DirectoryConfig::STATE])) {
+				$this->store->values[DirectoryConfig::ADVERTISE] = '0';
+			}
+		});
+		$this->client->expects($this->never())->method('enrol');
+
+		$this->participation->sync();
+		$this->assertFalse($this->config->advertiseChoice());
+		$this->assertSame(DirectoryParticipation::PHASE_NONE, $this->participation->phase());
+	}
+
+	public function testExplicitEnrollmentMayEnableAListingThatWasOff(): void {
+		$this->config->saveSettings(['advertise' => false]);
+		$this->enrol();
+		$this->assertTrue($this->config->advertises());
+		$this->assertSame(DirectoryParticipation::PHASE_VERIFYING, $this->participation->phase());
 	}
 
 	/** What the process read before the directory answered is not written back. */
@@ -463,9 +515,9 @@ class DirectoryParticipationTest extends TestCase {
 			$this->fail('the directory still lists the server, so the admin must see the refusal');
 		} catch (DirectoryApiException $e) {
 			$this->assertSame('signature_expired', $e->getErrorCode());
-			$this->assertSame(DirectoryParticipation::PHASE_ENROLLED, $this->participation->phase());
+			$this->assertSame(DirectoryParticipation::PHASE_WITHDRAWING, $this->participation->phase());
 			$this->assertSame($key, $this->config->key()?->keyId(), 'the key is kept to withdraw later');
-			$this->assertTrue($this->config->advertises());
+			$this->assertFalse($this->config->advertises());
 		}
 	}
 
@@ -477,7 +529,7 @@ class DirectoryParticipationTest extends TestCase {
 			$this->participation->withdraw();
 			$this->fail('a busy directory must be reported');
 		} catch (DirectoryApiException) {
-			$this->assertSame(DirectoryParticipation::PHASE_ENROLLED, $this->participation->phase());
+			$this->assertSame(DirectoryParticipation::PHASE_WITHDRAWING, $this->participation->phase());
 		}
 	}
 

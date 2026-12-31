@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { clearDraft, readDraft, saveDraft } from '../../../src/services/draft.js'
 import { setDraftSync, startDraftSync, syncDrafts } from '../../../src/services/draftSync.js'
 import { holdDraft } from '../../../src/services/draftSync/tabs.js'
-import { draftSyncState } from '../../../src/services/draftSyncState.js'
+import { draftSyncState, refreshSwitch, syncsDrafts } from '../../../src/services/draftSyncState.js'
 import { FakeFiles } from './draftSync/fakeFiles.js'
 import { appleFile, ID } from './draftSync/fixtures.js'
 
@@ -39,6 +39,7 @@ beforeEach(() => {
 
 afterEach(() => {
 	stop()
+	vi.restoreAllMocks()
 	vi.useRealTimers()
 })
 
@@ -141,6 +142,97 @@ describe('drafts are not synced', () => {
 		setDraftSync(true)
 		await pass(100)
 		expect(files.all()).toHaveLength(1)
+	})
+	it.each(['PROPFIND', 'GET', 'MKCOL', 'PUT'])('stops issuing requests when disabled during %s', async (when) => {
+		if (when === 'GET') {
+			files.put(`${ID}.json`, appleFile())
+		}
+		saveDraft({ text: 'Keep one' })
+		saveDraft({ text: 'Keep two' }, 'reply.42')
+		files.hook = ({ method }) => {
+			if (method === when) {
+				setDraftSync(false)
+			}
+		}
+		const done = syncDrafts()
+		await pass(100)
+		await done
+		const index = files.requests.findIndex(({ method }) => method === when)
+		expect(index).toBeGreaterThanOrEqual(0)
+		expect(files.requests.slice(index + 1)).toEqual([])
+		expect(files.requests[index].signal.aborted).toBe(true)
+		expect(draftSyncState.enabled).toBe(false)
+		expect(draftSyncState.problem).toBe('')
+		expect(readDraft('').text).toBe('Keep one')
+		expect(readDraft('reply.42').text).toBe('Keep two')
+	})
+
+	it('retains the opt-out on this page when its storage write fails', async () => {
+		const unavailable = vi.spyOn(localStorage, 'setItem').mockImplementation(() => {
+			throw new Error('denied')
+		})
+		setDraftSync(false)
+		expect(refreshSwitch()).toBe(false)
+		expect(syncsDrafts()).toBe(false)
+		unavailable.mockRestore()
+		expect(refreshSwitch()).toBe(false)
+		session.uid = 'bob'
+		expect(refreshSwitch()).toBe(true)
+		session.uid = 'alice'
+		expect(refreshSwitch()).toBe(false)
+		await syncDrafts()
+		expect(files.requests).toEqual([])
+		setDraftSync(true)
+		await pass(100)
+		expect(refreshSwitch()).toBe(true)
+	})
+
+	it('fails closed when the switch cannot be read', async () => {
+		const unavailable = vi.spyOn(localStorage, 'getItem').mockImplementation(() => {
+			throw new Error('denied')
+		})
+		expect(refreshSwitch()).toBe(false)
+		await syncDrafts()
+		expect(files.requests).toEqual([])
+		unavailable.mockRestore()
+	})
+
+	it('does not sync a readable legacy draft while its identity cannot be saved', async () => {
+		const key = 'social.composer.draft::alice'
+		localStorage.setItem(key, JSON.stringify({ text: 'Legacy', savedAt: Date.now() }))
+		const setItem = localStorage.setItem.bind(localStorage)
+		const unavailable = vi.spyOn(localStorage, 'setItem').mockImplementation((name, value) => {
+			if (name === key) {
+				throw new Error('denied')
+			}
+			setItem(name, value)
+		})
+		const done = syncDrafts()
+		await pass(100)
+		await done
+		expect(readDraft('').text).toBe('Legacy')
+		expect(readDraft('').id).toBe('')
+		expect(files.sent('PUT')).toHaveLength(0)
+		unavailable.mockRestore()
+		const next = syncDrafts()
+		await pass(100)
+		await next
+		expect(files.file(readDraft('').id).draft.text).toBe('Legacy')
+	})
+
+	it('uploads an owned pre-sync draft once with its newly saved identity', async () => {
+		localStorage.setItem('social.composer.draft::alice', JSON.stringify({ text: 'Legacy', savedAt: Date.now() }))
+		localStorage.setItem('social.composer.draft', JSON.stringify({ text: 'Unowned', savedAt: Date.now() }))
+		const first = syncDrafts()
+		await pass(100)
+		await first
+		const { id, idempotencyKey } = readDraft('')
+		expect(files.file(id).draft).toMatchObject({ text: 'Legacy', idempotencyKey })
+		const next = syncDrafts()
+		await pass(100)
+		await next
+		expect(files.all()).toHaveLength(1)
+		expect(files.sent('PUT')).toHaveLength(1)
 	})
 })
 

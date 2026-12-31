@@ -263,10 +263,13 @@ export function saveDraft({
 		return write(context, { ...fields, savedAt: Date.now() })
 	}
 
-	const stored = readDraft(context)
-	const mine = held?.draft ?? null
+	const original = held?.draft ?? null
+	const storedInHeldSlot = original !== null && !original.id ? readDraft(held.context) : null
+	const mine = sameLegacyDraft(original, storedInHeldSlot) ? storedInHeldSlot : original
+	const stored = held?.context === context && storedInHeldSlot !== null ? storedInHeldSlot : readDraft(context)
 	const wording = wordingOf(fields)
-	const another = stored !== null && held !== null && stored.id !== mine?.id
+	const mineHere = mine !== null && (mine.id ? stored?.id === mine.id : held?.context === context && sameLegacyDraft(mine, stored))
+	const another = stored !== null && held !== null && !mineHere
 	// a sync wrote a newer version while this composer was not seen to be open
 	const arrived = !another && mine !== null && stored?.arrived === true && stored.savedAt !== mine.savedAt && wordingOf(stored) !== wording
 	if (arrived && wordingOf(mine) === wording) {
@@ -294,7 +297,11 @@ export function saveDraft({
 	}
 
 	for (const other of new Set([held?.context ?? context, ownSlot(draft.id)])) {
-		if (other !== context && readDraft(other)?.id === draft.id) {
+		if (other === context) {
+			continue
+		}
+		const previous = readDraft(other)
+		if (previous?.id === draft.id || (held?.context === other && sameLegacyDraft(original, previous))) {
 			removeSlot(other)
 		}
 	}
@@ -360,7 +367,23 @@ export function removeSlot(context) {
  * @return {boolean} whether it was moved
  */
 function setAside(context, draft) {
-	return write(ownSlot(draft.id), draft) && removeSlot(context)
+	const identified = draft.id ? draft : { ...draft, id: newId(), idempotencyKey: draft.idempotencyKey || uuid() }
+	return write(ownSlot(identified.id), identified) && removeSlot(context)
+}
+
+/**
+ * A composer may hold a readable legacy draft while storage cannot persist its
+ * identity. Recognise that same version if its id was assigned in the meantime.
+ *
+ * @param {ComposerDraft|null} legacy the draft the composer holds
+ * @param {ComposerDraft|null} stored the draft in that same slot
+ * @return {boolean} whether the stored version is the legacy one
+ */
+function sameLegacyDraft(legacy, stored) {
+	return legacy !== null && !legacy.id && stored !== null
+		&& legacy.savedAt === stored.savedAt && wordingOf(legacy) === wordingOf(stored)
+		&& legacy.aiMarked === stored.aiMarked && legacy.arrived === stored.arrived
+		&& JSON.stringify(legacy.carried) === JSON.stringify(stored.carried)
 }
 
 /**
@@ -382,8 +405,8 @@ function setAsideCopy(draft) {
 }
 
 /**
- * The draft in a slot as it is, however old. A draft of a post without an id
- * is not one, and is removed.
+ * The draft in a slot as it is, however old. Account-scoped posts from a
+ * version before sync receive their own ids without changing their words.
  *
  * @param {string} context what the draft belongs to — see `key()`
  * @return {ComposerDraft|null} it, or null when there is none
@@ -414,7 +437,7 @@ export function readDraft(context) {
 	}
 
 	const id = isPost(ownSlot(stringOr(draft.id))) ? draft.id : ''
-	if (id === '' && isPost(context)) {
+	if (id === '' && isPost(context) && key('') === UNSCOPED_KEY) {
 		removeSlot(context)
 		return null
 	}
@@ -422,7 +445,8 @@ export function readDraft(context) {
 	const target = /^(reply|quote)\.([0-9]+)$/.exec(context)
 	// each field is checked on its own: a draft written by another version
 	// of the composer may lack one, which is no reason to lose the words
-	return {
+	/** @type {ComposerDraft} */
+	const kept = {
 		text: draft.text,
 		spoilerText: stringOr(draft.spoilerText),
 		visibility: stringOr(draft.visibility),
@@ -454,6 +478,14 @@ export function readDraft(context) {
 		carried: isObject(draft.carried) ? draft.carried : null,
 		arrived: draft.arrived === true,
 	}
+	if (id === '' && isPost(context)) {
+		const migrated = { ...kept, id: context.startsWith('draft.') ? context.slice(6) : newId(), idempotencyKey: kept.idempotencyKey || uuid() }
+		// An id can be synced only after it has been durably saved.
+		if (write(context, migrated)) {
+			return migrated
+		}
+	}
+	return kept
 }
 
 /**
@@ -497,6 +529,10 @@ export function loadDraft(context = '') {
 	const draft = readDraft(context)
 	if (draft === null) {
 		return null
+	}
+	// Keep the words readable, without moving or expiring an unmigrated draft.
+	if (isPost(context) && !draft.id) {
+		return draft
 	}
 	if (isExpired(context, draft)) {
 		// not noted as deleted: its file, if it has one, is still wanted
@@ -693,6 +729,16 @@ export function clearDraft(context = '', held = null) {
 	}
 
 	const { id } = held.draft
+	if (!id) {
+		const stored = readDraft(held.context)
+		if (!sameLegacyDraft(held.draft, stored)) {
+			return true
+		}
+		noteRemoved(stored)
+		const removed = removeSlot(held.context)
+		eventBus.emit(DRAFTS_CHANGED)
+		return removed
+	}
 	noteRemoved(held.draft)
 	let removed = true
 	for (const slot of new Set([held.context, ownSlot(id)])) {
@@ -723,6 +769,9 @@ export function removedDrafts() {
  * @param {ComposerDraft} draft a draft that is being deleted
  */
 function noteRemoved(draft) {
+	if (!draft.id) {
+		return
+	}
 	writeRemoved({ ...removedDrafts(), [draft.id]: { at: Date.now(), stamp: draft.savedAt } })
 }
 

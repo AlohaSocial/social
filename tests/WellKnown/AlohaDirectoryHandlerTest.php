@@ -49,6 +49,14 @@ class AlohaDirectoryHandlerTest extends TestCase {
 		$this->assertSame('no-store', $http->getHeaders()['Cache-Control']);
 	}
 
+	public function testAnOptedOutServerDoesNotServeItsRetainedChallenge(): void {
+		$this->config->setKey(DirectoryKey::generate(), DirectoryConfig::PENDING_KEY);
+		$this->config->setChallenge('the-challenge');
+		$this->config->saveSettings(['advertise' => false]);
+
+		$this->assertNull($this->handler->handle('aloha-directory', $this->createStub(IRequestContext::class), null));
+	}
+
 	public function testNothingIsServedWithoutAnEnrolment(): void {
 		$previous = $this->createStub(IResponse::class);
 
