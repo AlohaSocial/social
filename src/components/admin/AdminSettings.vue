@@ -156,6 +156,7 @@ import IconRetention from 'vue-material-design-icons/DeleteClockOutline.vue'
 import IconReview from 'vue-material-design-icons/ShieldAlertOutline.vue'
 import IconSearch from 'vue-material-design-icons/Magnify.vue'
 import IconServer from 'vue-material-design-icons/ServerOutline.vue'
+import IconServices from 'vue-material-design-icons/CogPlayOutline.vue'
 import IconServerSettings from 'vue-material-design-icons/CogOutline.vue'
 import IconStorage from 'vue-material-design-icons/Harddisk.vue'
 import IconTrends from 'vue-material-design-icons/TrendingUp.vue'
@@ -189,6 +190,7 @@ import RetentionSection from './RetentionSection.vue'
 import ReviewSection from './ReviewSection.vue'
 import SectionsSection from './SectionsSection.vue'
 import ServerSection from './ServerSection.vue'
+import ServicesSection from './ServicesSection.vue'
 import StorageSection from './StorageSection.vue'
 import TrendsSection from './TrendsSection.vue'
 import VerificationSection from './VerificationSection.vue'
@@ -314,6 +316,7 @@ export default {
 		IconSearch,
 		IconServer,
 		IconServerSettings,
+		IconServices,
 		IconStorage,
 		IconTrends,
 		IconVerified,
@@ -326,6 +329,7 @@ export default {
 		ReviewSection,
 		SectionsSection,
 		ServerSection,
+		ServicesSection,
 		StorageSection,
 		TrendsSection,
 		VerificationSection,
@@ -714,6 +718,17 @@ export default {
 					lede: t('social', 'Per-account media limits and what Aloha Social keeps on disk.'),
 					keywords: t('social', 'disk space media cache quota purge limit'),
 				},
+				...(administrator
+					? [{
+							id: 'services',
+							group: 'server',
+							icon: 'IconServices',
+							component: 'ServicesSection',
+							title: t('social', 'Background services'),
+							lede: t('social', 'Optional helpers that make this server faster. Nextcloud can run them for you.'),
+							keywords: t('social', 'worker delivery streaming live updates websocket systemd daemon'),
+						}]
+					: []),
 				{
 					id: 'background',
 					group: 'server',

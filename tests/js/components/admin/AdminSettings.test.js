@@ -161,7 +161,7 @@ describe('the administration page', () => {
 			'Discover and features': ['Topics on Discover', 'What may trend', 'Custom emoji', 'GIF library', 'Announcements', 'Features'],
 			Federation: ['Allowed and blocked servers', 'Block lists', 'Relays', 'Deliveries'],
 			'Media & Storage': ['Media & Storage'],
-			Server: ['About this server', 'Server settings', 'Retention', 'Background jobs'],
+			Server: ['About this server', 'Server settings', 'Retention', 'Background services', 'Background jobs'],
 		})
 	})
 

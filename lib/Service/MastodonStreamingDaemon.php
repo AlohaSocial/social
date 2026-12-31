@@ -89,7 +89,7 @@ class MastodonStreamingDaemon {
 	 * @param callable(string): void $say
 	 * @param int $maxConnectionSeconds how long one connection may stay open; 0 for no limit
 	 */
-	public function run(string $bind, int $maxSeconds, callable $say, int $maxConnectionSeconds = self::DEFAULT_MAX_CONNECTION_SECONDS): int {
+	public function run(string $bind, int $maxSeconds, callable $say, int $maxConnectionSeconds = self::DEFAULT_MAX_CONNECTION_SECONDS, ?\Closure $mayGoOn = null): int {
 		$this->maxConnectionSeconds = max(0, $maxConnectionSeconds);
 		$server = new WebSocketServer(
 			$bind,
@@ -106,7 +106,7 @@ class MastodonStreamingDaemon {
 
 		$lastBeat = 0;
 		while (!$this->stopping) {
-			if ($deadline > 0 && $this->time->getTime() >= $deadline) {
+			if (($deadline > 0 && $this->time->getTime() >= $deadline) || ($mayGoOn !== null && !$mayGoOn())) {
 				break;
 			}
 			$lastBeat = $this->heartbeat($lastBeat);

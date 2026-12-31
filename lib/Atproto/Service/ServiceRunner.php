@@ -14,9 +14,8 @@ use InvalidArgumentException;
 use OCA\Social\Atproto\Firehose\FirehoseDaemon;
 use OCA\Social\Atproto\Reader\Jetstream\JetstreamListener;
 use OCA\Social\Service\ConfigService;
-use OCP\IBinaryFinder;
+use OCA\Social\Service\ProcessLauncher;
 use OCP\IL10N;
-use Psr\Log\LoggerInterface;
 
 /**
  * Runs the long-running Bluesky processes from Nextcloud itself, for a
@@ -29,21 +28,16 @@ use Psr\Log\LoggerInterface;
  * and nothing is started beside it.
  */
 class ServiceRunner {
-	/** a process is replaced by a fresh one after a day */
-	private const MAX_SECONDS = 86400;
 	/** seconds the page waits for a process to start or end */
 	private const WAIT = 12;
-	/** detached from the caller's process group, which a web server ends with itself */
-	private const DETACH = 'if command -v setsid >/dev/null 2>&1; then setsid "$0" "$@"; else nohup "$0" "$@"; fi </dev/null >/dev/null 2>&1 &';
 
 	public function __construct(
 		private ConfigService $configService,
 		private AtprotoConfig $config,
 		private FirehoseDaemon $firehose,
 		private JetstreamListener $listener,
-		private IBinaryFinder $binaryFinder,
+		private ProcessLauncher $launcher,
 		private IL10N $l10n,
-		private LoggerInterface $logger,
 	) {
 	}
 
@@ -54,7 +48,7 @@ class ServiceRunner {
 
 	/** Whether this server lets PHP start a process that outlives the request. */
 	public function isPossible(): bool {
-		return PHP_OS_FAMILY !== 'Windows' && function_exists('proc_open') && $this->php() !== '';
+		return $this->launcher->isPossible();
 	}
 
 	/**
@@ -92,10 +86,10 @@ class ServiceRunner {
 			return;
 		}
 		if (!$this->firehoseRuns()) {
-			$this->launch('social:atproto:serve');
+			$this->launcher->launch('social:atproto:serve');
 		}
 		if ($this->config->isEnabled() && $this->config->jetstream() !== '' && !($this->listener->status()['running'] ?? false)) {
-			$this->launch('social:atproto:listen');
+			$this->launcher->launch('social:atproto:listen');
 		}
 	}
 
@@ -117,41 +111,8 @@ class ServiceRunner {
 	/** @param Closure(): bool $done */
 	private function await(Closure $done): void {
 		for ($waited = 0; $waited < self::WAIT && !$done(); $waited++) {
-			$this->pause();
+			$this->launcher->pause();
 			$this->configService->forgetAppValues();
 		}
-	}
-
-	private function php(): string {
-		if (PHP_SAPI === 'cli' && PHP_BINARY !== '') {
-			return PHP_BINARY;
-		}
-		foreach (['php' . PHP_MAJOR_VERSION . '.' . PHP_MINOR_VERSION, 'php'] as $name) {
-			$path = $this->binaryFinder->findBinaryPath($name);
-			if (is_string($path) && $path !== '') {
-				return $path;
-			}
-		}
-
-		return '';
-	}
-
-	protected function launch(string $command): void {
-		$process = @proc_open(
-			['/bin/sh', '-c', self::DETACH, $this->php(), \OC::$SERVERROOT . '/occ', $command, '--managed', '--max-seconds', (string)self::MAX_SECONDS],
-			[['file', '/dev/null', 'r'], ['file', '/dev/null', 'w'], ['file', '/dev/null', 'w']],
-			$pipes,
-		);
-		if (!is_resource($process)) {
-			$this->logger->warning('Bluesky service not started', ['command' => $command]);
-
-			return;
-		}
-		proc_close($process);
-		$this->logger->info('Bluesky service started', ['command' => $command]);
-	}
-
-	protected function pause(): void {
-		sleep(1);
 	}
 }
