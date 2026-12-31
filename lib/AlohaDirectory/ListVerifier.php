@@ -39,7 +39,8 @@ class ListVerifier {
 
 	/**
 	 * The active list keys (`listKeys`), the `not_after` of those that have
-	 * one, and the root keys whose signatures verified.
+	 * one, and the root keys whose signatures verified. No active list key is a
+	 * valid answer: it is how the directory revokes the only one it had.
 	 *
 	 * @param array<string, string> $rootKeys kid => raw Ed25519 public key
 	 *
@@ -68,9 +69,6 @@ class ListVerifier {
 				$notAfter[$key['kid']] = $key['not_after'];
 			}
 			$listKeys[$key['kid']] = self::publicKey($key['public_key']);
-		}
-		if ($listKeys === []) {
-			throw new ListVerificationException('The key set has no active list key');
 		}
 
 		return ['payload' => $payload, 'listKeys' => $listKeys, 'notAfter' => $notAfter, 'signers' => $signers];

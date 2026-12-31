@@ -4,6 +4,12 @@
 -->
 # Changelog
 
+## Unreleased
+
+### Bug fixes
+
+- **directory:** Stop using the signed lists of the Aloha Directory when it revokes the only key they are signed with.
+
 ## 1.0.1 (2026-12-31)
 
 ### Features

@@ -30,7 +30,8 @@ use Throwable;
  * them is still trusted: the key set while a root key, a list while an active
  * list key of the kept key set whose `not_after` has not passed. A copy that
  * no longer counts is dropped with its serial at the next refresh, so a list
- * signed by a revoked key cannot hold back the lists that follow it.
+ * signed by a revoked key cannot hold back the lists that follow it. A key set
+ * without any active list key is kept like any other and leaves no list to use.
  */
 class DirectoryLists {
 	public const LISTS = ['servers', 'search'];
@@ -100,6 +101,12 @@ class DirectoryLists {
 			[$listKeys, $keysChanged] = $this->refreshKeySet($rootKeys, $now);
 			if ($keysChanged) {
 				$changed[] = 'keys';
+			}
+			if ($listKeys === []) {
+				foreach (self::LISTS as $list) {
+					$this->keptOrDropped($list, []);
+				}
+				throw new ListVerificationException('The key set of the Aloha Directory has no active list key');
 			}
 			foreach (self::LISTS as $list) {
 				if ($this->refreshList($list, $listKeys, $now)) {
@@ -222,12 +229,7 @@ class DirectoryLists {
 			$this->config->setJson(DirectoryConfig::LIST_PREFIX . 'keys', $stored);
 		}
 
-		$listKeys = $this->currentListKeys($stored, $now);
-		if ($listKeys === []) {
-			throw new ListVerificationException('The kept key set has no active list key');
-		}
-
-		return [$listKeys, $changed];
+		return [$this->currentListKeys($stored, $now), $changed];
 	}
 
 	/**
