@@ -266,7 +266,7 @@ export function saveDraft({
 	const stored = readDraft(context)
 	const mine = held?.draft ?? null
 	const wording = wordingOf(fields)
-	const another = stored !== null && held !== null && stored.id !== '' && stored.id !== mine?.id
+	const another = stored !== null && held !== null && stored.id !== mine?.id
 	// a sync wrote a newer version while this composer was not seen to be open
 	const arrived = !another && mine !== null && stored?.arrived === true && stored.savedAt !== mine.savedAt && wordingOf(stored) !== wording
 	if (arrived && wordingOf(mine) === wording) {
@@ -360,8 +360,7 @@ export function removeSlot(context) {
  * @return {boolean} whether it was moved
  */
 function setAside(context, draft) {
-	const id = draft.id || newId()
-	return write(ownSlot(id), { ...draft, id, idempotencyKey: draft.idempotencyKey || uuid() }) && removeSlot(context)
+	return write(ownSlot(draft.id), draft) && removeSlot(context)
 }
 
 /**
@@ -383,7 +382,8 @@ function setAsideCopy(draft) {
 }
 
 /**
- * The draft in a slot as it is, however old.
+ * The draft in a slot as it is, however old. A draft of a post without an id
+ * is not one, and is removed.
  *
  * @param {string} context what the draft belongs to — see `key()`
  * @return {ComposerDraft|null} it, or null when there is none
@@ -409,6 +409,12 @@ export function readDraft(context) {
 	}
 
 	if (draft === null || typeof draft !== 'object' || typeof draft.text !== 'string') {
+		removeSlot(context)
+		return null
+	}
+
+	const id = isPost(ownSlot(stringOr(draft.id))) ? draft.id : ''
+	if (id === '' && isPost(context)) {
 		removeSlot(context)
 		return null
 	}
@@ -442,7 +448,7 @@ export function readDraft(context) {
 		inReplyToId: target?.[1] === 'reply' ? target[2] : idOr(draft.inReplyToId),
 		quoteId: target?.[1] === 'quote' ? target[2] : idOr(draft.quoteId),
 		savedAt: typeof draft.savedAt === 'number' && Number.isFinite(draft.savedAt) && !Number.isNaN(new Date(draft.savedAt).getTime()) ? draft.savedAt : 0,
-		id: isPost(ownSlot(stringOr(draft.id))) ? draft.id : '',
+		id,
 		idempotencyKey: stringOr(draft.idempotencyKey),
 		aiMarked: draft.aiMarked === true,
 		carried: isObject(draft.carried) ? draft.carried : null,
@@ -502,23 +508,6 @@ export function loadDraft(context = '') {
 	}
 
 	return draft
-}
-
-/**
- * The draft in a slot, with the id and the key a draft from before there were
- * any still lacks.
- *
- * @param {string} context its slot
- * @return {ComposerDraft|null} the draft, or null when there is none
- */
-export function identifiedDraft(context) {
-	const draft = readDraft(context)
-	if (draft === null || draft.id !== '' || !isPost(context)) {
-		return draft
-	}
-
-	const identified = { ...draft, id: newId(), idempotencyKey: uuid(), savedAt: draft.savedAt || Date.now() }
-	return write(context, identified) ? identified : draft
 }
 
 /**
@@ -692,7 +681,7 @@ export function clearDraft(context = '', held = null) {
 	}
 	if (held === null) {
 		const stored = readDraft(context)
-		if (stored !== null && stored.id !== '') {
+		if (stored !== null) {
 			noteRemoved(stored)
 		}
 		const removed = removeSlot(context)
