@@ -11,6 +11,7 @@ namespace OCA\Social\Command;
 
 use OCA\Social\Atproto\Firehose\CannotListenException;
 use OCA\Social\Atproto\Firehose\FirehoseDaemon;
+use OCA\Social\Atproto\Service\ServiceRunner;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Console\Output\OutputInterface;
@@ -22,6 +23,7 @@ use Symfony\Component\Console\Output\OutputInterface;
 class AtprotoServe extends SocialCommand {
 	public function __construct(
 		private FirehoseDaemon $daemon,
+		private ServiceRunner $services,
 	) {
 		parent::__construct();
 	}
@@ -33,6 +35,7 @@ class AtprotoServe extends SocialCommand {
 			->setDescription('Run the Bluesky service (the firehose relays read new posts from) until stopped')
 			->addOption('bind', '', InputOption::VALUE_REQUIRED, 'address:port to listen on; the web server proxies the WebSocket here', FirehoseDaemon::DEFAULT_BIND)
 			->addOption('max-seconds', '', InputOption::VALUE_REQUIRED, 'stop after this long; 0 runs until stopped', '0')
+			->addOption('managed', '', InputOption::VALUE_NONE, 'used by Nextcloud when it runs the service itself: end when that is switched off or the app is updated')
 			->addOption('once', '', InputOption::VALUE_NONE, 'serve what is queued now to whoever is connected and return');
 	}
 
@@ -51,6 +54,7 @@ class AtprotoServe extends SocialCommand {
 				max(0, (int)$input->getOption('max-seconds')),
 				(bool)$input->getOption('once'),
 				static fn (string $line) => $output->writeln($line),
+				$input->getOption('managed') ? $this->services->mayGoOn() : null,
 			);
 		} catch (CannotListenException $e) {
 			$output->writeln('<error>' . $e->getMessage() . '</error>');

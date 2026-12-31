@@ -6,6 +6,11 @@
 
 ## Unreleased
 
+### Features
+
+- **atproto:** Set Bluesky up from the administration page: start the Bluesky service, allow the account addresses, and put accounts on Bluesky without the command line.
+- **atproto:** Announce accounts a Bluesky relay has missed again, and test the address of every account before Bluesky is switched on.
+
 ### Bug fixes
 
 - **federation:** Let remote profile lookups recover sooner after temporary network failures and honor `Retry-After`.

@@ -19,6 +19,7 @@ use OCA\Social\Atproto\Identity\KeySealService;
 use OCA\Social\Atproto\Model\Identity;
 use OCA\Social\Atproto\Moderation\Blocklist;
 use OCA\Social\Atproto\Reader\Jetstream\JetstreamListener;
+use OCA\Social\Controller\AtprotoWellKnownController;
 use OCA\Social\Db\ActorsRequest;
 use OCA\Social\Db\AtprotoRepoRequest;
 use OCA\Social\Db\AtprotoWatchRequest;
@@ -42,6 +43,8 @@ class AtprotoStatusService {
 	private const CACHE_OK = 3600;
 	private const CACHE_FAILED = 300;
 	private const MAX_LISTED_HANDLES = 20;
+	/** seconds after which no further account address is asked */
+	private const HANDLES_SECONDS = 15;
 
 	public function __construct(
 		private AtprotoConfig $config,
@@ -62,6 +65,7 @@ class AtprotoStatusService {
 		private ?KeySealService $keySeals = null,
 		private ?AppViewClient $appView = null,
 		private ?ActorsRequest $actors = null,
+		private ?ServiceRunner $services = null,
 	) {
 	}
 
@@ -89,6 +93,8 @@ class AtprotoStatusService {
 				'blocks' => $this->blocklist?->list() ?? [],
 				'rotation_key_age' => $this->rotationKeyAgeDays(),
 				'daemon' => $this->daemon->status(),
+				// whether Nextcloud runs it, or could
+				'service' => ['managed' => $this->services?->isManaged() ?? false, 'possible' => $this->services?->isPossible() ?? false],
 				// the Jetstream listener, where one is configured
 				'listener' => $this->config->jetstream() === '' ? null : $this->listener?->status(),
 			],
@@ -100,7 +106,7 @@ class AtprotoStatusService {
 	 * Where Nextcloud is installed and which system user it runs as, for the
 	 * commands the card offers to copy.
 	 *
-	 * @return array{path: string, user: string, handles: list<string>} '' for what cannot be told
+	 * @return array{path: string, user: string, config_writable: bool, handles: list<string>} '' for what cannot be told
 	 */
 	private function install(): array {
 		$user = function_exists('posix_getpwuid') ? posix_getpwuid(posix_geteuid()) : false;
@@ -108,7 +114,8 @@ class AtprotoStatusService {
 		return [
 			'path' => \OC::$SERVERROOT,
 			'user' => is_array($user) ? $user['name'] : '',
-			'handles' => $this->safe(fn (): array => $this->accountHandles(), []),
+			'config_writable' => !(bool)$this->systemConfig->getSystemValue('config_is_read_only', false),
+			'handles' => $this->safe(fn (): array => $this->listedHandles(), []),
 		];
 	}
 
@@ -118,13 +125,16 @@ class AtprotoStatusService {
 	 * @return list<string> empty with more than MAX_LISTED_HANDLES accounts,
 	 *                      where only a wildcard certificate makes sense
 	 */
-	private function accountHandles(): array {
-		$actors = $this->actors?->getPage(self::MAX_LISTED_HANDLES + 1) ?? [];
-		if (count($actors) > self::MAX_LISTED_HANDLES) {
-			return [];
-		}
+	private function listedHandles(): array {
+		$handles = $this->accountHandles(self::MAX_LISTED_HANDLES + 1);
+
+		return count($handles) > self::MAX_LISTED_HANDLES ? [] : $handles;
+	}
+
+	/** @return list<string> the addresses of the first local accounts, whether they are on Bluesky or would be */
+	private function accountHandles(int $limit): array {
 		$handles = [];
-		foreach ($actors as $actor) {
+		foreach ($this->actors?->getPage($limit) ?? [] as $actor) {
 			$handles[] = $this->identities->forActor($actor, false)?->handle
 				?? HandleMapper::handle($actor->getPreferredUsername(), $this->config->handleHost(), static fn (string $handle): bool => in_array($handle, $handles, true));
 		}
@@ -329,34 +339,62 @@ class AtprotoStatusService {
 		return ['id' => $id, 'state' => 'waiting', 'detail' => $this->l10n->t('This is checked when you switch Bluesky on.')];
 	}
 
+	/**
+	 * Whether the address of every account answers from this app over a valid
+	 * certificate. An account that is not on Bluesky yet, and a server where
+	 * Bluesky is off, answer too, with a refusal of this app's own: so a
+	 * missing certificate shows before anybody is registered.
+	 */
 	private function wellKnownCheck(): array {
-		$identities = $this->identities->getAll(1);
-		if ($identities === []) {
-			// nothing can be asked for yet, and a missing certificate would only
-			// show once accounts are already registered
-			return ['id' => 'handle_host', 'state' => 'warning', 'detail' => $this->l10n->t('This cannot be tested before the first account is on Bluesky. Prepare it now: %1$s needs a DNS record, a certificate and a web server rule.', ['*.' . $this->safe(fn (): string => $this->config->handleHost())])];
+		$host = $this->safe(fn (): string => $this->config->handleHost());
+		$handles = $this->safe(fn (): array => $this->accountHandles(self::MAX_LISTED_HANDLES), []);
+		$first = $this->identities->getAll(1)[0] ?? null;
+		if ($handles === [] && $first !== null) {
+			$handles = [$first->handle];
 		}
-		if (!$this->config->isEnabled()) {
-			return $this->askedWhenOn('handle_host');
-		}
-		$identity = $identities[0];
-		$scheme = $this->safe(fn (): bool => $this->config->isSecure(), false) ? 'https' : 'http';
-		$url = $scheme . '://' . $identity->handle . '/.well-known/atproto-did';
-		$status = 0;
-		$failure = '';
-		try {
-			$body = $this->curlService->doRequest('get', $url, ['timeout' => 5, 'json_headers' => false, 'accept_errors' => true, 'allow_local_address' => $scheme === 'http'], $contentType, $status);
-			$ok = $status === 200 && trim($body) === $identity->did;
-		} catch (Throwable $e) {
-			$failure = $e->getMessage();
-			$ok = false;
+		// a name on a person's own domain is theirs to serve
+		$handles = array_values(array_filter($handles, static fn (string $handle): bool => str_ends_with($handle, '.' . $host)));
+		if ($handles === []) {
+			return ['id' => 'handle_host', 'state' => 'warning', 'detail' => $this->l10n->t('This cannot be tested before there is an account. Prepare it now: %1$s needs a DNS record, a certificate and a web server rule.', ['*.' . $host])];
 		}
 
-		return [
-			'id' => 'handle_host',
-			'state' => $ok ? 'ok' : 'error',
-			'detail' => $ok ? '' : $this->handleHostProblem($identity->handle, (int)$status, $failure),
-		];
+		$problems = [];
+		$until = $this->time->getTime() + self::HANDLES_SECONDS;
+		$asked = 0;
+		foreach ($handles as $handle) {
+			if ($asked > 0 && $this->time->getTime() >= $until) {
+				break;
+			}
+			$asked++;
+			$problem = $this->handleProblem($handle);
+			if ($problem !== '') {
+				$problems[$handle] = $problem;
+			}
+		}
+		if ($problems === []) {
+			return ['id' => 'handle_host', 'state' => 'ok', 'detail' => ''];
+		}
+		$detail = reset($problems);
+		if (count($problems) > 1) {
+			$detail .= ' ' . $this->l10n->t('The same goes for: %1$s.', [implode(', ', array_slice(array_keys($problems), 1))]);
+		}
+
+		// one account that cannot be found does not keep the others off Bluesky
+		return ['id' => 'handle_host', 'state' => count($problems) === $asked ? 'error' : 'warning', 'detail' => $detail];
+	}
+
+	/** What keeps the address of an account from answering, '' for nothing. */
+	private function handleProblem(string $handle): string {
+		$scheme = $this->safe(fn (): bool => $this->config->isSecure(), false) ? 'https' : 'http';
+		$status = 0;
+		try {
+			$body = trim($this->curlService->doRequest('get', $scheme . '://' . $handle . '/.well-known/atproto-did', ['timeout' => 5, 'json_headers' => false, 'accept_errors' => true, 'allow_local_address' => $scheme === 'http'], $contentType, $status));
+		} catch (Throwable $e) {
+			return $this->handleHostProblem($handle, 0, $e->getMessage());
+		}
+		$known = $status === 200 ? str_starts_with($body, 'did:') : in_array($body, AtprotoWellKnownController::REFUSALS, true);
+
+		return $known ? '' : $this->handleHostProblem($handle, (int)$status, '');
 	}
 
 	/** Which of DNS, certificate and web server rule keeps a handle from answering. */

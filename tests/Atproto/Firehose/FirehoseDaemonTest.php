@@ -417,6 +417,16 @@ class FirehoseDaemonTest extends TestCase {
 		(new Lexicon())->validate($body, 'com.atproto.sync.subscribeRepos#commit');
 	}
 
+	public function testItEndsWhenItIsNotWantedAnyMore(): void {
+		$asked = 0;
+		$this->assertSame(0, $this->daemon()->run($this->bind, 0, false, static fn (): null => null, static function () use (&$asked): bool {
+			return ++$asked < 3;
+		}));
+
+		$this->assertSame(3, $asked);
+		$this->assertFalse(end($this->reports)['running']);
+	}
+
 	private function daemon(): FirehoseDaemon {
 		$time = $this->createMock(ITimeFactory::class);
 		$time->method('getTime')->willReturnCallback(function (): int {

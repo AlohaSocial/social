@@ -45,10 +45,17 @@ describe('the help of the Bluesky checks', () => {
 
 	it('writes commands that run as they are, with the folder and user of this server', () => {
 		const here = { path: '/srv/cloud', user: 'apache' }
-		expect(code(help('relay_host', here)).trim()).toBe('sudo -u apache php /srv/cloud/occ social:atproto:crawl')
+		expect(code(help('did_resolution', here)).trim()).toBe('sudo -u apache php /srv/cloud/occ social:atproto:plc --repair')
 		expect(code(help('daemon', here))).toContain('User=apache\nWorkingDirectory=/srv/cloud\n')
 		expect(code(help('keys', here))).toContain('sudo -u apache env OC_OLD_SECRET=\'OLD_SECRET\' php /srv/cloud/occ')
-		expect(code(help('relay_host')).trim()).toBe('sudo -u www-data php /var/www/nextcloud/occ social:atproto:crawl')
+		expect(code(help('did_resolution')).trim()).toBe('sudo -u www-data php /var/www/nextcloud/occ social:atproto:plc --repair')
+	})
+
+	it('names the button first where the page has one', () => {
+		expect(text(help('daemon', { canStart: true }))).toContain('press “Start the service”')
+		expect(text(help('daemon'))).not.toContain('press “Start the service”')
+		expect(text(help('trusted_domains', { canTrust: true }))).toContain('adds *.social.example.org to its trusted domains')
+		expect(text(help('trusted_domains'))).not.toContain('press “Allow the addresses”')
 	})
 
 	it('asks for a certificate with the real accounts, never with made-up names', () => {

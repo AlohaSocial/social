@@ -19,6 +19,8 @@ import { translate as t } from '@nextcloud/l10n'
  * @property {string} [path] - the folder Nextcloud is installed in
  * @property {string} [user] - the system user it runs as
  * @property {string[]} [handles] - the address of every account, empty when they are too many to list
+ * @property {boolean} [canStart] - whether the page has a button that starts the service
+ * @property {boolean} [canTrust] - whether the page has a button that allows the addresses
  */
 
 /*
@@ -97,8 +99,13 @@ function testService({ endpoint }) {
  * @return {HelpStep[]} how the firehose service is set up and started
  */
 function daemonSteps(context) {
-	return [{
-		text: t('social', 'Bluesky reads new posts from a small service that has to run all the time. You set it up once. On a server with systemd, save this as {file}. If your database is not MariaDB, change its name in the third line:', { file: `/etc/systemd/system/${SERVICE}.service` }),
+	return [{ text: t('social', 'Bluesky reads new posts from a small service that has to run all the time.') }, ...(context.canStart
+		? [
+				{ text: t('social', 'Close this window and press “Start the service”. Nextcloud then runs it, and starts it again when it stops. That is all for most servers; background jobs have to run with cron.') },
+				{ text: t('social', 'On a busy server, a system service is the better choice, because it is back within seconds. The steps below are only for that.') },
+			]
+		: []), {
+		text: t('social', 'On a server with systemd, save this as {file}. If your database is not MariaDB, change its name in the third line:', { file: `/etc/systemd/system/${SERVICE}.service` }),
 		code: [
 			'[Unit]',
 			'Description=Aloha Social Bluesky firehose',
@@ -129,7 +136,7 @@ function daemonSteps(context) {
 function announceAgain() {
 	return [
 		{ text: t('social', 'Relays only read what happens after they have connected to this server. An account that existed before that is missing until it does something new.') },
-		{ text: t('social', 'Write a public post with this account, then wait a few minutes. Without a post: the owner of the account opens Settings → Apps and account → Bluesky and switches “Be on Bluesky” off and on again.') },
+		{ text: t('social', 'This server looks for such accounts and announces them again by itself. If you do not want to wait, press “Announce again” behind the account in the list “Accounts” below, or write a public post with it. Then wait a few minutes.') },
 	]
 }
 
@@ -153,6 +160,7 @@ export function blueskyCheckHelp(id, context) {
 		case 'trusted_domains':
 			return [
 				{ text: t('social', 'Every account gets its own address, such as {example}. Nextcloud blocks addresses it does not know, so you have to allow them.', { example: `alice.${host}` }) },
+				...(context.canTrust ? [{ text: t('social', 'Close this window and press “Allow the addresses”. Nextcloud then adds {wildcard} to its trusted domains. To do it by hand instead:', { wildcard: `*.${host}` }) }] : []),
 				{
 					text: t('social', 'Look at the current entries. They are numbered from 0:'),
 					code: occ('config:system:get trusted_domains --output=json_pretty', context),
@@ -199,11 +207,7 @@ export function blueskyCheckHelp(id, context) {
 					: []),
 				{ text: t('social', '3. A virtual host for these addresses. It is at the end of {file}; put in your own domain and certificate.', { file: 'contrib/webserver/apache-social-root.conf' }) },
 				{
-					text: t('social', 'Accounts get a Bluesky name with their first public post. To give one account a name now, switch Bluesky on and run this. The name is entered in a public directory and stays there:'),
-					code: occ('social:atproto:identities --user USERNAME', context),
-				},
-				{
-					text: t('social', 'Test it with the name of an account that is on Bluesky. The answer has to start with “did:plc:”:'),
+					text: t('social', 'Test it. An answer that starts with “did:plc:” is right. “No such handle” and “Bluesky is not enabled on this server” are fine too: the address works, but this account is not on Bluesky yet. A certificate error or a web page means that something is still missing:'),
 					code: `curl https://${handles[0] ?? `alice.${host}`}/.well-known/atproto-did`,
 				},
 			]
@@ -222,25 +226,19 @@ export function blueskyCheckHelp(id, context) {
 		case 'relay_host':
 			return [
 				{ text: t('social', 'A relay carries the posts of this server to the Bluesky apps. Which relays are used is set further down; Bluesky\'s own is {relay}.', { relay: 'https://bsky.network' }) },
-				{
-					text: t('social', 'If a relay does not know this server yet, fix all errors in this list and switch Bluesky on. Then press “Tell the relays now” below, or run:'),
-					code: occ('social:atproto:crawl', context),
-				},
+				{ text: t('social', 'If a relay does not know this server yet, fix all errors in this list and switch Bluesky on. Then press “Tell the relays now” below.') },
 				{ text: t('social', 'If a relay limits or blocks this server, only the relay operator can change that.') },
 			]
 		case 'relay_repo':
 			return [
 				...announceAgain(),
-				{
-					text: t('social', 'If this does not change, check that the Bluesky service is running and that the web server reaches it. Then run:'),
-					code: occ('social:atproto:crawl', context),
-				},
+				{ text: t('social', 'If this does not change, check that the Bluesky service is running and that the web server reaches it. Then press “Tell the relays now” below.') },
 			]
 		case 'did_resolution':
 			return [
-				{ text: t('social', 'Bluesky keeps a public directory that says which server an account lives on. An account is entered there with its first public post.') },
+				{ text: t('social', 'Bluesky keeps a public directory that says which server an account lives on. An account is entered there with its first public post, or with “Put on Bluesky” in the list “Accounts” below.') },
 				{
-					text: t('social', 'If an account has posted but is still missing, run:'),
+					text: t('social', 'If the directory did not answer, this server tries again every five minutes. To try now and see the reason, run:'),
 					code: occ('social:atproto:plc --repair', context),
 				},
 			]
@@ -248,10 +246,7 @@ export function blueskyCheckHelp(id, context) {
 		case 'appview_post':
 			return [
 				...announceAgain(),
-				{
-					text: t('social', 'If this does not change, fix the other errors in this list, starting with the relays. Then run:'),
-					code: occ('social:atproto:crawl', context),
-				},
+				{ text: t('social', 'If this does not change, fix the other errors in this list, starting with the relays. Then press “Tell the relays now” below.') },
 			]
 		case 'keys':
 			return [

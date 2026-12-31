@@ -20,7 +20,9 @@ use OCA\Social\Atproto\Model\StoredRecord;
 use OCA\Social\Atproto\Protocol\Cid;
 use OCA\Social\Atproto\Service\AtprotoConfig;
 use OCA\Social\Atproto\Service\AtprotoStatusService;
+use OCA\Social\Db\ActorsRequest;
 use OCA\Social\Db\AtprotoRepoRequest;
+use OCA\Social\Model\ActivityPub\Actor\Person;
 use OCA\Social\Service\ConfigService;
 use OCA\Social\Service\CurlService;
 use OCA\Social\Service\DurableCache;
@@ -44,6 +46,10 @@ class AtprotoStatusServiceTest extends TestCase {
 	private bool $daemonRunning = true;
 	private string $handleFailure = '';
 	private int $handleStatus = 404;
+	/** @var array<string, string> what the address of an account answers with 404 */
+	private array $handleAnswers = [];
+	/** @var list<string> the accounts here */
+	private array $accounts = [];
 	/** what the web server answers a WebSocket handshake it does not upgrade */
 	private int $firehoseStatus = 426;
 
@@ -71,6 +77,12 @@ class AtprotoStatusServiceTest extends TestCase {
 		});
 		$curl->method('doRequest')->willReturnCallback(function (string $verb, string $url, array $options, &$contentType, &$status) use ($oauthReachable, $oauthMissingRefreshGrant, $pdsEndpoint, $relayHost): string {
 			if (str_ends_with($url, '/.well-known/atproto-did')) {
+				$answer = $this->handleAnswers[(string)parse_url($url, PHP_URL_HOST)] ?? null;
+				if ($answer !== null) {
+					$status = 404;
+
+					return $answer;
+				}
 				if ($this->handleFailure !== '') {
 					throw new \RuntimeException($this->handleFailure);
 				}
@@ -155,7 +167,15 @@ class AtprotoStatusServiceTest extends TestCase {
 		$configService = $this->createMock(ConfigService::class);
 		$configService->method('getAppValue')->willReturnCallback(static fn (string $key): string => $configValues[$key] ?? '0');
 
-		return new AtprotoStatusService($config, $configService, $identities, $this->createMock(InstanceKeyService::class), $this->createMock(EventService::class), $daemon, $this->createMock(AtprotoRepoRequest::class), $curl, $this->createMock(IConfig::class), $cache ?? $this->createMock(DurableCache::class), $this->createMock(ITimeFactory::class), $this->l10n(), null, null, null, $keySeals);
+		$actors = $this->createMock(ActorsRequest::class);
+		$actors->method('getPage')->willReturnCallback(fn (int $limit): array => array_map(static function (string $name): Person {
+			$person = new Person();
+			$person->setPreferredUsername($name);
+
+			return $person;
+		}, array_slice($this->accounts, 0, $limit)));
+
+		return new AtprotoStatusService($config, $configService, $identities, $this->createMock(InstanceKeyService::class), $this->createMock(EventService::class), $daemon, $this->createMock(AtprotoRepoRequest::class), $curl, $this->createMock(IConfig::class), $cache ?? $this->createMock(DurableCache::class), $this->createMock(ITimeFactory::class), $this->l10n(), null, null, null, $keySeals, actors: $actors);
 	}
 
 	public function testAdminStatusShowsAutomaticRelayCrawlTimesAndResults(): void {
@@ -325,6 +345,35 @@ class AtprotoStatusServiceTest extends TestCase {
 
 		$this->assertSame('error', $check['state']);
 		$this->assertStringContainsString($expected, $check['detail']);
+	}
+
+	/** A missing certificate shows before anybody is on Bluesky, and names the accounts it is missing for. */
+	public function testTheAddressOfEveryAccountIsTestedBeforeSwitchingOn(): void {
+		$this->accounts = ['alice', 'bob', 'carol'];
+		$off = 'Bluesky is not enabled on this server';
+		$check = fn (): array => array_column($this->service([], enabled: false)->checks(true), null, 'id')['handle_host'];
+
+		$this->handleAnswers = ['alice.social.example' => $off, 'bob.social.example' => $off, 'carol.social.example' => $off];
+		$this->assertSame(['id' => 'handle_host', 'state' => 'ok', 'detail' => ''], $check());
+
+		$this->handleFailure = 'cURL error 60: SSL: no alternative certificate subject name matches';
+		$this->handleAnswers = ['alice.social.example' => $off];
+		$this->assertSame('warning', $check()['state'], 'the accounts that work may go to Bluesky');
+		$this->assertStringContainsString('not valid for bob.social.example', $check()['detail']);
+		$this->assertStringContainsString('The same goes for: carol.social.example.', $check()['detail']);
+
+		$this->handleAnswers = [];
+		$this->assertSame('error', $check()['state']);
+	}
+
+	public function testOnlyAFewAccountsAreListedForACertificate(): void {
+		$this->accounts = array_map(static fn (int $i): string => 'user' . $i, range(1, 21));
+		$service = $this->service([]);
+		$this->assertSame([], $service->current()['status']['install']['handles']);
+		$this->assertStringNotContainsString('cannot be tested', array_column($service->checks(true), null, 'id')['handle_host']['detail']);
+
+		$this->accounts = ['alice'];
+		$this->assertSame(['alice.social.example'], $this->service([])->current()['status']['install']['handles']);
 	}
 
 	public function testTheCardIsToldWhereNextcloudIsInstalled(): void {

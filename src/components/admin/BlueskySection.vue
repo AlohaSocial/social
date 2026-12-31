@@ -48,6 +48,15 @@
 							<CloseCircleOutline v-else :size="18" />
 							<span class="bluesky__check-name">{{ checkName(check.id) }}</span>
 							<span v-if="check.detail" class="bluesky__check-detail">{{ check.detail }}</span>
+							<NcButton
+								v-if="check.state !== 'ok' && fixFor(check.id)"
+								class="bluesky__check-help"
+								variant="primary"
+								size="small"
+								:disabled="fixing"
+								@click="fixFor(check.id).run()">
+								{{ fixFor(check.id).label }}
+							</NcButton>
 							<CheckHelp
 								v-if="check.state === 'error' || check.state === 'warning'"
 								class="bluesky__check-help"
@@ -125,7 +134,7 @@
 				class="bluesky__field"
 				:label="t('social', 'Jetstream')"
 				placeholder="wss://jetstream2.us-east.bsky.network"
-				:helperText="t('social', 'Optional. With occ social:atproto:listen running, a Jetstream endpoint brings posts from followed Bluesky accounts within seconds instead of on the next poll.')" />
+				:helperText="t('social', 'Optional. A Jetstream endpoint brings posts from followed Bluesky accounts within seconds instead of on the next poll. It needs a second service: Nextcloud runs it if it also runs the Bluesky service, otherwise start occ social:atproto:listen.')" />
 			<NcTextField
 				v-model="form.chat"
 				class="bluesky__field"
@@ -157,6 +166,13 @@
 				</NcButton>
 			</div>
 		</div>
+
+		<template v-if="current.settings.enabled">
+			<h4 class="bluesky__title">
+				{{ t('social', 'Accounts') }}
+			</h4>
+			<BlueskyAccounts @changed="recheck" />
+		</template>
 
 		<h4 class="bluesky__title">
 			{{ t('social', 'Blocked on Bluesky') }}
@@ -241,6 +257,12 @@
 				<dd :class="{ 'bluesky__daemon--down': !daemonRunning }">
 					{{ daemonLabel }}
 				</dd>
+				<template v-if="service.managed">
+					<dd>{{ t('social', 'Nextcloud runs the service, and starts it again when it stops.') }}</dd>
+					<NcButton size="small" :disabled="fixing" @click="runService(false)">
+						{{ t('social', 'Stop the service') }}
+					</NcButton>
+				</template>
 			</div>
 			<div class="bluesky__number-cell bluesky__number-cell--wide">
 				<dt>{{ t('social', 'Automatic relay crawl') }}</dt>
@@ -298,6 +320,7 @@ import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import NcTextArea from '@nextcloud/vue/components/NcTextArea'
 import NcTextField from '@nextcloud/vue/components/NcTextField'
+import { defineAsyncComponent } from 'vue'
 import AlertOutline from 'vue-material-design-icons/AlertOutline.vue'
 import CheckCircleOutline from 'vue-material-design-icons/CheckCircleOutline.vue'
 import ClockOutline from 'vue-material-design-icons/ClockOutline.vue'
@@ -307,8 +330,12 @@ import { blueskyCheckHelp } from '../../utils/blueskyCheckHelp.js'
 import { errorOf } from '../../utils/serverError.js'
 import ServerError from '../ServerError.vue'
 import CheckHelp from './CheckHelp.vue'
+import { confirmPassword } from '../../services/externalApi.js'
 import { showError, showSuccess } from '../../services/toast.js'
 import { duration } from '../../utils/duration.js'
+
+/* only a server with Bluesky on lists its accounts */
+const BlueskyAccounts = defineAsyncComponent(() => import(/* webpackChunkName: "bluesky-accounts" */'./BlueskyAccounts.vue'))
 
 /** Where all of it is explained, nginx included. */
 const BLUESKY_DOCS = 'https://github.com/alohasocial/social/blob/main/docs/Admin.md#bluesky'
@@ -316,7 +343,7 @@ const BLUESKY_DOCS = 'https://github.com/alohasocial/social/blob/main/docs/Admin
 /**
  * @typedef {object} BlueskyAdmin what `AtprotoStatusService::current()` answers
  * @property {{enabled: boolean, relays: string[], plc_directory: string, appview: string, jetstream: string, chat: string, sync_ceiling: number, trusted_clients: string[]}} settings - what is set, in the app values' names
- * @property {{handle_host: string, pds_endpoint: string, install?: {path: string, user: string, handles: string[]}, service_did: string, identities: number, identities_off?: number, repositories: number, events_in_window: number, head_seq: number, rotation_key_age: number, daemon: {running: boolean, pid: number, started: number, seen: number, head: number, subscribers: number}|null, relay_crawl?: {attempted_at: number, accepted_at: number, results: Record<string, string>}, listener?: {running: boolean, connected: boolean, started: number, seen: number, last_event: number, cursor: number, accounts: number}|null, reading?: {watches: number, lag: number, accounts: number, lag_notifications: number}, blocks?: BlueskyBlock[]}} status - the facts and the numbers; times are seconds since the epoch
+ * @property {{handle_host: string, pds_endpoint: string, install?: {path: string, user: string, config_writable?: boolean, handles: string[]}, service?: {managed: boolean, possible: boolean}, service_did: string, identities: number, identities_off?: number, repositories: number, events_in_window: number, head_seq: number, rotation_key_age: number, daemon: {running: boolean, pid: number, started: number, seen: number, head: number, subscribers: number}|null, relay_crawl?: {attempted_at: number, accepted_at: number, results: Record<string, string>}, listener?: {running: boolean, connected: boolean, started: number, seen: number, last_event: number, cursor: number, accounts: number}|null, reading?: {watches: number, lag: number, accounts: number, lag_notifications: number}, blocks?: BlueskyBlock[]}} status - the facts and the numbers; times are seconds since the epoch
  * @property {BlueskyCheck[]} checks - the requirements of §14.1, empty while nothing has been checked
  */
 
@@ -373,6 +400,7 @@ export default {
 
 	components: {
 		AlertOutline,
+		BlueskyAccounts,
 		CheckCircleOutline,
 		CheckHelp,
 		ClockOutline,
@@ -404,6 +432,8 @@ export default {
 			saved: false,
 			saving: false,
 			checking: false,
+			/** whether a button is changing something on the server */
+			fixing: false,
 			crawling: false,
 			/** @type {Record<string, string>|null} what each relay answered, after Tell the relays */
 			crawlResults: null,
@@ -509,6 +539,21 @@ export default {
 			return this.current.status.daemon?.running === true
 		},
 
+		/** @return {{managed: boolean, possible: boolean}} whether Nextcloud runs the service, or could */
+		service() {
+			return this.current.status.service ?? { managed: false, possible: false }
+		},
+
+		/** @return {boolean} whether the service can be started from here */
+		canStart() {
+			return this.service.possible && !this.daemonRunning
+		},
+
+		/** @return {boolean} whether the server may change config.php */
+		canTrust() {
+			return this.current.status.install?.config_writable === true
+		},
+
 		/** @return {{attempted_at: number, accepted_at: number, results: Record<string, string>}} */
 		relayCrawl() {
 			return this.current.status.relay_crawl ?? { attempted_at: 0, accepted_at: 0, results: {} }
@@ -539,7 +584,9 @@ export default {
 		listenerLabel() {
 			const listener = this.listener
 			if (!listener?.running) {
-				return t('social', 'Not running: start occ social:atproto:listen')
+				return this.service.managed
+					? t('social', 'Not running yet. Nextcloud starts it within a few minutes.')
+					: t('social', 'Not running: start occ social:atproto:listen')
 			}
 			if (!listener.connected) {
 				return t('social', 'Running, not connected to Jetstream')
@@ -620,6 +667,56 @@ export default {
 
 		/**
 		 * @param {string} id a check's id, as the status service names it
+		 * @return {{label: string, run: () => Promise<void>}|null} the button that puts it right, where there is one
+		 */
+		fixFor(id) {
+			if (id === 'daemon' && this.canStart) {
+				return { label: t('social', 'Start the service'), run: () => this.runService(true) }
+			}
+			if (id === 'trusted_domains' && this.canTrust) {
+				return { label: t('social', 'Allow the addresses'), run: () => this.fix('/trusted-domain', {}, t('social', 'Nextcloud accepts the addresses now')) }
+			}
+
+			return null
+		},
+
+		/**
+		 * @param {boolean} run whether Nextcloud is to run the service
+		 * @return {Promise<void>}
+		 */
+		runService(run) {
+			return this.fix('/service', { run }, run ? t('social', 'The Bluesky service is running') : t('social', 'The Bluesky service was stopped'))
+		},
+
+		/**
+		 * Changes something on the server, with the password asked for again,
+		 * and shows the checks as they are after it.
+		 *
+		 * @param {string} path the route
+		 * @param {object} fields what it takes
+		 * @param {string} done what to say then
+		 * @return {Promise<void>}
+		 */
+		async fix(path, fields, done) {
+			try {
+				await confirmPassword()
+			} catch {
+				return
+			}
+			this.fixing = true
+			try {
+				const { data } = await axios.post(blueskyUrl(path), fields)
+				this.current = data
+				showSuccess(done)
+			} catch (error) {
+				showError(errorOf(error, t('social', 'That did not work. Press “How to fix” for the steps.')))
+			} finally {
+				this.fixing = false
+			}
+		},
+
+		/**
+		 * @param {string} id a check's id, as the status service names it
 		 * @return {import('../../utils/blueskyCheckHelp.js').HelpStep[]} what to do when it is not fine
 		 */
 		checkHelp(id) {
@@ -630,6 +727,8 @@ export default {
 				path: this.current.status.install?.path,
 				user: this.current.status.install?.user,
 				handles: this.current.status.install?.handles,
+				canStart: this.canStart,
+				canTrust: this.canTrust,
 			})
 		},
 
