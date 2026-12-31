@@ -70,6 +70,25 @@ final class CloudAddressRules {
 	}
 
 	/**
+	 * The domain accounts are named after as it is stored, '' for one that
+	 * cannot be: it is what follows the second `@` of a handle, so it has no
+	 * scheme, port or path, and is not an IP address.
+	 */
+	public static function handleDomain(string $domain): string {
+		$domain = FediverseService::normalizeHost(ltrim(trim($domain), '@'));
+
+		return filter_var($domain, FILTER_VALIDATE_IP) === false
+			&& filter_var($domain, FILTER_VALIDATE_DOMAIN, FILTER_FLAG_HOSTNAME) !== false ? $domain : '';
+	}
+
+	/** The part of an address before its path, which is where a server is asked for `/.well-known`. */
+	public static function origin(string $address): string {
+		$parts = parse_url(self::normalize($address)) ?: [];
+
+		return strtolower(($parts['scheme'] ?? 'https') . '://' . ($parts['host'] ?? '')) . (isset($parts['port']) ? ':' . $parts['port'] : '');
+	}
+
+	/**
 	 * Whether two addresses name the same place, with or without
 	 * `/index.php`: Nextcloud serves the same routes at both once pretty URLs
 	 * are on, so turning them on later does not move an id.

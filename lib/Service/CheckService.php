@@ -153,15 +153,30 @@ class CheckService {
 	 */
 	public function derivedCloudAddress(): string {
 		$address = rtrim((string)$this->config->getSystemValue('overwrite.cli.url', ''), '/');
-		if ($address === '') {
-			return '';
-		}
 
-		$frontControllerActive
-			= ($this->config->getSystemValue('htaccess.IgnoreFrontController', false) === true
-			   || getenv('front_controller_active') === 'true');
+		return $address === '' ? '' : $this->withFrontController($address);
+	}
 
-		return $frontControllerActive ? $address : $address . '/index.php';
+	/**
+	 * What the setup proposes: the address from the server's configuration, or
+	 * else the one this request was made to.
+	 *
+	 * @return array{address: string, from: string}
+	 */
+	public function proposedCloudAddress(): array {
+		$derived = $this->derivedCloudAddress();
+
+		return $derived !== ''
+			? ['address' => $derived, 'from' => 'overwrite.cli.url']
+			: ['address' => $this->withFrontController(rtrim($this->urlGenerator->getBaseUrl(), '/')), 'from' => 'request'];
+	}
+
+	/** An address as the server builds links from it: with `/index.php` unless pretty URLs are on. */
+	private function withFrontController(string $address): string {
+		$active = $this->config->getSystemValue('htaccess.IgnoreFrontController', false) === true
+			|| getenv('front_controller_active') === 'true';
+
+		return $active ? $address : $address . '/index.php';
 	}
 
 	/**
@@ -625,6 +640,13 @@ class CheckService {
 		}
 
 		return !str_contains($body, '"http://') && !str_contains($body, '"http:\\/\\/');
+	}
+
+	/** Makes the next checks ask again, for an administrator who has just changed something. */
+	public function forgetResults(): void {
+		foreach (['wellknown', 'accountdomain', 'clientapi', 'clientapi_why'] as $result) {
+			$this->cache->remove(self::CACHE_PREFIX . $result);
+		}
 	}
 
 	/** Records one probe, without its body: a page may show this to anybody. */

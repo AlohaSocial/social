@@ -387,6 +387,12 @@ class ConfigService {
 	 */
 	public const SECRET_BACKUP_CONFIRMED = 'secret_backup_confirmed';
 
+	/** How far the set-up guide is, as JSON; empty on a server set up before there was one. See `SetupGuideService`. */
+	public const SETUP_GUIDE = 'setup_guide';
+
+	/** The last test message to another server, as JSON. See `TestMessage`. */
+	public const TEST_MESSAGE = 'test_message';
+
 	/** Whether a problem is also sent to the administrators by email. See `HealthAlertService`. */
 	public const HEALTH_ALERT_MAIL = 'health_alert_mail';
 

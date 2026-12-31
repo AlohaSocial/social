@@ -9,6 +9,50 @@ existing installation, from Social 0.24 or an older Nextcloud Social, is in
 
 ---
 
+## The set-up guide
+
+Open Aloha Social as an administrator. The first screen asks for the address of
+this server and shows the address people here will have, such as
+`@frank@example.org`. Nothing is stored until you confirm it. **Test** asks from
+this server whether both addresses lead here:
+
+- **The address of this server**, such as `https://cloud.example.org`. The test
+  also finds missing pretty URLs and a redirect to another address.
+- **The domain of the accounts**, if it should be another one, such as
+  `example.org`. The guide shows the two rules its web server needs. See
+  [Accounts on another domain than Nextcloud](#accounts-on-another-domain-than-nextcloud).
+
+Both are permanent, because other servers keep them. A failed test does not stop
+you: some networks do not let a server reach its own public address. You then
+have to confirm that you want to go on.
+
+After that the guide goes on under **Administration → Aloha Social → Set-up
+guide**. Each step runs its own test and is done only when the test passed:
+
+| Step | What is tested |
+| --- | --- |
+| Address and accounts | see above |
+| Other servers find the accounts | a WebFinger question to the account domain comes back here |
+| Background jobs | cron ran in the last 15 minutes; the guide shows the crontab line for this server |
+| Mastodon apps | `/api/v1/instance` answers at the root of the domain; the guide writes the rules for your web server |
+| Fast delivery and live updates | both services run |
+| Contact and rules | both are filled in |
+| Test message | a direct message to your account on another server is accepted there, and a reply or a like comes back |
+| Bluesky | it is switched on and its checks pass |
+
+The first three are needed. The others can be skipped and done later. You can
+leave the guide at any time and take it up again.
+
+**The rules for the web server** are filled in for this server: its domain, its
+folder, and the address on this machine that answers as this Nextcloud over
+plain HTTP. The guide recognises Apache, nginx, Caddy, Nginx Proxy Manager and
+Nextcloud AIO, and you can switch to another one. Without such an address the
+guide also shows how to add one.
+
+**The test message** shows both directions. Another server asks this one for the
+sender's key before it accepts a message, so *accepted* already means that it
+can reach you.
+
 ## Before it federates
 
 Aloha Social is a fediverse server that happens to live inside Nextcloud, so the
@@ -1790,6 +1834,8 @@ the moderation routes accept.
 | `health_alert_mail` | `0` | Whether administrators also get an email about a problem, see [What to watch](#what-to-watch). |
 | `health_alerts` | *(written by the job)* | The problems found, since when, and whether the administrators were told, as JSON. Bookkeeping, not a setting. |
 | `health_cron_asked` | *(written by page loads)* | When a page load last looked at whether cron runs. Bookkeeping, not a setting. |
+| `setup_guide` | *(empty)* | How far the [set-up guide](#the-set-up-guide) is, as JSON; empty on a server that was set up before there was one. Bookkeeping, not a setting. |
+| `test_message` | *(written by the guide)* | The last test message to another server and what became of it, as JSON. Bookkeeping, not a setting; stored lazily. |
 | `secret_backup_confirmed` | *(empty)* | Which `secret` an administrator confirmed is backed up, as a fingerprint it cannot be read from. |
 | `worker_heartbeat` | *(written by the worker)* | The same for `occ social:worker`, which counts as running for five minutes after it. Stored lazily. |
 | `worker_managed` | `0` | Whether Nextcloud itself keeps `occ social:worker` running. Set with the button under **Background services**. |

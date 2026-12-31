@@ -16,6 +16,7 @@ use OCA\Social\Exceptions\ActorDoesNotExistException;
 use OCA\Social\Exceptions\CacheActorDoesNotExistException;
 use OCA\Social\Exceptions\SocialAppConfigException;
 use OCA\Social\Exceptions\UnauthorizedFediverseException;
+use OCA\Social\Service\AddressProbe;
 use OCA\Social\Service\CacheActorService;
 use OCA\Social\Service\ConfigService;
 use OCA\Social\Service\FediverseService;
@@ -33,6 +34,7 @@ class WebfingerHandler implements IHandler {
 		private FediverseService $fediverseService,
 		private ConfigService $configService,
 		private InstanceActorService $instanceActorService,
+		private AddressProbe $addressProbe,
 	) {
 	}
 
@@ -99,6 +101,12 @@ class WebfingerHandler implements IHandler {
 			$subject = substr($subject, 5);
 		}
 		$subject = $this->normalizeAcctHost($subject);
+
+		// the setup asks whether a domain leads here before there is an account
+		$proof = $this->addressProbe->proofForAccount($subject);
+		if ($proof !== '') {
+			return (new JrdResponse('acct:' . $subject))->addAlias('urn:aloha-probe:' . $proof)->addHeader('Cache-Control', 'no-store');
+		}
 
 		if ($subject === Application::APP_SUBJECT) {
 			if ($previousResponse !== null && method_exists($previousResponse, 'addLink')) {

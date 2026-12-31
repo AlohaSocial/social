@@ -812,6 +812,14 @@ class CheckServiceTest extends TestCase {
 		$this->assertSame('https://cloud.example', $this->service->derivedCloudAddress());
 	}
 
+	/** Without `overwrite.cli.url` there is only the address the administrator opened the page at. */
+	public function testWithoutAConfiguredAddressTheOneOfTheRequestIsProposed(): void {
+		$this->urlGenerator->method('getBaseUrl')->willReturn('https://cloud.example/');
+		$this->config->method('getSystemValue')->willReturnCallback(static fn (string $key, $default = null) => $default);
+
+		$this->assertSame(['address' => 'https://cloud.example/index.php', 'from' => 'request'], $this->service->proposedCloudAddress());
+	}
+
 	/** @return array{id: string, actor_id: string, object_id: string} */
 	private function follow(string $id, string $actorId, string $objectId): array {
 		return ['id' => $id, 'actor_id' => $actorId, 'object_id' => $objectId];
