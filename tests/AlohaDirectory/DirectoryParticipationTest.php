@@ -24,8 +24,10 @@ use OCA\Social\Service\ConfigService;
 use OCA\Social\Service\ExternalUserService;
 use OCA\Social\Service\InstanceService;
 use OCP\AppFramework\Utility\ITimeFactory;
+use OCP\IAppConfig;
 use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
 use PHPUnit\Framework\MockObject\MockObject;
+use PHPUnit\Framework\MockObject\Stub;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
 
@@ -44,6 +46,9 @@ class DirectoryParticipationTest extends TestCase {
 	/** @var list<string> */
 	private array $addresses = ['93.184.216.34'];
 	private DirectoryParticipation $participation;
+	private ConfigService&Stub $configService;
+	/** @var \Closure(DirectoryConfig): DirectoryParticipation */
+	private \Closure $with;
 
 	protected function setUp(): void {
 		$this->store = new AppConfigStore();
@@ -58,7 +63,7 @@ class DirectoryParticipationTest extends TestCase {
 		$this->profile->method('missing')->willReturnCallback(fn (): array => $this->missing);
 		$heartbeat = $this->createStub(HeartbeatBuilder::class);
 		$heartbeat->method('build')->willReturn(['domain' => 'cloud.example.com']);
-		$configService = $this->createStub(ConfigService::class);
+		$configService = $this->configService = $this->createStub(ConfigService::class);
 		$configService->method('getCloudHost')->willReturnCallback(fn (): string => (string)parse_url($this->cloudUrl, PHP_URL_HOST));
 		$configService->method('getCloudUrl')->willReturnCallback(fn (): string => $this->cloudUrl);
 		$externalUsers = $this->createStub(ExternalUserService::class);
@@ -70,9 +75,10 @@ class DirectoryParticipationTest extends TestCase {
 		$time = $this->createStub(ITimeFactory::class);
 		$time->method('getTime')->willReturnCallback(fn (): int => $this->now);
 
-		$this->participation = new DirectoryParticipation(
-			$this->config, $this->client, $this->profile, $heartbeat, $configService, $instanceService, $externalUsers, $publicHost, $time, new NullLogger(),
+		$this->with = fn (DirectoryConfig $config): DirectoryParticipation => new DirectoryParticipation(
+			$config, $this->client, $this->profile, $heartbeat, $configService, $instanceService, $externalUsers, $publicHost, $time, new NullLogger(),
 		);
+		$this->participation = ($this->with)($this->config);
 	}
 
 	private function enrol(): void {
@@ -224,6 +230,7 @@ class DirectoryParticipationTest extends TestCase {
 				return ['status' => 'verified'];
 			});
 			$this->client->expects($this->never())->method('putProfile');
+			$this->client->expects($this->exactly($during === 'verificationStatus' ? 1 : 0))->method('withdraw');
 
 			$this->participation->sync();
 			$this->participation->sync();
@@ -234,6 +241,73 @@ class DirectoryParticipationTest extends TestCase {
 			$this->assertNull($this->config->key(), $during);
 			$this->assertSame('', $this->config->challenge(), $during);
 		}
+	}
+
+	public function testSwitchingTheListingOffWithOccEndsAVerification(): void {
+		$this->enrol();
+		$this->store->values[DirectoryConfig::ADVERTISE] = '0';
+		$this->client->method('verificationStatus')->willReturn(['status' => 'verified']);
+		$this->client->expects($this->once())->method('withdraw')
+			->with('cloud.example.com', $this->isInstanceOf(DirectoryKey::class))
+			->willThrowException(new DirectoryApiException(0, 'unreachable', 'down'));
+		$this->client->expects($this->never())->method('putProfile');
+
+		$this->participation->sync();
+
+		$this->assertSame(DirectoryParticipation::PHASE_NONE, $this->participation->phase());
+		$this->assertNull($this->config->key());
+		$this->assertNull($this->config->key(DirectoryConfig::PENDING_KEY));
+	}
+
+	/** What the process read before the directory answered is not written back. */
+	public function testAFailureAfterTheListingWasSwitchedOffKeepsItOff(): void {
+		$stale = null;
+		$fresh = false;
+		$appConfig = $this->createStub(IAppConfig::class);
+		$appConfig->method('getValueString')->willReturnCallback(function (string $app, string $key, string $default = '') use (&$stale): string {
+			$stale ??= $this->store->values;
+
+			return $stale[$key] ?? $default;
+		});
+		$appConfig->method('setValueString')->willReturnCallback(function (string $app, string $key, string $value) use (&$stale): bool {
+			$stale ??= $this->store->values;
+			$stale[$key] = $this->store->values[$key] = $value;
+
+			return true;
+		});
+		$this->configService->method('forgetAppValues')->willReturnCallback(static function () use (&$stale): void {
+			$stale = null;
+		});
+		$cipher = $this->createStub(PrivateKeyCipher::class);
+		$cipher->method('seal')->willReturnArgument(0);
+		$cipher->method('open')->willReturnArgument(0);
+		$this->client->method('enrol')->willReturn(['challenge' => 'the-challenge']);
+		$this->client->method('verify')->willReturnCallback(function (): array {
+			// another process
+			$this->store->values = [
+				DirectoryConfig::ADVERTISE => '0',
+				DirectoryConfig::STATE => '{"phase":"none"}',
+			];
+			throw new DirectoryApiException(0, 'unreachable', 'down');
+		});
+
+		($this->with)(new DirectoryConfig($appConfig, $cipher))->sync();
+
+		$state = json_decode($this->store->values[DirectoryConfig::STATE], true);
+		$this->assertSame(DirectoryParticipation::PHASE_NONE, $state['phase']);
+		$this->assertSame('down', $state['error']);
+	}
+
+	public function testASuccessfulRetryClearsTheReasonOfTheFailure(): void {
+		$this->client->method('enrol')->willReturn(['challenge' => 'the-challenge']);
+		$calls = 0;
+		$this->client->method('verify')->willReturnCallback(static function () use (&$calls): array {
+			return $calls++ > 0 ? ['status' => 'queued'] : throw new DirectoryApiException(0, 'unreachable', 'down');
+		});
+		$this->participation->sync();
+		$this->assertSame('down', $this->participation->state()['error']);
+
+		$this->assertSame('', $this->participation->requestVerification()['error']);
 	}
 
 	public function testAVerificationWithoutAnOutcomeIsGivenUpWithTheChallenge(): void {

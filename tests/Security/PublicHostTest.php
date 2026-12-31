@@ -39,7 +39,7 @@ class PublicHostTest extends TestCase {
 		foreach (['93.184.216.34', '100.63.255.255', '100.128.0.0', '223.255.255.255', '2606:2800:220:1::1'] as $ip) {
 			$this->assertTrue(PublicHost::isPublicIp($ip), $ip);
 		}
-		foreach (['10.0.0.5', '127.0.0.1', '100.64.0.1', '100.127.255.254', '224.0.0.1', '239.255.255.250', 'fd00::1', '::1', 'ff02::1', 'cloud.example.com', ''] as $ip) {
+		foreach (['10.0.0.5', '127.0.0.1', '100.64.0.1', '100.127.255.254', '224.0.0.1', '239.255.255.250', 'fd00::1', '::1', '::a00:5', '::7f00:1', '::ffff:10.0.0.5', 'ff02::1', 'cloud.example.com', ''] as $ip) {
 			$this->assertFalse(PublicHost::isPublicIp($ip), $ip);
 		}
 	}

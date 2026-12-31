@@ -249,7 +249,7 @@ class DirectoryParticipation {
 			return $this->state();
 		}
 
-		return $this->update(['phase' => self::PHASE_VERIFYING, 'verification' => ['status' => 'queued', 'checkedAt' => $this->time->getTime()]]);
+		return $this->update(['phase' => self::PHASE_VERIFYING, 'verification' => ['status' => 'queued', 'checkedAt' => $this->time->getTime()], 'error' => '']);
 	}
 
 	/**
@@ -275,6 +275,10 @@ class DirectoryParticipation {
 			return $this->challengeExpired() ? $this->expire() : $state;
 		}
 		if ($this->abandoned($key)) {
+			if (($answer['status'] ?? '') === 'verified' && $this->config->advertiseChoice() === false) {
+				$this->withdrawVerified($key);
+			}
+
 			return $this->state();
 		}
 
@@ -639,11 +643,28 @@ class DirectoryParticipation {
 		return (int)($this->state()['challengeExpiresAt'] ?? 0) < $this->time->getTime();
 	}
 
-	/** Whether another request ended the enrolment with this key while the directory answered. */
+	/**
+	 * Whether the listing was switched off, here or with occ, or the enrolment
+	 * with this key ended, while the directory answered.
+	 */
 	private function abandoned(DirectoryKey $key): bool {
 		$this->configService->forgetAppValues();
+		if ($this->config->advertiseChoice() === false) {
+			$this->reset();
+
+			return true;
+		}
 
 		return $this->config->key(DirectoryConfig::PENDING_KEY)?->keyId() !== $key->keyId();
+	}
+
+	/** Leaves the directory again after it verified an enrolment that is not wanted any more. */
+	private function withdrawVerified(DirectoryKey $key): void {
+		try {
+			$this->client->withdraw($this->domain(), $key);
+		} catch (DirectoryApiException $e) {
+			$this->logger->warning('could not withdraw from the Aloha Directory', ['exception' => $e]);
+		}
 	}
 
 	/**
@@ -671,11 +692,15 @@ class DirectoryParticipation {
 	}
 
 	/**
+	 * Changes the state as it is stored now, which another request may have
+	 * done while the directory answered this one.
+	 *
 	 * @param array<string, mixed> $changes
 	 *
 	 * @return array<string, mixed>
 	 */
 	private function update(array $changes): array {
+		$this->configService->forgetAppValues();
 		$state = array_merge($this->state(), $changes);
 		$this->config->setJson(DirectoryConfig::STATE, $state);
 		if (($changes['error'] ?? '') !== '') {
