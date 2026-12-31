@@ -406,7 +406,8 @@ class MastodonInboundTest extends TestCase {
 		$this->drainQueue();
 
 		// a long wait: the post and the request reach Mastodon in the same
-		// second, and a job its queue has to try again waits 15 seconds or more
+		// second, and it can drop a request it handles while it is still storing
+		// the post; the request goes out again after a minute
 		$this->assertNotNull(
 			$this->here->awaitStatusThat((string)$quote['id'], function (array $s): bool {
 				$this->drainQueue();

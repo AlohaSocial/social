@@ -199,7 +199,7 @@ class FirehoseDaemonTest extends TestCase {
 		$this->assertStringStartsWith('HTTP/1.1 503 ', (string)stream_get_contents($early));
 		$this->assertCount(1, self::seqs($this->framesOf($probe)));
 		$this->assertTrue($this->reports[0]['running'], 'what the switch asks for, before it is on');
-		$this->assertContains('Bluesky is switched off: waiting until it is switched on', $said);
+		$this->assertStringContainsString('This is normal', implode("\n", $said));
 	}
 
 	public function testSwitchingOffClosesTheStreamAndKeepsTheProcess(): void {
@@ -415,6 +415,16 @@ class FirehoseDaemonTest extends TestCase {
 		$this->assertArrayNotHasKey('prevData', $body, 'the first commit has nothing before it');
 		$this->assertArrayNotHasKey('prev', $body['ops'][0], 'a create has no previous record');
 		(new Lexicon())->validate($body, 'com.atproto.sync.subscribeRepos#commit');
+	}
+
+	public function testItEndsWhenItIsNotWantedAnyMore(): void {
+		$asked = 0;
+		$this->assertSame(0, $this->daemon()->run($this->bind, 0, false, static fn (): null => null, static function () use (&$asked): bool {
+			return ++$asked < 3;
+		}));
+
+		$this->assertSame(3, $asked);
+		$this->assertFalse(end($this->reports)['running']);
 	}
 
 	private function daemon(): FirehoseDaemon {

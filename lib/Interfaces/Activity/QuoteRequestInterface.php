@@ -267,6 +267,8 @@ class QuoteRequestInterface extends AbstractActivityPubInterface implements IAct
 		} catch (StreamNotFoundException $e) {
 		}
 
+		$this->activityService->withdrawQuoteRequest($post->getId(), $post->getQuote());
+
 		if ($type === Accept::TYPE) {
 			$this->approve($post, $activity);
 

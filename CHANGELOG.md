@@ -11,6 +11,9 @@
 - **migration:** Check that everything is ready before the followers are moved here, and link to the form on the old Mastodon server.
 - **migration:** Say how long moving here takes, what a waiting import waits for, and whether everything arrived.
 - **migration:** Let a waiting import be called off.
+- **atproto:** Set Bluesky up from the administration page: start the Bluesky service, allow the account addresses, and put accounts on Bluesky without the command line.
+- **atproto:** Announce accounts a Bluesky relay has missed again, and test the address of every account before Bluesky is switched on.
+- **admin:** Limit how much media each local account may store, whichever way it signs in, under Media & Storage (`local_media_quota`, no limit by default), and show everyone how much they use.
 - **directory:** List a server in the Aloha Directory by default while anybody can sign up on it, as soon as its profile is complete. *Listed in the Aloha Directory* switches it off.
 - **directory:** Offer account search to other Aloha servers by default, and say on *About this server* what can be found and how long searches are kept.
 
@@ -22,7 +25,11 @@
 - **migration:** Go on with an import that was interrupted instead of failing it.
 - **notifications:** Tell of at most 20 new followers an hour one by one, so that a move here does not flood the bell; all of them are on the list in the app.
 - **migration:** Keep a reply under the post it answers when they are imported in different runs.
+- **federation:** Deliver posts to, follow redirects to, and download media from, servers whose domain name is written with special characters such as `ü`.
+- **admin:** Say when this version of Nextcloud cannot connect to servers with such a domain name, and which release fixes it.
 - **federation:** Let remote profile lookups recover sooner after temporary network failures and honor `Retry-After`.
+- **federation:** Ask again for the approval of a quote when the other server does not answer, so a quote of a Mastodon post no longer stays pending.
+- **atproto:** Say in the Bluesky section, the `occ social:atproto:*` commands and the admin guide what to do next, and tell what has to be fixed from what needs nothing.
 
 ## 1.0.1 (2026-12-23)
 

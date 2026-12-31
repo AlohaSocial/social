@@ -112,6 +112,13 @@ abstract class SocialCommand extends Command {
 		);
 	}
 
+	/** Says that a command needs Bluesky switched on, and where that is done. */
+	protected function writeBlueskyIsOff(OutputInterface $output): void {
+		$output->writeln('<error>Bluesky is switched off on this server, so this command cannot do anything yet.</error>');
+		$output->writeln('Switch it on first: Administration settings → Aloha Social → Bluesky.');
+		$output->writeln('If it does not switch on, the list below the switch says what to fix.');
+	}
+
 	protected function writeArrayInOutputFormat(InputInterface $input, OutputInterface $output, iterable $items, string $prefix = '  - '): void {
 		switch ($input->getOption('output')) {
 			case self::OUTPUT_FORMAT_JSON:

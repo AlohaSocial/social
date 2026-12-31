@@ -534,7 +534,7 @@ class CurlService {
 				continue;
 			}
 
-			$perUrl[$id] = ['headers' => $this->httpSignatureService->signFetch($id)];
+			$perUrl[$id] = ['headers' => $this->httpSignatureService->signFetch(self::asciiUrl($id))];
 		}
 
 		$contentTypes = [];
@@ -597,8 +597,9 @@ class CurlService {
 			$clientOptions['allow_redirects'] = false;
 
 			try {
-				$clientOptions = $this->sunk($this->pinReachable($url, $clientOptions), $this->maxDownloadSize);
-				$promises[$url] = $client->getAsync($url, $clientOptions);
+				$target = self::asciiUrl($url);
+				$clientOptions = $this->sunk($this->pinReachable($target, $clientOptions), $this->maxDownloadSize);
+				$promises[$url] = $client->getAsync($target, $clientOptions);
 			} catch (UnauthorizedFediverseException $e) {
 				$this->logger->debug('[CurlService] not asking ' . $url, ['exception' => $e]);
 			} catch (Throwable $e) {
@@ -621,7 +622,7 @@ class CurlService {
 				}
 				$contentType = '';
 				$answers[$url] = ($response !== null)
-					? $this->decodeOrFollow($url, $response, $this->mergeOptions($options, $perUrl[$url] ?? []), $contentType)
+					? $this->decodeOrFollow(self::asciiUrl($url), $response, $this->mergeOptions($options, $perUrl[$url] ?? []), $contentType)
 					: null;
 				if ($answers[$url] !== null) {
 					$contentTypes[$url] = $contentType;
@@ -795,6 +796,8 @@ class CurlService {
 		$promises = [];
 		$sinks = [];
 		foreach ($downloads as $key => $download) {
+			$download['url'] = self::asciiUrl($download['url']);
+			$downloads[$key] = $download;
 			try {
 				$options = $this->pinReachable($download['url'], $clientOptions, $download['on_behalf_of'] ?? '');
 				$sinks[$key] = new DroppingStream(Utils::streamFor(Utils::tryFopen($download['path'], 'w')), $download['max'] + 1);
@@ -1023,6 +1026,7 @@ class CurlService {
 		$clientOptions = $this->clientOptions('get', ['json_headers' => false, 'headers' => $headers, 'timeout' => $timeout]);
 		$clientOptions['allow_redirects'] = false;
 		$client = $this->clientService->newClient();
+		$url = self::asciiUrl($url);
 		$requested = $url;
 
 		$response = null;
@@ -1403,7 +1407,7 @@ class CurlService {
 			return '';
 		}
 
-		$target = HttpUrl::resolve($location, $from);
+		$target = self::asciiUrl(HttpUrl::resolve($location, $from));
 		if (!self::isHttpScheme(strtolower((string)parse_url($target, PHP_URL_SCHEME)))) {
 			throw new RequestServerException('redirect to a non-http location: ' . $target);
 		}
@@ -1538,7 +1542,7 @@ class CurlService {
 	 * An address with an internationalised host in punycode, which is what DNS
 	 * and the HTTP client need. ASCII addresses are left exactly as written.
 	 */
-	private static function asciiUrl(string $url): string {
+	public static function asciiUrl(string $url): string {
 		if (preg_match('/[^\x20-\x7e]/', $url) !== 1 || function_exists('idn_to_ascii') === false) {
 			return $url;
 		}

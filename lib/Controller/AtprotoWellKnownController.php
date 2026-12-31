@@ -35,6 +35,12 @@ use OCP\IRequest;
  * it; a handle this app never issued is a 404.
  */
 class AtprotoWellKnownController extends Controller {
+	private const OFF = 'Bluesky is not enabled on this server';
+	private const NO_HANDLE = 'Not a handle';
+	private const UNKNOWN = 'No such handle';
+	/** the bodies that show a request for a handle reached this app, whatever the answer */
+	public const REFUSALS = [self::OFF, self::NO_HANDLE, self::UNKNOWN];
+
 	public function __construct(
 		IRequest $request,
 		private AtprotoConfig $config,
@@ -52,19 +58,19 @@ class AtprotoWellKnownController extends Controller {
 	#[FrontpageRoute(verb: 'GET', url: '/.well-known/atproto-did')]
 	public function atprotoDid(string $handle = ''): Response {
 		if (!$this->config->isEnabled()) {
-			return $this->text('Bluesky is not enabled on this server', Http::STATUS_NOT_FOUND);
+			return $this->text(self::OFF, Http::STATUS_NOT_FOUND);
 		}
 		$handle = Syntax::normalizeHandle($handle !== '' ? $handle : (string)preg_replace('/:\d+$/', '', $this->request->getInsecureServerHost()));
 		if (!Syntax::isHandle($handle)) {
-			return $this->text('Not a handle', Http::STATUS_NOT_FOUND);
+			return $this->text(self::NO_HANDLE, Http::STATUS_NOT_FOUND);
 		}
 		try {
 			$identity = $this->identities->getByHandle($handle);
 		} catch (AtprotoIdentityNotFoundException) {
-			return $this->text('No such handle', Http::STATUS_NOT_FOUND);
+			return $this->text(self::UNKNOWN, Http::STATUS_NOT_FOUND);
 		}
 		if (!$identity->isActive()) {
-			return $this->text('No such handle', Http::STATUS_NOT_FOUND);
+			return $this->text(self::UNKNOWN, Http::STATUS_NOT_FOUND);
 		}
 
 		return $this->text($identity->did, Http::STATUS_OK);

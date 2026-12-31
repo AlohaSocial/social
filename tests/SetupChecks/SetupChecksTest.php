@@ -30,6 +30,7 @@ use OCA\Social\SetupChecks\CloudAddressMatches;
 use OCA\Social\SetupChecks\CronRanRecently;
 use OCA\Social\SetupChecks\Docs;
 use OCA\Social\SetupChecks\IndexRepairsComplete;
+use OCA\Social\SetupChecks\InternationalDomainsResolve;
 use OCA\Social\SetupChecks\MemcacheConfigured;
 use OCA\Social\SetupChecks\OutboundQueueNotStuck;
 use OCA\Social\SetupChecks\ProxyForwardsTheScheme;
@@ -44,6 +45,7 @@ use OCP\BackgroundJob\IJob;
 use OCP\BackgroundJob\IJobList;
 use OCP\ICacheFactory;
 use OCP\IL10N;
+use OCP\ServerVersion;
 use OCP\SetupCheck\SetupResult;
 use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
 use PHPUnit\Framework\MockObject\MockObject;
@@ -554,6 +556,36 @@ class SetupChecksTest extends TestCase {
 		);
 	}
 
+	/** @param list<int> $version as `OC_Version` has it, with the build number */
+	#[\PHPUnit\Framework\Attributes\DataProvider('serverVersions')]
+	public function testAServerThatCannotResolveInternationalNamesIsNamed(array $version, ?string $fixed): void {
+		$serverVersion = $this->createStub(ServerVersion::class);
+		$serverVersion->method('getVersion')->willReturn($version);
+
+		$result = (new InternationalDomainsResolve($this->l10n, $serverVersion))->run();
+
+		if ($fixed === null) {
+			$this->assertSame(SetupResult::SUCCESS, $result->getSeverity());
+
+			return;
+		}
+		$this->assertSame(SetupResult::INFO, $result->getSeverity());
+		$this->assertStringContainsString('Nextcloud ' . $fixed . ' or later', (string)$result->getDescription());
+		$this->assertSame(InternationalDomainsResolve::DOC, $result->getLinkToDoc());
+	}
+
+	/** @return array<string, array{list<int>, ?string}> */
+	public static function serverVersions(): array {
+		return [
+			'34 before the fix' => [[34, 0, 7, 1], '34.0.8'],
+			'34 with it' => [[34, 0, 8, 1], null],
+			'35 before the fix' => [[35, 0, 4, 3], '35.0.5'],
+			'35 with it' => [[35, 0, 5, 0], null],
+			'a two-digit patch release' => [[35, 0, 10, 1], null],
+			'36' => [[36, 0, 0, 1], null],
+		];
+	}
+
 	/**
 	 * A check nobody can act on is a check nobody reads twice, so each one
 	 * links to the section of the guide that says what to do — and a section
@@ -569,6 +601,7 @@ class SetupChecksTest extends TestCase {
 			CloudAddressMatches::DOC,
 			CronRanRecently::DOC,
 			OutboundQueueNotStuck::DOC,
+			InternationalDomainsResolve::DOC,
 			MemcacheConfigured::DOC,
 			VideoConverter::DOC,
 			AlohaDirectoryListing::DOC,

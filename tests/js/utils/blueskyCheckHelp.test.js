@@ -43,6 +43,42 @@ describe('the help of the Bluesky checks', () => {
 		expect(rules.indexOf('subscribeRepos')).toBeLessThan(rules.indexOf('xrpc/(.*)'))
 	})
 
+	it('writes commands that run as they are, with the folder and user of this server', () => {
+		const here = { path: '/srv/cloud', user: 'apache' }
+		expect(code(help('did_resolution', here)).trim()).toBe('sudo -u apache php /srv/cloud/occ social:atproto:plc --repair')
+		expect(code(help('daemon', here))).toContain('User=apache\nWorkingDirectory=/srv/cloud\n')
+		expect(code(help('keys', here))).toContain('sudo -u apache env OC_OLD_SECRET=\'OLD_SECRET\' php /srv/cloud/occ')
+		expect(code(help('did_resolution')).trim()).toBe('sudo -u www-data php /var/www/nextcloud/occ social:atproto:plc --repair')
+	})
+
+	it('names the button first where the page has one', () => {
+		expect(text(help('daemon', { canStart: true }))).toContain('press “Start the service”')
+		expect(text(help('daemon'))).not.toContain('press “Start the service”')
+		expect(text(help('trusted_domains', { canTrust: true }))).toContain('adds *.social.example.org to its trusted domains')
+		expect(text(help('trusted_domains'))).not.toContain('press “Allow the addresses”')
+	})
+
+	it('quotes a folder or user the shell would take apart', () => {
+		expect(code(help('did_resolution', { path: '/srv/next cloud\'s', user: 'web user' })).trim())
+			.toBe('sudo -u \'web user\' php \'/srv/next cloud\'\\\'\'s/occ\' social:atproto:plc --repair')
+	})
+
+	it('tells the answer of the service from the one of Nextcloud', () => {
+		expect(text(help('firehose'))).toContain('An answer in curly brackets comes from Nextcloud')
+		expect(text(help('firehose'))).toContain('opens a real WebSocket connection')
+	})
+
+	it('asks for a certificate with the real accounts, never with made-up names', () => {
+		const handles = ['alice.social.example.org', 'bob.social.example.org']
+		expect(code(help('handle_host', { handles }))).toContain('-d alice.social.example.org -d bob.social.example.org')
+		expect(code(help('handle_host'))).not.toContain('certbot')
+	})
+
+	it('says that 426 is the right answer to the test of the service', () => {
+		expect(text(help('firehose'))).toContain('“426 Upgrade Required” with the text “The service is running” is the right answer')
+		expect(code(help('firehose'))).toContain('curl -i https://cloud.example.org/xrpc/com.atproto.sync.subscribeRepos')
+	})
+
 	it('says how to start the service, which may run before Bluesky is on', () => {
 		expect(code(help('daemon'))).toContain('social:atproto:serve')
 		expect(code(help('daemon'))).toContain('systemctl enable --now')
