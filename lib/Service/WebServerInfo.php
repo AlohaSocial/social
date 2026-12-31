@@ -58,7 +58,7 @@ class WebServerInfo {
 			'webroot' => $webroot,
 			'backend' => $this->probe->localBackend($this->ports(), (string)preg_replace('#^https?://#', '', $cloud), $webroot),
 			'trustsBackend' => array_intersect($proxies, ['127.0.0.1', '127.0.0.0/8']) !== [],
-			'nextTrustedProxy' => $proxies === [] ? 0 : (int)max(array_map('intval', array_keys($proxies))) + 1,
+			'nextTrustedProxy' => $proxies === [] ? 0 : max(array_map('intval', array_keys($proxies))) + 1,
 			'handleDomain' => $this->checkService->separateAccountDomain(),
 			'path' => \OC::$SERVERROOT,
 		];
