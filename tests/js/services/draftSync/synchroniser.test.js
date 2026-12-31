@@ -277,7 +277,7 @@ describe('a draft is never lost or brought back by accident', () => {
 
 describe('what is not synced', () => {
 	it('is a reply that holds only the handles it is addressed to', async () => {
-		localStorage.setItem('social.composer.draft.reply.42::alice', JSON.stringify({ text: '@bob@remote.example ', savedAt: START }))
+		localStorage.setItem('social.composer.draft.reply.42::alice', JSON.stringify({ id: ID, text: '@bob@remote.example ', savedAt: START }))
 		await sync()
 		expect(files.sent('PUT')).toEqual([])
 	})

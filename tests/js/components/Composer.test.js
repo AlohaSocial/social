@@ -48,6 +48,9 @@ vi.mock('../../../src/services/toast.js', () => ({
 }))
 
 // sound and touch are the device's business, and jsdom has neither
+const DRAFT_ID = '0F9B8F8E-3C1A-4C55-9A43-1D6F8C1B2A10'
+const OTHER_DRAFT_ID = '7A2C5D91-6B0E-4F3D-8C22-5E9A1B7D4F06'
+
 const { feel } = vi.hoisted(() => ({ feel: vi.fn() }))
 vi.mock('../../../src/services/senses.js', () => ({ feel }))
 
@@ -1306,7 +1309,7 @@ describe('Composer', () => {
 		})
 
 		it('opens rich drafts for review instead of silently sending hidden settings', async () => {
-			localStorage.setItem('social.composer.draft::alice', JSON.stringify({ text: 'Warned', spoilerText: 'Sensitive topic', savedAt: Date.now() }))
+			localStorage.setItem('social.composer.draft::alice', JSON.stringify({ id: DRAFT_ID, text: 'Warned', spoilerText: 'Sensitive topic', savedAt: Date.now() }))
 			const { wrapper, store } = mountComposer({ oneLine: true, listenForIntents: false })
 			await flushPromises()
 			const opened = vi.fn()
@@ -1339,7 +1342,7 @@ describe('Composer', () => {
 		})
 
 		it('restores a quote draft in its own context and ignores later global intents', async () => {
-			localStorage.setItem('social.composer.draft.quote.77::alice', JSON.stringify({ text: 'My saved commentary', savedAt: Date.now() }))
+			localStorage.setItem('social.composer.draft.quote.77::alice', JSON.stringify({ id: DRAFT_ID, text: 'My saved commentary', savedAt: Date.now() }))
 			const quoted = { id: '77', content: '<p>Quoted</p>', account: bob }
 			const { wrapper } = mountComposer({ initialQuote: quoted, listenForIntents: false, startExpanded: true })
 			await flushPromises()
@@ -1350,8 +1353,8 @@ describe('Composer', () => {
 		})
 
 		it('edits a listed re-draft in its own storage slot without overwriting the new-post draft', async () => {
-			localStorage.setItem('social.composer.draft::alice', JSON.stringify({ text: 'Unrelated new post', savedAt: Date.now() }))
-			localStorage.setItem('social.composer.draft.redraft.101::alice', JSON.stringify({ text: 'Saved revision', savedAt: Date.now() }))
+			localStorage.setItem('social.composer.draft::alice', JSON.stringify({ id: OTHER_DRAFT_ID, text: 'Unrelated new post', savedAt: Date.now() }))
+			localStorage.setItem('social.composer.draft.redraft.101::alice', JSON.stringify({ id: DRAFT_ID, text: 'Saved revision', savedAt: Date.now() }))
 			const { wrapper } = mountComposer({ initialDraftContext: 'redraft.101', listenForIntents: false, startExpanded: true })
 			await flushPromises()
 			expect(typed(wrapper)).toBe('Saved revision')
@@ -1390,7 +1393,7 @@ describe('Composer', () => {
 			await wrapper.find('.composer-line__expand').trigger('click')
 			store.setComposerDisplayStatus(true)
 			await flushPromises()
-			localStorage.setItem(replyKey, JSON.stringify({ text: 'Newer words from the full composer', visibility: 'followers', savedAt: Date.now() }))
+			localStorage.setItem(replyKey, JSON.stringify({ ...storedReply(), text: 'Newer words from the full composer', visibility: 'followers', savedAt: Date.now() }))
 
 			store.setComposerDisplayStatus(false)
 			await flushPromises()
@@ -1411,7 +1414,7 @@ describe('Composer', () => {
 			await wrapper.find('.composer-line__expand').trigger('click')
 			store.setComposerDisplayStatus(true)
 			await flushPromises()
-			localStorage.setItem(replyKey, JSON.stringify({ text: 'Newer words', savedAt: Date.now() }))
+			localStorage.setItem(replyKey, JSON.stringify({ ...storedReply(), text: 'Newer words', savedAt: Date.now() }))
 
 			wrapper.vm.language = 'de'
 			await flushPromises()
@@ -1463,7 +1466,7 @@ describe('Composer', () => {
 		})
 
 		it('keeps the audience a resumed reply draft was given', async () => {
-			localStorage.setItem(replyKey, JSON.stringify({ text: 'My answer', visibility: 'direct', savedAt: Date.now() }))
+			localStorage.setItem(replyKey, JSON.stringify({ id: DRAFT_ID, text: 'My answer', visibility: 'direct', savedAt: Date.now() }))
 			const { wrapper } = mountComposer({ inReplyTo: replyTo(), listenForIntents: false, startExpanded: true, showReplyContext: true })
 			await flushPromises()
 
@@ -1638,6 +1641,7 @@ describe('Composer', () => {
 			// entry for it and the template reads `.text` off that, so the
 			// whole composer failed to render
 			localStorage.setItem('social.composer.draft::alice', JSON.stringify({
+				id: DRAFT_ID,
 				text: 'from elsewhere',
 				spoilerText: '',
 				visibility: 'local-only',
@@ -1785,6 +1789,7 @@ describe('Composer', () => {
 
 			it('takes off a picture the server no longer has, and says so', async () => {
 				localStorage.setItem('social.composer.draft::alice', JSON.stringify({
+					id: DRAFT_ID,
 					text: 'two pictures',
 					media: [keptMedia('gone-1'), keptMedia('media-1')],
 					savedAt: Date.now(),
@@ -1804,6 +1809,7 @@ describe('Composer', () => {
 
 			it('holds Post back until the server has answered for each picture', async () => {
 				localStorage.setItem('social.composer.draft::alice', JSON.stringify({
+					id: DRAFT_ID,
 					text: 'one picture',
 					media: [keptMedia('media-1')],
 					savedAt: Date.now(),
@@ -1826,6 +1832,7 @@ describe('Composer', () => {
 
 			it('comes back written as the team it was written as, once the teams are known', async () => {
 				localStorage.setItem('social.composer.draft::alice', JSON.stringify({
+					id: DRAFT_ID,
 					text: 'from the office',
 					postAs: 'press',
 					savedAt: Date.now(),
@@ -1869,7 +1876,7 @@ describe('Composer', () => {
 			})
 
 			it('is forgotten when the reply is away, and the post of its own is not', async () => {
-				localStorage.setItem('social.composer.draft::alice', JSON.stringify({ text: 'a post of my own', savedAt: Date.now() }))
+				localStorage.setItem('social.composer.draft::alice', JSON.stringify({ id: OTHER_DRAFT_ID, text: 'a post of my own', savedAt: Date.now() }))
 				const { wrapper } = mountComposer({ inReplyTo: replyTo() })
 				await setContent(wrapper, 'an answer')
 

@@ -6,7 +6,7 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { isKnownVisibility } from '../components/Visibility/VisibilitiesInfos.js'
 import { addAiMark, hasAiMark } from '../services/aiContent.js'
-import { clearDraft, identifiedDraft, loadDraft, namesNoTarget, saveDraft, threadOf, wordingOf } from '../services/draft.js'
+import { clearDraft, loadDraft, namesNoTarget, readDraft, saveDraft, threadOf, wordingOf } from '../services/draft.js'
 import { holdDraft } from '../services/draftSync/tabs.js'
 import logger from '../services/logger.js'
 import { useTimelineStore } from '../store/timeline.js'
@@ -256,7 +256,7 @@ export function useComposerDraft(props, post, box) {
 		if (kept === null || threadOf(kept).length > 0 || !box.isReady()) {
 			return false
 		}
-		hold(identifiedDraft(draftContext.value))
+		hold(readDraft(draftContext.value))
 		paused = true
 		post.moreOptionsOpen.value = kept.poll !== null
 			|| kept.event !== null

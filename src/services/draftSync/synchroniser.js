@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 
-import { draftSlots, forgetRemoved, identifiedDraft, isWritten, newId, ownSlot, readDraft, removedDrafts, removeSlot, threadOf, write } from '../draft.js'
+import { draftSlots, forgetRemoved, isWritten, newId, ownSlot, readDraft, removedDrafts, removeSlot, threadOf, write } from '../draft.js'
 import { writeLedger } from '../draftSyncState.js'
 import { contentOf, draftOf } from './content.js'
 import { FolderError } from './folder.js'
@@ -56,8 +56,8 @@ function localDrafts() {
 	const local = []
 	const unwritten = []
 	for (const context of draftSlots()) {
-		const draft = identifiedDraft(context)
-		if (draft === null || draft.id === '') {
+		const draft = readDraft(context)
+		if (draft === null) {
 			continue
 		}
 		if (isWritten(context, draft)) {

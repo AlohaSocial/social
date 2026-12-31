@@ -5,7 +5,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { getCurrentUser } from '@nextcloud/auth'
-import { clearDraft, draftSlots, filesLeftElsewhere, identifiedDraft, isOnlyMentions, listDrafts, loadDraft, ownSlot, readDraft, removedDrafts, saveDraft, threadOf, write } from '../../../src/services/draft.js'
+import { clearDraft, draftSlots, filesLeftElsewhere, isOnlyMentions, listDrafts, loadDraft, ownSlot, readDraft, removedDrafts, saveDraft, threadOf, write } from '../../../src/services/draft.js'
 import { draftSyncState, setSwitch, writeLedger } from '../../../src/services/draftSyncState.js'
 
 vi.mock('@nextcloud/auth', () => ({ getCurrentUser: vi.fn(() => null) }))
@@ -13,6 +13,9 @@ vi.mock('@nextcloud/auth', () => ({ getCurrentUser: vi.fn(() => null) }))
 /** The key used when nobody is signed in, which is also the key this app used
  * to use for everybody. */
 const KEY = 'social.composer.draft'
+
+const ID = '0F9B8F8E-3C1A-4C55-9A43-1D6F8C1B2A10'
+const OTHER_ID = '7A2C5D91-6B0E-4F3D-8C22-5E9A1B7D4F06'
 
 /**
  * Signs somebody in for the rest of the test.
@@ -134,8 +137,8 @@ describe('the composer draft', () => {
 			expect(loadDraft()).toBeNull()
 		})
 
-		it('reads a draft from before any of this as one without it', () => {
-			localStorage.setItem(KEY, JSON.stringify({ text: 'only words', savedAt: Date.now() }))
+		it('reads a draft that lacks a field as one without it', () => {
+			localStorage.setItem(KEY, JSON.stringify({ id: ID, text: 'only words', savedAt: Date.now() }))
 
 			expect(loadDraft()).toMatchObject({
 				text: 'only words',
@@ -152,6 +155,7 @@ describe('the composer draft', () => {
 
 		it('drops an attachment that names no upload, and keeps the words', () => {
 			localStorage.setItem(KEY, JSON.stringify({
+				id: ID,
 				text: 'still here',
 				media: [{ data: {} }, 'nonsense', { ...photo, focus: 'middle' }],
 				poll: { options: 'yes' },
@@ -174,6 +178,7 @@ describe('the composer draft', () => {
 
 	it('drops a draft nobody came back for in a week', () => {
 		localStorage.setItem(KEY, JSON.stringify({
+			id: ID,
 			text: 'last month',
 			savedAt: Date.now() - 8 * 24 * 3600 * 1000,
 		}))
@@ -238,6 +243,7 @@ describe('the composer draft', () => {
 
 		it('drops a reply nobody came back for in a week', () => {
 			localStorage.setItem(`${KEY}.reply.42`, JSON.stringify({
+				id: ID,
 				text: 'last month',
 				savedAt: Date.now() - 8 * 24 * 3600 * 1000,
 			}))
@@ -328,7 +334,7 @@ describe('the composer draft', () => {
 			signedInAs('alice')
 			setSwitch(false)
 			localStorage.setItem('social.composer.draft.reply.1::alice', '{bad')
-			localStorage.setItem('social.composer.draft.quote.2::alice', JSON.stringify({ text: 'Expired', savedAt: Date.now() - 8 * 86400000 }))
+			localStorage.setItem('social.composer.draft.quote.2::alice', JSON.stringify({ id: ID, text: 'Expired', savedAt: Date.now() - 8 * 86400000 }))
 			saveDraft({ text: 'Current' }, 'reply.3')
 			expect(listDrafts().map(({ context }) => context)).toEqual(['reply.3'])
 		})
@@ -340,7 +346,7 @@ describe('the composer draft', () => {
 
 		it('rejects unsafe timestamps and ignores unknown contexts', () => {
 			signedInAs('alice')
-			localStorage.setItem('social.composer.draft::alice', '{"text":"Legacy","savedAt":1e999}')
+			localStorage.setItem('social.composer.draft::alice', `{"id":"${ID}","text":"Undated","savedAt":1e999}`)
 			saveDraft({ text: 'Unknown' }, 'reply.https://example.org')
 			expect(listDrafts()).toHaveLength(1)
 			expect(listDrafts()[0].draft.savedAt).toBe(0)
@@ -348,7 +354,7 @@ describe('the composer draft', () => {
 
 		it('leaves out a reply holding only the handles it was addressed to', () => {
 			signedInAs('alice')
-			localStorage.setItem('social.composer.draft.reply.5::alice', JSON.stringify({ text: '@bob@remote.example\u00a0@carol ', savedAt: Date.now() }))
+			localStorage.setItem('social.composer.draft.reply.5::alice', JSON.stringify({ id: ID, text: '@bob@remote.example\u00a0@carol ', savedAt: Date.now() }))
 			saveDraft({ text: '@bob@remote.example thanks' }, 'reply.6')
 			saveDraft({ text: '@bob' })
 			expect(listDrafts().map(({ context }) => context).sort()).toEqual(['', 'reply.6'])
@@ -386,13 +392,12 @@ describe('the composer draft', () => {
 		})
 
 		it('is dropped when it is not a status id', () => {
-			localStorage.setItem('social.composer.draft.redraft.101', JSON.stringify({ text: 'again', inReplyToId: 'https://evil.example', quoteId: 5, savedAt: Date.now() }))
+			localStorage.setItem('social.composer.draft.redraft.101', JSON.stringify({ id: ID, text: 'again', inReplyToId: 'https://evil.example', quoteId: 5, savedAt: Date.now() }))
 			expect(loadDraft('redraft.101')).toMatchObject({ inReplyToId: '', quoteId: '5' })
 		})
 	})
 
 	describe('the id it has for life', () => {
-		const ID = '0F9B8F8E-3C1A-4C55-9A43-1D6F8C1B2A10'
 		const holding = () => ({ context: '', draft: null })
 
 		beforeEach(() => {
@@ -436,12 +441,14 @@ describe('the composer draft', () => {
 			expect(removedDrafts()).toEqual({})
 		})
 
-		it('is given to a draft from before there were any', () => {
-			localStorage.setItem('social.composer.draft::alice', JSON.stringify({ text: 'Old', savedAt: 5 }))
-			const draft = identifiedDraft('')
-			expect(draft).toMatchObject({ text: 'Old', savedAt: 5 })
-			expect(draft.id).not.toBe('')
-			expect(identifiedDraft('').id).toBe(draft.id)
+		it('is what makes it a draft: one without is removed', () => {
+			localStorage.setItem('social.composer.draft::alice', JSON.stringify({ text: 'Old', savedAt: Date.now() }))
+			localStorage.setItem('social.composer.draft.reply.42::alice', JSON.stringify({ text: 'Old', savedAt: Date.now(), id: 'x' }))
+			expect(listDrafts()).toEqual([])
+			expect(loadDraft('')).toBeNull()
+			expect(localStorage.getItem('social.composer.draft::alice')).toBeNull()
+			expect(localStorage.getItem('social.composer.draft.reply.42::alice')).toBeNull()
+			expect(removedDrafts()).toEqual({})
 		})
 
 		it('keeps two drafts apart that meet in one slot', () => {
@@ -509,7 +516,7 @@ describe('the composer draft', () => {
 
 	describe('growing old', () => {
 		const old = Date.now() - 8 * 86400000
-		const put = (name, more = {}) => localStorage.setItem(`social.composer.draft${name}::alice`, JSON.stringify({ text: 'Old words', savedAt: old, ...more }))
+		const put = (name, more = {}) => localStorage.setItem(`social.composer.draft${name}::alice`, JSON.stringify({ id: ID, text: 'Old words', savedAt: old, ...more }))
 
 		beforeEach(() => {
 			signedInAs('alice')
@@ -525,10 +532,9 @@ describe('the composer draft', () => {
 
 		it('nor to one that has a file, with the switch off', () => {
 			setSwitch(false)
-			const id = '0F9B8F8E-3C1A-4C55-9A43-1D6F8C1B2A10'
-			writeLedger({ entries: { [id]: { stamp: old, deleted: false, etag: null } }, lastSyncedAt: 1 })
-			put('.reply.42', { id })
-			put('.reply.43')
+			writeLedger({ entries: { [ID]: { stamp: old, deleted: false, etag: null } }, lastSyncedAt: 1 })
+			put('.reply.42')
+			put('.reply.43', { id: OTHER_ID })
 			expect(listDrafts().map(({ context }) => context)).toEqual(['reply.42'])
 			expect(removedDrafts()).toEqual({})
 		})
