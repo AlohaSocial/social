@@ -72,6 +72,7 @@ that look like nothing else.
 not *Webcron*. Everything this instance sends leaves through `Cron\Queue`,
 which runs every 12 minutes; with AJAX jobs, delivery happens only when
 somebody happens to load a page, and on a quiet instance that can be hours.
+Both run a single job per request. The setup check warns about either.
 See [*the delivery job has not run*](#the-delivery-job-has-not-run).
 
 **Outbound HTTP.** The server must be able to reach the rest of the fediverse
@@ -514,8 +515,9 @@ from that moment.
 
 Nothing posted here leaves the server while it is not running, and nobody is
 told: the author sees their post in their own timeline and nowhere else. Check
-that background jobs are set to Cron, that the system cron is actually running
-`cron.php`, and that no other job is monopolising the runs.
+that background jobs are set to Cron (the check warns while they are set to
+AJAX or Webcron, even if the job has just run), that the system cron is
+actually running `cron.php`, and that no other job is monopolising the runs.
 
 ### Deliveries are stuck
 
