@@ -25,6 +25,7 @@ use OCA\Social\Service\MigrationArchiveService;
 use OCA\Social\Service\MigrationService;
 use OCA\Social\Service\MoveFinishService;
 use OCA\Social\Service\MoveInService;
+use OCA\Social\Service\MoveReadinessService;
 use OCA\Social\Service\PostImportService;
 use OCA\Social\Service\SwitchService;
 use OCP\AppFramework\Http;
@@ -84,6 +85,7 @@ class MigrationController extends ClientApiController {
 		private IURLGenerator $urlGenerator,
 		private SwitchService $switchService,
 		private BackupService $backupService,
+		private MoveReadinessService $moveReadinessService,
 	) {
 		parent::__construct($request, $userSession, $logger, $accountService, $clientService);
 	}
@@ -285,6 +287,28 @@ class MigrationController extends ClientApiController {
 	 * may move (again).
 	 */
 	/**
+	 * Whether the last step of the newest move here can be taken: what would
+	 * make it fail, whether everything has arrived, and where to take it.
+	 */
+	#[NoCSRFRequired]
+	#[PublicPage]
+	#[AnonymousRateLimit(limit: 60, period: 3600)]
+	#[UserRateLimit(limit: 60, period: 3600)]
+	#[FrontpageRoute(verb: 'GET', url: '/api/v1/migration/move-in/readiness')]
+	public function moveInReadiness(): DataResponse {
+		try {
+			$userId = $this->caller(['read']);
+		} catch (Throwable $e) {
+			return $this->error($e);
+		}
+		try {
+			return new DataResponse($this->moveReadinessService->of($userId), Http::STATUS_OK);
+		} catch (Throwable $e) {
+			return $this->refused($e, Http::STATUS_UNPROCESSABLE_ENTITY, 'checking whether the move can be finished failed', ['userId' => $userId]);
+		}
+	}
+
+	/**
 	 * Starts finishing the move from here: the old server, when it is this
 	 * app too, is asked to register this one and the person is sent to consent
 	 * there. Answers the URL to send them to.
@@ -443,7 +467,7 @@ class MigrationController extends ClientApiController {
 		}
 	}
 
-	/** Takes a finished import off the list; one still running stays, and says so. */
+	/** Takes a finished or waiting import off the list; one a job is working on stays, and says so. */
 	#[NoCSRFRequired]
 	#[PublicPage]
 	#[FrontpageRoute(verb: 'DELETE', url: '/api/v1/migration/imports/{id}', requirements: ['id' => '\\d+'])]
@@ -455,7 +479,7 @@ class MigrationController extends ClientApiController {
 		}
 
 		if (!$this->importQueueService->dismiss($userId, $id)) {
-			return self::refusal('no finished import of yours has that id', 'import-not-found', Http::STATUS_NOT_FOUND);
+			return self::refusal('no import of yours that could be taken off has that id', 'import-not-found', Http::STATUS_NOT_FOUND);
 		}
 
 		return new DataResponse(['imports' => $this->importQueueService->listFor($userId)], Http::STATUS_OK);

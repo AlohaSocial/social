@@ -15,6 +15,7 @@ use OCA\Social\Atproto\Service\BlueskyArchiveService;
 use OCA\Social\Db\ActorRelationRequest;
 use OCA\Social\Db\FollowsRequest;
 use OCA\Social\Db\StreamRequest;
+use OCA\Social\Exceptions\ImportPausedException;
 use OCA\Social\Model\ActivityPub\ACore;
 use OCA\Social\Model\ActivityPub\Actor\Person;
 use OCA\Social\Model\ActivityPub\Object\Follow;
@@ -30,6 +31,8 @@ use OCA\Social\Service\BannerService;
 use OCA\Social\Service\CacheActorService;
 use OCA\Social\Service\CacheDocumentService;
 use OCA\Social\Service\DocumentService;
+use OCA\Social\Service\ImportedFollows;
+use OCA\Social\Service\ImportRun;
 use OCA\Social\Service\InterestService;
 use OCA\Social\Service\MigrationService;
 use OCA\Social\Service\StreamActionService;
@@ -894,7 +897,9 @@ class SocialMigrator implements IMigrator, ISizeEstimationMigrator {
 			return;
 		}
 
-		$this->importActor($userId, $importSource, $output);
+		if (!$this->progress instanceof ImportRun || ImportedFollows::handled($this->progress) === 0) {
+			$this->importActor($userId, $importSource, $output);
+		}
 		$this->importFollows($userId, $importSource, $output);
 		$this->importRelations($actor, $importSource, $output);
 		$this->importLists($userId, $importSource, $output);
@@ -1019,6 +1024,9 @@ class SocialMigrator implements IMigrator, ISizeEstimationMigrator {
 
 		try {
 			$result = $this->migrationService->importFollows($userId, $csv, $this->progress);
+		} catch (ImportPausedException $e) {
+			// the archive is read again from here once the import goes on
+			throw $e;
 		} catch (Throwable $e) {
 			$this->logger->warning('could not import the follows', ['userId' => $userId, 'exception' => $e]);
 			$output->writeln('<error>Could not import the follows: ' . $e->getMessage() . '</error>');
@@ -1028,7 +1036,7 @@ class SocialMigrator implements IMigrator, ISizeEstimationMigrator {
 
 		$output->writeln(
 			'Followed ' . $result['followed'] . ', skipped ' . $result['skipped']
-			. ', failed ' . count($result['failed']) . '…'
+			. ', failed ' . $result['failed_count'] . '…'
 		);
 		foreach ($result['failed'] as $handle => $reason) {
 			$output->writeln('  - ' . $handle . ': ' . $reason);

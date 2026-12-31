@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace OCA\Social\Command;
 
 use OCA\Social\Atproto\Identity\IdentityService;
+use OCA\Social\Atproto\Model\Identity;
 use OCA\Social\Atproto\Publisher\Publisher;
 use OCA\Social\Atproto\Service\AtprotoConfig;
 use OCA\Social\Db\ActorsRequest;
@@ -40,7 +41,7 @@ class AtprotoIdentities extends SocialCommand {
 	protected function configure() {
 		parent::configure();
 		$this->setName('social:atproto:identities')
-			->setDescription('Create the Bluesky identity of every local account that has none, and publish its profile')
+			->setDescription('Give every local account its Bluesky name now, and publish its profile (use --user for only one)')
 			->addOption('user', '', InputOption::VALUE_REQUIRED, 'only this Nextcloud user')
 			->addOption('list', '', InputOption::VALUE_NONE, 'list the identities instead of creating any');
 	}
@@ -51,7 +52,7 @@ class AtprotoIdentities extends SocialCommand {
 			return $this->list($input, $output);
 		}
 		if (!$this->config->isEnabled()) {
-			$output->writeln('<error>Bluesky is not enabled for this instance (atproto_enabled)</error>');
+			$this->writeBlueskyIsOff($output);
 
 			return 1;
 		}
@@ -62,7 +63,8 @@ class AtprotoIdentities extends SocialCommand {
 			try {
 				$actors[] = $this->actorsRequest->getFromUserId($user);
 			} catch (ActorDoesNotExistException) {
-				$output->writeln('<error>' . $user . ' has no Social account</error>');
+				$output->writeln('<error>' . $user . ' has no Aloha Social account yet.</error>');
+				$output->writeln('An account is made when the person opens Aloha Social for the first time, or with: occ social:account:create ' . $user);
 
 				return 1;
 			}
@@ -72,6 +74,7 @@ class AtprotoIdentities extends SocialCommand {
 
 		$made = 0;
 		$failed = 0;
+		$pending = 0;
 		foreach ($actors as $actor) {
 			if (!$actor instanceof Person || $actor->getMovedTo() !== '') {
 				continue;
@@ -86,12 +89,21 @@ class AtprotoIdentities extends SocialCommand {
 				if ($fresh) {
 					$made++;
 				}
+				if ($identity->state === Identity::STATE_PENDING) {
+					$pending++;
+				}
 			} catch (Throwable $e) {
 				$failed++;
 				$output->writeln('<error>! ' . $actor->getPreferredUsername() . ': ' . $e->getMessage() . '</error>');
 			}
 		}
 		$output->writeln(sprintf('- %d identities made, %d accounts already had one, %d failed', $made, count($actors) - $made - $failed, $failed));
+		if ($pending > 0) {
+			$output->writeln('An account marked (pending) is not in the Bluesky directory yet. This is tried again by itself, unless the directory refused the account: then the Nextcloud log says why.');
+		}
+		if ($made > 0) {
+			$output->writeln('A new account appears on Bluesky after a few minutes. If it does not, its next public post brings it there.');
+		}
 
 		return $failed === 0 ? 0 : 1;
 	}

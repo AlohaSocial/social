@@ -41,14 +41,18 @@ use OCA\Social\Model\Client\Story as ClientStory;
 use OCA\Social\Model\Client\StoryInteraction as ClientStoryInteraction;
 use OCA\Social\Model\NotificationDelivery;
 use OCA\Social\Service\AccountRelationService;
+use OCA\Social\Service\DurableCache;
 use OCA\Social\Service\NotificationDeliveryService;
 use OCA\Social\Service\NotificationPolicyService;
 use OCA\Social\Service\NotificationService;
 use OCA\Social\Service\PushService;
 use OCA\Social\Service\PushSubscriptionService;
 use OCA\Social\Service\StreamService;
+use OCA\Social\Tests\Helper\InMemoryDurableCacheRequest;
 use OCA\Social\Tests\Model\TActivityPubMocks;
+use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\BackgroundJob\IJobList;
+use OCP\ICacheFactory;
 use OCP\IURLGenerator;
 use OCP\Notification\IManager as INotificationManager;
 use OCP\Notification\INotification;
@@ -323,6 +327,7 @@ class NotificationServiceTest extends TestCase {
 			$this->urlGenerator(),
 			$policy,
 			$conversations,
+			new DurableCache($this->createStub(ICacheFactory::class), new InMemoryDurableCacheRequest(), $this->createStub(ITimeFactory::class)),
 			$container
 		);
 	}
@@ -695,6 +700,18 @@ class NotificationServiceTest extends TestCase {
 		$this->assertCount(1, $this->raised);
 		$this->assertSame('follow', $this->raised[0]['subject']);
 		$this->assertSame('https://cloud.example/apps/social/@bob@remote.example', $this->raised[0]['parameters']['link']);
+	}
+
+	public function testFollowersWhoComeByTheHundredDoNotFloodTheBell(): void {
+		for ($i = 0; $i < 500; $i++) {
+			$this->service->onNotification($this->row(Follow::TYPE, self::ALICE, self::BOB));
+		}
+		$this->assertCount(NotificationService::FOLLOWS_TOLD, $this->raised);
+		$this->assertCount(NotificationService::FOLLOWS_TOLD, $this->activities);
+
+		// everything else still rings
+		$this->service->onNotification($this->mention(self::ALICE, $this->post()));
+		$this->assertSame('mention', end($this->raised)['subject']);
 	}
 
 	public function testAFollowRequestIsItsOwnSubjectAndNamesWhoToAnswer(): void {

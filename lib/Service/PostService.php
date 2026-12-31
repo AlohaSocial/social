@@ -75,6 +75,13 @@ class PostService {
 	 */
 	private const REGIONAL_LANGUAGES = ['pt', 'zh'];
 
+	/**
+	 * How long after the first one an unanswered request to quote a post is
+	 * sent again, in seconds: once the other server has stored the post, and
+	 * once more for one that was behind with its own queue.
+	 */
+	public const QUOTE_REQUEST_REPEATS = [60, 3600];
+
 	public function __construct(
 		private StreamService $streamService,
 		private AccountService $accountService,
@@ -670,6 +677,7 @@ class PostService {
 			$this->streamService->recountReplies($stream->getInReplyTo());
 		}
 		if ($atprotoEmbedProvided && $oldQuotedId !== $quotedId) {
+			$this->activityService->withdrawQuoteRequest($stream->getId(), $oldQuotedId);
 			$this->streamService->recountQuotes($oldQuotedId);
 			$this->streamService->recountQuotes($quotedId);
 		}
@@ -891,6 +899,12 @@ class PostService {
 	 * renders a quote inline only with a `quoteAuthorization`, granted in an
 	 * `Accept{QuoteRequest}` that `QuoteRequestInterface` writes onto the
 	 * post. A failure here does not fail the published post.
+	 *
+	 * The request is queued again for each of `QUOTE_REQUEST_REPEATS`, under
+	 * the same id. Mastodon stores a quoting post before it links it to the
+	 * quoted one, and drops a request it handles in between without an answer
+	 * or a retry; the post and the first request reach it together. The answer
+	 * takes the repeats off the queue.
 	 */
 	private function requestQuoteApproval(Person $actor, Stream $note, Person $author): void {
 		$request = new QuoteRequest();
@@ -912,6 +926,9 @@ class PostService {
 
 		try {
 			$this->activityService->request($request);
+			foreach (self::QUOTE_REQUEST_REPEATS as $delay) {
+				$this->activityService->request($request, time() + $delay);
+			}
 		} catch (\Exception $e) {
 			$this->logger->warning('could not ask for approval of a quote', [
 				'quote' => $note->getQuote(),

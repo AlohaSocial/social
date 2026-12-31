@@ -9,15 +9,15 @@ import { describe, expect, it } from 'vitest'
 import ExternalStorage from '../../../src/components/ExternalStorage.vue'
 import { useSettingsStore } from '../../../src/store/settings.js'
 
-function card(externalMedia) {
+function card(mediaQuota) {
 	const pinia = createPinia()
 	setActivePinia(pinia)
-	useSettingsStore().setServerData({ externalMedia })
+	useSettingsStore().setServerData({ mediaQuota })
 
 	return mount(ExternalStorage, { global: { plugins: [pinia] } })
 }
 
-describe('an external user\'s storage', () => {
+describe('an account\'s media storage', () => {
 	it('shows how much of the quota is used', () => {
 		const wrapper = card({ quota: 100, used: 25 * 1048576 })
 

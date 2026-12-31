@@ -146,7 +146,7 @@ describe('the administration page', () => {
 	it('puts every section in exactly one group, shown one group at a time', async () => {
 		const wrapper = await mountPage(STATE)
 
-		expect(groupNames(wrapper)).toEqual(['Overview', 'Moderation', 'Discover and features', 'Federation', 'Server'])
+		expect(groupNames(wrapper)).toEqual(['Overview', 'Moderation', 'Discover and features', 'Federation', 'Media & Storage', 'Server'])
 
 		const seen = {}
 		for (const name of groupNames(wrapper)) {
@@ -160,7 +160,8 @@ describe('the administration page', () => {
 			Moderation: ['Reports', 'Posts waiting for review', 'Accounts', 'Verified accounts', 'Refused photos'],
 			'Discover and features': ['Topics on Discover', 'What may trend', 'Custom emoji', 'GIF library', 'Announcements', 'Features'],
 			Federation: ['Allowed and blocked servers', 'Block lists', 'Relays', 'Deliveries'],
-			Server: ['About this server', 'Server settings', 'Retention', 'Storage', 'Background jobs'],
+			'Media & Storage': ['Media & Storage'],
+			Server: ['About this server', 'Server settings', 'Retention', 'Background jobs'],
 		})
 	})
 
@@ -247,6 +248,21 @@ describe('the administration page', () => {
 		expect(groupNames(without)).not.toContain('Sign-ups')
 	})
 
+	it('puts the local-account media quota in Media & Storage', async () => {
+		const external = {
+			settings: { enabled: false, max: 100, quota: 1024, mode: 'approval', verifyEmail: true, minAge: 16, reserved: [], userInvites: false, signupNotice: '', count: 0, awaitingApproval: 0, restricted: false, restrictionIncludesExternals: true },
+			twoFactor: { enforced: false, everybody: false },
+			requests: [],
+			invites: [],
+			users: [],
+		}
+		const wrapper = await mountPage({ ...STATE, external })
+		await openGroup(wrapper, 'Media & Storage')
+
+		expect(sectionHeadings(wrapper)).toEqual(['Media & Storage'])
+		expect(wrapper.findComponent({ name: 'StorageSection' }).props('external')).toEqual(external)
+	})
+
 	it('draws a page the server told nothing about without breaking', async () => {
 		const wrapper = await mountPage({}, '#reports')
 
@@ -320,7 +336,7 @@ describe('what needs attention', () => {
 			link.find('.social-admin__badge').exists() ? link.find('.social-admin__badge').text() : '',
 		]))
 
-		expect(badges).toEqual({ Overview: '', Moderation: '5', 'Discover and features': '', Federation: '', Server: '1' })
+		expect(badges).toEqual({ Overview: '', Moderation: '5', 'Discover and features': '', Federation: '', 'Media & Storage': '', Server: '1' })
 	})
 
 	/**

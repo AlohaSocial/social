@@ -56,11 +56,13 @@ class BannerService {
 		// Hung off the account, so deleting the account takes it (`ActorCascadeService`).
 		$image->setParentId($actor->getId());
 
-		$this->cacheDocumentService->saveFromTempToCache($image, $tmpPath);
-		$image->setUrl($image->getMediaUrl($this->urlGenerator, $image->getMimeType()));
+		$this->cacheDocumentService->withLocalQuotaLock($image->getAccount(), function () use ($image, $tmpPath): void {
+			$this->cacheDocumentService->saveFromTempToCache($image, $tmpPath);
+			$image->setUrl($image->getMediaUrl($this->urlGenerator, $image->getMimeType()));
 
-		$interface = AP::instance()->getInterfaceForItem($image);
-		$interface->save($image);
+			$interface = AP::instance()->getInterfaceForItem($image);
+			$interface->save($image);
+		});
 
 		$this->accountService->cacheLocalActorByUsername($actor->getPreferredUsername());
 		$cached = $this->cacheActorService->getFromId($actor->getId());

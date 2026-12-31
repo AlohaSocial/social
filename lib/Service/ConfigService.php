@@ -78,6 +78,8 @@ class ConfigService {
 
 	/** How many follows one account may send in an hour; `0` is no limit. */
 	public const SOCIAL_FOLLOW_LIMIT = 'follow_limit';
+	/** How many accounts an import may follow for one account in an hour; `0` is no limit. */
+	public const SOCIAL_IMPORT_FOLLOW_LIMIT = 'import_follow_limit';
 
 	/** How many megabytes of media one other server may keep here; `0` is no limit. */
 	public const SOCIAL_DOMAIN_MEDIA_QUOTA = 'domain_media_quota';
@@ -457,6 +459,8 @@ class ConfigService {
 	public const SOCIAL_EXTERNAL_ENABLED = 'external_enabled';
 	public const SOCIAL_EXTERNAL_MAX = 'external_max';
 	public const SOCIAL_EXTERNAL_QUOTA = 'external_media_quota';
+	/** Megabytes of media an account that did not register itself here may store; 0 is no quota */
+	public const SOCIAL_LOCAL_QUOTA = 'local_media_quota';
 	public const SOCIAL_EXTERNAL_MODE = 'external_signup_mode';
 	public const SOCIAL_EXTERNAL_VERIFY = 'external_verify_email';
 	public const SOCIAL_EXTERNAL_MIN_AGE = 'external_min_age';
@@ -483,6 +487,8 @@ class ConfigService {
 	 */
 	public const ATPROTO_ENABLED = 'atproto_enabled';
 	public const ATPROTO_RELAYS = 'atproto_relays';
+	/** whether Nextcloud itself keeps the Bluesky processes running */
+	public const ATPROTO_SERVICE_MANAGED = 'atproto_service_managed';
 	public const ATPROTO_PLC_DIRECTORY = 'atproto_plc_directory';
 	public const ATPROTO_APPVIEW = 'atproto_appview';
 	public const ATPROTO_APPVIEW_AUTH = 'atproto_appview_auth';
@@ -534,6 +540,7 @@ class ConfigService {
 
 	public array $defaults = [
 		self::ATPROTO_ENABLED => '0',
+		self::ATPROTO_SERVICE_MANAGED => '0',
 		self::ATPROTO_RELAYS => '["https://bsky.network"]',
 		self::ATPROTO_PLC_DIRECTORY => 'https://plc.directory',
 		self::ATPROTO_APPVIEW => 'https://public.api.bsky.app',
@@ -576,6 +583,7 @@ class ConfigService {
 		self::SOCIAL_RATE_LIMIT_ANON => '300',
 		self::SOCIAL_RATE_LIMIT_WINDOW => '300',
 		self::SOCIAL_FOLLOW_LIMIT => '100',
+		self::SOCIAL_IMPORT_FOLLOW_LIMIT => '1000',
 		self::SOCIAL_DOMAIN_MEDIA_QUOTA => '0',
 		self::SOCIAL_RETENTION_DAYS => '0',
 		self::SOCIAL_NOTIFICATION_RETENTION_DAYS => '90',
@@ -630,6 +638,7 @@ class ConfigService {
 		self::SOCIAL_EXTERNAL_ENABLED => '0',
 		self::SOCIAL_EXTERNAL_MAX => '100',
 		self::SOCIAL_EXTERNAL_QUOTA => '1024',
+		self::SOCIAL_LOCAL_QUOTA => '0',
 		self::SOCIAL_EXTERNAL_MODE => 'approval',
 		self::SOCIAL_EXTERNAL_VERIFY => '1',
 		self::SOCIAL_EXTERNAL_MIN_AGE => '16',

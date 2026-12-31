@@ -12,16 +12,19 @@ namespace OCA\Social\Tests\Service;
 use OCA\Social\Atproto\Move\FollowFrom;
 use OCA\Social\Cron\RunImport;
 use OCA\Social\Db\ImportsRequest;
+use OCA\Social\Exceptions\ImportPausedException;
 use OCA\Social\Exceptions\InvalidResourceException;
 use OCA\Social\Exceptions\MoveErrorException;
 use OCA\Social\Model\ActivityPub\Actor\Person;
 use OCA\Social\Model\ImportJob;
 use OCA\Social\Service\AccountService;
 use OCA\Social\Service\ImportQueueService;
+use OCA\Social\Service\ImportRun;
 use OCA\Social\Service\MigrationArchiveService;
 use OCA\Social\Service\MigrationService;
 use OCA\Social\Service\MoveInService;
 use OCA\Social\Service\PostImportService;
+use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\BackgroundJob\IJobList;
 use OCP\Files\IAppData;
 use OCP\Files\NotFoundException;
@@ -50,6 +53,7 @@ class ImportQueueServiceTest extends TestCase {
 	private AccountService|MockObject $accountService;
 	private FollowFrom|MockObject $followFrom;
 	private MigrationArchiveService|MockObject $archiveService;
+	private ITimeFactory|MockObject $time;
 	private ImportQueueService $service;
 
 	/** @var array<string, string> the kept uploads, by name */
@@ -75,6 +79,8 @@ class ImportQueueServiceTest extends TestCase {
 		$this->accountService = $this->createMock(AccountService::class);
 		$this->followFrom = $this->createMock(FollowFrom::class);
 		$this->archiveService = $this->createMock(MigrationArchiveService::class);
+		$this->time = $this->createMock(ITimeFactory::class);
+		$this->time->method('getTime')->willReturnCallback(static fn (): int => time());
 
 		$this->appData->method('getFolder')->willReturn($this->folder);
 		$this->folder->method('newFile')->willReturnCallback(function (string $name, $content): ISimpleFile {
@@ -88,6 +94,15 @@ class ImportQueueServiceTest extends TestCase {
 		$this->folder->method('getFile')->willReturnCallback(fn (string $name): ISimpleFile => $this->file($name));
 		$this->importsRequest->method('create')->willReturnCallback(function (ImportJob $job): void {
 			$job->setId(42);
+		});
+		$this->importsRequest->method('claim')->willReturnCallback(function (int $id): bool {
+			$job = $this->importsRequest->getById($id);
+			if ($job?->getStatus() !== ImportJob::STATUS_QUEUED) {
+				return false;
+			}
+			$job->setStatus(ImportJob::STATUS_RUNNING);
+
+			return true;
 		});
 		$this->importsRequest->method('update')->willReturnCallback(function (ImportJob $job): void {
 			$this->writes[] = clone $job;
@@ -109,6 +124,7 @@ class ImportQueueServiceTest extends TestCase {
 			$logger,
 			$this->followFrom,
 			$this->archiveService,
+			$this->time,
 		);
 	}
 
@@ -208,7 +224,7 @@ class ImportQueueServiceTest extends TestCase {
 				$progress(0, 2);
 				$progress(2, 2);
 
-				return ['followed' => 1, 'skipped' => 0, 'failed' => ['carol@remote.example' => 'gone']];
+				return ['followed' => 1, 'skipped' => 0, 'failed' => ['carol@remote.example' => 'gone'], 'failed_count' => 1];
 			});
 
 		$this->service->run(42);
@@ -220,7 +236,6 @@ class ImportQueueServiceTest extends TestCase {
 		$this->assertSame(['carol@remote.example' => 'gone'], $job->getReport()['failed']);
 		$this->assertSame(['f.csv'], $this->deleted, 'the kept upload is deleted once read');
 		$this->assertSame('', $job->getFile());
-		$this->assertSame(ImportJob::STATUS_RUNNING, $this->writes[0]->getStatus(), 'marked running first');
 		$this->assertSame(ImportJob::STATUS_DONE, end($this->writes)->getStatus());
 	}
 
@@ -444,7 +459,7 @@ class ImportQueueServiceTest extends TestCase {
 	public function testRunHandsBlueskyFollowsToTheirServiceAndTalliesThem(): void {
 		$job = $this->queuedRow(ImportJob::KIND_BLUESKY_FOLLOWS, '', ['did' => 'did:plc:alice', 'pds' => 'https://pds.example.com', 'handle' => 'alice.bsky.social']);
 		$this->followFrom->expects($this->once())->method('run')->with('alice', $job->getOptions(), $this->isCallable())
-			->willReturn(['followed' => 7, 'skipped' => 2, 'failed' => ['did:plc:gone' => 'not found']]);
+			->willReturn(['followed' => 7, 'skipped' => 2, 'failed' => ['did:plc:gone' => 'not found'], 'failed_count' => 1]);
 
 		$this->service->run(42);
 
@@ -459,7 +474,7 @@ class ImportQueueServiceTest extends TestCase {
 		$running = (new ImportJob())->setId(2)->setUserId('alice')->setStatus(ImportJob::STATUS_RUNNING)->setUpdated(time());
 		$bobs = (new ImportJob())->setId(3)->setUserId('bob')->setStatus(ImportJob::STATUS_DONE);
 		$this->importsRequest->method('getById')->willReturnMap([[1, $done], [2, $running], [3, $bobs], [4, null]]);
-		$this->importsRequest->method('delete')->with(1)->willReturn(true);
+		$this->importsRequest->method('deleteUnlessRunning')->willReturnCallback(static fn (int $id): bool => $id === 1);
 
 		$this->assertTrue($this->service->dismiss('alice', 1));
 		$this->assertFalse($this->service->dismiss('alice', 2));
@@ -467,26 +482,108 @@ class ImportQueueServiceTest extends TestCase {
 		$this->assertFalse($this->service->dismiss('alice', 4));
 	}
 
-	/**
-	 * A run whose process was killed never records an outcome. Once it has
-	 * not written its progress for an hour it is failed, its upload deleted,
-	 * and the account may import that kind again.
-	 */
-	public function testARunThatDiedIsFailedAndNoLongerBlocksTheNextImport(): void {
-		$dead = (new ImportJob())->setId(7)->setUserId('alice')->setKind(ImportJob::KIND_FOLLOWS)
-			->setStatus(ImportJob::STATUS_RUNNING)->setFile('kept.csv')->setUpdated(time() - ImportQueueService::STALE_SECONDS - 1);
+	private function running(string $kind, int $silentFor, array $state = []): ImportJob {
 		$this->kept['kept.csv'] = 'x@y.example';
-		$this->importsRequest->expects($this->once())->method('getStaleRunning')
-			->with('alice', $this->lessThanOrEqual(time() - ImportQueueService::STALE_SECONDS))
-			->willReturn([$dead]);
-		$this->importsRequest->method('hasActive')->willReturn(false);
+		$job = (new ImportJob())->setId(7)->setUserId('alice')->setKind($kind)->setState($state)
+			->setStatus(ImportJob::STATUS_RUNNING)->setFile('kept.csv')->setUpdated(time() - $silentFor);
+		$this->importsRequest->method('getUntouched')->willReturnCallback(
+			static fn (string $status): array => $status === ImportJob::STATUS_RUNNING ? [$job] : []
+		);
 
-		$this->assertFalse($this->service->hasActive('alice', ImportJob::KIND_FOLLOWS));
+		return $job;
+	}
+
+	/** A run whose process was killed never says so: it goes on from its place, with what it kept. */
+	public function testARunThatDiedIsPutBackInTheQueueWithItsPlace(): void {
+		$dead = $this->running(ImportJob::KIND_FOLLOWS, ImportQueueService::STALE_SECONDS + 1, ['followed' => ['at' => 300]]);
+		$this->jobList->expects($this->once())->method('add')->with(RunImport::class, ['import' => 7]);
+
+		$this->service->resumeInterrupted();
+
+		$this->assertSame(ImportJob::STATUS_QUEUED, $dead->getStatus());
+		$this->assertSame(300, $dead->getState()['followed']['at']);
+		$this->assertSame([], $this->deleted);
+	}
+
+	/** One that dies every time, for want of memory say, is given up, so the kind can be imported again. */
+	public function testARunThatKeepsDyingWithoutGettingFurtherIsFailed(): void {
+		$dead = $this->running(ImportJob::KIND_FOLLOWS, ImportQueueService::STALE_SECONDS + 1, [ImportRun::RESTARTS => ImportQueueService::MAX_RESTARTS]);
+		$this->jobList->expects($this->never())->method('add');
+
+		$this->service->resumeInterrupted();
+
 		$this->assertSame(ImportJob::STATUS_FAILED, $dead->getStatus());
 		$this->assertSame(ImportQueueService::FAILED, $dead->getReport()['code']);
 		$this->assertSame(['kept.csv'], $this->deleted);
 		$this->assertSame('', $dead->getFile());
-		$this->assertCount(1, $this->writes);
+	}
+
+	/** An archive is read in long steps that write nothing: a quarter of an hour of silence is not its death. */
+	public function testAnImportWithoutPlacesIsGivenAnHour(): void {
+		$busy = $this->running(ImportJob::KIND_ARCHIVE, ImportQueueService::STALE_SECONDS + 1);
+		$this->service->resumeInterrupted();
+		$this->assertSame(ImportJob::STATUS_RUNNING, $busy->getStatus());
+
+		$busy->setUpdated(time() - ImportQueueService::STALE_SECONDS_WHOLE - 1);
+		$this->service->resumeInterrupted();
+		$this->assertSame(ImportJob::STATUS_QUEUED, $busy->getStatus());
+	}
+
+	/** A queued import whose job is gone from the job list would wait for ever. */
+	public function testAQueuedImportWithoutAJobGetsOneAgain(): void {
+		$lost = (new ImportJob())->setId(7)->setUserId('alice')->setKind(ImportJob::KIND_MOVE_IN)
+			->setStatus(ImportJob::STATUS_QUEUED)->setUpdated(time() - 7200)->setResumeAt(time() - 3600);
+		$waiting = (new ImportJob())->setId(8)->setUserId('bob')->setKind(ImportJob::KIND_MOVE_IN)
+			->setStatus(ImportJob::STATUS_QUEUED)->setUpdated(time() - 7200)->setResumeAt(time() + 600);
+		$this->importsRequest->method('getUntouched')->willReturnCallback(
+			static fn (string $status): array => $status === ImportJob::STATUS_QUEUED ? [$lost, $waiting] : []
+		);
+		$this->jobList->method('has')->willReturn(false);
+		$this->jobList->expects($this->once())->method('add')->with(RunImport::class, ['import' => 7]);
+
+		$this->service->resumeInterrupted();
+	}
+
+	/** An import that has to wait is queued again for then, says why, and keeps its upload. */
+	public function testAPausedRunIsScheduledForLater(): void {
+		$job = $this->queuedRow(ImportJob::KIND_FOLLOWS, 'f.csv');
+		$this->kept['f.csv'] = 'x';
+		$at = time() + 600;
+		$this->migrationService->method('importFollows')->willReturnCallback(
+			static function (string $userId, string $csv, ImportRun $run) use ($at): array {
+				$run->set('followed', ['at' => 1000]);
+				$run(1000, 1200);
+				throw new ImportPausedException($at, ImportPausedException::FOLLOW_LIMIT);
+			}
+		);
+		$this->jobList->expects($this->once())->method('scheduleAfter')->with(RunImport::class, $at, ['import' => 42]);
+
+		$this->service->run(42);
+
+		$this->assertSame(ImportJob::STATUS_QUEUED, $job->getStatus());
+		$this->assertSame(['at' => 1000], $job->getState()['followed']);
+		$this->assertSame([], $this->deleted);
+		$json = $job->jsonSerialize();
+		$this->assertSame([1000, 1200], [$json['done'], $json['total']]);
+		$this->assertSame(['until' => gmdate('Y-m-d\TH:i:s\Z', $at), 'reason' => 'follow-limit'], $json['waiting']);
+	}
+
+	/** Giving up a slice is not waiting: the next cron run goes on. */
+	public function testAnImportBetweenTwoSlicesIsNotSaidToWait(): void {
+		$job = (new ImportJob())->setState(['paused' => ImportPausedException::SLICE])->setResumeAt(time());
+
+		$this->assertNull($job->jsonSerialize()['waiting']);
+	}
+
+	/** Somebody who changed their mind need not sit an import out that waits for hours. */
+	public function testAWaitingImportCanBeDismissedWithEverythingItKept(): void {
+		$job = (new ImportJob())->setId(1)->setUserId('alice')->setKind(ImportJob::KIND_MOVE_IN)
+			->setStatus(ImportJob::STATUS_QUEUED)->setState(['files' => ['run-1-posts-0.json']]);
+		$this->importsRequest->method('getById')->willReturn($job);
+		$this->importsRequest->method('deleteUnlessRunning')->with(1)->willReturn(true);
+
+		$this->assertTrue($this->service->dismiss('alice', 1));
+		$this->assertSame(['run-1-posts-0.json'], $this->deleted);
 	}
 
 	/**
@@ -502,18 +599,5 @@ class ImportQueueServiceTest extends TestCase {
 		$this->service->forgetUploads('alice');
 
 		$this->assertSame(['archive.zip'], $this->deleted);
-	}
-
-	public function testADeadRunCanBeDismissedButALiveOneCannot(): void {
-		$dead = (new ImportJob())->setId(1)->setUserId('alice')->setStatus(ImportJob::STATUS_RUNNING)
-			->setUpdated(time() - ImportQueueService::STALE_SECONDS - 1);
-		$live = (new ImportJob())->setId(2)->setUserId('alice')->setStatus(ImportJob::STATUS_RUNNING)
-			->setUpdated(time() - 60);
-		$this->importsRequest->method('getById')->willReturnMap([[1, $dead], [2, $live]]);
-		$this->importsRequest->method('delete')->with(1)->willReturn(true);
-
-		$this->assertTrue($this->service->dismiss('alice', 1));
-		$this->assertFalse($this->service->dismiss('alice', 2));
-		$this->assertSame(ImportJob::STATUS_RUNNING, $live->getStatus());
 	}
 }

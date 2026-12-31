@@ -268,7 +268,8 @@ notifications, languages) are not imported.
 
 One handle that fails — an unreachable instance, an account that no longer
 exists — is reported and does not stop the rest. The command prints how many
-were followed, how many were skipped (the importing account's own handle) and
+were followed, how many were skipped (followed already, or the importing
+account's own handle) and
 how many failed, each with its reason. Exit code `1` when the file cannot be
 read, or when something was asked for and none of it could be followed.
 
@@ -377,21 +378,25 @@ exactly the behaviour it has; one that will gets the throughput.
 Serve the Bluesky firehose: the WebSocket a relay subscribes to.
 
 ```
-php occ social:atproto:serve [--bind ADDRESS:PORT] [--max-seconds SECONDS] [--once]
+php occ social:atproto:serve [--bind ADDRESS:PORT] [--max-seconds SECONDS] [--managed] [--once]
 ```
 
 | Option | Value | Description |
 |--------|-------|-------------|
 | `--bind` | string (127.0.0.1:8787) | Where to listen; the web server proxies `/xrpc/com.atproto.sync.subscribeRepos` here with the WebSocket upgrade |
 | `--max-seconds` | int (0) | Stop after this long, so a supervisor can restart it; `0` runs until stopped |
+| `--managed` | none | Used by Nextcloud when it runs the service itself ("Start the service" on the Bluesky card): ends when that is switched off or the app is updated. Not for a system service |
 | `--once` | none | Serve what is queued now to whoever is connected and return — what a test wants |
 
 **Why it matters:** a PDS is only a PDS while something serves its event stream. The
 web requests append frames to `social_atproto_event`; this process reads them in
 order and hands each to every connected relay, replaying from the cursor a relay
 reconnects with out of the 72-hour window the table keeps. While Bluesky is
-switched off it waits and refuses connections, and it notices the switch by
-itself, so it can be started first and left running. Run it under systemd
+switched off it says so, waits and refuses connections, and it notices the switch
+by itself, so it can be started first and left running. Opened in a browser or
+with curl, its address answers `426 Upgrade Required`: that is the right answer
+and means that the service is running. If the port is in use, mostly because the
+service already runs, the command says so and ends. Start it on the Bluesky card, or run it under systemd
 (see [Admin.md](Admin.md#bluesky)); the setup checks say when it is not running.
 
 ### `social:atproto:listen`
@@ -399,12 +404,13 @@ itself, so it can be started first and left running. Run it under systemd
 Read the Bluesky accounts somebody here follows from Jetstream, as they post.
 
 ```
-php occ social:atproto:listen [--max-seconds SECONDS] [--once]
+php occ social:atproto:listen [--max-seconds SECONDS] [--managed] [--once]
 ```
 
 | Option | Value | Description |
 |--------|-------|-------------|
 | `--max-seconds` | int (0) | Stop after this long, so a supervisor can restart it; `0` runs until stopped |
+| `--managed` | none | Used by Nextcloud when it runs the service itself: ends when that is switched off or the app is updated. Not for a system service |
 | `--once` | none | Read what is there now and return |
 
 **Why it matters:** without it, a followed Bluesky account's new post arrives
@@ -469,7 +475,10 @@ An identity is a `did:plc` registered with the PLC directory, a handle
 `alice.<host>` and a signing key, and the profile record is written with it. An
 account that already has one is left alone, so the command is safe to run
 again — one its owner switched off stays off, marked `(deactivated)`, and
-`--list` shows every identity's state; a registration the directory refused is logged and resent by the
+`--list` shows every identity's state. Tell the relays about this server first
+(`social:atproto:crawl`): they read only what happens after they have connected.
+While Bluesky is switched off the command makes nothing and says where to switch
+it on; a registration the directory refused is logged and resent by the
 maintenance job and by `social:atproto:plc --repair`.
 
 ### `social:atproto:plc`
@@ -566,7 +575,8 @@ php occ social:atproto:crawl
 ```
 
 Sends `com.atproto.sync.requestCrawl` to every relay in `atproto_relays`. A relay
-keeps the subscription from then on. Maintenance also requests the initial crawl
+keeps the subscription from then on. It reads only what happens after it has
+connected, so an account it does not know yet appears with its next public post. Maintenance also requests the initial crawl
 after Bluesky is enabled and requests a new crawl after the firehose has been
 unreachable longer than its 72-hour replay window. If a relay accepted the
 request but an active repository or profile is still missing from relay/AppView
@@ -1900,9 +1910,11 @@ the last four are queued on demand instead:
 | Scheduled posts | `OCA\Social\Cron\ScheduledPosts` | Every 5 minutes. Publishes the posts whose `scheduled_at` has passed, at most 50 per run. Shorter than the other two on purpose: a scheduled post may be published up to one cron period late, and a longer period would promise a precision the five-minute minimum on `scheduled_at` implies but the app could not keep. |
 | Block lists | `OCA\Social\Cron\BlocklistSync` | Daily. Re-reads the block lists an administrator follows and applies what they say; does nothing while no source is on. |
 | External registrations | `OCA\Social\Cron\ExternalSignups` | Hourly. Forgets registrations of external users whose email was not confirmed within a day, and invitations that expired or were used up. A registration waiting for an administrator is kept until somebody decides on it. |
+| Interrupted imports | `OCA\Social\Cron\ResumeImports` | Every five minutes. An import whose process was killed goes on from where it was; one that dies five times without getting any further is failed |
 | Accounts of deleted users | `OCA\Social\Cron\OrphanedAccounts` | Daily, time-insensitive. Looks at up to 5000 accounts a run, from where the last run stopped, for accounts whose Nextcloud user was deleted while the app was disabled (`orphaned` in `social:account:orphans`), and deletes the ones it found at least a day earlier that are still orphaned, at most 100 a run. `unconfirmed` accounts are kept and logged as a warning. |
 | Bluesky sync | `OCA\Social\Cron\AtprotoSync` | Every 2 minutes, only while Bluesky is on. Reads the feeds of the Bluesky authors somebody here follows — the newest page of each due watch from the public AppView, what is new stored, the next read soon after a page with posts and doubling up to six hours after empty ones — then the AppView's notifications of each due local account, asked for as that account; both passes stop at the instance's request ceiling (`atproto_sync_ceiling`). |
-| Bluesky maintenance | `OCA\Social\Cron\AtprotoMaintenance` | Every 5 minutes, only while Bluesky is on. Requests the initial relay crawl and recrawls after a firehose outage exceeds the 72-hour replay window. It also retries every six hours when relay/AppView checks still cannot find an active repository after an hour; failed initial requests retry after 15 minutes. Reconciles the last day's public posts with their Bluesky records — a post the listener missed is published, an edit within the grace period replaced, a deleted post's record removed; each run looks at the newest 100 and the next 100 of the rest of the day, so a busy day is covered over a few runs — resends directory operations the PLC refused, prunes the firehose past its replay window, drops retired instance keys, checks a page of 25 Bluesky posts read here in the last week against the AppView, deleting the ones it no longer has, checks custom handles once a day (dropping one that failed a week in a row), and picks up account moves whose job stopped (queued again once after an hour without progress, then failed with `move-interrupted`). |
+| Bluesky maintenance | `OCA\Social\Cron\AtprotoMaintenance` | Every 5 minutes, only while Bluesky is on. Requests the initial relay crawl and recrawls after a firehose outage exceeds the 72-hour replay window. It also retries every six hours when relay/AppView checks still cannot find an active repository after an hour; failed initial requests retry after 15 minutes. Asks the first relay about up to 10 accounts a run and announces the ones it has not heard of again, each at most once an hour. Reconciles the last day's public posts with their Bluesky records — a post the listener missed is published, an edit within the grace period replaced, a deleted post's record removed; each run looks at the newest 100 and the next 100 of the rest of the day, so a busy day is covered over a few runs — resends directory operations the PLC refused, prunes the firehose past its replay window, drops retired instance keys, checks a page of 25 Bluesky posts read here in the last week against the AppView, deleting the ones it no longer has, checks custom handles once a day (dropping one that failed a week in a row), and picks up account moves whose job stopped (queued again once after an hour without progress, then failed with `move-interrupted`). |
+| Bluesky services | `OCA\Social\Cron\AtprotoServices` | Every minute, only after "Start the service" was pressed on the Bluesky card. Starts `social:atproto:serve`, and `social:atproto:listen` when a Jetstream is set, again when they are not running. |
 | Bluesky video | `OCA\Social\Cron\AtprotoVideo` | Every minute, only while Bluesky is on and `atproto_video_service` is set. Sends up to three queued videos of posts published here to Bluesky's video service, asks after the jobs it is making, and publishes each post whose video has ended: with the video when the service stored it here, otherwise as text and a link to the post here. |
 | Domain purge | `OCA\Social\Cron\DomainPurge` | Queued with a domain when one is added to the deny list — not registered in `appinfo/info.xml`, because a job listed there is added once at install time with no argument. Does 10 batches of 50 accounts per run and re-queues itself while anything of the domain is left. |
 | Hidden servers | `OCA\Social\Cron\HiddenServerFollows` | Queued with an account and a domain when somebody hides a server they have follows with — not in `appinfo/info.xml`, for the same reason as the domain purge. Ends those follows in both directions and tells the other server, 100 accounts per run, and re-queues itself while there may be more. |

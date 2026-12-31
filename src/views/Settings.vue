@@ -373,8 +373,8 @@ export default {
 							title: t('social', 'Replies in Files'),
 							lede: t('social', 'A photo you post from Files keeps a link to its file. Replies to the post can be read in the file\'s Comments tab, next to the photo they are about.'),
 						}]),
-				// a self-registered external user's media quota
-				...(external
+				// the account's local media quota
+				...(this.serverData?.mediaQuota
 					? [{
 							id: 'storage',
 							group: 'apps',

@@ -20,6 +20,7 @@ use OCA\Social\Atproto\Reader\DeletionSweep;
 use OCA\Social\Atproto\Reader\DetachedQuoteSweep;
 use OCA\Social\Atproto\Repository\BlobLifecycle;
 use OCA\Social\Atproto\Service\AtprotoConfig;
+use OCA\Social\Atproto\Service\RelayAnnouncer;
 use OCA\Social\Atproto\Service\RelayCrawlScheduler;
 use OCA\Social\Db\AtprotoClientRequest;
 use OCA\Social\Db\AtprotoOAuthRequest;
@@ -56,6 +57,7 @@ class AtprotoMaintenance extends TimedJob {
 		private LoggerInterface $logger,
 		private ?BlueskyLists $lists = null,
 		private ?RelayCrawlScheduler $relayCrawl = null,
+		private ?RelayAnnouncer $announcer = null,
 	) {
 		parent::__construct($time);
 		$this->setInterval(self::INTERVAL);
@@ -70,6 +72,7 @@ class AtprotoMaintenance extends TimedJob {
 			'relay crawl and firehose recovery' => fn (): int => $this->runRelayCrawl(),
 			'reconcile' => fn (): int => $this->publisher->reconcile(),
 			'repair' => fn (): int => $this->identities->repair(),
+			'accounts the relays missed' => fn (): int => $this->announcer?->run() ?? 0,
 			'prune events' => fn (): int => $this->events->prune(),
 			'prune keys' => fn (): int => $this->instanceKeys->pruneRetired($this->time->getTime()),
 			'deleted on Bluesky' => fn (): int => $this->deletions->run(),

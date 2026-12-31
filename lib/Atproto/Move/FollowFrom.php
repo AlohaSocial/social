@@ -16,11 +16,12 @@ use OCA\Social\Atproto\Publisher\RecordMapper;
 use OCA\Social\Atproto\Reader\BlueskyActorService;
 use OCA\Social\Atproto\Service\AtprotoConfig;
 use OCA\Social\Exceptions\AtprotoException;
-use OCA\Social\Exceptions\FollowSameAccountException;
+use OCA\Social\Exceptions\ImportPausedException;
 use OCA\Social\Exceptions\MoveErrorException;
+use OCA\Social\Model\ActivityPub\Actor\Person;
 use OCA\Social\Service\AccountService;
-use OCA\Social\Service\FollowService;
-use Psr\Log\LoggerInterface;
+use OCA\Social\Service\ImportedFollows;
+use OCA\Social\Service\ImportRun;
 use Throwable;
 
 /**
@@ -31,10 +32,12 @@ use Throwable;
  */
 class FollowFrom {
 	/** the most follows one run takes over */
-	public const MAX_FOLLOWS = 5000;
+	public const MAX_FOLLOWS = 20000;
 	private const PAGE = 100;
+	/** What a run keeps the DIDs as, so one that goes on does not read them again. */
+	private const KEPT = 'subjects';
 	/** the most pages of follow records one run reads: twice what MAX_FOLLOWS takes */
-	public const MAX_PAGES = 100;
+	public const MAX_PAGES = 400;
 
 	public function __construct(
 		private AtprotoConfig $config,
@@ -43,8 +46,7 @@ class FollowFrom {
 		private PdsClient $pds,
 		private BlueskyActorService $blueskyActors,
 		private AccountService $accountService,
-		private FollowService $followService,
-		private LoggerInterface $logger,
+		private ImportedFollows $importedFollows,
 	) {
 	}
 
@@ -106,36 +108,22 @@ class FollowFrom {
 	 *
 	 * @param array{did?: string, pds?: string} $options what resolve() found
 	 * @param callable(int, int): void|null $progress told how many are done, of how many
-	 * @return array{followed: int, skipped: int, failed: array<string, string>}
+	 * @return array{followed: int, skipped: int, failed: array<string, string>, failed_count: int}
 	 * @throws AtprotoException when the follows cannot be read
+	 * @throws ImportPausedException when `$progress` is an ImportRun that has to go on later
 	 */
 	public function run(string $userId, array $options, ?callable $progress = null): array {
 		$actor = $this->accountService->getActorFromUserId($userId);
-		$subjects = $this->subjects((string)($options['pds'] ?? ''), (string)($options['did'] ?? ''));
-		$result = ['followed' => 0, 'skipped' => 0, 'failed' => []];
-		$total = count($subjects);
-		foreach ($subjects as $i => $subject) {
-			if ($progress !== null) {
-				$progress($i, $total);
-			}
-			try {
-				if ($this->followService->followActor($actor, $this->blueskyActors->resolve($subject))) {
-					$result['followed']++;
-				} else {
-					$result['skipped']++;
-				}
-			} catch (FollowSameAccountException) {
-				$result['skipped']++;
-			} catch (Throwable $e) {
-				$result['failed'][$subject] = $e->getMessage();
-				$this->logger->notice('Bluesky follow not taken over', ['actor' => $actor->getId(), 'subject' => $subject, 'exception' => $e]);
-			}
-		}
-		if ($progress !== null) {
-			$progress($total, $total);
+		$run = $progress instanceof ImportRun ? $progress : null;
+		$subjects = $run?->kept(self::KEPT);
+		if ($subjects === null) {
+			$subjects = $this->subjects((string)($options['pds'] ?? ''), (string)($options['did'] ?? ''));
+			$run?->keep(self::KEPT, $subjects);
 		}
 
-		return $result;
+		return $this->importedFollows->followAll(
+			$actor, $subjects, fn (string $did): Person => $this->blueskyActors->resolve($did), $progress
+		);
 	}
 
 	/**

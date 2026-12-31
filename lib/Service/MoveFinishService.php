@@ -37,6 +37,8 @@ class MoveFinishService {
 	/** how long a started finish waits for the person to come back, in seconds */
 	public const TTL = 900;
 
+	/** Mastodon and the forks that kept its settings, as NodeInfo names them. */
+	private const MASTODON = ['mastodon', 'hometown', 'glitch-soc'];
 	private const PENDING = 'move_finish';
 	private const TIMEOUT = 15;
 	/** The code of a finish that failed for a reason the person cannot act on. */
@@ -68,6 +70,21 @@ class MoveFinishService {
 		}
 
 		return Application::isSocialSoftwareName($this->directoryService->softwareName($authority, $scheme));
+	}
+
+	/**
+	 * Where a Mastodon account is moved from: its server has no API for the
+	 * step, but the form is always at the same address. '' for other software.
+	 */
+	public function moveUrl(Person $old): string {
+		$authority = ConfigService::authorityOf($old->getId());
+		$scheme = (string)parse_url($old->getId(), PHP_URL_SCHEME);
+		if ($authority === '' || !in_array($scheme, ['https', 'http'], true)
+			|| !in_array($this->directoryService->softwareName($authority, $scheme), self::MASTODON, true)) {
+			return '';
+		}
+
+		return $scheme . '://' . $authority . '/settings/migration';
 	}
 
 	/**

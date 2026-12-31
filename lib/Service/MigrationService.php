@@ -17,7 +17,7 @@ use OCA\Social\Db\ActorsRequest;
 use OCA\Social\Db\FollowsRequest;
 use OCA\Social\Db\ListsRequest;
 use OCA\Social\Db\StreamRequest;
-use OCA\Social\Exceptions\FollowSameAccountException;
+use OCA\Social\Exceptions\ImportPausedException;
 use OCA\Social\Exceptions\InvalidResourceException;
 use OCA\Social\Exceptions\MoveErrorException;
 use OCA\Social\Exceptions\UnauthorizedFediverseException;
@@ -87,7 +87,7 @@ class MigrationService {
 	 * may mean a WebFinger lookup, an actor fetch and a delivery to a server the
 	 * file names. The rest is counted as skipped.
 	 */
-	public const MAX_IMPORT_ENTRIES = MoveInService::MAX_FOLLOWS;
+	public const MAX_IMPORT_ENTRIES = 5000;
 
 	public function __construct(
 		private AccountService $accountService,
@@ -110,6 +110,7 @@ class MigrationService {
 		private BlockSeparation $blockSeparation,
 		private ModerationService $moderationService,
 		private FediverseService $fediverseService,
+		private ImportedFollows $importedFollows,
 	) {
 	}
 
@@ -303,49 +304,18 @@ class MigrationService {
 	 * not stop the rest.
 	 *
 	 * @param callable(int, int): void|null $progress told how many entries are done, of how many
-	 * @return array{followed: int, skipped: int, failed: array<string, string>}
-	 *                                                                           `failed` maps a handle to the reason
+	 * @param string $limit the hourly limit it is held to, one of FollowService's
+	 * @return array{followed: int, skipped: int, failed: array<string, string>, failed_count: int}
+	 *                                                                                              `failed` maps a handle to the reason
+	 * @throws ImportPausedException when `$progress` is an ImportRun that has to go on later
 	 */
-	public function importFollows(string $userId, string $csv, ?callable $progress = null): array {
+	public function importFollows(
+		string $userId, string $csv, ?callable $progress = null, string $limit = FollowService::LIMIT_IMPORT,
+	): array {
 		$actor = $this->accountService->getActorFromUserId($userId);
-		$result = ['followed' => 0, 'skipped' => 0, 'failed' => []];
-
-		[$handles, $result['skipped']] = self::capped(self::parseFollows($csv));
-		$total = count($handles);
-		$handled = 0;
-		foreach ($handles as $handle) {
-			if ($progress !== null) {
-				$progress($handled++, $total);
-			}
-			if (strcasecmp($handle, $actor->getAccount()) === 0 || strcasecmp($handle, $actor->getId()) === 0) {
-				$result['skipped']++;
-				continue;
-			}
-
-			try {
-				if (self::isActorUrl($handle)) {
-					// Pixelfed's export names actors by URL rather than by
-					// handle: fetch the actor by it, then follow what came back
-					$this->followService->followActor(
-						$actor, $this->cacheActorService->getFromId($handle, true)
-					);
-				} else {
-					$this->followService->followAccount($actor, $handle);
-				}
-				$result['followed']++;
-			} catch (FollowSameAccountException $e) {
-				$result['skipped']++;
-			} catch (Throwable $e) {
-				$result['failed'][$handle] = $e->getMessage();
-				$this->logger->notice('cannot import a follow', [
-					'actor' => $actor->getId(), 'handle' => $handle, 'exception' => $e,
-				]);
-			}
-		}
-
-		if ($progress !== null) {
-			$progress($handled, $total);
-		}
+		[$entries, $beyond] = self::capped(self::parseFollows($csv), MoveInService::MAX_FOLLOWS);
+		$result = $this->importedFollows->followAll($actor, array_values($entries), $this->resolveEntry(...), $progress, $limit);
+		$result['skipped'] += $beyond;
 
 		return $result;
 	}
@@ -494,14 +464,14 @@ class MigrationService {
 	}
 
 	/**
-	 * The first MAX_IMPORT_ENTRIES entries of an import, and how many more
+	 * The first entries of an import, up to `$max`, and how many more
 	 * there were.
 	 *
 	 * @param string[] $entries
 	 * @return array{0: string[], 1: int}
 	 */
-	private static function capped(array $entries): array {
-		$kept = array_slice($entries, 0, self::MAX_IMPORT_ENTRIES);
+	private static function capped(array $entries, int $max = self::MAX_IMPORT_ENTRIES): array {
+		$kept = array_slice($entries, 0, $max);
 
 		return [$kept, count($entries) - count($kept)];
 	}

@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace OCA\Social\Command;
 
 use Exception;
+use OCA\Social\Service\FollowService;
 use OCA\Social\Service\MigrationService;
 use Symfony\Component\Console\Input\InputArgument;
 use Symfony\Component\Console\Input\InputInterface;
@@ -54,7 +55,7 @@ class AccountImportFollows extends SocialCommand {
 		$output->writeln('Following ' . count($handles) . ' account(s) as ' . $userId . '...');
 
 		try {
-			$result = $this->migrationService->importFollows($userId, $csv);
+			$result = $this->migrationService->importFollows($userId, $csv, null, FollowService::LIMIT_NONE);
 		} catch (Exception $e) {
 			$output->writeln('<error>' . $e->getMessage() . '</error>');
 
@@ -62,7 +63,7 @@ class AccountImportFollows extends SocialCommand {
 		}
 
 		$output->writeln('<info>' . $result['followed'] . '</info> followed (or already followed)');
-		$output->writeln($result['skipped'] . ' skipped (the importing account itself)');
+		$output->writeln($result['skipped'] . ' skipped (already followed, or the importing account itself)');
 		$output->writeln(count($result['failed']) . ' failed');
 		foreach ($result['failed'] as $handle => $reason) {
 			$output->writeln('  - <comment>' . $handle . '</comment>: ' . $reason);

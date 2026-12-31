@@ -12,6 +12,7 @@ namespace OCA\Social\Tests\Service;
 use OCA\Social\AP;
 use OCA\Social\Db\ActorRelationRequest;
 use OCA\Social\Db\FollowsRequest;
+use OCA\Social\Db\ImportsRequest;
 use OCA\Social\Exceptions\AccountMovedException;
 use OCA\Social\Exceptions\CacheActorDoesNotExistException;
 use OCA\Social\Exceptions\FollowLimitException;
@@ -241,6 +242,7 @@ class FollowServiceTest extends TestCase {
 	 * the shape of it is indistinguishable from a botnet warming up.
 	 */
 	public function testAnAccountThatHasFollowedItsHoursWorthIsRefused(): void {
+		$this->followsRequest->method('getByPersons')->willThrowException(new FollowNotFoundException());
 		$this->configService->method('getAppValue')->willReturnCallback(
 			fn (string $key): string => ($key === ConfigService::SOCIAL_FOLLOW_LIMIT) ? '5' : ''
 		);
@@ -256,6 +258,7 @@ class FollowServiceTest extends TestCase {
 
 	/** The hour is the window, and only what is in it counts. */
 	public function testOnlyTheLastHourOfFollowsIsCounted(): void {
+		$this->followsRequest->method('getByPersons')->willThrowException(new FollowNotFoundException());
 		$since = 0;
 		$this->configService->method('getAppValue')->willReturnCallback(
 			fn (string $key): string => ($key === ConfigService::SOCIAL_FOLLOW_LIMIT) ? '5' : ''
@@ -290,8 +293,55 @@ class FollowServiceTest extends TestCase {
 		$this->service->followAccount($this->alice(), 'bob@remote.example');
 	}
 
+	/** Following somebody again changes nothing and sends nothing, so no limit applies to it. */
+	public function testAFollowThatIsThereAlreadyIsNotRefusedAtTheLimit(): void {
+		$this->configService->method('getAppValue')->willReturn('5');
+		$this->followsRequest->method('countFollowsSince')->willReturn(5);
+		$this->followsRequest->method('getByPersons')->willReturn(new Follow());
+
+		$this->assertFalse($this->service->followActor($this->alice(), $this->person(self::BOB_ID, 'bob')));
+	}
+
+	/** @return array<string, array{int, string, bool, bool}> follows in the last hour, the limit, a recent import, whether it is refused */
+	public static function limits(): array {
+		return [
+			'an import goes past the person\'s own limit' => [5, FollowService::LIMIT_IMPORT, false, false],
+			'and stops at its own' => [50, FollowService::LIMIT_IMPORT, false, true],
+			'the command line has none' => [5000, FollowService::LIMIT_NONE, false, false],
+			'a person can follow while an import runs' => [50, FollowService::LIMIT_PERSON, true, false],
+			'but not without end' => [55, FollowService::LIMIT_PERSON, true, true],
+			'and without an import not past their own' => [5, FollowService::LIMIT_PERSON, false, true],
+		];
+	}
+
+	#[DataProvider('limits')]
+	public function testAnImportHasALimitOfItsOwn(int $sent, string $limit, bool $imported, bool $refused): void {
+		$this->configService->method('getAppValue')->willReturnCallback(static fn (string $key): string => match ($key) {
+			ConfigService::SOCIAL_FOLLOW_LIMIT => '5',
+			ConfigService::SOCIAL_IMPORT_FOLLOW_LIMIT => '50',
+			default => '',
+		});
+		$this->followsRequest->method('countFollowsSince')->willReturn($sent);
+		$this->followsRequest->method('getByPersons')->willThrowException(new FollowNotFoundException());
+		$this->activityService->method('request')->willReturn('token');
+		$imports = $this->createStub(ImportsRequest::class);
+		$imports->method('followedSince')->willReturn($imported);
+		$service = new FollowService(
+			$this->urlGenerator, $this->followsRequest, $this->actorRelationRequest, $this->activityService,
+			$this->cacheActorService, $this->configService, $this->followInterface, $this->moderationService,
+			$this->accountRelationService, $this->accountService, $this->timelineRevisionService, new NullLogger(),
+			importsRequest: $imports,
+		);
+		if ($refused) {
+			$this->expectException(FollowLimitException::class);
+		}
+
+		$this->assertTrue($service->followActor($this->alice(), $this->person(self::BOB_ID, 'bob'), $limit));
+	}
+
 	/** An instance that wants no limit says so, and nothing is counted. */
 	public function testAnInstanceCanSwitchTheFollowLimitOff(): void {
+		$this->followsRequest->method('getByPersons')->willThrowException(new FollowNotFoundException());
 		$this->configService->method('getAppValue')->willReturn('0');
 		$this->followsRequest->expects($this->never())->method('countFollowsSince');
 		$this->cacheActorService->method('getFromAccount')->willReturn($this->person(self::BOB_ID, 'bob'));
@@ -374,6 +424,7 @@ class FollowServiceTest extends TestCase {
 	 * and nobody was ever told.
 	 */
 	public function testFollowAccountFailsWhenTheTargetPublishesNoInbox(): void {
+		$this->followsRequest->method('getByPersons')->willThrowException(new FollowNotFoundException());
 		$bob = $this->person(self::BOB_ID, 'bob');
 		$bob->setInbox('');
 		$this->cacheActorService->method('getFromAccount')->willReturn($bob);
