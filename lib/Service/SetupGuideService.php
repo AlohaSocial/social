@@ -135,7 +135,7 @@ class SetupGuideService {
 				$last = $this->appConfig->getValueInt('core', 'lastcron');
 
 				return [
-					'passed' => $mode !== 'ajax' && $this->time->getTime() - $last <= self::CRON_RECENT,
+					'passed' => $mode === 'cron' && $this->time->getTime() - $last <= self::CRON_RECENT,
 					'mode' => $mode,
 					'last' => $last,
 					'path' => \OC::$SERVERROOT,

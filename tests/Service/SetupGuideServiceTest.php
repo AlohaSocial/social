@@ -87,8 +87,10 @@ class SetupGuideServiceTest extends TestCase {
 		$guide->start();
 		$this->assertFalse($guide->current()['finished']);
 
-		$this->mode = 'ajax';
-		$this->assertFalse($guide->check('cron')['passed']);
+		// Webcron runs one job per call, which is not enough either
+		foreach (['ajax', 'webcron'] as $this->mode) {
+			$this->assertFalse($guide->check('cron')['passed'], $this->mode);
+		}
 		$this->mode = 'cron';
 		$this->lastCron = self::NOW - 3600;
 		$this->assertFalse($guide->check('cron')['passed']);
