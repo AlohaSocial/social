@@ -44,7 +44,7 @@ class AtprotoRotateKey extends SocialCommand {
 	#[\Override]
 	protected function execute(InputInterface $input, OutputInterface $output): int {
 		if (!$this->config->isEnabled()) {
-			$output->writeln('<error>Bluesky is not enabled for this instance (atproto_enabled)</error>');
+			$this->writeBlueskyIsOff($output);
 
 			return 1;
 		}

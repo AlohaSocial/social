@@ -793,10 +793,81 @@ requirements below are met. The design and what each phase delivers is in
 network can reach everything it needs, and
 [docs/Atproto-Live-Test.md](Atproto-Live-Test.md) goes through the rest by hand.
 
+### Bluesky, step by step
+
+The order matters: the switch refuses while a step before it is missing.
+Replace `social.example.com` with your domain and `/var/www/nextcloud` with the
+folder of your Nextcloud. The requirements below explain each step.
+
+1. **Allow the account addresses.** Every account gets an address of its own,
+   such as `alice.social.example.com`. Look up the next free number first, and
+   use it instead of `3`:
+
+   ```
+   sudo -u www-data php /var/www/nextcloud/occ config:system:get trusted_domains --output=json_pretty
+   sudo -u www-data php /var/www/nextcloud/occ config:system:set trusted_domains 3 --value='*.social.example.com'
+   ```
+2. **Make the account addresses work.** Point the DNS record
+   `*.social.example.com` at this server, get a certificate and add the virtual
+   host at the end of `contrib/webserver/apache-social-root.conf`. A wildcard
+   certificate needs a check through DNS. With only a few accounts, a
+   certificate that lists each address is easier. "How to fix" on the card shows
+   this command with the addresses of your accounts filled in. Do not run it with
+   the example names: the certificate then covers those and not your accounts.
+   Run it again with all names when an account is added:
+
+   ```
+   sudo certbot certonly --apache --cert-name bluesky-handles -d alice.social.example.com -d bob.social.example.com
+   ```
+3. **Add the web server rules** for `/xrpc/` from the same folder, and restart
+   the web server. If your rules for Mastodon apps use another address than
+   `http://127.0.0.1`, such as `http://127.0.0.1:8081`, use that one here too.
+   Do not change the `ws://` line.
+4. **Set up the Bluesky service** with the systemd unit below, start it and
+   check that it says `active (running)`. It waits until Bluesky is on:
+
+   ```
+   sudo systemctl daemon-reload
+   sudo systemctl enable --now aloha-social-bluesky
+   systemctl status aloha-social-bluesky
+   ```
+5. **Test the service from outside.** See the table below for the answers:
+
+   ```
+   curl -i https://social.example.com/xrpc/com.atproto.sync.subscribeRepos
+   ```
+6. **Switch Bluesky on** in Administration settings → Aloha Social → Bluesky. If
+   it refuses, fix what is listed under "Fix these first", from top to bottom.
+7. **Tell Bluesky about this server** with "Tell the relays now" on the same
+   page, before the first account is made. Relays only read what happens after
+   they have connected.
+8. **Write a public post.** The account gets its Bluesky name with it and
+   appears on Bluesky within a few minutes.
+
+What the test in step 5 answers:
+
+| Answer | Meaning |
+| --- | --- |
+| `426 Upgrade Required`, with the text "The service is running" | Everything is right. curl does not open a WebSocket connection, so this is the expected answer. |
+| `426`, with `UpgradeRequired` in a JSON text | The request reached Nextcloud instead of the service. The `subscribeRepos` rule is missing, or it is below the general `/xrpc/` rule. |
+| `503`, with an error page of the web server | The rule works, but nothing answers behind it. The service is not running, or it uses another port than the rule. |
+| `503`, with the text "waits until it is switched on" | The service sees that Bluesky is off. Switch it on. |
+| `404` | The web server has no rule for `/xrpc/`. |
+
+What the card says while everything is fine, or nearly:
+
+| Message | What to do |
+| --- | --- |
+| Under "Checked later, nothing to do now" | Nothing. These need Bluesky to be on, an account or a post. |
+| "has not read the account … yet", or "Bluesky does not show the account … yet" | The account existed before the relay connected. Write a public post with it. Without a post, its owner can switch "Be on Bluesky" off and on again in Settings → Apps and account → Bluesky. |
+| Bluesky shows "Invalid handle" | Open `https://alice.social.example.com/.well-known/atproto-did`. If it shows a text that starts with `did:plc:`, the next public post corrects the name. If not, the certificate or the virtual host of step 2 is missing. |
+
+### Bluesky requirements
+
 **Requirements**, each a check on the Bluesky card and in the Overview's setup
 checks, and the card refuses to switch Bluesky on while one fails. On the card,
-the (i) behind a check that is not fine opens what to do about it, with the
-commands and rules for this server to copy:
+"How to fix" behind a failing check, and the (i) behind one that is worth a look,
+open what to do about it, with the commands and rules for this server to copy:
 
 - **https** on the instance host. A PDS is reached by relays and apps on the
   public network, and a plain-http one is not a PDS to them; the one exception is
@@ -844,7 +915,7 @@ commands and rules for this server to copy:
   fast as the relay reads it without holding up anybody else, and one address may
   start 6 replays a minute. A pass that fails, the database gone for a moment, is
   logged and tried again a second later; the process and its connections stay up.
-  Under systemd:
+  Under systemd, as `/etc/systemd/system/aloha-social-bluesky.service`:
 
   ```
   [Unit]
@@ -876,7 +947,7 @@ commands and rules for this server to copy:
   database rather than in the app's settings, so they cost the rest of the
   server nothing; a value an older version kept in the settings is moved over
   once.
-- **The relays.** The card's "Relays carry this server" check asks each
+- **The relays.** The card's "Relays know this server" check asks each
   configured relay how it sees this server: crawled or not, how many of its
   accounts it carries, and whether it throttles or bans it. A relay limits
   how many accounts and events a new server may have; when it throttles,
@@ -906,10 +977,13 @@ while it is not running. While Bluesky is off, Re-check cannot judge what this
 server only offers with it on, and says so; the switch checks that too.
 The exception is the handle addresses: a new server has no identity to look up
 yet, so the switch only warns about them. Re-check once the identities exist.
-Then `php occ social:atproto:identities` gives every existing account its
-identity (new accounts, and any account the command missed, get one on their
-first public post), and `php occ social:atproto:crawl` tells the relays to
-subscribe. An identity is `pending` until the PLC directory has taken it —
+Then `php occ social:atproto:crawl` tells the relays to subscribe, and
+`php occ social:atproto:identities` gives every existing account its identity
+(new accounts, and any account the command missed, get one on their first public
+post; `--user alice` makes only one). In this order: a relay reads only what
+happens after it has connected, so an account made before that stays unknown to
+it until its next public post. An identity is entered in the public PLC
+directory and stays there. An identity is `pending` until the PLC directory has taken it —
 at once when the directory answers, else when the maintenance job gets the
 operation through; nothing goes to Bluesky for it before, and the posts
 written meanwhile follow within a day of the directory taking it. From then on every public post of every account goes to Bluesky as

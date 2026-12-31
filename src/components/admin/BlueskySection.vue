@@ -28,25 +28,37 @@
 			<p v-if="current.checks.length === 0" class="social-admin__hint">
 				{{ t('social', 'Nothing has been checked yet. The switch runs the checks, and so does Re-check.') }}
 			</p>
-			<ul v-else class="bluesky__check-list">
-				<li
-					v-for="check in current.checks"
-					:key="check.id"
-					class="bluesky__check"
-					:class="'bluesky__check--' + check.state">
-					<CheckCircleOutline v-if="check.state === 'ok'" :size="18" :title="t('social', 'Fine')" />
-					<AlertOutline v-else-if="check.state === 'warning'" :size="18" :title="t('social', 'Worth a look')" />
-					<CloseCircleOutline v-else :size="18" :title="t('social', 'Failing')" />
-					<span class="bluesky__check-name">{{ checkName(check.id) }}</span>
-					<span v-if="check.detail" class="bluesky__check-detail">{{ check.detail }}</span>
-					<CheckHelp
-						v-if="check.state !== 'ok'"
-						class="bluesky__check-help"
-						:name="checkName(check.id)"
-						:steps="checkHelp(check.id)"
-						:docs="docs" />
-				</li>
-			</ul>
+			<template v-else>
+				<p class="bluesky__summary">
+					{{ summary }}
+				</p>
+				<template v-for="group in checkGroups" :key="group.state">
+					<h5 class="bluesky__group-title">
+						{{ group.title }}
+					</h5>
+					<ul class="bluesky__check-list">
+						<li
+							v-for="check in group.checks"
+							:key="check.id"
+							class="bluesky__check"
+							:class="'bluesky__check--' + check.state">
+							<CheckCircleOutline v-if="check.state === 'ok'" :size="18" />
+							<AlertOutline v-else-if="check.state === 'warning'" :size="18" />
+							<ClockOutline v-else-if="check.state === 'waiting'" :size="18" />
+							<CloseCircleOutline v-else :size="18" />
+							<span class="bluesky__check-name">{{ checkName(check.id) }}</span>
+							<span v-if="check.detail" class="bluesky__check-detail">{{ check.detail }}</span>
+							<CheckHelp
+								v-if="check.state === 'error' || check.state === 'warning'"
+								class="bluesky__check-help"
+								:name="checkName(check.id)"
+								:steps="checkHelp(check.id)"
+								:prominent="check.state === 'error'"
+								:docs="docs" />
+						</li>
+					</ul>
+				</template>
+			</template>
 			<NcButton :disabled="checking" @click="recheck">
 				<template v-if="checking" #icon>
 					<NcLoadingIcon :size="20" />
@@ -225,7 +237,7 @@
 				<dd>{{ n('social', '%n day', '%n days', current.status.rotation_key_age) }}</dd>
 			</div>
 			<div class="bluesky__number-cell bluesky__number-cell--wide">
-				<dt>{{ t('social', 'Firehose daemon') }}</dt>
+				<dt>{{ t('social', 'Bluesky service') }}</dt>
 				<dd :class="{ 'bluesky__daemon--down': !daemonRunning }">
 					{{ daemonLabel }}
 				</dd>
@@ -288,6 +300,7 @@ import NcTextArea from '@nextcloud/vue/components/NcTextArea'
 import NcTextField from '@nextcloud/vue/components/NcTextField'
 import AlertOutline from 'vue-material-design-icons/AlertOutline.vue'
 import CheckCircleOutline from 'vue-material-design-icons/CheckCircleOutline.vue'
+import ClockOutline from 'vue-material-design-icons/ClockOutline.vue'
 import CloseCircleOutline from 'vue-material-design-icons/CloseCircleOutline.vue'
 import { blueskyUrl } from '../../services/adminApi.js'
 import { blueskyCheckHelp } from '../../utils/blueskyCheckHelp.js'
@@ -303,8 +316,15 @@ const BLUESKY_DOCS = 'https://github.com/alohasocial/social/blob/main/docs/Admin
 /**
  * @typedef {object} BlueskyAdmin what `AtprotoStatusService::current()` answers
  * @property {{enabled: boolean, relays: string[], plc_directory: string, appview: string, jetstream: string, chat: string, sync_ceiling: number, trusted_clients: string[]}} settings - what is set, in the app values' names
- * @property {{handle_host: string, pds_endpoint: string, service_did: string, identities: number, identities_off?: number, repositories: number, events_in_window: number, head_seq: number, rotation_key_age: number, daemon: {running: boolean, pid: number, started: number, seen: number, head: number, subscribers: number}|null, relay_crawl?: {attempted_at: number, accepted_at: number, results: Record<string, string>}, listener?: {running: boolean, connected: boolean, started: number, seen: number, last_event: number, cursor: number, accounts: number}|null, reading?: {watches: number, lag: number, accounts: number, lag_notifications: number}, blocks?: BlueskyBlock[]}} status - the facts and the numbers; times are seconds since the epoch
- * @property {Array<{id: string, state: 'ok'|'warning'|'error', detail: string}>} checks - the requirements of §14.1, empty while nothing has been checked
+ * @property {{handle_host: string, pds_endpoint: string, install?: {path: string, user: string, handles: string[]}, service_did: string, identities: number, identities_off?: number, repositories: number, events_in_window: number, head_seq: number, rotation_key_age: number, daemon: {running: boolean, pid: number, started: number, seen: number, head: number, subscribers: number}|null, relay_crawl?: {attempted_at: number, accepted_at: number, results: Record<string, string>}, listener?: {running: boolean, connected: boolean, started: number, seen: number, last_event: number, cursor: number, accounts: number}|null, reading?: {watches: number, lag: number, accounts: number, lag_notifications: number}, blocks?: BlueskyBlock[]}} status - the facts and the numbers; times are seconds since the epoch
+ * @property {BlueskyCheck[]} checks - the requirements of §14.1, empty while nothing has been checked
+ */
+
+/**
+ * @typedef {object} BlueskyCheck one requirement and how it stands
+ * @property {string} id - which one
+ * @property {'ok'|'waiting'|'warning'|'error'} state - `waiting` has nothing to judge yet and needs nothing done
+ * @property {string} detail - what is wrong, '' for nothing
  */
 
 /**
@@ -355,6 +375,7 @@ export default {
 		AlertOutline,
 		CheckCircleOutline,
 		CheckHelp,
+		ClockOutline,
 		CloseCircleOutline,
 		NcButton,
 		NcCheckboxRadioSwitch,
@@ -425,6 +446,42 @@ export default {
 			}
 
 			return changes
+		},
+
+		/** @return {Array<{state: string, title: string, checks: BlueskyCheck[]}>} the checks by how they stand, what has to be fixed first */
+		checkGroups() {
+			return [
+				{ state: 'error', title: t('social', 'Fix these first') },
+				{ state: 'warning', title: t('social', 'Take a look at these') },
+				{ state: 'waiting', title: t('social', 'Checked later, nothing to do now') },
+				{ state: 'ok', title: t('social', 'Working') },
+			]
+				.map((group) => ({ ...group, checks: this.current.checks.filter((check) => check.state === group.state) }))
+				.filter((group) => group.checks.length > 0)
+		},
+
+		/** @return {string} what the checks come to, and what to do next */
+		summary() {
+			const count = (state) => this.current.checks.filter((check) => check.state === state).length
+			const errors = count('error')
+			const enabled = this.current.settings.enabled
+			if (errors > 0 && enabled) {
+				return n('social', 'Bluesky is on, but %n problem stops it from working. Fix it, then press Re-check.', 'Bluesky is on, but %n problems stop it from working. Fix them from top to bottom, then press Re-check.', errors)
+			}
+			if (errors > 0) {
+				return n('social', 'Bluesky cannot be switched on yet: %n problem has to be fixed. Fix it, then use the switch again.', 'Bluesky cannot be switched on yet: %n problems have to be fixed. Fix them from top to bottom, then use the switch again.', errors)
+			}
+			if (!enabled) {
+				return t('social', 'Nothing is in the way. You can switch Bluesky on now; the rest is checked then.')
+			}
+
+			if (count('warning') > 0) {
+				return t('social', 'Bluesky is on, and this server is set up correctly. Take a look at the open points; some settle by themselves.')
+			}
+
+			return count('waiting') > 0
+				? t('social', 'Bluesky is on and working. The rest is checked once there are accounts and posts on Bluesky.')
+				: t('social', 'Bluesky is on and everything works.')
 		},
 
 		/** @return {boolean} whether there is anything worth sending */
@@ -533,29 +590,29 @@ export default {
 				case 'https':
 					return t('social', 'HTTPS')
 				case 'trusted_domains':
-					return t('social', 'Wildcard trusted domain')
+					return t('social', 'Nextcloud accepts the account addresses')
 				case 'xrpc_root':
-					return t('social', 'XRPC at the root')
+					return t('social', 'Web server passes Bluesky requests on')
 				case 'oauth_discovery':
 					return t('social', 'Bluesky apps can sign in')
 				case 'handle_host':
-					return t('social', 'Handle hosts resolve')
+					return t('social', 'Account addresses work')
 				case 'daemon':
-					return t('social', 'Firehose daemon')
+					return t('social', 'Bluesky service is running')
 				case 'firehose':
-					return t('social', 'Firehose upgrade route responds')
+					return t('social', 'Web server reaches the Bluesky service')
 				case 'relay_host':
-					return t('social', 'Relays carry this server')
+					return t('social', 'Relays know this server')
 				case 'relay_repo':
-					return t('social', 'Relays carry a local repository')
+					return t('social', 'Relays read the accounts here')
 				case 'did_resolution':
-					return t('social', 'Public DID resolution')
+					return t('social', 'Accounts are in the Bluesky directory')
 				case 'appview_profile':
-					return t('social', 'Bluesky can find a local profile')
+					return t('social', 'Profiles appear on Bluesky')
 				case 'appview_post':
-					return t('social', 'Bluesky can find a local post')
+					return t('social', 'Posts appear on Bluesky')
 				case 'keys':
-					return t('social', 'Keys open with the instance secret')
+					return t('social', 'Account keys can be read')
 				default:
 					return id
 			}
@@ -570,6 +627,9 @@ export default {
 				host: this.current.status.handle_host || window.location.hostname,
 				endpoint: this.current.status.pds_endpoint || window.location.origin,
 				webroot: getRootUrl(),
+				path: this.current.status.install?.path,
+				user: this.current.status.install?.user,
+				handles: this.current.status.install?.handles,
 			})
 		},
 
@@ -618,14 +678,27 @@ export default {
 					this.apply(error.response.data)
 				}
 				this.saved = false
-				const reason = errorOf(error, t('social', 'Could not save the Bluesky settings'))
-				this.message = reason.text
+				const reason = (fields.enabled && this.refusal()) || errorOf(error, t('social', 'Could not save the Bluesky settings'))
+				this.message = typeof reason === 'string' ? reason : reason.text
 				showError(reason)
 
 				return false
 			} finally {
 				this.saving = false
 			}
+		},
+
+		/** @return {string} why Bluesky was not switched on, '' when no check says so */
+		refusal() {
+			const failing = this.current.checks.filter((check) => check.state === 'error')
+			if (failing.length === 0) {
+				return ''
+			}
+			const reason = failing[0].detail || this.checkName(failing[0].id)
+
+			return failing.length === 1
+				? t('social', 'Bluesky was not switched on. {reason} Press “How to fix” below for the steps.', { reason }, { escape: false })
+				: t('social', 'Bluesky was not switched on, because several things have to be fixed. The first one: {reason} Press “How to fix” below for the steps.', { reason }, { escape: false })
 		},
 
 		/**
@@ -733,6 +806,18 @@ export default {
 	font-weight: bold;
 }
 
+.bluesky__summary {
+	margin-block-end: calc(var(--default-grid-baseline) * 2);
+	font-weight: bold;
+}
+
+.bluesky__group-title {
+	margin: calc(var(--default-grid-baseline) * 2) 0 var(--default-grid-baseline);
+	color: var(--color-text-maxcontrast);
+	font-size: 13px;
+	font-weight: bold;
+}
+
 .bluesky__check-list {
 	display: flex;
 	flex-direction: column;
@@ -752,6 +837,10 @@ export default {
 
 	&--warning {
 		color: var(--color-warning);
+	}
+
+	&--waiting {
+		color: var(--color-text-maxcontrast);
 	}
 
 	&--error {

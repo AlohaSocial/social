@@ -16,6 +16,9 @@ import { translate as t } from '@nextcloud/l10n'
  * @property {string} host - the host handles are made under
  * @property {string} endpoint - the address Bluesky reaches this server at
  * @property {string} webroot - the folder Nextcloud is served from, '' at the root
+ * @property {string} [path] - the folder Nextcloud is installed in
+ * @property {string} [user] - the system user it runs as
+ * @property {string[]} [handles] - the address of every account, empty when they are too many to list
  */
 
 /*
@@ -43,7 +46,8 @@ const RULES_OAUTH = [
 ]
 
 const SERVICE = 'aloha-social-bluesky'
-const CRAWL = 'php occ social:atproto:crawl'
+const DEFAULT_PATH = '/var/www/nextcloud'
+const DEFAULT_USER = 'www-data'
 
 /**
  * @param {string[]} rules the rules as shipped, for a Nextcloud at the root
@@ -52,6 +56,16 @@ const CRAWL = 'php occ social:atproto:crawl'
  */
 function rulesFor(rules, webroot) {
 	return rules.join('\n').replaceAll('127.0.0.1/index.php/', `127.0.0.1${webroot}/index.php/`)
+}
+
+/**
+ * @param {string} command what to run, from the command's name on
+ * @param {HelpContext} context this server
+ * @param {string} [env] a variable the command reads, as NAME=value
+ * @return {string} the whole line, which works from any folder
+ */
+function occ(command, { path = '', user = '' }, env = '') {
+	return ['sudo -u', user || DEFAULT_USER, env && `env ${env}`, 'php', `${path || DEFAULT_PATH}/occ`, command].filter(Boolean).join(' ')
 }
 
 /** @return {HelpStep} where the rules have to point */
@@ -67,18 +81,32 @@ function restartApache() {
 	}
 }
 
-/** @return {HelpStep[]} how the firehose service is set up and started */
-function daemonSteps() {
+/**
+ * @param {HelpContext} context this server
+ * @return {HelpStep} how to see whether the service is reached, and what each answer means
+ */
+function testService({ endpoint }) {
+	return {
+		text: t('social', 'Test it. “426 Upgrade Required” is the right answer: the service is running and can be reached. “503” means that the service is not running, that the rule uses another port, or that Bluesky is still switched off. “404” means that the web server rule is missing.'),
+		code: `curl -i ${endpoint}/xrpc/com.atproto.sync.subscribeRepos`,
+	}
+}
+
+/**
+ * @param {HelpContext} context this server
+ * @return {HelpStep[]} how the firehose service is set up and started
+ */
+function daemonSteps(context) {
 	return [{
-		text: t('social', 'Bluesky needs a service that is always running. With systemd, save this as {file}. Change the Nextcloud folder, the web server user and the name of your database service if they are different:', { file: `/etc/systemd/system/${SERVICE}.service` }),
+		text: t('social', 'Bluesky reads new posts from a small service that has to run all the time. You set it up once. On a server with systemd, save this as {file}. If your database is not MariaDB, change its name in the third line:', { file: `/etc/systemd/system/${SERVICE}.service` }),
 		code: [
 			'[Unit]',
 			'Description=Aloha Social Bluesky firehose',
 			'After=network.target mariadb.service',
 			'',
 			'[Service]',
-			'User=www-data',
-			'WorkingDirectory=/var/www/nextcloud',
+			`User=${context.user || DEFAULT_USER}`,
+			`WorkingDirectory=${context.path || DEFAULT_PATH}`,
 			'ExecStart=/usr/bin/php occ social:atproto:serve --bind 127.0.0.1:8787',
 			'Restart=always',
 			'RestartSec=5',
@@ -87,9 +115,22 @@ function daemonSteps() {
 			'WantedBy=multi-user.target',
 		].join('\n'),
 	}, {
-		text: t('social', 'Start the service, then press Re-check. You can start it before you switch Bluesky on:'),
+		text: t('social', 'Start the service. Do this before you switch Bluesky on; until then the service waits:'),
 		code: `sudo systemctl daemon-reload\nsudo systemctl enable --now ${SERVICE}`,
+	}, {
+		text: t('social', 'Check that it says “active (running)”. If it does not, the last lines say why:'),
+		code: `systemctl status ${SERVICE}`,
+	}, {
+		text: t('social', 'Wait a few seconds, then press Re-check.'),
 	}]
+}
+
+/** @return {HelpStep[]} how an account the relays missed becomes known to them */
+function announceAgain() {
+	return [
+		{ text: t('social', 'Relays only read what happens after they have connected to this server. An account that existed before that is missing until it does something new.') },
+		{ text: t('social', 'Write a public post with this account, then wait a few minutes. Without a post: the owner of the account opens Settings → Apps and account → Bluesky and switches “Be on Bluesky” off and on again.') },
+	]
 }
 
 /**
@@ -101,7 +142,8 @@ function daemonSteps() {
  * @param {HelpContext} context this server
  * @return {HelpStep[]} empty for a check this has nothing to say about
  */
-export function blueskyCheckHelp(id, { host, endpoint, webroot }) {
+export function blueskyCheckHelp(id, context) {
+	const { host, endpoint, webroot, handles = [] } = context
 	switch (id) {
 		case 'https':
 			return [
@@ -113,11 +155,11 @@ export function blueskyCheckHelp(id, { host, endpoint, webroot }) {
 				{ text: t('social', 'Every account gets its own address, such as {example}. Nextcloud blocks addresses it does not know, so you have to allow them.', { example: `alice.${host}` }) },
 				{
 					text: t('social', 'Look at the current entries. They are numbered from 0:'),
-					code: 'php occ config:system:get trusted_domains --output=json_pretty',
+					code: occ('config:system:get trusted_domains --output=json_pretty', context),
 				},
 				{
 					text: t('social', 'Add the new entry. Replace NUMBER with the next free number. If you use an existing number, you overwrite that entry:'),
-					code: `php occ config:system:set trusted_domains NUMBER --value='*.${host}'`,
+					code: occ(`config:system:set trusted_domains NUMBER --value='*.${host}'`, context),
 				},
 			]
 		case 'xrpc_root':
@@ -149,38 +191,49 @@ export function blueskyCheckHelp(id, { host, endpoint, webroot }) {
 				{ text: t('social', 'Bluesky checks the name of an account at the account\'s own address, such as {example}. That needs three things:', { example: `alice.${host}` }) },
 				{ text: t('social', '1. A DNS record for {wildcard} that points to this server.', { wildcard: `*.${host}` }) },
 				{ text: t('social', '2. A certificate for {wildcard}. Let\'s Encrypt only issues one after a check through DNS (DNS-01).', { wildcard: `*.${host}` }) },
+				...(handles.length > 0
+					? [{
+							text: t('social', 'With only a few accounts, a certificate that lists each address is easier. This command has the addresses of all accounts you have now. When an account is added, come back here and run the new command:'),
+							code: `sudo certbot certonly --apache --cert-name bluesky-handles --renew-with-new-domains ${handles.map((handle) => `-d ${handle}`).join(' ')}`,
+						}]
+					: []),
 				{ text: t('social', '3. A virtual host for these addresses. It is at the end of {file}; put in your own domain and certificate.', { file: 'contrib/webserver/apache-social-root.conf' }) },
 				{
-					text: t('social', 'Accounts get a Bluesky name with their first public post. To give all accounts a name now, switch Bluesky on and run:'),
-					code: 'php occ social:atproto:identities',
+					text: t('social', 'Accounts get a Bluesky name with their first public post. To give one account a name now, switch Bluesky on and run this. The name is entered in a public directory and stays there:'),
+					code: occ('social:atproto:identities --user USERNAME', context),
+				},
+				{
+					text: t('social', 'Test it with the name of an account that is on Bluesky. The answer has to start with “did:plc:”:'),
+					code: `curl https://${handles[0] ?? `alice.${host}`}/.well-known/atproto-did`,
 				},
 			]
 		case 'daemon':
-			return daemonSteps()
+			return daemonSteps(context)
 		case 'firehose':
 			return [
-				{ text: t('social', 'Bluesky reads new posts over a WebSocket connection. This needs the firehose service, so fix that line first.') },
+				{ text: t('social', 'Bluesky reads new posts over a WebSocket connection. The web server passes it on to the Bluesky service. If the service is not running, start it first.') },
 				{
-					text: t('social', 'The web server has to pass this connection on. For Apache, add this rule above the other /xrpc/ rule:'),
+					text: t('social', 'For Apache, this rule has to be in the HTTPS virtual host of Nextcloud, above the other /xrpc/ rule:'),
 					code: rulesFor(RULE_FIREHOSE, webroot),
 				},
 				restartApache(),
+				testService(context),
 			]
 		case 'relay_host':
 			return [
 				{ text: t('social', 'A relay carries the posts of this server to the Bluesky apps. Which relays are used is set further down; Bluesky\'s own is {relay}.', { relay: 'https://bsky.network' }) },
 				{
-					text: t('social', 'If a relay does not know this server yet, fix all other errors, switch Bluesky on and run:'),
-					code: CRAWL,
+					text: t('social', 'If a relay does not know this server yet, fix all errors in this list and switch Bluesky on. Then press “Tell the relays now” below, or run:'),
+					code: occ('social:atproto:crawl', context),
 				},
 				{ text: t('social', 'If a relay limits or blocks this server, only the relay operator can change that.') },
 			]
 		case 'relay_repo':
 			return [
-				{ text: t('social', 'The relay has not read an account of this server yet. That is normal until somebody here has written a public post with Bluesky switched on, and for a few minutes after that.') },
+				...announceAgain(),
 				{
-					text: t('social', 'If this does not change, check that both firehose lines are fine and run:'),
-					code: CRAWL,
+					text: t('social', 'If this does not change, check that the Bluesky service is running and that the web server reaches it. Then run:'),
+					code: occ('social:atproto:crawl', context),
 				},
 			]
 		case 'did_resolution':
@@ -188,16 +241,16 @@ export function blueskyCheckHelp(id, { host, endpoint, webroot }) {
 				{ text: t('social', 'Bluesky keeps a public directory that says which server an account lives on. An account is entered there with its first public post.') },
 				{
 					text: t('social', 'If an account has posted but is still missing, run:'),
-					code: 'php occ social:atproto:plc --repair',
+					code: occ('social:atproto:plc --repair', context),
 				},
 			]
 		case 'appview_profile':
 		case 'appview_post':
 			return [
-				{ text: t('social', 'Bluesky itself does not show what is published here yet. That is normal while nobody here has written a public post with Bluesky switched on, and it can take a while after the first one.') },
+				...announceAgain(),
 				{
 					text: t('social', 'If this does not change, fix the other errors in this list, starting with the relays. Then run:'),
-					code: CRAWL,
+					code: occ('social:atproto:crawl', context),
 				},
 			]
 		case 'keys':
@@ -205,7 +258,7 @@ export function blueskyCheckHelp(id, { host, endpoint, webroot }) {
 				{ text: t('social', 'The keys of the Bluesky accounts are protected with the secret in config.php. That secret has changed, for example because the server was moved or restored.') },
 				{
 					text: t('social', 'Replace OLD_SECRET with the old secret and run:'),
-					code: 'OC_OLD_SECRET=\'OLD_SECRET\' php occ social:atproto:keys:reseal --old-secret-from-env',
+					code: occ('social:atproto:keys:reseal --old-secret-from-env', context, 'OC_OLD_SECRET=\'OLD_SECRET\''),
 				},
 				{ text: t('social', 'Look for the previous secret in your backups of config.php. Without it the keys are lost.') },
 			]

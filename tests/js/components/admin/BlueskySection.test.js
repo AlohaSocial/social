@@ -99,33 +99,52 @@ describe('the Bluesky card', () => {
 		}))
 
 		expect(checks(wrapper).map((row) => row.classes().find((c) => c.startsWith('bluesky__check--'))))
-			.toEqual(['bluesky__check--ok', 'bluesky__check--warning', 'bluesky__check--warning', 'bluesky__check--warning', 'bluesky__check--warning', 'bluesky__check--warning', 'bluesky__check--warning', 'bluesky__check--error'])
+			.toEqual(['bluesky__check--error', 'bluesky__check--warning', 'bluesky__check--warning', 'bluesky__check--warning', 'bluesky__check--warning', 'bluesky__check--warning', 'bluesky__check--warning', 'bluesky__check--ok'])
 		expect(wrapper.text()).toContain('HTTPS')
-		expect(wrapper.text()).toContain('Handle hosts resolve')
+		expect(wrapper.text()).toContain('Account addresses work')
 		expect(wrapper.text()).toContain('No identity yet to resolve')
-		expect(wrapper.text()).toContain('Relays carry a local repository')
+		expect(wrapper.text()).toContain('Relays read the accounts here')
 		expect(wrapper.text()).toContain('bsky.network has not synchronized alice.social.example yet')
-		expect(wrapper.text()).toContain('Public DID resolution')
-		expect(wrapper.text()).toContain('Bluesky can find a local profile')
-		expect(wrapper.text()).toContain('Bluesky can find a local post')
-		expect(wrapper.text()).toContain('Keys open with the instance secret')
+		expect(wrapper.text()).toContain('Accounts are in the Bluesky directory')
+		expect(wrapper.text()).toContain('Profiles appear on Bluesky')
+		expect(wrapper.text()).toContain('Posts appear on Bluesky')
+		expect(wrapper.text()).toContain('Account keys can be read')
 		expect(wrapper.text()).toContain('3 keys cannot be opened with the current secret')
-		expect(wrapper.text()).toContain('Firehose upgrade route responds')
+		expect(wrapper.text()).toContain('Web server reaches the Bluesky service')
 		expect(wrapper.text()).toContain('cannot prove the WebSocket upgrade reaches the daemon')
 	})
 
-	it('has help behind every check that is not fine, and behind none that is', () => {
+	it('says what the checks come to, and keeps what needs nothing apart from what does', () => {
+		const wrapper = mountCard(admin({
+			settings: { enabled: false },
+			checks: [
+				{ id: 'https', state: 'ok', detail: '' },
+				{ id: 'daemon', state: 'error', detail: 'not running' },
+				{ id: 'firehose', state: 'waiting', detail: 'later' },
+			],
+		}))
+
+		expect(wrapper.find('.bluesky__summary').text()).toContain('Bluesky cannot be switched on yet: 1 problem has to be fixed.')
+		expect(wrapper.findAll('.bluesky__group-title').map((title) => title.text()))
+			.toEqual(['Fix these first', 'Checked later, nothing to do now', 'Working'])
+		expect(mountCard().find('.bluesky__summary').text()).toBe('Bluesky is on and everything works.')
+	})
+
+	it('has help behind every check that asks for something, and behind none that does not', () => {
 		const wrapper = mountCard(admin({
 			checks: [
 				{ id: 'https', state: 'ok', detail: '' },
 				{ id: 'xrpc_root', state: 'error', detail: 'does not reach the app' },
 				{ id: 'relay_host', state: 'warning', detail: 'has not crawled this server' },
+				{ id: 'appview_post', state: 'waiting', detail: 'after the first public post' },
 			],
 		}))
 		const icons = checks(wrapper).map((row) => row.find('.check-help__trigger'))
 
-		expect(icons.map((icon) => icon.exists())).toEqual([false, true, true])
-		expect(icons[1].attributes('aria-label')).toBe('What to do about “XRPC at the root”')
+		expect(icons.map((icon) => icon.exists())).toEqual([true, true, false, false])
+		expect(icons[0].attributes('aria-label')).toBe('What to do about “Web server passes Bluesky requests on”')
+		expect(icons[0].text()).toBe('How to fix')
+		expect(icons[1].text()).toBe('')
 	})
 
 	it('opens the help with a press and copies a command or all of it', async () => {
@@ -148,14 +167,14 @@ describe('the Bluesky card', () => {
 
 		await buttonByText(help, 'Copy').trigger('click')
 		await flushPromises()
-		expect(writeText).toHaveBeenLastCalledWith('php occ social:atproto:crawl')
+		expect(writeText).toHaveBeenLastCalledWith('sudo -u www-data php /var/www/nextcloud/occ social:atproto:crawl')
 		expect(showSuccess).toHaveBeenCalledWith('Copied')
 
 		await buttonByText(help, 'Copy everything').trigger('click')
 		await flushPromises()
 		const everything = writeText.mock.lastCall[0]
 		expect(everything).toContain('A relay carries the posts')
-		expect(everything).toContain('php occ social:atproto:crawl')
+		expect(everything).toContain('occ social:atproto:crawl')
 		expect(everything).toContain('docs/Admin.md#bluesky')
 
 		writeText.mockRejectedValueOnce(new Error('denied'))
@@ -264,7 +283,7 @@ describe('the Bluesky card', () => {
 					data: {
 						...admin({
 							settings: { enabled: false },
-							checks: [{ id: 'daemon', state: 'error', detail: 'occ social:atproto:serve is not running' }],
+							checks: [{ id: 'daemon', state: 'error', detail: 'The Bluesky service is not running.' }],
 						}),
 						error: 'Bluesky cannot be switched on while a requirement fails',
 					},
@@ -276,12 +295,9 @@ describe('the Bluesky card', () => {
 			await flushPromises()
 
 			expect(toggle(wrapper).props('modelValue')).toBe(false)
-			expect(wrapper.findComponent({ name: 'NcNoteCard' }).text()).toBe('Could not save the Bluesky settings')
-			expect(wrapper.text()).toContain('occ social:atproto:serve is not running')
-			expect(showError).toHaveBeenCalledWith({
-				text: 'Could not save the Bluesky settings',
-				details: 'Bluesky cannot be switched on while a requirement fails',
-			})
+			const why = 'Bluesky was not switched on. The Bluesky service is not running. Press “How to fix” below for the steps.'
+			expect(wrapper.findComponent({ name: 'NcNoteCard' }).text()).toBe(why)
+			expect(showError).toHaveBeenCalledWith(why)
 		})
 	})
 

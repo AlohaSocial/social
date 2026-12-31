@@ -43,6 +43,25 @@ describe('the help of the Bluesky checks', () => {
 		expect(rules.indexOf('subscribeRepos')).toBeLessThan(rules.indexOf('xrpc/(.*)'))
 	})
 
+	it('writes commands that run as they are, with the folder and user of this server', () => {
+		const here = { path: '/srv/cloud', user: 'apache' }
+		expect(code(help('relay_host', here)).trim()).toBe('sudo -u apache php /srv/cloud/occ social:atproto:crawl')
+		expect(code(help('daemon', here))).toContain('User=apache\nWorkingDirectory=/srv/cloud\n')
+		expect(code(help('keys', here))).toContain('sudo -u apache env OC_OLD_SECRET=\'OLD_SECRET\' php /srv/cloud/occ')
+		expect(code(help('relay_host')).trim()).toBe('sudo -u www-data php /var/www/nextcloud/occ social:atproto:crawl')
+	})
+
+	it('asks for a certificate with the real accounts, never with made-up names', () => {
+		const handles = ['alice.social.example.org', 'bob.social.example.org']
+		expect(code(help('handle_host', { handles }))).toContain('-d alice.social.example.org -d bob.social.example.org')
+		expect(code(help('handle_host'))).not.toContain('certbot')
+	})
+
+	it('says that 426 is the right answer to the test of the service', () => {
+		expect(text(help('firehose'))).toContain('“426 Upgrade Required” is the right answer')
+		expect(code(help('firehose'))).toContain('curl -i https://cloud.example.org/xrpc/com.atproto.sync.subscribeRepos')
+	})
+
 	it('says how to start the service, which may run before Bluesky is on', () => {
 		expect(code(help('daemon'))).toContain('social:atproto:serve')
 		expect(code(help('daemon'))).toContain('systemctl enable --now')

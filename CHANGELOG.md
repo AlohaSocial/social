@@ -24,6 +24,7 @@
 - **admin:** Say when this version of Nextcloud cannot connect to servers with such a domain name, and which release fixes it.
 - **federation:** Let remote profile lookups recover sooner after temporary network failures and honor `Retry-After`.
 - **federation:** Ask again for the approval of a quote when the other server does not answer, so a quote of a Mastodon post no longer stays pending.
+- **atproto:** Say in the Bluesky section, the `occ social:atproto:*` commands and the admin guide what to do next, and tell what has to be fixed from what needs nothing.
 
 ## 1.0.1 (2026-12-23)
 

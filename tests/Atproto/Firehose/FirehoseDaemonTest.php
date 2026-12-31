@@ -199,7 +199,7 @@ class FirehoseDaemonTest extends TestCase {
 		$this->assertStringStartsWith('HTTP/1.1 503 ', (string)stream_get_contents($early));
 		$this->assertCount(1, self::seqs($this->framesOf($probe)));
 		$this->assertTrue($this->reports[0]['running'], 'what the switch asks for, before it is on');
-		$this->assertContains('Bluesky is switched off: waiting until it is switched on', $said);
+		$this->assertStringContainsString('This is normal', implode("\n", $said));
 	}
 
 	public function testSwitchingOffClosesTheStreamAndKeepsTheProcess(): void {
