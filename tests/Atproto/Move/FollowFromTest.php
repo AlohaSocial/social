@@ -21,6 +21,7 @@ use OCA\Social\Exceptions\MoveErrorException;
 use OCA\Social\Model\ActivityPub\Actor\Person;
 use OCA\Social\Service\AccountService;
 use OCA\Social\Service\FollowService;
+use OCA\Social\Service\ImportedFollows;
 use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
@@ -64,7 +65,7 @@ class FollowFromTest extends TestCase {
 		$accounts = $this->createMock(AccountService::class);
 		$accounts->method('getActorFromUserId')->willReturn((new Person())->setId('https://social.test/@bob'));
 		$this->follows = $this->createMock(FollowService::class);
-		$this->followFrom = new FollowFrom($config, $appView, $plc, $pds, $actors, $accounts, $this->follows, new NullLogger());
+		$this->followFrom = new FollowFrom($config, $appView, $plc, $pds, $actors, $accounts, new ImportedFollows($this->follows, new NullLogger()));
 	}
 
 	private static function follow(string $subject): array {
@@ -122,7 +123,7 @@ class FollowFromTest extends TestCase {
 			$progress[] = [$done, $total];
 		});
 
-		$this->assertSame(['followed' => 1, 'skipped' => 2, 'failed' => []], $result);
+		$this->assertSame(['followed' => 1, 'skipped' => 2, 'failed' => [], 'failed_count' => 0], $result);
 		$this->assertSame(['repo' => self::DID, 'collection' => 'app.bsky.graph.follow', 'limit' => 100], $this->calls[0]['query'], 'the public records, no password');
 		$this->assertSame('p2', $this->calls[1]['query']['cursor']);
 		$this->assertSame([3, 3], end($progress));
@@ -132,7 +133,7 @@ class FollowFromTest extends TestCase {
 		$this->pages = ['' => ['records' => [self::follow('did:plc:gone'), self::follow('did:plc:carol')]]];
 		$this->follows->method('followActor')->willReturnCallback(static fn (Person $actor, Person $target): bool => $target->getId() === 'at://did:plc:gone' ? throw new \RuntimeException('not found') : true);
 
-		$this->assertSame(['followed' => 1, 'skipped' => 0, 'failed' => ['did:plc:gone' => 'not found']], $this->followFrom->run('bob', ['did' => self::DID, 'pds' => self::PDS]));
+		$this->assertSame(['followed' => 1, 'skipped' => 0, 'failed' => ['did:plc:gone' => 'not found'], 'failed_count' => 1], $this->followFrom->run('bob', ['did' => self::DID, 'pds' => self::PDS]));
 	}
 
 	/** A PDS that hands back a cursor it named before is read no further. */

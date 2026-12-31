@@ -86,6 +86,16 @@ class NotificationService {
 	 */
 	private const CLEAR_MAX = 5000;
 
+	/**
+	 * How many new followers an hour are told of one by one. An account that
+	 * moves here brings its followers within minutes, thousands of them.
+	 */
+	public const FOLLOWS_TOLD = 20;
+	private const FOLLOWS_WINDOW = 3600;
+
+	/** The `DurableCache` namespace the count of new followers lives in. */
+	private const CACHE_FOLLOWS = 'social.follows';
+
 	public function __construct(
 		private StreamRequest $streamRequest,
 		private StreamService $streamService,
@@ -102,6 +112,7 @@ class NotificationService {
 		private IURLGenerator $urlGenerator,
 		private NotificationPolicyService $notificationPolicyService,
 		private ConversationsRequest $conversationsRequest,
+		private DurableCache $durableCache,
 		private ?ContainerInterface $container = null,
 	) {
 	}
@@ -571,6 +582,9 @@ class NotificationService {
 		) || $this->isInMutedThread($notification, $recipientId)) {
 			return false;
 		}
+		if ($subject === 'follow' && $this->areManyFollowing($recipientId)) {
+			return false;
+		}
 
 		$local = $this->localActor($actorId);
 		$parameters = [
@@ -613,6 +627,16 @@ class NotificationService {
 		);
 
 		return true;
+	}
+
+	/**
+	 * Whether so many followed the account within the hour that one more is
+	 * left to the list of notifications in the app.
+	 */
+	private function areManyFollowing(string $recipientId): bool {
+		return $this->durableCache->inc(
+			self::CACHE_FOLLOWS, md5($recipientId), self::FOLLOWS_WINDOW
+		) > self::FOLLOWS_TOLD;
 	}
 
 	/**

@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace OCA\Social\Service;
 
+use OCA\Social\Exceptions\ImportPausedException;
 use OCA\Social\Exceptions\ItemUnknownException;
 use OCA\Social\Exceptions\MoveErrorException;
 use OCA\Social\UserMigration\SocialMigrator;
@@ -132,6 +133,8 @@ class MigrationArchiveService {
 		$this->migrator->reportProgressTo($progress);
 		try {
 			$this->migrator->import($user, $source, $output);
+		} catch (ImportPausedException $e) {
+			throw $e;
 		} catch (Throwable $e) {
 			$this->logger->warning('Social import failed', ['userId' => $userId, 'exception' => $e]);
 

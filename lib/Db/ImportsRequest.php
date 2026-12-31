@@ -59,9 +59,28 @@ class ImportsRequest extends CoreRequestBuilder {
 			->set('failed', $qb->createNamedParameter($job->getFailed(), IQueryBuilder::PARAM_INT))
 			->set('report', $qb->createNamedParameter(json_encode($job->getReport())))
 			->set('file', $qb->createNamedParameter($job->getFile()))
+			->set('state', $qb->createNamedParameter(json_encode($job->getState(), JSON_INVALID_UTF8_SUBSTITUTE)))
+			->set('resume_at', $qb->createNamedParameter(
+				$job->getResumeAt() > 0 ? new DateTime('@' . $job->getResumeAt()) : null, IQueryBuilder::PARAM_DATE
+			))
 			->set('updated', $qb->createNamedParameter(new DateTime('@' . $job->getUpdated()), IQueryBuilder::PARAM_DATE))
 			->where($qb->expr()->eq('id', $qb->createNamedParameter($job->getId(), IQueryBuilder::PARAM_INT)));
 		$qb->executeStatement();
+	}
+
+	/**
+	 * Marks a queued import as running, for one caller alone: a job that was
+	 * queued twice finds it taken.
+	 */
+	public function claim(int $id): bool {
+		$qb = $this->getQueryBuilder();
+		$qb->update(self::TABLE_IMPORTS)
+			->set('status', $qb->createNamedParameter(ImportJob::STATUS_RUNNING))
+			->set('updated', $qb->createNamedParameter(new DateTime('@' . time()), IQueryBuilder::PARAM_DATE))
+			->where($qb->expr()->eq('id', $qb->createNamedParameter($id, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->eq('status', $qb->createNamedParameter(ImportJob::STATUS_QUEUED)));
+
+		return $qb->executeStatement() > 0;
 	}
 
 	public function getById(int $id): ?ImportJob {
@@ -102,36 +121,60 @@ class ImportsRequest extends CoreRequestBuilder {
 	}
 
 	/**
-	 * One account's runs still marked running that have not written their
-	 * progress since `$before`; a run writes it every couple of seconds, so
-	 * their process died.
+	 * The imports with this status that nothing has written to since
+	 * `$before`, one account's or everybody's.
 	 *
 	 * @return ImportJob[]
 	 */
-	public function getStaleRunning(string $userId, int $before): array {
+	public function getUntouched(string $status, int $before, string $userId = ''): array {
 		$qb = $this->getQueryBuilder();
 		$this->select($qb)
-			->where($qb->expr()->eq('user_id', $qb->createNamedParameter($userId)))
-			->andWhere($qb->expr()->eq('status', $qb->createNamedParameter(ImportJob::STATUS_RUNNING)))
+			->where($qb->expr()->eq('status', $qb->createNamedParameter($status)))
 			->andWhere($qb->expr()->lt('updated', $qb->createNamedParameter(new DateTime('@' . $before), IQueryBuilder::PARAM_DATE)));
+		if ($userId !== '') {
+			$qb->andWhere($qb->expr()->eq('user_id', $qb->createNamedParameter($userId)));
+		}
 
 		return $this->rows($qb);
 	}
 
-	/** @return ImportJob[] one account's imports that still keep an upload */
+	/** Whether an import that follows accounts worked for this account since then. */
+	public function followedSince(string $userId, int $since): bool {
+		$qb = $this->getQueryBuilder();
+		$qb->select('id')
+			->from(self::TABLE_IMPORTS)
+			->where($qb->expr()->eq('user_id', $qb->createNamedParameter($userId)))
+			->andWhere($qb->expr()->in('kind', $qb->createNamedParameter(
+				ImportJob::KINDS_FOLLOWING, IQueryBuilder::PARAM_STR_ARRAY
+			)))
+			->andWhere($qb->expr()->gte('updated', $qb->createNamedParameter(new DateTime('@' . $since), IQueryBuilder::PARAM_DATE)))
+			->setMaxResults(1);
+		$cursor = $qb->executeQuery();
+		$found = $cursor->fetch();
+		$cursor->closeCursor();
+
+		return $found !== false;
+	}
+
+	/** @return ImportJob[] one account's imports that still keep an upload or a list */
 	public function getKeepingFile(string $userId): array {
 		$qb = $this->getQueryBuilder();
 		$this->select($qb)
 			->where($qb->expr()->eq('user_id', $qb->createNamedParameter($userId)));
 
 		// filtered here: Oracle stores the empty name as NULL, which no comparison matches
-		return array_values(array_filter($this->rows($qb), static fn (ImportJob $job): bool => $job->getFile() !== ''));
+		return array_values(array_filter(
+			$this->rows($qb),
+			static fn (ImportJob $job): bool => $job->getFile() !== '' || ($job->getState()['files'] ?? []) !== []
+		));
 	}
 
-	public function delete(int $id): bool {
+	/** Deletes an import, unless a run has it: that would write to a row that is gone. */
+	public function deleteUnlessRunning(int $id): bool {
 		$qb = $this->getQueryBuilder();
 		$qb->delete(self::TABLE_IMPORTS)
-			->where($qb->expr()->eq('id', $qb->createNamedParameter($id, IQueryBuilder::PARAM_INT)));
+			->where($qb->expr()->eq('id', $qb->createNamedParameter($id, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->neq('status', $qb->createNamedParameter(ImportJob::STATUS_RUNNING)));
 
 		return $qb->executeStatement() > 0;
 	}
@@ -147,7 +190,7 @@ class ImportsRequest extends CoreRequestBuilder {
 	private function select(IQueryBuilder $qb): IQueryBuilder {
 		return $qb->select(
 			'id', 'user_id', 'kind', 'status', 'total', 'done', 'skipped', 'failed',
-			'report', 'options', 'file', 'creation', 'updated'
+			'report', 'options', 'file', 'creation', 'updated', 'state', 'resume_at'
 		)->from(self::TABLE_IMPORTS);
 	}
 
@@ -160,6 +203,7 @@ class ImportsRequest extends CoreRequestBuilder {
 		while ($data = $cursor->fetch()) {
 			$report = json_decode((string)($data['report'] ?? ''), true);
 			$options = json_decode((string)($data['options'] ?? ''), true);
+			$state = json_decode((string)($data['state'] ?? ''), true);
 			$job = new ImportJob();
 			$job->setId((int)$data['id'])
 				->setUserId((string)($data['user_id'] ?? ''))
@@ -173,7 +217,9 @@ class ImportsRequest extends CoreRequestBuilder {
 				->setOptions(is_array($options) ? $options : [])
 				->setFile((string)($data['file'] ?? ''))
 				->setCreation($this->timestampOf($data['creation'] ?? null))
-				->setUpdated($this->timestampOf($data['updated'] ?? null));
+				->setUpdated($this->timestampOf($data['updated'] ?? null))
+				->setState(is_array($state) ? $state : [])
+				->setResumeAt($this->timestampOf($data['resume_at'] ?? null));
 			$jobs[] = $job;
 		}
 		$cursor->closeCursor();

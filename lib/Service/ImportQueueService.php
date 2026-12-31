@@ -13,10 +13,12 @@ use OCA\Social\Atproto\Move\FollowFrom;
 use OCA\Social\Cron\RunImport;
 use OCA\Social\Db\ImportsRequest;
 use OCA\Social\Exceptions\AccountNotSetUpException;
+use OCA\Social\Exceptions\ImportPausedException;
 use OCA\Social\Exceptions\InvalidResourceException;
 use OCA\Social\Exceptions\MoveErrorException;
 use OCA\Social\Exceptions\RefusalException;
 use OCA\Social\Model\ImportJob;
+use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\BackgroundJob\IJobList;
 use OCP\Files\IAppData;
 use OCP\Files\NotFoundException;
@@ -31,16 +33,18 @@ use Throwable;
  * The upload is kept in appdata, a row says what was asked, and
  * `Cron\RunImport` works it off with no request to outlive, writing its
  * progress as it goes for the page to poll. One import of a kind at a time
- * per account. The importers are `MigrationService`, `PostImportService` and
+ * per account.
+ *
+ * A long import runs in slices and may have to wait, for the follow limit or
+ * for the other server: it throws an `ImportPausedException`, its row goes
+ * back to `queued` with its place in it (`ImportRun`), and the job is
+ * scheduled for when it can go on. A run whose process was killed is found by
+ * `resumeInterrupted()` and goes on the same way. The importers are `MigrationService`, `PostImportService` and
  * `MigrationArchiveService`, handed a progress callback.
  */
 class ImportQueueService {
 	/** Where the uploads wait, under this app's appdata. */
 	private const FOLDER = 'imports';
-	/** How many items between two writes of the progress, at most. */
-	private const PROGRESS_EVERY = 10;
-	/** How many seconds between two writes of the progress, at most. */
-	private const PROGRESS_SECONDS = 2;
 	/** How many failed entries a report keeps by name; the count is kept whole. */
 	public const REPORT_FAILURES = 50;
 	/** The code of a run that failed for a reason the person cannot act on. */
@@ -49,10 +53,24 @@ class ImportQueueService {
 	public const FILE_MISSING = 'import-file-missing';
 	/**
 	 * How long a running import may go without writing its progress before it
-	 * counts as dead: a killed process never reaches its `finally`, and would
-	 * otherwise block every later import of its kind.
+	 * counts as dead, since a killed process never says so, and is started
+	 * again. One that keeps its place writes every few seconds.
 	 */
-	public const STALE_SECONDS = 3600;
+	public const STALE_SECONDS = 900;
+	/** The same for an import that works in steps too long to write between. */
+	public const STALE_SECONDS_WHOLE = 3600;
+	/** How long a queued import may be overdue before its job is looked for. */
+	private const OVERDUE_SECONDS = 900;
+	/** How often a dead run is started again without having got any further. */
+	public const MAX_RESTARTS = 5;
+	/**
+	 * How long one run of an import that keeps its place works before the
+	 * other jobs of the server get their turn; under the quarter of an hour
+	 * cron works through its list.
+	 */
+	public const SLICE_SECONDS = 600;
+	/** The kinds that keep their place, and go on from it. */
+	private const RESUMABLE = [ImportJob::KIND_FOLLOWS, ImportJob::KIND_MOVE_IN, ImportJob::KIND_BLUESKY_FOLLOWS];
 	/** How many lines of an archive import's log its report keeps. */
 	public const REPORT_LOG_LINES = 200;
 
@@ -68,6 +86,7 @@ class ImportQueueService {
 		private LoggerInterface $logger,
 		private FollowFrom $followFrom,
 		private MigrationArchiveService $archiveService,
+		private ITimeFactory $time,
 	) {
 	}
 
@@ -119,25 +138,24 @@ class ImportQueueService {
 	}
 
 	/**
-	 * Takes a finished import off the list. One that is still running stays:
-	 * its job would write to a row that is gone.
+	 * Takes an import off the list: a finished one, or one that waits, which
+	 * ends it where it is. One a job is working on stays, as the job would
+	 * write to a row that is gone.
 	 */
 	public function dismiss(string $userId, int $id): bool {
+		$this->settleStale($userId);
 		$job = $this->importsRequest->getById($id);
-		if ($job !== null && $job->getUserId() === $userId && $this->isStale($job)) {
-			$this->fail($job);
-		}
-		if ($job === null || $job->getUserId() !== $userId || $job->isActive()) {
+		if ($job === null || $job->getUserId() !== $userId || !$this->importsRequest->deleteUnlessRunning($id)) {
 			return false;
 		}
 
 		$this->forget($job);
 
-		return $this->importsRequest->delete($id);
+		return true;
 	}
 
 	/**
-	 * Deletes the uploads an account's imports still keep, before its rows go
+	 * Deletes the files an account's imports still keep, before its rows go
 	 * with the account (`ActorCascadeService`): only the rows know their names.
 	 */
 	public function forgetUploads(string $userId): void {
@@ -146,16 +164,44 @@ class ImportQueueService {
 		}
 	}
 
-	/** Records every dead run of an account as failed, and deletes what it kept. */
-	private function settleStale(string $userId): void {
-		foreach ($this->importsRequest->getStaleRunning($userId, time() - self::STALE_SECONDS) as $job) {
-			$this->fail($job);
+	/**
+	 * Starts every import again that nothing works on although it is not
+	 * finished: its process was killed, or its job is gone from the job list.
+	 */
+	public function resumeInterrupted(): void {
+		$this->settleStale();
+
+		$now = $this->time->getTime();
+		foreach ($this->importsRequest->getUntouched(ImportJob::STATUS_QUEUED, $now - self::OVERDUE_SECONDS) as $job) {
+			if ($job->getResumeAt() < $now - self::OVERDUE_SECONDS
+				&& !$this->jobList->has(RunImport::class, ['import' => $job->getId()])) {
+				$this->jobList->add(RunImport::class, ['import' => $job->getId()]);
+			}
 		}
 	}
 
-	private function isStale(ImportJob $job): bool {
-		return $job->getStatus() === ImportJob::STATUS_RUNNING
-			&& $job->getUpdated() < time() - self::STALE_SECONDS;
+	/** Puts the dead runs back in the queue, one account's or everybody's. */
+	private function settleStale(string $userId = ''): void {
+		foreach ($this->importsRequest->getUntouched(ImportJob::STATUS_RUNNING, $this->time->getTime() - self::STALE_SECONDS, $userId) as $job) {
+			if (!in_array($job->getKind(), self::RESUMABLE, true) && $job->getUpdated() >= $this->time->getTime() - self::STALE_SECONDS_WHOLE) {
+				continue;
+			}
+
+			$state = $job->getState();
+			$restarts = (int)($state[ImportRun::RESTARTS] ?? 0) + 1;
+			if ($restarts > self::MAX_RESTARTS) {
+				$this->fail($job);
+				continue;
+			}
+			$this->logger->notice('[ImportQueueService] an import was interrupted and goes on', [
+				'import' => $job->getId(), 'kind' => $job->getKind(), 'user' => $job->getUserId(), 'restarts' => $restarts,
+			]);
+			$job->setStatus(ImportJob::STATUS_QUEUED)
+				->setState(['paused' => ImportPausedException::SLICE, ImportRun::RESTARTS => $restarts] + $state)
+				->setResumeAt(0);
+			$this->importsRequest->update($job);
+			$this->jobList->add(RunImport::class, ['import' => $job->getId()]);
+		}
 	}
 
 	private function fail(ImportJob $job): void {
@@ -169,34 +215,43 @@ class ImportQueueService {
 	}
 
 	/**
-	 * Runs one queued import to its end, whatever that is, and records it.
+	 * Runs one queued import until it ends or has to go on later, and records
+	 * which.
 	 *
 	 * A row that is not queued is left alone: the job ran already, or
 	 * somebody dismissed it. A failure is a status and a code on the row
 	 * (failureOf()), never an exception out of a cron job.
 	 */
 	public function run(int $id): void {
-		$job = $this->importsRequest->getById($id);
-		if ($job === null || $job->getStatus() !== ImportJob::STATUS_QUEUED) {
+		if (!$this->importsRequest->claim($id)) {
 			return;
 		}
-
-		$job->setStatus(ImportJob::STATUS_RUNNING);
-		$this->importsRequest->update($job);
+		$job = $this->importsRequest->getById($id);
+		if ($job === null) {
+			return;
+		}
 
 		try {
 			$this->execute($job);
 			$job->setStatus(ImportJob::STATUS_DONE);
+		} catch (ImportPausedException $pause) {
+			$job->setStatus(ImportJob::STATUS_QUEUED)
+				->setState(['paused' => $pause->reason] + $job->getState())
+				->setResumeAt($pause->resumeAt);
+			$this->importsRequest->update($job);
+			$this->jobList->scheduleAfter(RunImport::class, $pause->resumeAt, ['import' => $id]);
+
+			return;
 		} catch (Throwable $e) {
 			$this->logger->warning('[ImportQueueService] an import failed', [
 				'import' => $id, 'kind' => $job->getKind(), 'user' => $job->getUserId(), 'exception' => $e,
 			]);
 			$job->setStatus(ImportJob::STATUS_FAILED);
 			$job->setReport(array_merge($job->getReport(), self::failureOf($e, $e instanceof NotFoundException ? self::FILE_MISSING : self::FAILED)));
-		} finally {
-			$this->forget($job);
-			$this->importsRequest->update($job);
 		}
+
+		$this->forget($job);
+		$this->importsRequest->update($job);
 	}
 
 	/**
@@ -217,12 +272,14 @@ class ImportQueueService {
 
 	private function execute(ImportJob $job): void {
 		$userId = $job->getUserId();
-		$progress = $this->progressOf($job);
+		$progress = new ImportRun(
+			$job, $this->importsRequest->update(...), $this->folder(...), self::SLICE_SECONDS, $this->time
+		);
 
 		switch ($job->getKind()) {
 			case ImportJob::KIND_FOLLOWS:
 				$result = $this->migrationService->importFollows($userId, $this->contents($job), $progress);
-				$this->tally($job, $result['followed'], $result['skipped'], $result['failed']);
+				$this->tally($job, $result['followed'], $result['skipped'], $result['failed'], $result['failed_count']);
 				break;
 
 			case ImportJob::KIND_BLOCKS:
@@ -286,7 +343,7 @@ class ImportQueueService {
 
 			case ImportJob::KIND_BLUESKY_FOLLOWS:
 				$result = $this->followFrom->run($userId, $job->getOptions(), $progress);
-				$this->tally($job, $result['followed'], $result['skipped'], $result['failed']);
+				$this->tally($job, $result['followed'], $result['skipped'], $result['failed'], $result['failed_count']);
 				break;
 
 			default:
@@ -296,32 +353,13 @@ class ImportQueueService {
 
 	/**
 	 * @param array<string, string> $failed handle => reason
+	 * @param int|null $failedCount how many failed, where `$failed` does not name them all
 	 */
-	private function tally(ImportJob $job, int $done, int $skipped, array $failed): void {
-		$job->setDone($done)->setSkipped($skipped)->setFailed(count($failed));
+	private function tally(ImportJob $job, int $done, int $skipped, array $failed, ?int $failedCount = null): void {
+		$job->setDone($done)->setSkipped($skipped)->setFailed($failedCount ?? count($failed));
 		$job->setReport(array_merge($job->getReport(), [
 			'failed' => array_slice($failed, 0, self::REPORT_FAILURES, true),
 		]));
-	}
-
-	/**
-	 * The callback an importer reports to after each item: the row is written
-	 * every few items or couple of seconds, whichever comes first.
-	 *
-	 * @return callable(int, int): void
-	 */
-	private function progressOf(ImportJob $job): callable {
-		$lastCount = 0;
-		$lastTime = time();
-
-		return function (int $done, int $total) use ($job, &$lastCount, &$lastTime): void {
-			$job->setTotal($total)->setDone($done);
-			if ($done - $lastCount >= self::PROGRESS_EVERY || time() - $lastTime >= self::PROGRESS_SECONDS) {
-				$this->importsRequest->update($job);
-				$lastCount = $done;
-				$lastTime = time();
-			}
-		};
 	}
 
 	private function fetchMedia(ImportJob $job): bool {
@@ -390,22 +428,25 @@ class ImportQueueService {
 		return $path;
 	}
 
-	/** Deletes the kept upload, once the run has read it or nobody will. */
+	/** Deletes what a run kept, the upload and its lists, once it is over. */
 	private function forget(ImportJob $job): void {
-		if ($job->getFile() === '') {
-			return;
+		$files = $job->getState()['files'] ?? [];
+		if ($job->getFile() !== '') {
+			$files[] = $job->getFile();
 		}
 
-		try {
-			$this->folder()->getFile($job->getFile())->delete();
-		} catch (Throwable $e) {
-			// already gone, or appdata is having a moment: the row still says
-			// what happened, and a stray file is the only cost
-			$this->logger->debug('[ImportQueueService] could not delete a kept upload', [
-				'file' => $job->getFile(), 'exception' => $e,
-			]);
+		foreach ($files as $file) {
+			try {
+				$this->folder()->getFile((string)$file)->delete();
+			} catch (Throwable $e) {
+				// already gone, or appdata is having a moment: the row still says
+				// what happened, and a stray file is the only cost
+				$this->logger->debug('[ImportQueueService] could not delete a kept file', [
+					'file' => $file, 'exception' => $e,
+				]);
+			}
 		}
-		$job->setFile('');
+		$job->setFile('')->setState([])->setResumeAt(0);
 	}
 
 	private function folder(): ISimpleFolder {

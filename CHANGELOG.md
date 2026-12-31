@@ -6,8 +6,20 @@
 
 ## Unreleased
 
+### Features
+
+- **migration:** Check that everything is ready before the followers are moved here, and link to the form on the old Mastodon server.
+- **migration:** Say how long moving here takes, what a waiting import waits for, and whether everything arrived.
+- **migration:** Let a waiting import be called off.
+
 ### Bug fixes
 
+- **migration:** Follow everyone when moving here or importing follows: an import has an hourly limit of its own (`import_follow_limit`, 1000) and waits at it instead of failing after 100 accounts.
+- **migration:** Wait when the old server asks for fewer requests instead of ending with part of the posts and follows.
+- **migration:** Bring over up to 20,000 follows and 100,000 posts, not counting boosts.
+- **migration:** Go on with an import that was interrupted instead of failing it.
+- **notifications:** Tell of at most 20 new followers an hour one by one, so that a move here does not flood the bell; all of them are on the list in the app.
+- **migration:** Keep a reply under the post it answers when they are imported in different runs.
 - **federation:** Let remote profile lookups recover sooner after temporary network failures and honor `Retry-After`.
 
 ## 1.0.1 (2026-12-23)
