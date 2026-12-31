@@ -359,6 +359,18 @@ class RequestQueueService {
 		return $this->requestQueueRequest->getHeldByObject(md5($objectId), time());
 	}
 
+	/**
+	 * The requests about one object that are on standby, due or not.
+	 *
+	 * @return list<RequestQueue>
+	 */
+	public function getWaiting(string $objectId): array {
+		return array_values(array_filter(
+			$this->requestQueueRequest->getByObject(md5($objectId)),
+			static fn (RequestQueue $queue): bool => $queue->getStatus() === RequestQueue::STATUS_STANDBY
+		));
+	}
+
 	/** Whether any delivery of an object is on record, in whatever state. */
 	public function hasDeliveriesOf(string $objectId): bool {
 		return $this->requestQueueRequest->hasObject(md5($objectId));

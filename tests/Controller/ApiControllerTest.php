@@ -327,6 +327,9 @@ class ApiControllerTest extends TestCase {
 		);
 		$this->cacheActorService = $this->cacheActorServiceMock();
 		$this->cacheDocumentService = $this->createMock(CacheDocumentService::class);
+		$this->cacheDocumentService->method('withLocalQuotaLock')->willReturnCallback(
+			static fn (string $account, callable $write): mixed => $write()
+		);
 		$this->documentService = $this->createMock(DocumentService::class);
 		$this->followService = $this->createMock(FollowService::class);
 		$this->relationshipService = $this->createMock(RelationshipService::class);

@@ -30,26 +30,34 @@ class AtprotoCrawl extends SocialCommand {
 	protected function configure() {
 		parent::configure();
 		$this->setName('social:atproto:crawl')
-			->setDescription('Send com.atproto.sync.requestCrawl to every configured relay');
+			->setDescription('Tell the Bluesky relays about this server, so that they read its posts');
 	}
 
 	#[\Override]
 	protected function execute(InputInterface $input, OutputInterface $output): int {
 		if (!$this->config->isEnabled()) {
-			$output->writeln('<error>Bluesky is not enabled for this instance (atproto_enabled)</error>');
+			$this->writeBlueskyIsOff($output);
 
 			return 1;
 		}
 		$results = $this->relays->requestCrawl();
 		if ($results === []) {
-			$output->writeln('<error>no relay is configured (atproto_relays)</error>');
+			$output->writeln('<error>No relay is set, so posts from here cannot reach Bluesky.</error>');
+			$output->writeln('Add one in Administration settings → Aloha Social → Bluesky. Bluesky\'s own is https://bsky.network');
 
 			return 1;
 		}
 		foreach ($results as $relay => $result) {
 			$output->writeln(($result === 'ok' ? '+ ' : '! ') . $relay . ': ' . $result);
 		}
+		if (!in_array('ok', $results, true)) {
+			$output->writeln('<error>No relay accepted the request.</error>');
+			$output->writeln('Look at the list in Administration settings → Aloha Social → Bluesky, fix the errors there and run this again.');
 
-		return in_array('ok', $results, true) ? 0 : 1;
+			return 1;
+		}
+		$output->writeln('Done. Relays only read what happens from now on: an account they do not know yet appears a few minutes after its next public post.');
+
+		return 0;
 	}
 }

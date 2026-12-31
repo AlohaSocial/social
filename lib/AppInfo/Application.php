@@ -62,6 +62,7 @@ use OCA\Social\SetupChecks\ClientApiAtRoot;
 use OCA\Social\SetupChecks\CloudAddressMatches;
 use OCA\Social\SetupChecks\CronRanRecently;
 use OCA\Social\SetupChecks\IndexRepairsComplete;
+use OCA\Social\SetupChecks\InternationalDomainsResolve;
 use OCA\Social\SetupChecks\MemcacheConfigured;
 use OCA\Social\SetupChecks\OutboundQueueNotStuck;
 use OCA\Social\SetupChecks\ProxyForwardsTheScheme;
@@ -200,6 +201,7 @@ class Application extends App implements IBootstrap {
 		$context->registerSetupCheck(OutboundQueueNotStuck::class);
 		$context->registerSetupCheck(ClientApiAtRoot::class);
 		$context->registerSetupCheck(ProxyForwardsTheScheme::class);
+		$context->registerSetupCheck(InternationalDomainsResolve::class);
 		$context->registerSetupCheck(MemcacheConfigured::class);
 		$context->registerSetupCheck(IndexRepairsComplete::class);
 		$context->registerSetupCheck(RetentionBoundsTheTables::class);

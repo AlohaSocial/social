@@ -389,6 +389,8 @@ namespace {
 
 	class OC {
 		static $CLI = false;
+		/** @var string */
+		static $SERVERROOT;
 		/** @var IServerContainer */
 		static $server;
 	}

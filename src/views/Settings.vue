@@ -384,8 +384,8 @@ export default {
 							title: t('social', 'Drafts on all your devices'),
 							lede: t('social', 'Go on with a post on your phone or computer that you began here, and the other way round.'),
 						}]),
-				// a self-registered external user's media quota
-				...(external
+				// the account's local media quota
+				...(this.serverData?.mediaQuota
 					? [{
 							id: 'storage',
 							group: 'apps',

@@ -182,6 +182,25 @@ class NavigationControllerTest extends TestCase {
 		$this->externalMediaQuota->method('usageOf')->willReturn($external ? ['quota' => 100, 'used' => 0] : null);
 	}
 
+	public function testTheLocalAccountQuotaUsesItsSocialHandle(): void {
+		$this->systemValues([]);
+		$this->configuredCloud();
+		$this->existingActor();
+		$this->accountService->method('getActorFromUserId')->with('alice')
+			->willReturn((new Person())->setPreferredUsername('alice'));
+		$this->configService->method('getSocialAddress')->willReturn('cloud.example');
+		$quota = $this->createMock(\OCA\Social\Service\ExternalMediaQuota::class);
+		$quota->expects($this->once())
+			->method('usageForAccount')
+			->with('alice')
+			->willReturn(['quota' => 1024, 'used' => 12345]);
+		$this->externalMediaQuota = $quota;
+
+		$this->controller()->navigate();
+
+		$this->assertSame(['quota' => 1024, 'used' => 12345], $this->serverData()['mediaQuota']);
+	}
+
 	public function testAUserIsOfferedTheInviteSettingsWhereInvitationsAreOn(): void {
 		$this->invitesOnFor(false);
 
@@ -254,6 +273,8 @@ class NavigationControllerTest extends TestCase {
 			'interests' => [],
 			// the media quota of a self-registered external user; alice is not one
 			'externalMedia' => null,
+			// no quota state when a test service does not provide account usage
+			'mediaQuota' => null,
 			// and whether people may invite others to register; not here
 			'externalInvites' => false,
 			'bluesky' => ['enabled' => false, 'host' => 'cloud.example'],

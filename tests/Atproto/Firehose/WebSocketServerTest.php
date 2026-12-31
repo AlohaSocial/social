@@ -77,7 +77,9 @@ class WebSocketServerTest extends TestCase {
 		$plain = stream_socket_client('tcp://' . $this->bind, $errno, $error, 2);
 		fwrite($plain, "GET /xrpc/com.atproto.sync.subscribeRepos HTTP/1.1\r\nHost: x\r\n\r\n");
 		$this->pump();
-		$this->assertStringStartsWith('HTTP/1.1 426', $this->readUntil($plain, "\r\n\r\n"));
+		$answer = $this->readUntil($plain, 'with curl.');
+		$this->assertStringStartsWith('HTTP/1.1 426', $answer);
+		$this->assertStringContainsString("\r\n\r\nUpgrade Required\nThe service is running", $answer, 'the first line is what monitoring looks for');
 	}
 
 	public function testConfiguredPathCanSendTextFrames(): void {

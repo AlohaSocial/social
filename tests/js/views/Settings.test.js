@@ -324,6 +324,14 @@ describe('Settings', () => {
 		expect(headings(wrapper)).not.toContain('Drafts on all your devices')
 	})
 
+	it('shows local media storage to an ordinary account', async () => {
+		useSettingsStore().setServerData({ mediaQuota: { quota: 1024, used: 0 } })
+		const wrapper = await mountSettings({ hash: '#apps' })
+
+		expect(headings(wrapper)).toContain('Your storage')
+		expect(headings(wrapper)).toContain('Replies in Files')
+	})
+
 	/**
 	 * They were here, under "Filtered words", until it was pointed out that a
 	 * reader looking for them looks where the accounts they have silenced are.

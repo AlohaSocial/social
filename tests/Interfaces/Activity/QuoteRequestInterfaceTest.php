@@ -353,6 +353,30 @@ class QuoteRequestInterfaceTest extends ActivityPubTestCase {
 		return $answer;
 	}
 
+	/** A repeat sent after a later `Reject` would ask for the approval again. */
+	#[\PHPUnit\Framework\Attributes\DataProvider('answers')]
+	public function testAnAnswerTakesTheRepeatsOffTheQueue(string $type): void {
+		$this->holding($this->ourQuotingPost());
+		$this->activityService->expects($this->once())->method('withdrawQuoteRequest')
+			->with(self::LOCAL_URL . '/notes/mine', self::REMOTE_URL . '/notes/quoted');
+
+		$this->handler->activity($this->answer($type), $this->ourRequest());
+	}
+
+	/** @return array<string, array{string}> */
+	public static function answers(): array {
+		return ['accepted' => [Accept::TYPE], 'refused' => [Reject::TYPE]];
+	}
+
+	public function testAnAnswerAboutAnotherQuoteLeavesTheRepeatsQueued(): void {
+		$this->holding($this->ourQuotingPost());
+		$this->activityService->expects($this->never())->method('withdrawQuoteRequest');
+
+		$request = $this->ourRequest();
+		$request->setObjectId(self::REMOTE_URL . '/notes/other');
+		$this->handler->activity($this->answer(Accept::TYPE), $request);
+	}
+
 	public function testAnAcceptStampsTheApprovalOnOurQuotingPost(): void {
 		$post = $this->ourQuotingPost();
 		$this->holding($post);

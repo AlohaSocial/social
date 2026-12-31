@@ -195,9 +195,10 @@ class NavigationController extends Controller {
 			// For you: whether the feed, its settings and its tracking are on for
 			// this reader
 			'interests' => $this->interestService->pageState($this->userId),
-			// a self-registered external user: no Files to attach from, and a
-			// media quota the settings page shows. Null for everybody else.
+			// a self-registered external user has no Files to attach from
 			'externalMedia' => $externalMedia,
+			// filled with the account's stored media usage once its actor is found
+			'mediaQuota' => null,
 			// whether the administrator lets people invite others to register;
 			// never an external user (ExternalSignupService::mayInvite())
 			'externalInvites' => $externalMedia === null
@@ -271,6 +272,7 @@ class NavigationController extends Controller {
 				'username' => $actor->getPreferredUsername(),
 				'address' => $actor->getPreferredUsername() . '@' . $this->configService->getSocialAddress(),
 			];
+			$serverData['mediaQuota'] = $this->externalMediaQuota->usageForAccount($actor->getPreferredUsername());
 			// which of the requests the home timeline opens with would come
 			// back empty, so the app does not send them (StartupHintsService)
 			if ($this->startupHints !== null) {

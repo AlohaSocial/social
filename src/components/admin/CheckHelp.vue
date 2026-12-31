@@ -6,13 +6,16 @@
 	<span v-if="steps.length > 0" class="check-help">
 		<NcButton
 			class="check-help__trigger"
-			variant="tertiary"
+			:variant="prominent ? 'secondary' : 'tertiary'"
 			size="small"
 			:aria-label="label"
 			:title="label"
 			@click="open = true">
 			<template #icon>
 				<InformationOutline :size="16" />
+			</template>
+			<template v-if="prominent" #default>
+				{{ t('social', 'How to fix') }}
 			</template>
 		</NcButton>
 		<NcDialog v-model:open="open" :name="label" size="normal">
@@ -62,8 +65,8 @@ import InformationOutline from 'vue-material-design-icons/InformationOutline.vue
 import { showError, showSuccess } from '../../services/toast.js'
 
 /**
- * A quiet (i) behind a check that is not fine. It opens what to do about it,
- * with the commands to copy.
+ * An (i) behind a check that is not fine, with words on it behind an error. It
+ * opens what to do about it, with the commands to copy.
  */
 export default {
 	name: 'CheckHelp',
@@ -84,6 +87,9 @@ export default {
 			required: true,
 		},
 
+		/** whether the button says what it is for, as it does behind an error */
+		prominent: { type: Boolean, default: false },
+
 		/** where the whole story is, '' for nowhere */
 		docs: { type: String, default: '' },
 	},
@@ -102,12 +108,12 @@ export default {
 
 		/** @return {boolean} whether one of the commands is an occ command */
 		usesOcc() {
-			return this.steps.some((step) => step.code?.includes('php occ '))
+			return this.steps.some((step) => step.code?.includes('/occ '))
 		},
 
-		/** @return {string} where and as whom occ is run */
+		/** @return {string} what to change where the commands do not fit */
 		occNote() {
-			return t('social', 'Run occ commands in the folder of your Nextcloud, as the user your web server runs as.')
+			return t('social', 'Run these commands in a terminal on the server. In a container without sudo, leave out “sudo -u” and the user name, and run them as the user of the web server.')
 		},
 
 		/** @return {string} the whole help as plain text */
@@ -144,7 +150,7 @@ export default {
 
 /* a hint behind the message, not a control that competes with it; nested to
    outweigh NcButton's own tertiary colour */
-.check-help .check-help__trigger {
+.check-help .check-help__trigger.button-vue--tertiary {
 	color: var(--color-text-maxcontrast);
 
 	&:hover,

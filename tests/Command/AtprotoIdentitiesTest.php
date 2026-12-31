@@ -40,9 +40,9 @@ class AtprotoIdentitiesTest extends TestCase {
 		return $actor;
 	}
 
-	private function tester(): CommandTester {
+	private function tester(bool $enabled = true): CommandTester {
 		$config = $this->createStub(AtprotoConfig::class);
-		$config->method('isEnabled')->willReturn(true);
+		$config->method('isEnabled')->willReturn($enabled);
 		$this->identities = $this->createMock(IdentityService::class);
 		$this->identities->method('forActor')->willReturnCallback(fn (Person $actor, bool $create = true): ?Identity => $this->existing[$actor->getId()] ?? null);
 		$this->identities->method('getAll')->willReturnCallback(fn (): array => array_values($this->existing));
@@ -65,6 +65,14 @@ class AtprotoIdentitiesTest extends TestCase {
 		$this->assertStringContainsString('= alice  alice.social.test  did:plc:alice  (deactivated)', $display);
 		$this->assertStringContainsString('+ bob  bob.social.test  did:plc:bob' . "\n", $display);
 		$this->assertStringContainsString('1 identities made', $display);
+	}
+
+	public function testSwitchedOffItSaysWhereToSwitchBlueskyOn(): void {
+		$tester = $this->tester(false);
+		$this->identities->expects($this->never())->method('create');
+
+		$this->assertSame(1, $tester->execute([]));
+		$this->assertStringContainsString('Administration settings → Aloha Social → Bluesky', $tester->getDisplay());
 	}
 
 	public function testTheListShowsTheState(): void {

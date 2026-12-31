@@ -314,23 +314,25 @@ class MediaApiController extends MastodonApiController {
 			$document->setFocus($parsed[0], $parsed[1]);
 		}
 
-		$this->cacheDocumentService->saveFromTempToCache($document, $tmpPath);
-		if ($thumbnailPath !== '') {
-			$this->cacheDocumentService->applyCustomPoster($document, $thumbnailPath);
-		}
-		if ($description === '' && $filename !== '' && CacheDocumentService::isDocumentMime($document->getMediaType())) {
-			// a file's name is no description: a picture without alt text stays
-			// undescribed
-			$document->setDescription(mb_substr($filename, 0, 255));
-		}
-		$service = AP::instance()->getInterfaceForItem($document);
-		$service->save($document);
+		return $this->cacheDocumentService->withLocalQuotaLock($document->getAccount(), function () use ($document, $tmpPath, $thumbnailPath, $description, $filename): MediaAttachment {
+			$this->cacheDocumentService->saveFromTempToCache($document, $tmpPath);
+			if ($thumbnailPath !== '') {
+				$this->cacheDocumentService->applyCustomPoster($document, $thumbnailPath);
+			}
+			if ($description === '' && $filename !== '' && CacheDocumentService::isDocumentMime($document->getMediaType())) {
+				// a file's name is no description: a picture without alt text stays
+				// undescribed
+				$document->setDescription(mb_substr($filename, 0, 255));
+			}
+			$service = AP::instance()->getInterfaceForItem($document);
+			$service->save($document);
 
-		$mediaAttachment = $document->convertToMediaAttachment($this->urlGenerator);
+			$mediaAttachment = $document->convertToMediaAttachment($this->urlGenerator);
 
-		$this->logger->debug('generated attachment', ['id' => $mediaAttachment->getId(), 'type' => $mediaAttachment->getType()]);
+			$this->logger->debug('generated attachment', ['id' => $mediaAttachment->getId(), 'type' => $mediaAttachment->getType()]);
 
-		return $mediaAttachment;
+			return $mediaAttachment;
+		});
 	}
 
 	/**

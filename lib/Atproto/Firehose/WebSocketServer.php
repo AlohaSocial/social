@@ -10,7 +10,6 @@ declare(strict_types=1);
 namespace OCA\Social\Atproto\Firehose;
 
 use Closure;
-use RuntimeException;
 
 /**
  * The WebSocket side of the firehose, in plain PHP sockets.
@@ -64,7 +63,7 @@ class WebSocketServer {
 		$this->dataOpcode = $binaryFrames ? self::OPCODE_BINARY : 0x1;
 		$socket = @stream_socket_server('tcp://' . $bind, $errno, $error);
 		if ($socket === false) {
-			throw new RuntimeException('Cannot listen on ' . $bind . ': ' . $error);
+			throw new CannotListenException('Cannot listen on ' . $bind . ': ' . $error);
 		}
 		stream_set_blocking($socket, false);
 		$this->socket = $socket;
@@ -396,7 +395,7 @@ class WebSocketServer {
 		}
 		$key = $headers['sec-websocket-key'] ?? '';
 		if (!$isEventStream && (strtolower($headers['upgrade'] ?? '') !== 'websocket' || $key === '' || strlen(base64_decode($key, true) ?: '') !== 16)) {
-			$this->refuse($subscriber, 426, 'Upgrade Required');
+			$this->refuse($subscriber, 426, 'Upgrade Required', 'The service is running. This address only takes WebSocket connections, so this answer is normal in a browser or with curl.');
 
 			return false;
 		}
@@ -410,7 +409,7 @@ class WebSocketServer {
 			return false;
 		}
 		if ($this->available !== null && !($this->available)()) {
-			$this->refuse($subscriber, 503, 'Service Unavailable');
+			$this->refuse($subscriber, 503, 'Service Unavailable', 'The service is running and waits until it is switched on in the administration settings.');
 
 			return false;
 		}
@@ -435,8 +434,9 @@ class WebSocketServer {
 		return true;
 	}
 
-	private function refuse(Subscriber $subscriber, int $status, string $reason): void {
-		$body = $reason . "\n";
+	/** @param string $explanation below the reason in the body, for whoever tries the address by hand */
+	private function refuse(Subscriber $subscriber, int $status, string $reason, string $explanation = ''): void {
+		$body = $reason . "\n" . ($explanation !== '' ? $explanation . "\n" : '');
 		@fwrite($subscriber->socket, 'HTTP/1.1 ' . $status . ' ' . $reason . "\r\nContent-Type: text/plain\r\nContent-Length: " . strlen($body) . "\r\nConnection: close\r\n\r\n" . $body);
 		$subscriber->closed = true;
 		$socket = $subscriber->socket;
