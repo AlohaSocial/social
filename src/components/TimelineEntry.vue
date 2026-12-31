@@ -15,6 +15,7 @@
 			'timeline-entry--settled': !staggered,
 			'timeline-entry--direct': type === 'direct',
 			'timeline-entry--grouped': grouped && !isNotification,
+			'timeline-entry--photo': photoPost !== null,
 		}"
 		:style="entryStyle"
 		:data-status-id="entryContent?.id"
@@ -145,7 +146,12 @@
 			</router-link>
 		</div>
 		<template v-else>
-			<div v-if="entryContent" class="wrapper">
+			<component
+				:is="photoPost"
+				v-if="photoPost !== null && entryContent"
+				:item="entryContent"
+				:type="type" />
+			<div v-else-if="entryContent" class="wrapper">
 				<!-- a run of posts by one author shows the face once; the rest
 				     keep its room for the line that joins them -->
 				<span
@@ -357,6 +363,16 @@ export default {
 		element: {
 			type: String,
 			default: 'li',
+		},
+
+		/**
+		 * What draws the post in a photo feed, `PhotoPost`; null for a row.
+		 * Handed in rather than imported, because the profile page's small
+		 * entry carries the name of every chunk this component can load.
+		 */
+		photoPost: {
+			type: /** @type {import('vue').PropType<object|null>} */ (Object),
+			default: null,
 		},
 
 		/** whether this arrived after the reader last read their notifications */
@@ -1122,6 +1138,30 @@ export default {
 	// the whole row opens the thread
 	&:hover {
 		background-color: var(--color-background-hover);
+	}
+
+	// a photo opens from its own controls, not from the row: a press on the
+	// picture is half of a double tap. A photo post is taller than the
+	// placeholder a row keeps off screen, so it keeps one its own height
+	&.timeline-entry--photo {
+		padding-block: 4px 16px;
+		padding-inline: 0;
+		contain-intrinsic-size: auto 760px;
+
+		// nor does the row lift, as one that opens does
+		&:not(.timeline-entry--direct):is(:hover, :focus-within) {
+			background-color: transparent;
+			box-shadow: none;
+			translate: none;
+		}
+
+		// on a phone the row is the screen's width, so the picture in it can
+		// be: a row clips what it draws (`content-visibility`), and the
+		// column's gutters would otherwise frame every picture
+		@include layout.below(layout.$phone) {
+			width: 100vw;
+			margin-inline: calc(50% - 50vw);
+		}
 	}
 
 	.wrapper {
