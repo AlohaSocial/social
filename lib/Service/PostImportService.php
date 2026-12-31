@@ -11,6 +11,7 @@ namespace OCA\Social\Service;
 
 use OCA\Social\Db\ImportedPostsRequest;
 use OCA\Social\Db\StreamRequest;
+use OCA\Social\Exceptions\ImportPausedException;
 use OCA\Social\Exceptions\InvalidResourceException;
 use OCA\Social\Exceptions\MoveErrorException;
 use OCA\Social\Model\ActivityPub\ACore;
@@ -57,6 +58,10 @@ class PostImportService {
 	 * failed and why.
 	 */
 	public const REPORT_FAILURES = 20;
+
+	/** Where a run counts how often it waited for the pictures of one post, and how often it may. */
+	private const MEDIA_WAITS = 'media_waits';
+	private const MAX_MEDIA_WAITS = 3;
 
 	/** The two kinds of export, which are parsed by two different readers. */
 	private const FORMAT_ACTIVITYPUB = 'activitypub';
@@ -359,9 +364,13 @@ class PostImportService {
 	 * account's outbox on a server it is still on), with the same parsing and
 	 * writes as `import()`. Uncapped, as it runs in the background.
 	 *
+	 * Handed an `ImportRun` as `$progress` it can stop early, at the end of a
+	 * slice or when the server of a picture asks for a pause: `pause` then says
+	 * so, and the same items are handed in again when the run goes on.
+	 *
 	 * @param array<int, mixed> $items the activities or objects, as the collection lists them
 	 * @param callable(int, int): void|null $progress
-	 * @return array{imported: int, skipped: int, already: int, media: int, failed: int, failures: array<string, string>, total: int, capped: bool}
+	 * @return array{imported: int, skipped: int, already: int, media: int, failed: int, failures: array<string, string>, total: int, capped: bool, pause?: ImportPausedException}
 	 * @psalm-suppress InvalidReturnType the tally is built by reference through the writers
 	 */
 	public function importItems(Person $actor, array $items, bool $fetchMedia = true, ?callable $progress = null): array {
@@ -419,10 +428,13 @@ class PostImportService {
 		// can be hung off it
 		usort($parsed, static fn (array $a, array $b): int => $a['published'] <=> $b['published']);
 
+		// the posts these answer too, which an earlier part of the run may have written
 		$known = $this->importedPostsRequest->knownAmong(
-			$actor->getId(), array_column($parsed, 'source')
+			$actor->getId(),
+			[...array_column($parsed, 'source'), ...array_column($parsed, 'replyTo')]
 		);
 
+		$run = $progress instanceof ImportRun ? $progress : null;
 		$handled = 0;
 		foreach ($parsed as $post) {
 			if ($progress !== null) {
@@ -439,7 +451,14 @@ class PostImportService {
 			}
 
 			try {
+				if ($run !== null) {
+					$run->breathe();
+					$this->fetchAhead($post, $run, $fetchMedia);
+				}
 				$written = $this->write($actor, $post, $known, $zip, $fetchMedia, $tally);
+			} catch (ImportPausedException $pause) {
+				$tally['pause'] = $pause;
+				break;
 			} catch (Throwable $e) {
 				$this->logger->warning('could not import a post', [
 					'actor' => $actor->getId(), 'source' => $post['source'], 'exception' => $e,
@@ -1365,17 +1384,63 @@ class PostImportService {
 		}
 	}
 
+	/**
+	 * Fetches the pictures of a post before it is written, so one whose
+	 * server is only busy is waited for: a post that is here once is not
+	 * written again, and would stay without it.
+	 *
+	 * @param array<string, mixed> $post
+	 * @throws ImportPausedException when the run should wait
+	 */
+	private function fetchAhead(array &$post, ImportRun $run, bool $fetchMedia): void {
+		if (!$fetchMedia) {
+			return;
+		}
+
+		$fetched = [];
+		foreach ($post['attachments'] as $i => $attachment) {
+			$url = (string)($attachment['url'] ?? '');
+			if (isset($attachment['path']) || !self::isRemote($url)) {
+				continue;
+			}
+
+			try {
+				$path = $this->download($url);
+			} catch (Throwable $e) {
+				$wait = TemporaryFailure::secondsOf($e);
+				$waits = (int)$run->get(self::MEDIA_WAITS, 0);
+				if ($wait === null || $waits >= self::MAX_MEDIA_WAITS) {
+					// store() asks once more, and notes what came of it
+					continue;
+				}
+				array_map(unlink(...), $fetched);
+				$run->set(self::MEDIA_WAITS, $waits + 1);
+				$run->pause($wait, ImportPausedException::SERVER_BUSY);
+			}
+			if ($path !== null) {
+				$fetched[$i] = $path;
+			}
+		}
+
+		foreach ($fetched as $i => $path) {
+			$post['attachments'][$i]['path'] = $path;
+		}
+		if ($run->get(self::MEDIA_WAITS, 0) !== 0) {
+			$run->set(self::MEDIA_WAITS, 0);
+		}
+	}
+
+	private static function isRemote(string $url): bool {
+		return str_starts_with($url, 'http://') || str_starts_with($url, 'https://');
+	}
+
 	/** Whether fetch() was going to try at all for this attachment. */
 	private function wanted(string $url, ?ZipArchive $zip, bool $fetchMedia): bool {
-		$isRemote = str_starts_with($url, 'http://') || str_starts_with($url, 'https://');
-
-		return $isRemote ? $fetchMedia : $zip !== null;
+		return self::isRemote($url) ? $fetchMedia : $zip !== null;
 	}
 
 	private function fetch(string $url, ?ZipArchive $zip, bool $fetchMedia): ?string {
-		$isRemote = str_starts_with($url, 'http://') || str_starts_with($url, 'https://');
-
-		if (!$isRemote) {
+		if (!self::isRemote($url)) {
 			if ($zip === null) {
 				return null;
 			}
@@ -1388,7 +1453,7 @@ class PostImportService {
 		}
 
 		try {
-			$content = $this->cacheDocumentService->retrieveContent($url);
+			return $this->download($url);
 		} catch (Throwable $e) {
 			$this->logger->notice('could not fetch an imported attachment', [
 				'url' => $url, 'exception' => $e->getMessage(),
@@ -1396,7 +1461,11 @@ class PostImportService {
 
 			return null;
 		}
+	}
 
+	/** A file from the server it is on, as a temporary one, or null for an empty one. */
+	private function download(string $url): ?string {
+		$content = $this->cacheDocumentService->retrieveContent($url);
 		if ($content === '') {
 			return null;
 		}

@@ -36,8 +36,10 @@ use OCA\Social\Service\CacheActorService;
 use OCA\Social\Service\DomainBlockService;
 use OCA\Social\Service\FediverseService;
 use OCA\Social\Service\FollowService;
+use OCA\Social\Service\ImportedFollows;
 use OCA\Social\Service\MigrationService;
 use OCA\Social\Service\ModerationService;
+use OCA\Social\Service\MoveInService;
 use OCA\Social\Service\RelationshipService;
 use OCA\Social\Service\SearchService;
 use OCA\Social\Service\SignatureService;
@@ -131,6 +133,7 @@ class MigrationServiceTest extends TestCase {
 			$this->blockSeparation,
 			$this->moderationService,
 			$this->fediverseService,
+			new ImportedFollows($this->followService, new NullLogger()),
 		);
 	}
 
@@ -719,7 +722,7 @@ class MigrationServiceTest extends TestCase {
 			->method('getFromId')
 			->with(self::CAROL, true)
 			->willReturn($carol);
-		$this->followService->expects($this->once())->method('followActor')->with($this->alice(), $carol);
+		$this->followService->expects($this->once())->method('followActor')->with($this->alice(), $carol)->willReturn(true);
 		$this->followService->expects($this->never())->method('followAccount');
 
 		$result = $this->service->importFollows('alice', json_encode([self::CAROL]));
@@ -776,13 +779,20 @@ class MigrationServiceTest extends TestCase {
 		$this->assertSame(['erik@devel', 'hana@cloud'], MigrationService::parseFollowsCsv($csv));
 	}
 
+	private function everyHandleResolves(): void {
+		$this->cacheActorService->method('getFromAccount')->willReturnCallback(
+			fn (string $account): Person => $this->person('https://remote.example/users/' . md5($account), $account)
+		);
+	}
+
 	public function testImportFollowsFollowsEachHandleAndCounts(): void {
 		$alice = $this->alice();
+		$this->everyHandleResolves();
 		$this->accountService->method('getActorFromUserId')->with('alice')->willReturn($alice);
 		$followed = [];
-		$this->followService->method('followAccount')
-			->willReturnCallback(function (Person $actor, string $account) use (&$followed): bool {
-				$followed[] = $account;
+		$this->followService->method('followActor')
+			->willReturnCallback(function (Person $actor, Person $target) use (&$followed): bool {
+				$followed[] = $target->getAccount();
 
 				return true;
 			});
@@ -801,16 +811,17 @@ class MigrationServiceTest extends TestCase {
 	 * counts the rest as skipped.
 	 */
 	public function testImportFollowsStopsAtTheCapAndCountsTheRestAsSkipped(): void {
+		$this->everyHandleResolves();
 		$this->accountService->method('getActorFromUserId')->willReturn($this->alice());
-		$this->followService->expects($this->exactly(MigrationService::MAX_IMPORT_ENTRIES))->method('followAccount');
+		$this->followService->expects($this->exactly(MoveInService::MAX_FOLLOWS))->method('followActor')->willReturn(true);
 		$csv = '';
-		for ($i = 0; $i < MigrationService::MAX_IMPORT_ENTRIES + 3; $i++) {
+		for ($i = 0; $i < MoveInService::MAX_FOLLOWS + 3; $i++) {
 			$csv .= 'user' . $i . "@remote.example\n";
 		}
 
 		$result = $this->service->importFollows('alice', $csv);
 
-		$this->assertSame(MigrationService::MAX_IMPORT_ENTRIES, $result['followed']);
+		$this->assertSame(MoveInService::MAX_FOLLOWS, $result['followed']);
 		$this->assertSame(3, $result['skipped']);
 	}
 
@@ -829,10 +840,11 @@ class MigrationServiceTest extends TestCase {
 	}
 
 	public function testImportFollowsContinuesPastAFailureAndReportsIt(): void {
+		$this->everyHandleResolves();
 		$this->accountService->method('getActorFromUserId')->willReturn($this->alice());
-		$this->followService->method('followAccount')
-			->willReturnCallback(static function (Person $actor, string $account): bool {
-				if ($account === 'dave@other.example') {
+		$this->followService->method('followActor')
+			->willReturnCallback(static function (Person $actor, Person $target): bool {
+				if ($target->getAccount() === 'dave@other.example') {
 					throw new RuntimeException('instance unreachable');
 				}
 
@@ -846,10 +858,11 @@ class MigrationServiceTest extends TestCase {
 	}
 
 	public function testImportFollowsSkipsTheImportingAccountItself(): void {
+		$this->everyHandleResolves();
 		$this->accountService->method('getActorFromUserId')->willReturn($this->alice());
-		$this->followService->method('followAccount')
-			->willReturnCallback(static function (Person $actor, string $account): bool {
-				if ($account === 'bob@cloud.example') {
+		$this->followService->method('followActor')
+			->willReturnCallback(static function (Person $actor, Person $target): bool {
+				if ($target->getAccount() === 'bob@cloud.example') {
 					throw new FollowSameAccountException();
 				}
 
@@ -867,11 +880,12 @@ class MigrationServiceTest extends TestCase {
 	}
 
 	public function testImportFollowsWithAnEmptyFileDoesNothing(): void {
+		$this->everyHandleResolves();
 		$this->accountService->method('getActorFromUserId')->willReturn($this->alice());
-		$this->followService->expects($this->never())->method('followAccount');
+		$this->followService->expects($this->never())->method('followActor');
 
 		$this->assertSame(
-			['followed' => 0, 'skipped' => 0, 'failed' => []],
+			['followed' => 0, 'skipped' => 0, 'failed' => [], 'failed_count' => 0],
 			$this->service->importFollows('alice', "Account address,Show boosts,Notify on new posts,Languages\n")
 		);
 	}

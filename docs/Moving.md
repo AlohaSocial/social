@@ -51,6 +51,18 @@ Three steps, two of them here.
    picked up by anything: **Copy newer posts**, under the finished run, runs
    the copy again and brings over only what is new.
 
+   **A large account takes hours, and that is normal.** Your old server
+   answers only so many requests in a quarter of an hour, and this one follows
+   at most 1000 accounts an hour for you (your administrator can change that).
+   When the run has to wait, the page says for what and until when, and it goes
+   on by itself: you can close the page, and a restart of the server does not
+   lose anything. An account whose server did not answer is tried once more at
+   the end. Up to 20,000 follows and 100,000 posts come over.
+
+   When it is through, the page says whether **everything** arrived. If your
+   old server stopped answering part of the way, **Try again** brings only what
+   is missing.
+
 2. **If the old server hides your follows or your posts** — Mastodon does
    when you turned on *Hide your social graph*, Pixelfed always does — the
    page says so, and the file imports further down are for that: upload the
@@ -61,9 +73,21 @@ Three steps, two of them here.
 
 3. **On the old server, move your followers here.** On Mastodon that is
    *Preferences → Account → Move to a different account*; enter your handle
-   here. The Migration page shows it once the run is done. Your old server
+   here and your password there. Your old server
    then tells every server that knows you to follow this account instead, and
    you are moved.
+
+   This step cannot be taken back, and Mastodon lets you repeat it only after
+   thirty days, so the Migration page looks first: whether your posts and
+   follows have arrived, whether other servers can reach this one, whether
+   background jobs run here, and whether this account names the old one. It
+   then links straight to the form on your old server, with your new handle to
+   copy, and shows how many of your followers have arrived. With thousands of
+   them that takes a while. Followers on a server that is switched off, or that
+   does not know moves, do not come.
+
+   If you turned on *Approve who follows you* in the settings, turn it off for
+   the move, or every follower who comes waits for your approval.
 
 Pixelfed cannot do step 3: it has no account migration. Your follows and your
 posts come over; your followers have to follow you again.

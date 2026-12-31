@@ -9,12 +9,15 @@ declare(strict_types=1);
 
 namespace OCA\Social\Tests\Interop;
 
+use OCA\Social\Db\ImportsRequest;
 use OCA\Social\Db\StreamRequest;
 use OCA\Social\Model\ActivityPub\ACore;
 use OCA\Social\Model\ActivityPub\Actor\Person;
 use OCA\Social\Model\Client\Options\ProbeOptions;
+use OCA\Social\Model\ImportJob;
 use OCA\Social\Service\AccountService;
 use OCA\Social\Service\CacheActorService;
+use OCA\Social\Service\ImportQueueService;
 use OCA\Social\Service\MoveInService;
 use OCP\Server;
 use PHPUnit\Framework\TestCase;
@@ -71,11 +74,18 @@ class MoveInFromMastodonTest extends TestCase {
 			'the old account is named as an alias before anything else'
 		);
 
-		$report = $moveIn->run($this->actor, $options, static function (): void {
-		});
+		// through the queue, as the page starts it
+		$queue = Server::get(ImportQueueService::class);
+		$job = $queue->queue(self::USER, ImportJob::KIND_MOVE_IN, null, $options);
+		$queue->run($job->getId());
+		$job = Server::get(ImportsRequest::class)->getById($job->getId());
+		$this->assertSame(ImportJob::STATUS_DONE, $job?->getStatus(), (string)json_encode($job));
+		$report = $job->getReport();
 
 		$this->assertTrue($report['following_readable']);
 		$this->assertTrue($report['posts_readable']);
+		$this->assertTrue($report['following_complete'], (string)json_encode($report));
+		$this->assertTrue($report['posts_complete'], (string)json_encode($report));
 		$this->assertGreaterThanOrEqual(1, $report['followed'], 'interop follows admin, so at least admin is followed from here');
 		$this->assertSame([], $report['failures'], 'every account the old one follows could be followed');
 		$this->assertGreaterThanOrEqual(1, $report['imported']);

@@ -12,9 +12,13 @@ namespace OCA\Social\Tests\Service;
 use OCA\Social\Exceptions\FollowSameAccountException;
 use OCA\Social\Exceptions\InvalidResourceException;
 use OCA\Social\Model\ActivityPub\Actor\Person;
+use OCA\Social\Model\ImportJob;
 use OCA\Social\Service\CacheActorService;
+use OCA\Social\Service\ConfigService;
 use OCA\Social\Service\CurlService;
 use OCA\Social\Service\FollowService;
+use OCA\Social\Service\ImportedFollows;
+use OCA\Social\Service\ImportRun;
 use OCA\Social\Service\MigrationService;
 use OCA\Social\Service\MoveFinishService;
 use OCA\Social\Service\MoveInService;
@@ -30,6 +34,8 @@ use Psr\Log\NullLogger;
  */
 #[AllowMockObjectsWithoutExpectations]
 class MoveInServiceTest extends TestCase {
+	use InMemoryImports;
+
 	private const OLD = 'https://old.example/users/alice';
 	private const NEW = 'https://cloud.example/@alice';
 
@@ -39,6 +45,7 @@ class MoveInServiceTest extends TestCase {
 	private PostImportService|MockObject $postImportService;
 	private MigrationService|MockObject $migrationService;
 	private MoveFinishService|MockObject $moveFinishService;
+	private ConfigService $configService;
 	private MoveInService $service;
 
 	/** @var array<string, array<string, mixed>> what each URL answers */
@@ -52,6 +59,8 @@ class MoveInServiceTest extends TestCase {
 		$this->postImportService = $this->createMock(PostImportService::class);
 		$this->migrationService = $this->createMock(MigrationService::class);
 		$this->moveFinishService = $this->createMock(MoveFinishService::class);
+		$this->configService = $this->createStub(ConfigService::class);
+		$this->configService->method('getAppValue')->willReturn('1000');
 
 		$this->curlService->method('retrieveObject')->willReturnCallback(function (string $url): array {
 			if (!isset($this->documents[$url])) {
@@ -64,10 +73,11 @@ class MoveInServiceTest extends TestCase {
 		$this->service = new MoveInService(
 			$this->cacheActorService,
 			$this->curlService,
-			$this->followService,
+			new ImportedFollows($this->followService, new NullLogger()),
 			$this->postImportService,
 			$this->migrationService,
 			$this->moveFinishService,
+			$this->configService,
 			new NullLogger(),
 		);
 	}
@@ -108,6 +118,7 @@ class MoveInServiceTest extends TestCase {
 		$this->assertSame('Alice', $account['name']);
 		$this->assertSame(['total' => 120, 'readable' => true], $account['following']);
 		$this->assertSame(['total' => 900, 'readable' => false], $account['posts']);
+		$this->assertSame(16, $account['minutes']);
 	}
 
 	public function testInspectSaysWhetherTheLastStepCanBeDoneFromHere(): void {
@@ -116,6 +127,15 @@ class MoveInServiceTest extends TestCase {
 
 		$this->assertTrue($this->service->inspect('@alice@old.example')['finishable']);
 		$this->assertTrue($this->service->prepare('bob', '@alice@old.example', true, true, false)['finishable'], 'kept with the run, so the finished row can offer it');
+	}
+
+	/** Hours are said beforehand, so they are not taken for a fault. */
+	public function testInspectReckonsWithBothLimits(): void {
+		$this->migrationService->method('resolveActor')->willReturn($this->old());
+		$this->documents[self::OLD . '/following'] = ['totalItems' => 4500, 'first' => 'x'];
+		$this->documents[self::OLD . '/outbox'] = ['totalItems' => 100, 'first' => 'x'];
+
+		$this->assertSame(315, $this->service->inspect('@alice@old.example')['minutes'], 'four full hours of follows, and the rest');
 	}
 
 	public function testInspectOfAServerThatDoesNotAnswerIsNotReadable(): void {
@@ -170,33 +190,31 @@ class MoveInServiceTest extends TestCase {
 			};
 		});
 		$this->postImportService->expects($this->never())->method('importItems');
-		$steps = [];
+		$job = new ImportJob();
 
-		$report = $this->service->run($this->new(), ['source' => self::OLD, 'follows' => true, 'posts' => false], function (int $done, int $total) use (&$steps): void {
-			$steps[] = [$done, $total];
-		});
+		$report = $this->service->run($this->new(), ['source' => self::OLD, 'follows' => true, 'posts' => false], $this->importRun($job));
 
 		$this->assertSame(1, $report['followed']);
 		$this->assertSame(2, $report['skipped'], 'already followed, and the account itself');
 		$this->assertSame(1, $report['failed']);
 		$this->assertSame(['https://remote.example/users/dave' => 'unreachable'], $report['failures']);
 		$this->assertTrue($report['following_readable']);
-		$this->assertSame([0, 4], $steps[0]);
-		$this->assertSame([4, 4], end($steps));
+		$this->assertSame([4, 4], [$job->getDone(), $job->getTotal()]);
+		$this->assertSame([3, 4, true], [$report['following_total'] - 1, $report['following_found'], $report['following_complete']]);
 	}
 
 	public function testRunHandsTheOutboxPagesToThePostImporterAndReportsItsTally(): void {
 		$this->cacheActorService->method('getFromId')->willReturn($this->old());
 		$create = ['type' => 'Create', 'object' => ['type' => 'Note', 'id' => 'https://old.example/users/alice/statuses/1']];
 		$announce = ['type' => 'Announce', 'object' => 'https://elsewhere.example/statuses/9'];
+		// the boost is not the account's own post and is left out while reading
 		$this->documents[self::OLD . '/outbox'] = ['type' => 'OrderedCollection', 'totalItems' => 2, 'first' => self::OLD . '/outbox?page=true'];
 		$this->documents[self::OLD . '/outbox?page=true'] = ['type' => 'OrderedCollectionPage', 'orderedItems' => [$create, $announce]];
 		$this->postImportService->expects($this->once())->method('importItems')
-			->with($this->isInstanceOf(Person::class), [$create, $announce], false, $this->isCallable())
+			->with($this->isInstanceOf(Person::class), [$create], false, $this->isInstanceOf(ImportRun::class))
 			->willReturn(['imported' => 1, 'skipped' => 1, 'already' => 0, 'media' => 0, 'failed' => 1, 'failures' => ['https://old.example/users/alice/statuses/3' => 'disk full'], 'total' => 2, 'capped' => false]);
 
-		$report = $this->service->run($this->new(), ['source' => self::OLD, 'follows' => false, 'posts' => true, 'fetch_media' => false], static function (): void {
-		});
+		$report = $this->service->run($this->new(), ['source' => self::OLD, 'follows' => false, 'posts' => true, 'fetch_media' => false], $this->importRun(new ImportJob()));
 
 		$this->assertSame(1, $report['imported']);
 		$this->assertSame(1, $report['posts_skipped']);
@@ -211,11 +229,11 @@ class MoveInServiceTest extends TestCase {
 		$this->documents[self::OLD . '/following'] = ['type' => 'OrderedCollection', 'totalItems' => 120];
 		$this->followService->expects($this->never())->method('followActor');
 
-		$report = $this->service->run($this->new(), ['source' => self::OLD, 'follows' => true, 'posts' => false], static function (): void {
-		});
+		$report = $this->service->run($this->new(), ['source' => self::OLD, 'follows' => true, 'posts' => false], $this->importRun(new ImportJob()));
 
 		$this->assertFalse($report['following_readable']);
 		$this->assertSame(0, $report['followed']);
+		$this->assertSame([false, 'hidden', 120], [$report['following_complete'], $report['following_incomplete'], $report['following_total']]);
 	}
 
 	/** A collection read halfway is kept halfway: half of a following list beats none of it. */
@@ -229,10 +247,10 @@ class MoveInServiceTest extends TestCase {
 		];
 		$this->followService->method('followActor')->willReturn(true);
 
-		$report = $this->service->run($this->new(), ['source' => self::OLD, 'follows' => true], static function (): void {
-		});
+		$report = $this->service->run($this->new(), ['source' => self::OLD, 'follows' => true], $this->importRun(new ImportJob()));
 
 		$this->assertSame(1, $report['followed']);
+		$this->assertSame([false, 'unreachable'], [$report['following_complete'], $report['following_incomplete']], 'and the report says so');
 	}
 
 	public function testFollowingTheAccountItselfIsSkippedNotFailed(): void {
@@ -240,9 +258,32 @@ class MoveInServiceTest extends TestCase {
 		$this->documents[self::OLD . '/following'] = ['type' => 'OrderedCollection', 'orderedItems' => [self::OLD]];
 		$this->followService->method('followActor')->willThrowException(new FollowSameAccountException());
 
-		$report = $this->service->run($this->new(), ['source' => self::OLD, 'follows' => true], static function (): void {
-		});
+		$report = $this->service->run($this->new(), ['source' => self::OLD, 'follows' => true], $this->importRun(new ImportJob()));
 
 		$this->assertSame(['followed' => 0, 'skipped' => 1, 'failed' => 0], array_intersect_key($report, ['followed' => 1, 'skipped' => 1, 'failed' => 1]));
+	}
+
+	/** An account that follows nobody was read to its end: that is not a hidden list. */
+	public function testAnEmptyListIsCompleteAndNotHidden(): void {
+		$this->cacheActorService->method('getFromId')->willReturn($this->old());
+		$this->documents[self::OLD . '/following'] = ['type' => 'OrderedCollection', 'totalItems' => 0];
+
+		$report = $this->service->run($this->new(), ['source' => self::OLD, 'follows' => true], $this->importRun(new ImportJob()));
+
+		$this->assertTrue($report['following_readable']);
+		$this->assertTrue($report['following_complete']);
+	}
+
+	/** Some servers name the same page as its own next one. */
+	public function testAPageThatNamesItselfEndsTheReading(): void {
+		$this->cacheActorService->method('getFromId')->willReturnCallback(
+			fn (string $id): Person => ($id === self::OLD) ? $this->old() : $this->remote($id)
+		);
+		$this->documents[self::OLD . '/following'] = ['orderedItems' => ['https://remote.example/users/bob'], 'next' => self::OLD . '/following'];
+		$this->followService->method('followActor')->willReturn(true);
+
+		$report = $this->service->run($this->new(), ['source' => self::OLD, 'follows' => true], $this->importRun(new ImportJob()));
+
+		$this->assertSame(1, $report['following_found']);
 	}
 }

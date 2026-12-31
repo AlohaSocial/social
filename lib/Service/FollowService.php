@@ -15,7 +15,7 @@ use OCA\Social\Atproto\Reader\BlueskyActorService;
 use OCA\Social\Atproto\Reader\BlueskyGraphService;
 use OCA\Social\Db\ActorRelationRequest;
 use OCA\Social\Db\FollowsRequest;
-use OCA\Social\Exceptions\BlockedByException;
+use OCA\Social\Db\ImportsRequest;
 use OCA\Social\Exceptions\CacheActorDoesNotExistException;
 use OCA\Social\Exceptions\FollowLimitException;
 use OCA\Social\Exceptions\FollowNotFoundException;
@@ -66,6 +66,11 @@ class FollowService {
 	/** Accounts one relationships answer covers; the rest of a longer list is ignored. */
 	public const RELATIONSHIPS_LIMIT = 40;
 
+	/** Which hourly limit a follow is held to: the person's own, an import's, or none. */
+	public const LIMIT_PERSON = 'person';
+	public const LIMIT_IMPORT = 'import';
+	public const LIMIT_NONE = 'none';
+
 	private ?Person $viewer = null;
 
 	public function __construct(
@@ -84,20 +89,30 @@ class FollowService {
 		private ?BlueskyGraphService $blueskyGraph = null,
 		private ?BlockedByService $blockedBy = null,
 		private ?HiddenCollectionsService $hiddenCollections = null,
+		private ?ImportsRequest $importsRequest = null,
 	) {
 	}
 
 	/**
 	 * Refuses an account that is following faster than anybody follows, as a
 	 * compromised or scripted account fanning out signed follows would. Counted
-	 * per hour from the rows, high enough for a follow-list import's bursts and
-	 * working without memcache, and checked before the row is created so no
-	 * follow is left unsent.
+	 * per hour from the rows, working without memcache, and checked before the
+	 * row is created so no follow is left unsent.
 	 *
+	 * An import has a limit of its own, since it follows hundreds of accounts
+	 * the person chose long ago. What it followed counts towards the person's
+	 * hour too, so theirs is raised by as much while one is recent.
+	 *
+	 * @param string $which one of the LIMIT_ constants
 	 * @throws FollowLimitException
 	 */
-	private function assertWithinFollowLimit(Person $actor): void {
-		$limit = (int)$this->configService->getAppValue(ConfigService::SOCIAL_FOLLOW_LIMIT);
+	private function assertWithinFollowLimit(Person $actor, string $which): void {
+		if ($which === self::LIMIT_NONE) {
+			return;
+		}
+		$limit = (int)$this->configService->getAppValue(
+			$which === self::LIMIT_IMPORT ? ConfigService::SOCIAL_IMPORT_FOLLOW_LIMIT : ConfigService::SOCIAL_FOLLOW_LIMIT
+		);
 		if ($limit < 1) {
 			return;
 		}
@@ -105,6 +120,17 @@ class FollowService {
 		$sent = $this->followsRequest->countFollowsSince($actor->getId(), time() - 3600);
 		if ($sent < $limit) {
 			return;
+		}
+		if ($which === self::LIMIT_IMPORT) {
+			throw new FollowLimitException(
+				'an import has followed as many accounts in the last hour as this server allows'
+			);
+		}
+		if ($this->importsRequest?->followedSince($actor->getUserId(), time() - 3600) === true) {
+			$imported = (int)$this->configService->getAppValue(ConfigService::SOCIAL_IMPORT_FOLLOW_LIMIT);
+			if ($imported < 1 || $sent < $limit + $imported) {
+				return;
+			}
 		}
 
 		$this->logger->warning('an account reached its follow limit', [
@@ -116,24 +142,15 @@ class FollowService {
 		);
 	}
 
-	/**
-	 * Refuses a new follow of an account that has blocked this one, wherever
-	 * the account is: it would reach nobody. A follow that is there already
-	 * is left to be changed.
-	 *
-	 * @throws BlockedByException
-	 */
-	private function assertNotBlockedBy(Person $actor, Person $target): void {
-		if ($this->blockedBy === null) {
-			return;
-		}
+	/** Whether the account follows this one, a follow still waiting for an answer included. */
+	public function isFollowing(Person $actor, string $targetId): bool {
 		try {
-			$this->followsRequest->getByPersons($actor->getId(), $target->getId());
+			$this->followsRequest->getByPersons($actor->getId(), $targetId);
 
-			return;
+			return true;
 		} catch (FollowNotFoundException) {
+			return false;
 		}
-		$this->blockedBy->assertNotBlocked($actor, [$target->getId()]);
 	}
 
 	/**
@@ -257,6 +274,8 @@ class FollowService {
 	 * Follows an account that has already been resolved: `followAccount()` after
 	 * the WebFinger lookup, for callers holding the actor already.
 	 *
+	 * @param string $limit one of the LIMIT_ constants; a follow that is there already is never refused by it
+	 *
 	 * @return bool whether a follow was made: false when one already existed,
 	 *              which is what a client re-following to change a setting
 	 *              sends
@@ -265,16 +284,24 @@ class FollowService {
 	 * @throws SocialAppConfigException
 	 * @throws Throwable
 	 */
-	public function followActor(Person $actor, Person $remoteActor): bool {
+	public function followActor(Person $actor, Person $remoteActor, string $limit = self::LIMIT_PERSON): bool {
 		$this->moderationService->assertNotSuspended($actor->getId());
 		$this->moderationService->assertNotMoved($actor);
-		$this->assertWithinFollowLimit($actor);
 
 		if ($remoteActor->getId() === $actor->getId()) {
 			$this->logger->warning('FollowService::followAccount - same account');
 			throw new FollowSameAccountException("Don't follow yourself, be your own lead");
 		}
-		$this->assertNotBlockedBy($actor, $remoteActor);
+		if ($this->isFollowing($actor, $remoteActor->getId())) {
+			$this->logger->debug('FollowService::followAccount - already following', [
+				'actor' => $actor->getId(),
+				'target' => $remoteActor->getId(),
+			]);
+
+			return false;
+		}
+		$this->assertWithinFollowLimit($actor, $limit);
+		$this->blockedBy?->assertNotBlocked($actor, [$remoteActor->getId()]);
 
 		if (BlueskyActorService::isBluesky($remoteActor)) {
 			return $this->followBluesky($actor, $remoteActor);
@@ -294,57 +321,47 @@ class FollowService {
 		$follow->setObjectId($remoteActor->getId());
 		$follow->setFollowId($remoteActor->getOwnFollowers());
 
-		try {
-			$this->followsRequest->getByPersons($actor->getId(), $remoteActor->getId());
-			$this->logger->debug('FollowService::followAccount - already following', [
-				'actor' => $actor->getId(),
-				'target' => $remoteActor->getId(),
-			]);
+		$this->followsRequest->save($follow);
+		// their home timeline holds different posts from now on, which its
+		// ETag has no other way of knowing — see TimelineRevisionService
+		$this->timelineRevisionService->bumpForActor($actor->getId());
+		$this->logger->debug('FollowService::followAccount - saved new follow', [
+			'followId' => $follow->getId(),
+			'actor' => $actor->getId(),
+			'object' => $remoteActor->getId(),
+		]);
 
-			return false;
-		} catch (FollowNotFoundException $e) {
-			$this->followsRequest->save($follow);
-			// their home timeline holds different posts from now on, which its
-			// ETag has no other way of knowing — see TimelineRevisionService
-			$this->timelineRevisionService->bumpForActor($actor->getId());
-			$this->logger->debug('FollowService::followAccount - saved new follow', [
-				'followId' => $follow->getId(),
-				'actor' => $actor->getId(),
-				'object' => $remoteActor->getId(),
-			]);
-
-			if ($remoteActor->isLocal()) {
-				// Both sides live here, and a delivery to this instance is dropped before
-				// it is sent (ActivityService::isOurs()), so run what the inbox would have
-				// run. The origin is set first, as the inbox handler expects a verified
-				// one.
-				$follow->setOrigin(
-					$this->configService->getCloudAuthority(),
-					SignatureService::ORIGIN_REQUEST,
-					time()
-				);
-				$this->followInterface->processIncomingRequest($follow);
-				$this->logger->debug('FollowService::followAccount - local follow handled in process');
-
-				return true;
-			}
-
-			$follow->addInstancePath(
-				new InstancePath(
-					$remoteActor->getInbox(), InstancePath::TYPE_INBOX, InstancePath::PRIORITY_TOP
-				)
+		if ($remoteActor->isLocal()) {
+			// Both sides live here, and a delivery to this instance is dropped before
+			// it is sent (ActivityService::isOurs()), so run what the inbox would have
+			// run. The origin is set first, as the inbox handler expects a verified
+			// one.
+			$follow->setOrigin(
+				$this->configService->getCloudAuthority(),
+				SignatureService::ORIGIN_REQUEST,
+				time()
 			);
-			try {
-				$this->activityService->request($follow);
-				$this->logger->debug('FollowService::followAccount - activity queued');
-			} catch (Throwable $e) {
-				$this->logger->error('FollowService::followAccount - failed to queue activity', [
-					'error' => $e->getMessage(),
-				]);
-			}
+			$this->followInterface->processIncomingRequest($follow);
+			$this->logger->debug('FollowService::followAccount - local follow handled in process');
 
 			return true;
 		}
+
+		$follow->addInstancePath(
+			new InstancePath(
+				$remoteActor->getInbox(), InstancePath::TYPE_INBOX, InstancePath::PRIORITY_TOP
+			)
+		);
+		try {
+			$this->activityService->request($follow);
+			$this->logger->debug('FollowService::followAccount - activity queued');
+		} catch (Throwable $e) {
+			$this->logger->error('FollowService::followAccount - failed to queue activity', [
+				'error' => $e->getMessage(),
+			]);
+		}
+
+		return true;
 	}
 
 	/**

@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace OCA\Social\Model;
 
 use JsonSerializable;
+use OCA\Social\Exceptions\ImportPausedException;
 
 /**
  * One import an account asked for: a file it uploaded, or a server it named,
@@ -42,6 +43,11 @@ class ImportJob implements JsonSerializable {
 		self::KIND_BLUESKY_FOLLOWS, self::KIND_ARCHIVE,
 	];
 
+	/** the kinds that follow accounts */
+	public const KINDS_FOLLOWING = [
+		self::KIND_FOLLOWS, self::KIND_MOVE_IN, self::KIND_BLUESKY_FOLLOWS, self::KIND_ARCHIVE,
+	];
+
 	private int $id = 0;
 	private string $userId = '';
 	private string $kind = '';
@@ -57,6 +63,10 @@ class ImportJob implements JsonSerializable {
 	private string $file = '';
 	private int $creation = 0;
 	private int $updated = 0;
+	/** @var array<string, mixed> where an unfinished run got to, for the run that goes on */
+	private array $state = [];
+	/** when a waiting run goes on, 0 for one that is not waiting */
+	private int $resumeAt = 0;
 
 	public function getId(): int {
 		return $this->id;
@@ -197,6 +207,43 @@ class ImportJob implements JsonSerializable {
 		return $this;
 	}
 
+	/** @return array<string, mixed> */
+	public function getState(): array {
+		return $this->state;
+	}
+
+	/** @param array<string, mixed> $state */
+	public function setState(array $state): self {
+		$this->state = $state;
+
+		return $this;
+	}
+
+	public function getResumeAt(): int {
+		return $this->resumeAt;
+	}
+
+	public function setResumeAt(int $resumeAt): self {
+		$this->resumeAt = $resumeAt;
+
+		return $this;
+	}
+
+	/**
+	 * Why and until when the run waits, or null when it does not: a run that
+	 * only gave up its time slice goes on at once and is not waiting.
+	 *
+	 * @return array{until: string, reason: string}|null
+	 */
+	private function waiting(): ?array {
+		$reason = (string)($this->state['paused'] ?? '');
+		if ($this->status !== self::STATUS_QUEUED || $reason === '' || $reason === ImportPausedException::SLICE) {
+			return null;
+		}
+
+		return ['until' => gmdate('Y-m-d\TH:i:s\Z', $this->resumeAt), 'reason' => $reason];
+	}
+
 	/**
 	 * @return array<string, mixed>
 	 */
@@ -212,6 +259,9 @@ class ImportJob implements JsonSerializable {
 			'failed' => $this->failed,
 			'report' => (object)$this->report,
 			'options' => (object)$this->options,
+			'step' => $this->isActive() ? (string)($this->state['step'] ?? '') : '',
+			'step_count' => $this->isActive() ? (int)($this->state['step_count'] ?? 0) : 0,
+			'waiting' => $this->waiting(),
 			'created_at' => gmdate('Y-m-d\TH:i:s\Z', $this->creation),
 			'updated_at' => gmdate('Y-m-d\TH:i:s\Z', $this->updated),
 		];

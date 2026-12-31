@@ -18,6 +18,9 @@ use OCP\DB\QueryBuilder\IQueryBuilder;
  * copy of their imported parent.
  */
 class ImportedPostsRequest extends CoreRequestBuilder {
+	/** How many ids one query names. */
+	private const BATCH = 500;
+
 	/**
 	 * Remembers that a post was imported; a duplicate from two racing imports
 	 * is settled by the unique index.
@@ -36,17 +39,13 @@ class ImportedPostsRequest extends CoreRequestBuilder {
 
 	/**
 	 * Which of these original ids this account has already imported, and what
-	 * each became, in one query for the whole archive.
+	 * each became, a batch of ids to a query: databases limit how many values
+	 * one may name.
 	 *
 	 * @param string[] $sourceIds
 	 * @return array<string, string> original id => the local post's id_prim
 	 */
 	public function knownAmong(string $actorId, array $sourceIds): array {
-		if ($sourceIds === []) {
-			return [];
-		}
-
-		$qb = $this->getQueryBuilder();
 		$byPrim = [];
 		foreach ($sourceIds as $sourceId) {
 			$sourceId = (string)$sourceId;
@@ -55,25 +54,32 @@ class ImportedPostsRequest extends CoreRequestBuilder {
 			}
 		}
 
-		if ($byPrim === []) {
-			return [];
+		$known = [];
+		foreach (array_chunk($byPrim, self::BATCH, true) as $batch) {
+			$known += $this->knownAmongBatch($actorId, $batch);
 		}
 
+		return $known;
+	}
+
+	/**
+	 * @param array<string, string> $byPrim original ids by their hash
+	 * @return array<string, string>
+	 */
+	private function knownAmongBatch(string $actorId, array $byPrim): array {
+		$qb = $this->getQueryBuilder();
 		$qb->select('ip.source_id_prim', 'ip.stream_id_prim')
 			->from(self::TABLE_IMPORTED_POSTS, 'ip')
 			->where($qb->expr()->eq('ip.actor_id_prim', $qb->createNamedParameter($qb->prim($actorId))))
 			->andWhere($qb->expr()->in(
 				'ip.source_id_prim',
-				$qb->createNamedParameter(array_keys($byPrim), IQueryBuilder::PARAM_STR_ARRAY)
+				$qb->createNamedParameter(array_map(strval(...), array_keys($byPrim)), IQueryBuilder::PARAM_STR_ARRAY)
 			));
 
 		$known = [];
 		$cursor = $qb->executeQuery();
 		while ($data = $cursor->fetch()) {
-			$sourceId = $byPrim[(string)$data['source_id_prim']] ?? '';
-			if ($sourceId !== '') {
-				$known[$sourceId] = (string)$data['stream_id_prim'];
-			}
+			$known[$byPrim[(string)$data['source_id_prim']]] = (string)$data['stream_id_prim'];
 		}
 		$cursor->closeCursor();
 
