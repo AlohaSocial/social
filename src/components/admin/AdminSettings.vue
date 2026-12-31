@@ -704,7 +704,7 @@ export default {
 					keywords: t('social', 'delete prune days cleanup'),
 				},
 				{
-					id: 'media-storage',
+					id: 'storage',
 					group: 'media-storage',
 					icon: 'IconStorage',
 					component: 'StorageSection',

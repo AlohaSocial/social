@@ -13,7 +13,7 @@
 - **migration:** Let a waiting import be called off.
 - **atproto:** Set Bluesky up from the administration page: start the Bluesky service, allow the account addresses, and put accounts on Bluesky without the command line.
 - **atproto:** Announce accounts a Bluesky relay has missed again, and test the address of every account before Bluesky is switched on.
-- **admin:** Limit how much media each local account may store, whichever way it signs in, under Media & Storage (`local_media_quota`, no limit by default), and show everyone how much they use.
+- **admin:** Limit how much media each local account may store, whichever way it signs in, under Media & Storage (`local_media_quota`, no limit by default), and show everyone how much they use. Accounts people registered themselves keep the limit set under Sign-ups (`external_media_quota`).
 
 ### Bug fixes
 

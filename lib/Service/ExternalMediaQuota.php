@@ -30,6 +30,9 @@ class ExternalMediaQuota {
 	public const LOCK_ATTEMPTS = 100;
 	private const LOCK_STEP = 100000;
 
+	/** With the MD5 after it, short enough for the 64 characters Nextcloud's lock table has for a name. */
+	private const LOCK = 'social-media-quota-';
+
 	public function __construct(
 		private ExternalUserBackend $userBackend,
 		private ConfigService $configService,
@@ -77,15 +80,15 @@ class ExternalMediaQuota {
 	 * usage.
 	 *
 	 * A write waits for the one before it. When its turn does not come, it goes
-	 * ahead: a quota gone over by one file is a smaller loss than a picture
-	 * missing from a post or an import.
+	 * ahead: a quota gone over by a few files is a smaller loss than a
+	 * picture missing from a post or an import.
 	 */
 	public function withAccountLock(string $account, callable $write): mixed {
 		if ($account === '' || $this->quotaOf($account) === 0) {
 			return $write();
 		}
 
-		$path = 'social-media-quota/' . hash('sha256', $account);
+		$path = self::LOCK . md5($account);
 		if (!$this->acquire($path)) {
 			$this->logger->info('Storing media without waiting longer for another upload of the account', ['account' => $account]);
 
