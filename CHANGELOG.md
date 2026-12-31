@@ -11,11 +11,11 @@
 - **migration:** Check that everything is ready before the followers are moved here, and link to the form on the old Mastodon server.
 - **migration:** Say how long moving here takes, what a waiting import waits for, and whether everything arrived.
 - **migration:** Let a waiting import be called off.
-- **directory:** List a server in the Aloha Directory by default while anybody can sign up on it, as soon as its profile is complete. *Listed in the Aloha Directory* switches it off.
-- **directory:** Offer account search to other Aloha servers by default, and say on *About this server* what can be found and how long searches are kept.
 - **atproto:** Set Bluesky up from the administration page: start the Bluesky service, allow the account addresses, and put accounts on Bluesky without the command line.
 - **atproto:** Announce accounts a Bluesky relay has missed again, and test the address of every account before Bluesky is switched on.
 - **admin:** Limit how much media each local account may store, whichever way it signs in, under Media & Storage (`local_media_quota`, no limit by default), and show everyone how much they use.
+- **directory:** List a server in the Aloha Directory by default while anybody can sign up on it, as soon as its profile is complete. *Listed in the Aloha Directory* switches it off.
+- **directory:** Offer account search to other Aloha servers by default, and say on *About this server* what can be found and how long searches are kept.
 
 ### Bug fixes
 
