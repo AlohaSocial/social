@@ -9,6 +9,7 @@
 ### Bug fixes
 
 - **federation:** Let remote profile lookups recover sooner after temporary network failures and honor `Retry-After`.
+- **atproto:** Say in the Bluesky section, the `occ social:atproto:*` commands and the admin guide what to do next, and tell what has to be fixed from what needs nothing.
 
 ## 1.0.1 (2026-12-23)
 

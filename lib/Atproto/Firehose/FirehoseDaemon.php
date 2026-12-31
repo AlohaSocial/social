@@ -45,6 +45,8 @@ class FirehoseDaemon {
 	public const DEFAULT_BIND = '127.0.0.1:8787';
 	/** seconds a missing sequence number is waited for before the stream moves past it */
 	public const GAP_GRACE = 2;
+	/** said while there is nothing to serve, which is no failure */
+	private const WAITING = 'Bluesky is switched off, so the service waits. This is normal: leave it running and switch Bluesky on in Administration settings → Aloha Social → Bluesky.';
 	private const POLL_IDLE = 0.25;
 	private const BATCH = 200;
 	/** bytes left unread in a replaying subscriber's buffer below which its next batch is sent */
@@ -102,9 +104,9 @@ class FirehoseDaemon {
 		$head = $this->events->latestSeq();
 		$serving = $this->look();
 		$looked = $started;
-		$say('Firehose listening on ' . $bind . ', head seq ' . $head);
+		$say('Bluesky service running on ' . $bind . ' (firehose, head seq ' . $head . ')');
 		if (!$serving) {
-			$say('Bluesky is switched off: waiting until it is switched on');
+			$say(self::WAITING);
 		}
 		$this->report($head, 0, $started);
 
@@ -126,7 +128,7 @@ class FirehoseDaemon {
 						$head = $this->enabledFrom;
 					}
 					$serving = $this->enabled;
-					$say($serving ? 'Bluesky is switched on: serving from seq ' . $head : 'Bluesky is switched off: waiting until it is switched on');
+					$say($serving ? 'Bluesky is switched on: serving from seq ' . $head : self::WAITING);
 				}
 				// nothing that can fail may come before this: whoever arrived is
 				// only handed over once, and has no place in the stream yet
