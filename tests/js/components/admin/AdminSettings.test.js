@@ -135,7 +135,7 @@ describe('the administration page', () => {
 		const wrapper = await mountPage(STATE)
 
 		expect(wrapper.find('.social-admin__group-heading').text()).toBe('Overview')
-		expect(sectionHeadings(wrapper)).toEqual(['Needs attention', 'Activity here'])
+		expect(sectionHeadings(wrapper)).toEqual(['Needs attention', 'Health', 'Activity here'])
 		expect(wrapper.text()).toContain('Nothing is waiting for you.')
 	})
 
@@ -156,7 +156,7 @@ describe('the administration page', () => {
 		}
 
 		expect(seen).toEqual({
-			Overview: ['Needs attention', 'Activity here'],
+			Overview: ['Needs attention', 'Health', 'Activity here'],
 			Moderation: ['Reports', 'Posts waiting for review', 'Accounts', 'Verified accounts', 'Refused photos'],
 			'Discover and features': ['Topics on Discover', 'What may trend', 'Custom emoji', 'GIF library', 'Announcements', 'Features'],
 			Federation: ['Allowed and blocked servers', 'Block lists', 'Relays', 'Deliveries'],

@@ -381,6 +381,21 @@ class ConfigService {
 	/** The same for `occ social:worker`. See `WorkerStatus`. */
 	public const WORKER_HEARTBEAT = 'worker_heartbeat';
 
+	/**
+	 * Tells which `secret` of `config.php` an administrator said is backed up;
+	 * empty until then. See `AccountKeyBackup`.
+	 */
+	public const SECRET_BACKUP_CONFIRMED = 'secret_backup_confirmed';
+
+	/** Whether a problem is also sent to the administrators by email. See `HealthAlertService`. */
+	public const HEALTH_ALERT_MAIL = 'health_alert_mail';
+
+	/** The problems found and told so far, as JSON (bookkeeping). */
+	public const HEALTH_ALERTS = 'health_alerts';
+
+	/** When a page load last looked at whether cron runs, as a timestamp (bookkeeping). */
+	public const HEALTH_CRON_ASKED = 'health_cron_asked';
+
 	/** Whether Nextcloud itself keeps `occ social:worker` running. See `BackgroundServices`. */
 	public const WORKER_MANAGED = 'worker_managed';
 
@@ -550,6 +565,7 @@ class ConfigService {
 	public array $defaults = [
 		self::ATPROTO_ENABLED => '0',
 		self::ATPROTO_SERVICE_MANAGED => '0',
+		self::HEALTH_ALERT_MAIL => '0',
 		self::WORKER_MANAGED => '0',
 		self::STREAM_MANAGED => '0',
 		self::ATPROTO_RELAYS => '["https://bsky.network"]',
