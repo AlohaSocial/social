@@ -29,6 +29,8 @@ export function pollIsComplete(options) {
  * @param {object} post what the composer holds
  * @param {string} post.text the words, with any games already played
  * @param {string} post.warning the content warning, '' for none
+ * @param {boolean} [post.sensitive] whether its media are sensitive without a warning
+ * @param {string} [post.quotePolicy] who may quote it, absent for the default
  * @param {string[]} post.mediaIds the uploads the server took
  * @param {string} [post.inReplyToId] the post this answers
  * @param {string} [post.quoteId] the post this quotes
@@ -50,7 +52,7 @@ export function statusPayload(post) {
 		media_ids: post.mediaIds,
 		// a warning means the body is hidden until asked for, which is what
 		// `sensitive` says about the post as a whole
-		sensitive: post.warning !== '',
+		sensitive: post.warning !== '' || post.sensitive === true,
 		spoiler_text: post.warning,
 		status: post.text,
 		in_reply_to_id: post.inReplyToId,
@@ -58,6 +60,7 @@ export function statusPayload(post) {
 		visibility: post.visibility,
 		...(post.postAs === '' ? {} : { post_as: post.postAs }),
 		...(!post.replyPolicy || post.replyPolicy === 'everyone' ? {} : { reply_policy: post.replyPolicy }),
+		...(post.quotePolicy ? { quote_approval_policy: post.quotePolicy } : {}),
 		// always: the server would fill in the same default, but what the poster saw
 		// is what goes
 		language: post.language,

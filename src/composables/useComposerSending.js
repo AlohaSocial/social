@@ -16,6 +16,11 @@ import { fullDateTime } from '../utils/relativeTime.js'
 import { statusPayload } from '../utils/statusPayload.js'
 
 /**
+ * @typedef {{idempotencyKey: string, sensitive: boolean, quotePolicy: string}} SentAlong
+ *   what a draft from another app says that the box does not show
+ */
+
+/**
  * How a post leaves the composer: its games are played, its picture filters
  * and card drawn, and what became of it is said.
  *
@@ -43,9 +48,10 @@ export function useComposerSending(post) {
 	/**
 	 * Sends what is written.
 	 *
-	 * @param {() => {words: string, blueskyLabel: string}} read what the box
-	 *        says, and what Bluesky is to call its media, '' when that was not
-	 *        asked; called once the picture filters are done
+	 * @param {() => {words: string, blueskyLabel: string, along: SentAlong}} read what
+	 *        the box says, what Bluesky is to call its media, '' when that was
+	 *        not asked, and what its draft adds; called once the picture
+	 *        filters are done
 	 * @return {Promise<{created: object, scheduledAt: string|undefined}|null>}
 	 *         what the server made of it, null when it did not go out, which
 	 *         the reader has been told
@@ -65,7 +71,8 @@ export function useComposerSending(post) {
 				await roll(played.results)
 			}
 
-			const statusData = payload(played.text, read().blueskyLabel)
+			const { blueskyLabel, along } = read()
+			const statusData = payload(played.text, blueskyLabel, along)
 
 			// a short post as a card: the words drawn on colour and attached
 			// as a picture, described with those same words
@@ -85,7 +92,7 @@ export function useComposerSending(post) {
 
 			await post.saveDescriptions()
 			const created = await timelineStore.post(statusData, {
-				idempotencyKey: idempotency.keyFor(statusData),
+				idempotencyKey: idempotency.keyFor(statusData, along.idempotencyKey),
 			})
 			if (created === undefined) {
 				// the store has reported the error
@@ -102,10 +109,13 @@ export function useComposerSending(post) {
 	/**
 	 * @param {string} text the words, with any games already played
 	 * @param {string} blueskyLabel what Bluesky is to call its media, '' when that was not asked
+	 * @param {SentAlong} along what its draft adds
 	 * @return {object} the request body
 	 */
-	function payload(text, blueskyLabel) {
+	function payload(text, blueskyLabel, { sensitive, quotePolicy }) {
 		return statusPayload({
+			sensitive,
+			quotePolicy,
 			text,
 			warning: post.showWarning.value ? post.spoilerText.value.trim() : '',
 			// only uploads the server took

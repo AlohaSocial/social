@@ -56,6 +56,7 @@ use OCA\Social\Search\UnifiedSearchProvider;
 use OCA\Social\Service\IRecommendationSignalEvents;
 use OCA\Social\Service\IRecommendationSignalRecorder;
 use OCA\Social\Service\RecommendationSignalService;
+use OCA\Social\SetupChecks\AlohaDirectoryListing;
 use OCA\Social\SetupChecks\BlueskyReady;
 use OCA\Social\SetupChecks\ClientApiAtRoot;
 use OCA\Social\SetupChecks\CloudAddressMatches;
@@ -195,6 +196,7 @@ class Application extends App implements IBootstrap {
 		$context->registerSetupCheck(UploadLimitsAgree::class);
 		$context->registerSetupCheck(VideoConverter::class);
 		$context->registerSetupCheck(CronRanRecently::class);
+		$context->registerSetupCheck(AlohaDirectoryListing::class);
 		$context->registerSetupCheck(BlueskyReady::class);
 		$context->registerSetupCheck(OutboundQueueNotStuck::class);
 		$context->registerSetupCheck(ClientApiAtRoot::class);

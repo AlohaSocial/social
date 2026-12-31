@@ -20,23 +20,58 @@
 				{{ t('social', 'Listing') }}
 			</h4>
 
+			<NcCheckboxRadioSwitch
+				ref="listing"
+				:modelValue="listed"
+				type="switch"
+				:disabled="busy"
+				@update:modelValue="setListed">
+				{{ t('social', 'Listed in the Aloha Directory') }}
+			</NcCheckboxRadioSwitch>
+			<p class="social-admin__hint">
+				{{ t('social', 'The Aloha apps suggest a server from the directory to people who sign up. Curators review every server before it is listed, and check it every hour afterwards.') }}
+				<template v-if="!view.settings.chosen">
+					{{ t('social', 'This is on by default while anybody can sign up on this server.') }}
+				</template>
+			</p>
+
 			<template v-if="phase === 'none'">
-				<p class="social-admin__hint">
-					{{ t('social', 'The Aloha apps suggest a server from the directory to people who sign up. Curators review every server before it is listed, and check it every hour afterwards.') }}
-				</p>
-				<ul class="aloha-directory__checklist">
-					<li :class="readyClass(view.signup.open)">
-						{{ signupLine }}
-					</li>
-					<li :class="readyClass(missing.length === 0)">
-						{{ missingLine }}
-					</li>
-					<li :class="readyClass(hasContact)">
-						{{ contactLine }}
-					</li>
-				</ul>
-				<NcButton variant="primary" :disabled="busy || !canEnrol" @click="act('/enrol')">
-					{{ t('social', 'Ask to be listed') }}
+				<template v-if="listed">
+					<ul class="aloha-directory__checklist">
+						<li :class="readyClass(view.signup.open)">
+							{{ signupLine }}
+						</li>
+						<li :class="readyClass(missing.length === 0)">
+							{{ missingLine }}
+						</li>
+						<li :class="readyClass(hasContact)">
+							{{ contactLine }}
+						</li>
+					</ul>
+					<NcNoteCard v-if="enrolError !== ''" type="warning">
+						<p>{{ t('social', 'The directory could not add this server. It is asked again later.') }}</p>
+						<p class="aloha-directory__details">
+							{{ enrolError }}
+						</p>
+					</NcNoteCard>
+					<p class="social-admin__hint">
+						{{ enrolLine }}
+					</p>
+					<NcButton v-if="canEnrol" :disabled="busy" @click="act('/enrol')">
+						{{ t('social', 'Ask now') }}
+					</NcButton>
+				</template>
+			</template>
+
+			<template v-else-if="phase === 'withdrawing'">
+				<NcNoteCard type="warning">
+					<p>{{ t('social', 'Withdrawal is pending. The directory is asked again until it confirms.') }}</p>
+					<p v-if="enrolError !== ''" class="aloha-directory__details">
+						{{ enrolError }}
+					</p>
+				</NcNoteCard>
+				<NcButton :disabled="busy" @click="act('/refresh')">
+					{{ t('social', 'Ask for the result') }}
 				</NcButton>
 			</template>
 
@@ -44,8 +79,8 @@
 				<p class="social-admin__hint">
 					{{ verifyingLine }}
 				</p>
-				<NcNoteCard v-if="verificationFailed" type="warning">
-					{{ verificationMessage }}
+				<NcNoteCard v-if="verificationFailed || enrolError !== ''" type="warning">
+					{{ enrolError || verificationMessage }}
 				</NcNoteCard>
 				<div class="aloha-directory__actions">
 					<NcButton
@@ -57,9 +92,6 @@
 					</NcButton>
 					<NcButton v-else :disabled="busy" @click="act('/refresh')">
 						{{ t('social', 'Ask for the result') }}
-					</NcButton>
-					<NcButton :disabled="busy" @click="withdraw">
-						{{ t('social', 'Cancel') }}
 					</NcButton>
 				</div>
 			</template>
@@ -100,9 +132,6 @@
 					</NcButton>
 					<NcButton :disabled="busy" @click="rotateKey">
 						{{ t('social', 'Replace the key') }}
-					</NcButton>
-					<NcButton :disabled="busy" @click="withdraw">
-						{{ t('social', 'Leave the directory') }}
 					</NcButton>
 				</div>
 
@@ -145,7 +174,12 @@
 				{{ t('social', 'The directory and the apps show this. Empty fields use what this server already says about itself; the grey text shows that value.') }}
 			</p>
 			<NcNoteCard v-if="missing.length > 0" type="warning">
-				{{ missingLine }}
+				<p>{{ missingLine }}</p>
+				<ul class="aloha-directory__missing">
+					<li v-for="label in missingLabels" :key="label">
+						{{ label }}
+					</li>
+				</ul>
 			</NcNoteCard>
 			<form class="aloha-directory__form" @submit.prevent="saveProfile">
 				<fieldset v-for="group in groups" :key="group.id" class="aloha-directory__group">
@@ -153,6 +187,9 @@
 					<p v-if="group.hint" class="social-admin__hint">
 						{{ group.hint }}
 					</p>
+					<NcNoteCard v-if="group.warning" type="info">
+						{{ group.warning }}
+					</NcNoteCard>
 					<template v-for="field in group.fields" :key="field.key">
 						<NcCheckboxRadioSwitch
 							v-if="field.type === 'bool'"
@@ -254,7 +291,7 @@ const POLL_MS = 5000
 const POLL_TRIES = 24
 
 /**
- * Administration → Aloha Directory: asking to be listed, the domain proof,
+ * Administration → Aloha Directory: the switch for the listing, the domain proof,
  * the listing profile, the conversation with the curators, and the signed
  * lists this server reads.
  */
@@ -298,8 +335,34 @@ export default {
 			return this.view?.profile?.missing ?? []
 		},
 
+		listed() {
+			return this.view?.settings?.listed === true
+		},
+
+		/** @return {string} why the last attempt to be listed failed */
+		enrolError() {
+			return this.view.participation.error ?? ''
+		},
+
 		canEnrol() {
 			return this.view.signup.open && this.missing.length === 0 && this.hasContact
+		},
+
+		/** @return {string} when this server asks the directory by itself */
+		enrolLine() {
+			if (!this.canEnrol) {
+				return t('social', 'As soon as this is complete, this server asks the directory by itself.')
+			}
+			const again = (this.view.participation.enrolAgainAt ?? 0) * 1000
+
+			return again > Date.now()
+				? t('social', 'Everything is ready. This server asks the directory again after {time}.', { time: new Date(again).toLocaleString() })
+				: t('social', 'Everything is ready. This server asks the directory within a few minutes.')
+		},
+
+		/** @return {boolean} whether search is switched on but cannot be offered yet */
+		searchMissing() {
+			return (this.view?.search?.missing ?? []).length > 0
 		},
 
 		/** @return {boolean} whether "About this server" names a contact address for the directory to write to */
@@ -338,7 +401,19 @@ export default {
 		missingLine() {
 			return this.missing.length === 0
 				? t('social', 'The profile is complete.')
-				: t('social', 'The profile still needs: {fields}', { fields: this.missing.join(', ') })
+				: n('social', 'The profile still needs %n entry.', 'The profile still needs %n entries.', this.missing.length)
+		},
+
+		/** @return {string[]} what is missing, named as in the form below */
+		missingLabels() {
+			const labels = { 'terms.rules': t('social', 'Server rules, under "About this server"') }
+			for (const group of this.groups) {
+				for (const field of group.fields) {
+					labels[group.id + '.' + field.key] = group.title + ': ' + field.label
+				}
+			}
+
+			return this.missing.map((path) => labels[path] ?? path)
 		},
 
 		verifyingLine() {
@@ -479,10 +554,11 @@ export default {
 					id: 'search',
 					title: t('social', 'Search for other servers'),
 					hint: t('social', 'Other Aloha servers can ask this one for accounts when their people search, without signing in, at most {limit} times a minute each. The curators decide whether this server becomes one of the servers they ask.', { limit: this.view?.searchRateLimit ?? 30 }),
+					warning: this.searchMissing ? t('social', 'Search is offered once you say how many days searches stay in the logs of your web server. The listing does not wait for this.') : '',
 					fields: [
 						{ key: 'offer', type: 'bool', label: t('social', 'Answer account searches from other Aloha servers') },
 						{ key: 'index_policy_url', type: 'string', label: t('social', 'What can be found, and what is logged (address of the policy)') },
-						{ key: 'log_retention_days', type: 'number', label: t('social', 'Days searches stay in the logs, at most (0 to 7)') },
+						{ key: 'log_retention_days', type: 'number', label: t('social', 'Days searches stay in the logs of your web server, at most (0 to 7)') },
 					],
 				},
 			]
@@ -509,7 +585,9 @@ export default {
 		},
 
 		placeholder(group, key) {
-			const value = this.view?.profile?.sent?.[group]?.[key]
+			const value = group === 'search' && key === 'index_policy_url'
+				? this.view?.search?.policyUrl
+				: this.view?.profile?.sent?.[group]?.[key]
 
 			return Array.isArray(value) ? value.join(', ') : (value ?? '').toString()
 		},
@@ -538,6 +616,7 @@ export default {
 			if (Array.isArray(form.audience.languages)) {
 				form.audience.languages = form.audience.languages.join(', ')
 			}
+			form.search.offer ??= data.search?.offered ?? true
 			this.form = form
 			this.advertisedAccounts = data.settings.advertisedAccounts === null ? '' : String(data.settings.advertisedAccounts)
 			this.alohaList = data.settings.alohaList
@@ -621,9 +700,18 @@ export default {
 			})
 		},
 
-		withdraw() {
-			if (window.confirm(t('social', 'Leave the Aloha Directory? Apps stop suggesting this server; you can ask to be listed again later.'))) {
-				this.act('/withdraw')
+		/**
+		 * @param {boolean} listed whether this server is to be in the directory
+		 * @return {Promise<void>}
+		 */
+		async setListed(listed) {
+			const confirmed = listed || this.phase === 'none'
+				|| window.confirm(t('social', 'Leave the Aloha Directory? Apps stop suggesting this server. You can switch the listing on again later; the curators then review the server again.'))
+			if (!confirmed || !await this.act('/listed', { listed })) {
+				// the click has changed the checkbox itself already
+				await this.$nextTick()
+				const { $el } = /** @type {import('vue').ComponentPublicInstance} */ (this.$refs.listing)
+				$el.querySelector('input').checked = this.listed
 			}
 		},
 
@@ -665,6 +753,12 @@ export default {
 .aloha-directory__not-ready::before {
 	content: '•';
 	color: var(--color-warning-text);
+}
+
+.aloha-directory__missing {
+	margin-block-start: 4px;
+	padding-inline-start: 20px;
+	list-style: disc;
 }
 
 .aloha-directory__facts {

@@ -11,13 +11,15 @@ test('the New post dialog lists browser drafts and resumes their original writin
 	await ensureAccount(api, USER)
 	const target = await postStatus(api, { status: `Original for draft ${Date.now()}` })
 	try {
+		// the count below is of this browser's drafts, not of what other tests left in Files
+		await page.addInitScript((user) => localStorage.setItem(`social.drafts.sync::${user}`, 'off'), USER)
 		await login(page)
 		await openApp(page, '/timeline/photos?scope=home')
 		await expect(page.getByRole('button', { name: 'New photo', exact: true })).toBeVisible()
 		await page.evaluate(({ user, targetId }) => {
-			const draft = { text: 'Photo draft to continue', savedAt: Date.now(), visibility: 'public' }
+			const draft = { id: '0F9B8F8E-3C1A-4C55-9A43-1D6F8C1B2A10', text: 'Photo draft to continue', savedAt: Date.now(), visibility: 'public' }
 			localStorage.setItem(`social.composer.draft::${user}`, JSON.stringify(draft))
-			localStorage.setItem(`social.composer.draft.reply.${targetId}::${user}`, JSON.stringify({ ...draft, text: 'Saved reply' }))
+			localStorage.setItem(`social.composer.draft.reply.${targetId}::${user}`, JSON.stringify({ ...draft, id: '7A2C5D91-6B0E-4F3D-8C22-5E9A1B7D4F06', text: 'Saved reply' }))
 			window.dispatchEvent(new Event('storage'))
 		}, { user: USER, targetId: target.id })
 		const composer = page.locator('.modal-composer')

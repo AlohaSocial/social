@@ -114,25 +114,39 @@ class ProfileBuilderTest extends TestCase {
 		$this->assertSame('https://example.com/terms', $profile['terms']['terms_url']);
 	}
 
-	public function testSearchIsOfferedOnlyWhenTheAdministratorSaysSo(): void {
+	public function testSearchIsOfferedByDefaultOnceTheLogRetentionIsKnown(): void {
+		$this->assertTrue($this->builder->offersSearch());
+		$this->assertSame(['search.log_retention_days'], $this->builder->missingForSearch());
 		$this->assertArrayNotHasKey('search', $this->builder->build());
-		$this->assertNotContains('search.index_policy_url', $this->builder->missing());
+		$this->assertNotContains('search.log_retention_days', $this->builder->missing(), 'the listing does not wait for it');
 
-		$this->builder->saveForm(['search' => ['offer' => true]]);
-		$this->assertContains('search.index_policy_url', $this->builder->missing());
-		$this->assertContains('search.log_retention_days', $this->builder->missing());
-
-		$this->builder->saveForm(['search' => ['offer' => true, 'index_policy_url' => 'https://cloud.example.com/search-policy', 'log_retention_days' => '0']]);
+		$this->builder->saveForm(['search' => ['log_retention_days' => '0']]);
+		$this->assertSame([], $this->builder->missingForSearch(), 'keeping nothing is an answer');
 		$this->assertSame([
 			'capabilities' => ['accounts'],
-			'index_policy_url' => 'https://cloud.example.com/search-policy',
+			'index_policy_url' => 'https://cloud.example.com/apps/social/about',
 			'log_retention_days' => 0,
 			'rate_limit_per_minute' => AccountApiController::LOOKUP_ANONYMOUS_PER_MINUTE,
 		], $this->builder->build()['search']);
-		$this->assertNotContains('search.log_retention_days', $this->builder->missing(), 'keeping nothing is an answer');
 
-		$this->builder->saveForm(['search' => ['offer' => false, 'index_policy_url' => 'https://cloud.example.com/search-policy']]);
+		$this->builder->saveForm(['search' => ['offer' => true, 'index_policy_url' => 'https://cloud.example.com/search-policy', 'log_retention_days' => 7]]);
+		$this->assertSame('https://cloud.example.com/search-policy', $this->builder->build()['search']['index_policy_url']);
+	}
+
+	public function testSearchCanBeSwitchedOff(): void {
+		$this->builder->saveForm(['search' => ['offer' => false, 'log_retention_days' => 7]]);
+
+		$this->assertFalse($this->builder->offersSearch());
+		$this->assertSame([], $this->builder->missingForSearch());
 		$this->assertArrayNotHasKey('search', $this->builder->build());
+	}
+
+	public function testANegativeNumberIsNoAnswer(): void {
+		foreach ([-1, '-1'] as $days) {
+			$this->builder->saveForm(['search' => ['log_retention_days' => $days]]);
+			$this->assertSame(['search.log_retention_days'], $this->builder->missingForSearch());
+			$this->assertNull($this->builder->searchOffer());
+		}
 	}
 
 	public function testALogRetentionAboveTheDirectorysLimitIsNotKept(): void {

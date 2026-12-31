@@ -88,17 +88,24 @@ media filter; legacy candidate and trend fallback queries follow the same rule.
 ## Continuing drafts
 
 The full composer shows Drafts (with a count) in its header when this account
-has valid saved composer drafts in this browser, and the reader's own profile
+has valid saved composer drafts, and the reader's own profile
 lists them under its Drafts tab. The existing account-scoped storage
 is enumerated without adopting unscoped legacy drafts or other readers' entries.
-The list includes new-post, reply, quote and re-draft contexts, sorted by save time;
-existing validation and seven-day expiry still apply. This is not server-side or
-cross-device draft synchronization, nor a separate draft archive.
+The list includes new-post, reply, quote and re-draft contexts and the drafts that
+came from other devices, sorted by save time. Drafts are synced through the reader's
+Files with the Aloha Social apps (see "Drafts are the same on every device" in
+[Architecture.md](Architecture.md)); the list says when that last happened or what
+stands in its way, and nothing about it interrupts writing. Seven-day expiry applies
+only to drafts kept in this browser alone, with sync off or without Files.
+
+A row says when a draft is the older of two versions, or has files that stayed on
+another device. A thread is read in full below its row, but does not open in the
+composer, which shows one post and would lose the others.
 
 Selecting a draft reuses the shared modal. Replies and quotes first reload their
 original post through the current viewer's status API; unavailable or inaccessible
 targets leave the draft intact and show a retryable error instead of converting it
-into a standalone post. Re-drafts retain their original storage slot even after
+into a standalone post; the words can then be read and copied below the row. Re-drafts retain their original storage slot even after
 the deleted source post is gone. Draft selection does not publish or delete it.
 Existing attachment revalidation, team permissions and unsaved-content protection
 remain authoritative. The button refreshes after composing, tab focus and storage

@@ -943,17 +943,17 @@ export function useComposerAttachments({ expand, root }) {
 				path: item.description || item.data.url || String(item.data.id),
 				data: item.data,
 				failed: false,
-				description: item.description,
+				description: item.description ?? item.data.description ?? '',
 				saved: item.data.description || '',
 				focus: item.focus,
 				filter: item.filter || undefined,
 				checking: true,
 			}
-			keys.push(key)
+			keys.push({ key, describedThere: item.description === null })
 		}
 		attachments.value = restored
 
-		const answers = await Promise.all(keys.map((key) => recheckDraftMedia(key)))
+		const answers = await Promise.all(keys.map(({ key, describedThere }) => recheckDraftMedia(key, describedThere)))
 		const gone = answers.filter((stillThere) => !stillThere).length
 		if (gone > 0) {
 			showWarning(n(
@@ -970,9 +970,10 @@ export function useComposerAttachments({ expand, root }) {
 	 * its file fetched again for baking; if that fails, the filter is dropped.
 	 *
 	 * @param {string} key the attachment
+	 * @param {boolean} describedThere whether its description is the server's to say
 	 * @return {Promise<boolean>} false when the server no longer has it
 	 */
-	async function recheckDraftMedia(key) {
+	async function recheckDraftMedia(key, describedThere) {
 		const kept = attachments.value[key]
 		const media = await timelineStore.fetchMedia(String(kept.data.id))
 		if (attachments.value[key] === undefined) {
@@ -987,7 +988,12 @@ export function useComposerAttachments({ expand, root }) {
 		const data = media ?? kept.data
 		attachments.value = {
 			...attachments.value,
-			[key]: { ...attachments.value[key], data, saved: data.description || '' },
+			[key]: {
+				...attachments.value[key],
+				data,
+				saved: data.description || '',
+				...(describedThere && attachments.value[key].description === kept.description ? { description: data.description || '' } : {}),
+			},
 		}
 		if (isFilterActive(kept.filter)) {
 			await loadFile(key)

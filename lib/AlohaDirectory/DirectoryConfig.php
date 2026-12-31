@@ -20,7 +20,7 @@ use OCP\IAppConfig;
  * everything else is state this app keeps for itself.
  */
 class DirectoryConfig {
-	/** Take part in the server list. */
+	/** Be listed in the directory; unset while the administrator has not chosen. */
 	public const ADVERTISE = 'directory_advertise';
 	/** Upper limit for the free accounts the heartbeat reports; empty for none. */
 	public const ADVERTISED_ACCOUNTS = 'directory_advertised_accounts';
@@ -64,7 +64,12 @@ class DirectoryConfig {
 	}
 
 	public function advertises(): bool {
-		return $this->switch(self::ADVERTISE, false);
+		return $this->advertiseChoice() === true;
+	}
+
+	/** What the administrator chose about being listed; null while nobody has. */
+	public function advertiseChoice(): ?bool {
+		return $this->appConfig->getValueString(Application::APP_ID, self::ADVERTISE, '') === '' ? null : $this->switch(self::ADVERTISE, false);
 	}
 
 	public function usesAlohaList(): bool {

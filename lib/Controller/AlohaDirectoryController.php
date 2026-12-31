@@ -47,7 +47,13 @@ class AlohaDirectoryController extends Controller {
 		return new DataResponse($this->view());
 	}
 
-	/** The settings of concept A.5 that are not the enrolment itself. */
+	/** Switches the listing on or off; on, a server with nothing missing enrols at once. */
+	#[FrontpageRoute(verb: 'POST', url: '/admin/aloha-directory/listed')]
+	public function listed(bool $listed): DataResponse {
+		return $this->act(fn () => $this->participation->setListed($listed));
+	}
+
+	/** The settings of concept A.5 that are not the listing itself. */
 	#[FrontpageRoute(verb: 'POST', url: '/admin/aloha-directory/settings')]
 	public function settings(?string $advertisedAccounts = null, ?bool $alohaList = null, ?string $listMirror = null): DataResponse {
 		return $this->act(function () use ($advertisedAccounts, $alohaList, $listMirror): void {
@@ -71,7 +77,7 @@ class AlohaDirectoryController extends Controller {
 
 	/**
 	 * Saves the operator's part of the profile; an enrolled server sends the
-	 * changed profile at once.
+	 * changed profile at once, and one that waited for it enrols.
 	 *
 	 * @param array<string, mixed> $profile
 	 */
@@ -80,6 +86,7 @@ class AlohaDirectoryController extends Controller {
 		return $this->act(function () use ($profile): void {
 			$this->profileBuilder->saveForm($profile);
 			$this->participation->pushProfile(false);
+			$this->participation->enrolWhenReady();
 		});
 	}
 
@@ -98,7 +105,7 @@ class AlohaDirectoryController extends Controller {
 	#[FrontpageRoute(verb: 'POST', url: '/admin/aloha-directory/refresh')]
 	public function refresh(): DataResponse {
 		return $this->act(function (): void {
-			if ($this->participation->phase() === DirectoryParticipation::PHASE_VERIFYING) {
+			if (in_array($this->participation->phase(), [DirectoryParticipation::PHASE_VERIFYING, DirectoryParticipation::PHASE_WITHDRAWING], true)) {
 				$this->participation->checkVerification();
 
 				return;
@@ -119,11 +126,6 @@ class AlohaDirectoryController extends Controller {
 	#[FrontpageRoute(verb: 'POST', url: '/admin/aloha-directory/complaints/{id}/responses', requirements: ['id' => '\d+'])]
 	public function respondToComplaint(int $id, string $body = ''): DataResponse {
 		return $this->act(fn () => $this->participation->respondToComplaint($id, $body));
-	}
-
-	#[FrontpageRoute(verb: 'POST', url: '/admin/aloha-directory/withdraw')]
-	public function withdraw(): DataResponse {
-		return $this->act(fn () => $this->participation->withdraw());
 	}
 
 	#[FrontpageRoute(verb: 'POST', url: '/admin/aloha-directory/key')]
@@ -176,7 +178,8 @@ class AlohaDirectoryController extends Controller {
 			'participation' => $this->participation->state(),
 			'contact' => $this->participation->contactEmail() !== '',
 			'settings' => [
-				'advertise' => $this->config->advertises(),
+				'listed' => $this->participation->takesPart(),
+				'chosen' => $this->config->advertiseChoice() !== null,
 				'advertisedAccounts' => $this->config->advertisedAccounts(),
 				'alohaList' => $this->config->usesAlohaList(),
 				'listMirror' => $this->config->listBaseUrl() === $this->config->directoryUrl() ? '' : $this->config->listBaseUrl(),
@@ -191,6 +194,11 @@ class AlohaDirectoryController extends Controller {
 				'form' => (object)$this->profileBuilder->form(),
 				'sent' => $profile,
 				'missing' => $this->profileBuilder->missing($profile),
+			],
+			'search' => [
+				'offered' => $this->profileBuilder->offersSearch(),
+				'missing' => $this->profileBuilder->missingForSearch(),
+				'policyUrl' => $this->profileBuilder->aboutUrl(),
 			],
 			'lists' => $this->lists->summary(),
 			'publishedEntry' => $listed,

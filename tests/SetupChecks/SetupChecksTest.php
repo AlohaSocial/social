@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace OCA\Social\Tests\SetupChecks;
 
+use OCA\Social\AlohaDirectory\DirectoryParticipation;
 use OCA\Social\Cron\BackfillWatch;
 use OCA\Social\Cron\Queue;
 use OCA\Social\Db\ActorsRequest;
@@ -22,6 +23,7 @@ use OCA\Social\Service\DurableCache;
 use OCA\Social\Service\FederationHealthService;
 use OCA\Social\Service\IndexService;
 use OCA\Social\Service\VideoTranscodeService;
+use OCA\Social\SetupChecks\AlohaDirectoryListing;
 use OCA\Social\SetupChecks\BlueskyReady;
 use OCA\Social\SetupChecks\ClientApiAtRoot;
 use OCA\Social\SetupChecks\CloudAddressMatches;
@@ -602,6 +604,7 @@ class SetupChecksTest extends TestCase {
 			InternationalDomainsResolve::DOC,
 			MemcacheConfigured::DOC,
 			VideoConverter::DOC,
+			AlohaDirectoryListing::DOC,
 			BlueskyReady::DOC,
 			IndexRepairsComplete::DOC,
 			RetentionBoundsTheTables::DOC,
@@ -610,6 +613,38 @@ class SetupChecksTest extends TestCase {
 			$this->assertStringStartsWith(Docs::ADMIN_GUIDE . '#', $link);
 			$anchor = substr($link, strlen(Docs::ADMIN_GUIDE) + 1);
 			$this->assertContains($anchor, $anchors, $anchor . ' has no section in docs/Admin.md');
+		}
+	}
+
+	private function directoryCheck(bool $takesPart, string $phase = DirectoryParticipation::PHASE_NONE, array $obstacles = []): SetupResult {
+		$participation = $this->createStub(DirectoryParticipation::class);
+		$participation->method('takesPart')->willReturn($takesPart);
+		$participation->method('phase')->willReturn($phase);
+		$participation->method('obstacles')->willReturn($obstacles);
+
+		return (new AlohaDirectoryListing($this->l10n, $participation))->run();
+	}
+
+	public function testAServerToBeListedSaysWhatTheDirectoryStillNeeds(): void {
+		$result = $this->directoryCheck(true, obstacles: [DirectoryParticipation::NEEDS_PROFILE, DirectoryParticipation::NEEDS_CONTACT]);
+
+		$this->assertSame(SetupResult::INFO, $result->getSeverity());
+		$this->assertStringContainsString('a complete profile, a contact address', $result->getDescription());
+	}
+
+	public function testDirectoryWithdrawalRemainsVisibleUntilConfirmed(): void {
+		$result = $this->directoryCheck(false, DirectoryParticipation::PHASE_WITHDRAWING);
+		$this->assertSame(SetupResult::INFO, $result->getSeverity());
+		$this->assertStringContainsString('Withdrawal is pending', $result->getDescription());
+	}
+
+	public function testTheDirectoryCheckIsQuietOtherwise(): void {
+		foreach ([
+			$this->directoryCheck(false, obstacles: [DirectoryParticipation::NEEDS_PROFILE]),
+			$this->directoryCheck(true),
+			$this->directoryCheck(true, DirectoryParticipation::PHASE_ENROLLED),
+		] as $result) {
+			$this->assertSame(SetupResult::SUCCESS, $result->getSeverity());
 		}
 	}
 

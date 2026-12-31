@@ -147,6 +147,7 @@ import IconSensitive from 'vue-material-design-icons/EyeOffOutline.vue'
 import IconCounts from 'vue-material-design-icons/HeartOffOutline.vue'
 import IconBreakReminder from 'vue-material-design-icons/CoffeeOutline.vue'
 import IconFilesComments from 'vue-material-design-icons/CommentTextMultipleOutline.vue'
+import IconDraftSync from 'vue-material-design-icons/CloudSyncOutline.vue'
 import IconStorage from 'vue-material-design-icons/Harddisk.vue'
 import { defineAsyncComponent } from 'vue'
 import { n, t } from '@nextcloud/l10n'
@@ -163,6 +164,7 @@ const SensitiveMediaSettings = defineAsyncComponent(() => import(/* webpackChunk
 const CountsSettings = defineAsyncComponent(() => import(/* webpackChunkName: "settings" */'../components/CountsSettings.vue'))
 const BreakReminderSettings = defineAsyncComponent(() => import(/* webpackChunkName: "settings" */'../components/BreakReminderSettings.vue'))
 const FilesCommentsSettings = defineAsyncComponent(() => import(/* webpackChunkName: "settings" */'../components/FilesCommentsSettings.vue'))
+const DraftSyncSettings = defineAsyncComponent(() => import(/* webpackChunkName: "settings" */'../components/DraftSyncSettings.vue'))
 const NotificationDeliverySettings = defineAsyncComponent(() => import(/* webpackChunkName: "settings" */'../components/NotificationDeliverySettings.vue'))
 const ContactSettings = defineAsyncComponent(() => import(/* webpackChunkName: "settings" */'../components/ContactSettings.vue'))
 const BlockedAccounts = defineAsyncComponent(() => import(/* webpackChunkName: "settings" */'./BlockedAccounts.vue'))
@@ -223,6 +225,7 @@ export default {
 		IconCounts,
 		IconBreakReminder,
 		IconFilesComments,
+		IconDraftSync,
 		IconSensitive,
 		IconStorage,
 		BlueskyFeedsSettings,
@@ -231,6 +234,7 @@ export default {
 		CountsSettings,
 		BreakReminderSettings,
 		FilesCommentsSettings,
+		DraftSyncSettings,
 		SensitiveMediaSettings,
 	},
 
@@ -372,6 +376,13 @@ export default {
 							component: 'FilesCommentsSettings',
 							title: t('social', 'Replies in Files'),
 							lede: t('social', 'A photo you post from Files keeps a link to its file. Replies to the post can be read in the file\'s Comments tab, next to the photo they are about.'),
+						}, {
+							id: 'draft-sync',
+							group: 'apps',
+							icon: 'IconDraftSync',
+							component: 'DraftSyncSettings',
+							title: t('social', 'Drafts on all your devices'),
+							lede: t('social', 'Go on with a post on your phone or computer that you began here, and the other way round.'),
 						}]),
 				// the account's local media quota
 				...(this.serverData?.mediaQuota

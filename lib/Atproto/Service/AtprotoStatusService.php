@@ -25,6 +25,7 @@ use OCA\Social\Db\AtprotoRepoRequest;
 use OCA\Social\Db\AtprotoWatchRequest;
 use OCA\Social\Db\CoreRequestBuilder;
 use OCA\Social\Exceptions\AtprotoIdentityNotFoundException;
+use OCA\Social\Security\PublicHost;
 use OCA\Social\Service\ConfigService;
 use OCA\Social\Service\CurlService;
 use OCA\Social\Service\DurableCache;
@@ -481,15 +482,11 @@ class AtprotoStatusService {
 	}
 
 	private function nonPublicHostReason(string $host): ?string {
-		if (filter_var($host, FILTER_VALIDATE_IP) !== false
-			&& filter_var($host, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) === false) {
+		if (filter_var($host, FILTER_VALIDATE_IP) !== false && !PublicHost::isPublicIp($host)) {
 			return $this->l10n->t('a private or reserved IP address');
 		}
 
-		$host = strtolower(rtrim($host, '.'));
-		if (in_array($host, ['localhost', 'ip6-localhost'], true)
-			|| preg_match('/\.(?:localhost|local|test|invalid|example|internal)$/D', $host) === 1
-			|| str_ends_with($host, '.home.arpa')) {
+		if (PublicHost::isReservedName($host)) {
 			return $this->l10n->t('a local or reserved hostname');
 		}
 

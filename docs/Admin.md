@@ -100,6 +100,10 @@ a deployment script can run it. It changes nothing unless `--repair` is given.
 `--offline` leaves out the WebFinger and client API probes, the two that go
 out on the network.
 
+**Aloha Social: Aloha Directory.** On a server that is to be listed in the
+[Aloha Directory](#aloha-directory), which is the default while anybody can
+sign up, what the directory still needs before it can be. Information only.
+
 **Aloha Social: upload size.** Whether PHP will accept the uploads this app promises
 to. PHP's `upload_max_filesize` and `post_max_size` are enforced before a byte
 reaches this app's code, so `/api/v1/instance` and `/api/v2/instance` advertise
@@ -1482,25 +1486,36 @@ are rows of this app.
 
 The [Aloha Directory](https://directory.aloha.social) is where the Aloha apps
 find a server to suggest to people who sign up. Curators review every server
-before it is listed and check it every hour afterwards. Taking part is
-optional. Reading its lists is on by default: the server fetches them once a day
-and checks them against the directory's root key, which is pinned in the app.
+before it is listed and check it every hour afterwards.
 
-**Being listed.** Under *Administration → Aloha Social → Sign-ups → Aloha
-Directory*:
+**The listing is on by default** on a server where anybody can sign up, openly
+or with approval, and that has a public `https` address. A server that is
+closed, full, takes invitations only or has an internal address is not listed.
+Switch it off or on with *Listed in the Aloha Directory* under *Administration
+→ Aloha Social → Sign-ups → Aloha Directory*; your choice is kept, whatever
+happens to the sign-ups later. From the command line, before opening sign-ups:
+`occ config:app:set social directory_advertise --value=0`.
 
-1. Open sign-ups under *Who may sign up*, openly or with approval. A server that
-   takes invitations only is not listed.
+**What it still needs from you.** The directory lists no server without
+knowing who runs it, so nothing is sent before this is complete; the check
+*Aloha Directory* in the administration overview says what is missing:
+
+1. Open sign-ups under *Who may sign up*, openly or with approval.
 2. Fill in the profile: the operator, where the server is, the moderation
    commitments and the storage per account. Empty fields use what the server
    already says about itself; the rules come from *About this server*.
 3. Set the contact address under *About this server*. The directory sends the
    curators' decisions there, and the warning when the server's directory key
-   is replaced; a server without one cannot ask to be listed.
-4. Press *Ask to be listed*. The server creates a key used only for the
-   directory and serves a challenge at `/.well-known/aloha-directory`, which the
-   directory fetches over HTTPS together with NodeInfo. The page shows the
-   outcome within a minute.
+   is replaced.
+
+Then the server asks the directory by itself, within a few minutes (*Ask now*
+does it at once). It creates a key used only for the directory and serves a
+challenge at `/.well-known/aloha-directory`, which the directory fetches over
+HTTPS together with NodeInfo. When that fails, the section says why and the
+server tries again after an hour, then less and less often, up to once a day.
+Where the listing is only the default and the server's own DNS gives no public
+address for its name, it does not ask; press *Ask now* if other servers can
+reach it.
 
 The directory reaches the server at its Nextcloud address. It needs
 `/.well-known/aloha-directory`, `/.well-known/nodeinfo`, `/status.php` and
@@ -1513,9 +1528,10 @@ long the approval queue is and whether deliveries are moving, and the number
 of accounts unless the counts are hidden (`hide_instance_counts`). The
 directory publishes only rough figures ("plenty of places"). Questions from the curators
 and complaints they share appear in the section, where you can answer them.
-*Leave the directory* withdraws the server. When the directory refuses (for
-example because the server's clock is more than five minutes off), the section
-shows why and the server stays listed until it can withdraw.
+Switching the listing off immediately records the administrator's choice and
+stops advertising. If verification or withdrawal is still pending, the key is
+kept for the original domain and the background job retries cleanup, showing
+the error in the section. Switching on again waits for that cleanup to finish.
 
 **Search.** When people look for somebody to follow, the server asks up to four
 search providers the curators accepted, from the signed `search.json`, instead
@@ -1523,13 +1539,17 @@ of a fixed list of large servers. Providers sharing the server's language come
 first. Turn this off in the same section, or name your own sources in the
 `directories` app value.
 
-**Being a search provider.** Under *Search for other servers* in the profile,
-*Answer account searches from other Aloha servers* offers this server as one of
-those providers. Other Aloha servers then ask it for accounts
+**Being a search provider.** A listed server also offers to answer account
+searches of other Aloha servers. They then ask it for accounts
 (`/api/v1/accounts/lookup` and `/api/v1/directory`) without signing in, at most
-30 times a minute each. It needs the address of a policy saying what can be
-found and what is logged, and how many days searches stay in the logs, at most
-7. The curators decide whether the server becomes a provider.
+30 times a minute each. Both answer anybody already; the offer only tells other
+servers about them. *Answer account searches from other Aloha servers*, under
+*Search for other servers* in the profile, switches it off. The offer needs one
+thing only you know: how many days searches stay in the logs of your web
+server, at most 7. Until you enter it, the server is listed without search. The
+page *About this server* then tells people what can be found and how long
+searches are kept; name another address if you have a policy of your own. The
+curators decide whether the server becomes a provider.
 
 **Lists are only used when they verify.** Every list is signed. The server
 checks the signature against the directory's root key and refuses an older list
@@ -1914,7 +1934,7 @@ Set from the External users cards; these are the keys they write.
 
 | Key | Default | Meaning |
 |-----|---------|---------|
-| `directory_advertise` | `0` | Whether the server takes part: heartbeats are sent while it is on. Set by *Ask to be listed* and *Leave the directory*. |
+| `directory_advertise` | *(empty)* | Whether the server is listed in the Aloha Directory. Empty means yes while anybody can sign up and the server has a public address, once its profile is complete. Set by *Listed in the Aloha Directory* or an explicit request to enrol; automatic enrolment preserves an unset choice. See [Aloha Directory](#aloha-directory). |
 | `directory_advertised_accounts` | *(empty)* | The most free accounts the heartbeat reports. Empty reports all of them. |
 | `directory_aloha_list` | `1` | Whether search asks the curated providers of `search.json`. |
 | `directory_list_mirror` | *(empty)* | An `https://` address to read the lists from instead of the directory. |

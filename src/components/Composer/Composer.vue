@@ -1288,7 +1288,7 @@ export default {
 			// mention everyone in the conversation, not only the author
 			this.prefillMessageWithMentions(participantsOf(data, this.username, this.hostname))
 			// a resumed draft of this reply keeps the audience it was given
-			if (this.resumedAudienceFor !== `reply.${data.id}`) {
+			if (this.resumedAudienceFor !== this.draftContext) {
 				this.chooseVisibility(data.visibility)
 			}
 			// opens the box even when the target is unchanged (the anchor
@@ -1321,6 +1321,7 @@ export default {
 					this.clearComposer()
 				} else {
 					// The modal's reset watcher clears the shared key in this tick.
+					this.startNewDraft()
 					this.$nextTick(() => this.rememberDraft())
 				}
 				this.handedOffDraft = null
@@ -1817,6 +1818,7 @@ export default {
 			const sent = await this.sendPost(() => ({
 				words: this.plainText(),
 				blueskyLabel: this.offerBlueskyLabel ? this.blueskyLabel : '',
+				along: this.sentAlong(),
 			}))
 			if (sent === null) {
 				this.rememberDraft()

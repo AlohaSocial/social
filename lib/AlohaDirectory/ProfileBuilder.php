@@ -48,9 +48,6 @@ class ProfileBuilder {
 	/** The most days a search provider may keep searches in its logs (concept 10.4). */
 	public const MAX_LOG_RETENTION_DAYS = 7;
 
-	/** What a provider has to state besides offering, as `group.field`. */
-	private const REQUIRED_TO_OFFER_SEARCH = ['search.index_policy_url', 'search.log_retention_days'];
-
 	/** The fields the directory requires, as `group.field`. */
 	private const REQUIRED = [
 		'identity.name', 'identity.description', 'terms.terms_url', 'terms.privacy_url', 'terms.rules',
@@ -78,7 +75,7 @@ class ProfileBuilder {
 	public function build(): array {
 		$form = $this->form();
 		$instance = $this->instanceService->getLocal();
-		$about = rtrim($this->urlGenerator->linkToRouteAbsolute('social.Navigation.navigate'), '/') . '/about';
+		$about = $this->aboutUrl();
 		$minAge = $this->externalUserService->minimumAge();
 		$quota = $this->externalUserService->mediaQuota();
 
@@ -117,8 +114,9 @@ class ProfileBuilder {
 				'features' => ['dm', 'shorts', 'video'],
 			],
 		];
-		if (($form['search']['offer'] ?? false) === true) {
-			$profile['search'] = $this->search($form['search']);
+		$search = $this->searchOffer();
+		if ($search !== null) {
+			$profile['search'] = $search;
 		}
 		if ($this->atprotoConfig->isEnabled()) {
 			$profile['atproto'] = ['enabled' => true, 'handle_example' => $this->handleExample(), 'move_away' => false];
@@ -143,11 +141,7 @@ class ProfileBuilder {
 	public function missing(?array $profile = null): array {
 		$profile ??= $this->build();
 		$missing = [];
-		$required = self::REQUIRED;
-		if (($profile['search']['capabilities'] ?? []) !== []) {
-			$required = [...$required, ...self::REQUIRED_TO_OFFER_SEARCH];
-		}
-		foreach ($required as $path) {
+		foreach (self::REQUIRED as $path) {
 			[$group, $field] = explode('.', $path);
 			$value = $profile[$group][$field] ?? null;
 			if ($value === null || $value === '' || $value === []) {
@@ -215,7 +209,7 @@ class ProfileBuilder {
 	private static function typed($value, string $type) {
 		switch ($type) {
 			case 'int':
-				return (is_int($value) || (is_string($value) && ctype_digit(trim($value)))) ? (int)$value : null;
+				return ((is_int($value) && $value >= 0) || (is_string($value) && ctype_digit(trim($value)))) ? (int)$value : null;
 			case 'bool':
 				return is_bool($value) ? $value : null;
 			case 'list':
@@ -241,22 +235,47 @@ class ProfileBuilder {
 		}
 	}
 
+	/** Whether this server answers searches of other Aloha servers: unless the administrator switched it off. */
+	public function offersSearch(): bool {
+		return ($this->form()['search']['offer'] ?? true) === true;
+	}
+
+	/**
+	 * What only the administrator can say before search is offered, as
+	 * `group.field`; empty while it is switched off. The listing does not wait
+	 * for it.
+	 *
+	 * @return list<string>
+	 */
+	public function missingForSearch(): array {
+		return $this->offersSearch() && !isset($this->form()['search']['log_retention_days']) ? ['search.log_retention_days'] : [];
+	}
+
 	/**
 	 * What this server offers other Aloha servers that search it: accounts,
 	 * through `/api/v1/accounts/lookup` and `/api/v1/directory`, which it
-	 * answers without sign-in, at the anonymous limit of the lookup.
+	 * answers without sign-in, at the anonymous limit of the lookup. Null while
+	 * it is switched off or not complete.
 	 *
-	 * @param array<string, mixed> $form the form's search group
-	 *
-	 * @return array<string, mixed>
+	 * @return ?array{capabilities: list<string>, index_policy_url: string, log_retention_days: int, rate_limit_per_minute: int}
 	 */
-	private function search(array $form): array {
+	public function searchOffer(): ?array {
+		$form = $this->form()['search'] ?? [];
+		if (!$this->offersSearch() || !isset($form['log_retention_days'])) {
+			return null;
+		}
+
 		return [
 			'capabilities' => ['accounts'],
-			'index_policy_url' => $form['index_policy_url'] ?? null,
-			'log_retention_days' => $form['log_retention_days'] ?? null,
+			'index_policy_url' => $form['index_policy_url'] ?? $this->aboutUrl(),
+			'log_retention_days' => $form['log_retention_days'],
 			'rate_limit_per_minute' => AccountApiController::LOOKUP_ANONYMOUS_PER_MINUTE,
 		];
+	}
+
+	/** The About page, which says what the terms, the rules and the search offer are. */
+	public function aboutUrl(): string {
+		return rtrim($this->urlGenerator->linkToRouteAbsolute('social.Navigation.navigate'), '/') . '/about';
 	}
 
 	/** `open` or `approval`; a server that takes invitations only is not listed. */

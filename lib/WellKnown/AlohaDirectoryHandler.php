@@ -31,7 +31,7 @@ class AlohaDirectoryHandler implements IHandler {
 
 	#[\Override]
 	public function handle(string $service, IRequestContext $context, ?IResponse $previousResponse): ?IResponse {
-		if (strtolower($service) !== self::SERVICE) {
+		if (strtolower($service) !== self::SERVICE || $this->config->advertiseChoice() === false) {
 			return $previousResponse;
 		}
 

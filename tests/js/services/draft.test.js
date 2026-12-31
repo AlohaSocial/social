@@ -5,13 +5,17 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { getCurrentUser } from '@nextcloud/auth'
-import { clearDraft, isOnlyMentions, listDrafts, loadDraft, saveDraft } from '../../../src/services/draft.js'
+import { clearDraft, draftSlots, filesLeftElsewhere, isOnlyMentions, listDrafts, loadDraft, ownSlot, readDraft, removedDrafts, saveDraft, threadOf, write } from '../../../src/services/draft.js'
+import { draftSyncState, setSwitch, writeLedger } from '../../../src/services/draftSyncState.js'
 
 vi.mock('@nextcloud/auth', () => ({ getCurrentUser: vi.fn(() => null) }))
 
 /** The key used when nobody is signed in, which is also the key this app used
  * to use for everybody. */
 const KEY = 'social.composer.draft'
+
+const ID = '0F9B8F8E-3C1A-4C55-9A43-1D6F8C1B2A10'
+const OTHER_ID = '7A2C5D91-6B0E-4F3D-8C22-5E9A1B7D4F06'
 
 /**
  * Signs somebody in for the rest of the test.
@@ -133,8 +137,8 @@ describe('the composer draft', () => {
 			expect(loadDraft()).toBeNull()
 		})
 
-		it('reads a draft from before any of this as one without it', () => {
-			localStorage.setItem(KEY, JSON.stringify({ text: 'only words', savedAt: Date.now() }))
+		it('reads a draft that lacks a field as one without it', () => {
+			localStorage.setItem(KEY, JSON.stringify({ id: ID, text: 'only words', savedAt: Date.now() }))
 
 			expect(loadDraft()).toMatchObject({
 				text: 'only words',
@@ -151,6 +155,7 @@ describe('the composer draft', () => {
 
 		it('drops an attachment that names no upload, and keeps the words', () => {
 			localStorage.setItem(KEY, JSON.stringify({
+				id: ID,
 				text: 'still here',
 				media: [{ data: {} }, 'nonsense', { ...photo, focus: 'middle' }],
 				poll: { options: 'yes' },
@@ -173,6 +178,7 @@ describe('the composer draft', () => {
 
 	it('drops a draft nobody came back for in a week', () => {
 		localStorage.setItem(KEY, JSON.stringify({
+			id: ID,
 			text: 'last month',
 			savedAt: Date.now() - 8 * 24 * 3600 * 1000,
 		}))
@@ -237,6 +243,7 @@ describe('the composer draft', () => {
 
 		it('drops a reply nobody came back for in a week', () => {
 			localStorage.setItem(`${KEY}.reply.42`, JSON.stringify({
+				id: ID,
 				text: 'last month',
 				savedAt: Date.now() - 8 * 24 * 3600 * 1000,
 			}))
@@ -325,8 +332,9 @@ describe('the composer draft', () => {
 
 		it('prunes stale and malformed entries without skipping the next draft', () => {
 			signedInAs('alice')
+			setSwitch(false)
 			localStorage.setItem('social.composer.draft.reply.1::alice', '{bad')
-			localStorage.setItem('social.composer.draft.quote.2::alice', JSON.stringify({ text: 'Expired', savedAt: Date.now() - 8 * 86400000 }))
+			localStorage.setItem('social.composer.draft.quote.2::alice', JSON.stringify({ id: ID, text: 'Expired', savedAt: Date.now() - 8 * 86400000 }))
 			saveDraft({ text: 'Current' }, 'reply.3')
 			expect(listDrafts().map(({ context }) => context)).toEqual(['reply.3'])
 		})
@@ -338,7 +346,7 @@ describe('the composer draft', () => {
 
 		it('rejects unsafe timestamps and ignores unknown contexts', () => {
 			signedInAs('alice')
-			localStorage.setItem('social.composer.draft::alice', '{"text":"Legacy","savedAt":1e999}')
+			localStorage.setItem('social.composer.draft::alice', `{"id":"${ID}","text":"Undated","savedAt":1e999}`)
 			saveDraft({ text: 'Unknown' }, 'reply.https://example.org')
 			expect(listDrafts()).toHaveLength(1)
 			expect(listDrafts()[0].draft.savedAt).toBe(0)
@@ -346,7 +354,7 @@ describe('the composer draft', () => {
 
 		it('leaves out a reply holding only the handles it was addressed to', () => {
 			signedInAs('alice')
-			localStorage.setItem('social.composer.draft.reply.5::alice', JSON.stringify({ text: '@bob@remote.example\u00a0@carol ', savedAt: Date.now() }))
+			localStorage.setItem('social.composer.draft.reply.5::alice', JSON.stringify({ id: ID, text: '@bob@remote.example\u00a0@carol ', savedAt: Date.now() }))
 			saveDraft({ text: '@bob@remote.example thanks' }, 'reply.6')
 			saveDraft({ text: '@bob' })
 			expect(listDrafts().map(({ context }) => context).sort()).toEqual(['', 'reply.6'])
@@ -384,8 +392,243 @@ describe('the composer draft', () => {
 		})
 
 		it('is dropped when it is not a status id', () => {
-			localStorage.setItem('social.composer.draft.redraft.101', JSON.stringify({ text: 'again', inReplyToId: 'https://evil.example', quoteId: 5, savedAt: Date.now() }))
+			localStorage.setItem('social.composer.draft.redraft.101', JSON.stringify({ id: ID, text: 'again', inReplyToId: 'https://evil.example', quoteId: 5, savedAt: Date.now() }))
 			expect(loadDraft('redraft.101')).toMatchObject({ inReplyToId: '', quoteId: '5' })
+		})
+	})
+
+	describe('the id it has for life', () => {
+		const holding = () => ({ context: '', draft: null })
+
+		beforeEach(() => {
+			signedInAs('alice')
+			draftSyncState.available = true
+		})
+
+		it('stays while it is edited, and its key changes with the words', () => {
+			const held = holding()
+			saveDraft({ text: 'One' }, '', '', held)
+			const { id, idempotencyKey, savedAt } = held.draft
+			expect(id).toMatch(/^[0-9A-F]{8}(-[0-9A-F]{4}){3}-[0-9A-F]{12}$/)
+
+			saveDraft({ text: 'One' }, '', '', held)
+			expect(held.draft).toMatchObject({ id, idempotencyKey, savedAt })
+
+			saveDraft({ text: 'Two' }, '', '', held)
+			expect(held.draft.id).toBe(id)
+			expect(held.draft.idempotencyKey).not.toBe(idempotencyKey)
+			expect(held.draft.savedAt).toBeGreaterThan(savedAt)
+		})
+
+		it('goes with it when the post becomes a reply', () => {
+			const held = holding()
+			saveDraft({ text: 'Words' }, '', '', held)
+			const { id } = held.draft
+			saveDraft({ text: 'Words' }, 'reply.42', '', held)
+			expect(readDraft('')).toBeNull()
+			expect(readDraft('reply.42')).toMatchObject({ id, inReplyToId: '42' })
+			expect(removedDrafts()).toEqual({})
+		})
+
+		it('is taken up again when the box was emptied and written in once more', () => {
+			const held = holding()
+			saveDraft({ text: 'Words' }, '', '', held)
+			const { id } = held.draft
+			saveDraft({ text: '' }, '', '', held)
+			expect(Object.keys(removedDrafts())).toEqual([id])
+			saveDraft({ text: 'Other words' }, '', '', held)
+			expect(held.draft.id).toBe(id)
+			expect(removedDrafts()).toEqual({})
+		})
+
+		it('migrates only owned legacy drafts, retaining their words, fields and time', () => {
+			const savedAt = Date.now() - 60000
+			const legacy = { text: 'Old', spoilerText: 'Warning', visibility: 'followers', savedAt }
+			const contexts = ['', 'reply.42', 'quote.43', 'redraft.44']
+			for (const context of contexts) {
+				const key = context === '' ? KEY : `${KEY}.${context}`
+				localStorage.setItem(`${key}::alice`, JSON.stringify(legacy))
+				localStorage.setItem(key, JSON.stringify({ text: 'Unowned', savedAt }))
+			}
+			localStorage.setItem(`${KEY}::bob`, JSON.stringify({ text: 'Bob', savedAt }))
+			const drafts = listDrafts()
+			expect(drafts).toHaveLength(4)
+			expect(new Set(drafts.map(({ draft }) => draft.id)).size).toBe(4)
+			for (const { context, draft } of drafts) {
+				const key = context === '' ? KEY : `${KEY}.${context}`
+				expect(draft).toMatchObject(legacy)
+				expect(draft.id).toMatch(/^[0-9A-F]{8}(-[0-9A-F]{4}){3}-[0-9A-F]{12}$/)
+				expect(draft.idempotencyKey).toBeTruthy()
+				expect(JSON.parse(localStorage.getItem(`${key}::alice`))).toMatchObject(draft)
+				expect(readDraft(context)).toMatchObject(draft)
+			}
+			expect(readDraft('reply.42').inReplyToId).toBe('42')
+			expect(readDraft('quote.43').quoteId).toBe('43')
+			expect(localStorage.getItem(KEY)).toBeNull()
+			expect(JSON.parse(localStorage.getItem(`${KEY}::bob`))).toEqual({ text: 'Bob', savedAt })
+			expect(removedDrafts()).toEqual({})
+		})
+
+		it('leaves legacy text untouched until its new id can be saved', () => {
+			const old = JSON.stringify({ text: 'Old', savedAt: Date.now() })
+			localStorage.setItem(`${KEY}::alice`, old)
+			const store = vi.spyOn(localStorage, 'setItem').mockImplementation(() => {
+				throw new Error('denied')
+			})
+			expect(loadDraft('')).toMatchObject({ text: 'Old', id: '' })
+			expect(listDrafts()).toHaveLength(1)
+			expect(localStorage.getItem(`${KEY}::alice`)).toBe(old)
+			store.mockRestore()
+			expect(loadDraft('')).toMatchObject({ text: 'Old', id: expect.any(String) })
+		})
+
+		it.each(['', 'reply.42'])('recognises a held legacy draft once storage recovers, also when moved to %s', (context) => {
+			const old = JSON.stringify({ text: 'Old', savedAt: Date.now() })
+			localStorage.setItem(`${KEY}::alice`, old)
+			const store = vi.spyOn(localStorage, 'setItem').mockImplementation(() => {
+				throw new Error('denied')
+			})
+			const held = { context: '', draft: loadDraft('') }
+			expect(held.draft.id).toBe('')
+			store.mockRestore()
+			const id = readDraft('').id
+			expect(saveDraft({ text: 'Edited old' }, context, '', held)).toBe(true)
+			expect(held.draft.id).toBe(id)
+			expect(listDrafts()).toHaveLength(1)
+			expect(loadDraft(context).text).toBe('Edited old')
+		})
+
+		it('only clears the held legacy draft, including if it migrated while open', () => {
+			localStorage.setItem(`${KEY}::alice`, JSON.stringify({ text: 'Old', savedAt: Date.now() }))
+			const store = vi.spyOn(localStorage, 'setItem').mockImplementation(() => {
+				throw new Error('denied')
+			})
+			const held = { context: '', draft: loadDraft('') }
+			store.mockRestore()
+			const { id } = readDraft('')
+			expect(clearDraft('', held)).toBe(true)
+			expect(loadDraft('')).toBeNull()
+			expect(removedDrafts()[id]).toBeDefined()
+			expect(removedDrafts()['']).toBeUndefined()
+		})
+
+		it('does not replace another draft that now occupies the legacy composer slot', () => {
+			localStorage.setItem(`${KEY}::alice`, JSON.stringify({ text: 'Old', savedAt: Date.now() }))
+			const store = vi.spyOn(localStorage, 'setItem').mockImplementation(() => {
+				throw new Error('denied')
+			})
+			const held = { context: '', draft: loadDraft('') }
+			store.mockRestore()
+			write('', { text: 'Newer other draft', id: ID, savedAt: Date.now() + 1 })
+			expect(clearDraft('', held)).toBe(true)
+			expect(loadDraft('').text).toBe('Newer other draft')
+			expect(saveDraft({ text: 'Edited old' }, '', '', held)).toBe(true)
+			expect(listDrafts().map(({ draft }) => draft.text).sort()).toEqual(['Edited old', 'Newer other draft'])
+		})
+
+		it('keeps two drafts apart that meet in one slot', () => {
+			saveDraft({ text: 'From another tab' }, 'reply.42')
+			const held = holding()
+			saveDraft({ text: 'Mine' }, 'reply.42', '', held)
+			expect(readDraft('reply.42').text).toBe('Mine')
+			expect(listDrafts().map(({ draft }) => draft.text).sort()).toEqual(['From another tab', 'Mine'])
+		})
+
+		it('keeps a version that arrived under a box somebody writes in', () => {
+			const held = holding()
+			saveDraft({ text: 'Words' }, '', '', held)
+			write('', { ...held.draft, text: 'From the phone', savedAt: held.draft.savedAt + 5, arrived: true })
+
+			// not a word was changed here: what arrived stays
+			expect(saveDraft({ text: 'Words' }, '', '', held)).toBe(true)
+			expect(readDraft('').text).toBe('From the phone')
+
+			saveDraft({ text: 'Words, more' }, '', '', held)
+			expect(readDraft('').text).toBe('Words, more')
+			const copy = listDrafts().find(({ context }) => context !== '').draft
+			expect(copy).toMatchObject({ text: 'From the phone', carried: { isConflictCopy: true } })
+			expect(copy.id).not.toBe(held.draft.id)
+		})
+
+		it('deletes only the draft a composer holds, wherever that is', () => {
+			const held = holding()
+			saveDraft({ text: 'Sent' }, '', '', held)
+			const sent = held.draft.id
+			write(ownSlot(sent), readDraft(''))
+			localStorage.removeItem('social.composer.draft::alice')
+			saveDraft({ text: 'Somebody else\'s' })
+			clearDraft('', held)
+			expect(listDrafts().map(({ draft }) => draft.text)).toEqual(['Somebody else\'s'])
+			expect(Object.keys(removedDrafts())).toEqual([sent])
+		})
+
+		it('notes no deletion for a direct message, which has no id', () => {
+			saveDraft({ text: 'Between us' }, 'dm.7')
+			expect(loadDraft('dm.7').id).toBe('')
+			clearDraft('dm.7')
+			expect(loadDraft('dm.7')).toBeNull()
+			expect(removedDrafts()).toEqual({})
+			expect(draftSlots()).toEqual([])
+		})
+
+		it('shows a thread and files left elsewhere, and keeps such a draft when its words are taken out', () => {
+			const held = { context: ownSlot(ID), draft: { ...blank(), id: ID, carried: { attachmentsLeftOnDevice: 2, threadSegments: ['Two', ' '] } } }
+			write(ownSlot(ID), held.draft)
+			expect(threadOf(readDraft(ownSlot(ID)))).toEqual(['Two'])
+			expect(filesLeftElsewhere(readDraft(ownSlot(ID)))).toBe(2)
+			saveDraft({ text: '' }, ownSlot(ID), '', held)
+			expect(listDrafts()).toHaveLength(1)
+			expect(removedDrafts()).toEqual({})
+		})
+
+		function blank() {
+			saveDraft({ text: 'x' }, 'reply.1')
+			const draft = readDraft('reply.1')
+			localStorage.removeItem('social.composer.draft.reply.1::alice')
+			return draft
+		}
+	})
+
+	describe('growing old', () => {
+		const old = Date.now() - 8 * 86400000
+		const put = (name, more = {}) => localStorage.setItem(`social.composer.draft${name}::alice`, JSON.stringify({ id: ID, text: 'Old words', savedAt: old, ...more }))
+
+		beforeEach(() => {
+			signedInAs('alice')
+			draftSyncState.available = true
+			setSwitch(true)
+		})
+
+		it('never happens to a draft that is synced', () => {
+			put('.reply.42')
+			expect(loadDraft('reply.42').text).toBe('Old words')
+			expect(listDrafts()).toHaveLength(1)
+		})
+
+		it('nor to one that has a file, with the switch off', () => {
+			setSwitch(false)
+			writeLedger({ entries: { [ID]: { stamp: old, deleted: false, etag: null } }, lastSyncedAt: 1 })
+			put('.reply.42')
+			put('.reply.43', { id: OTHER_ID })
+			expect(listDrafts().map(({ context }) => context)).toEqual(['reply.42'])
+			expect(removedDrafts()).toEqual({})
+		})
+
+		it('does happen to one kept in this browser only, and to a direct message', () => {
+			put('.dm.7')
+			expect(loadDraft('dm.7')).toBeNull()
+			draftSyncState.available = false
+			put('.reply.42')
+			expect(loadDraft('reply.42')).toBeNull()
+			expect(removedDrafts()).toEqual({})
+		})
+
+		it('moves last week\'s new post out of the way, into the list', () => {
+			put('')
+			expect(loadDraft('')).toBeNull()
+			const [{ context, draft }] = listDrafts()
+			expect(context).toBe(ownSlot(draft.id))
+			expect(draft).toMatchObject({ text: 'Old words', savedAt: old })
 		})
 	})
 })

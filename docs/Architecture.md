@@ -81,7 +81,7 @@ social/
 │   ├── store/                  # Pinia stores (index.js + timeline, account, settings, errors, notifications)
 │   ├── views/                  # Route- and entry-level components
 │   ├── components/             # UI components (`.vue`, plus MessageContent.js)
-│   ├── services/               # eventBus, logger, notifications, clock, draft, shortcuts
+│   ├── services/               # eventBus, logger, notifications, clock, draft, draftSync (+ draftSync/), shortcuts
 │   ├── composables/            # useAccount, useCurrentUser, useServerData, useSoundAutoplay, …
 │   ├── directives/             # focusOnCreate
 │   ├── styles/                 # shared Sass partials: _layout (breakpoints), _embed (the frame of link previews, quoted posts and events)
@@ -3847,7 +3847,7 @@ the hashtag interests and, where the administrator has recommendations on, the
 activity profile, plus the languages and one *Clear what was learned* —,
 `#sensitive`, `#counts`), **Activities**
 (`#notifications`: right away or once a day, and quiet hours), **Apps** (`#apps`,
-`#files-comments`, `#storage`) and **Bluesky** where the server gives every account
+`#files-comments`, `#draft-sync`, `#storage`) and **Bluesky** where the server gives every account
 a Bluesky identity (`#bluesky` — `BlueskySettings.vue`, the handle, the DID, your
 own domain as the handle, the pause switch, the recovery phrase and the app
 passwords —, `#bluesky-feeds` — `BlueskyFeedsSettings.vue`, the Bluesky custom feeds
@@ -4356,6 +4356,53 @@ has no id yet. That alone is what the leave guard asks about: a `beforeunload`
 listener and a `router.beforeEach` guard the composer registers on mount and
 removes on unmount, both silent unless `hasPendingUploads`. The router's
 question is `admin/ConfirmDialog.vue`, and the navigation waits on its answer.
+
+**Drafts are the same on every device.** Each draft of a post is also a file in the person's Files,
+`Aloha Social/Drafts/<ID IN CAPITALS>.json`, which the Apple, Android and desktop
+apps read and write by the same rules. All of it happens in the browser, over
+WebDAV with the person's session (`remote.php/dav/files/<uid>/…`); this app has no
+route for it, and the server knows nothing of drafts.
+
+| Module | What it does |
+|---|---|
+| `services/draftSync.js` | When: 5 s after the page settled, when a list of drafts opens, 3 s after a draft was kept, deleted or let go of (`DRAFTS_CHANGED`), and on `focus` or `online` at most once a minute. In the main bundle; it fetches the rest, the `draft-sync` chunk, with the first sync |
+| `services/draftSyncState.js` | The switch, the ledger, and how the last sync went, for the list and the settings |
+| `services/draftSync/format.js` | The file: `format` 1, `id`, `updatedAt`, and either a draft object or an explicit deletion time on a tombstone. Incomplete or contradictory envelopes, newer formats and unreadable files are left alone |
+| `services/draftSync/content.js` | A composer draft as the file's `draft`, and back |
+| `services/draftSync/merge.js` | `plan()`, pure: the drafts here, the files there and the ledger in, the steps out |
+| `services/draftSync/synchroniser.js` | Carries the steps out, records each in the ledger, and starts over on a 412 |
+| `services/draftSync/folder.js` | PROPFIND, GET, PUT with exact `If-Match` or `If-None-Match: *`, DELETE, and MKCOL once there is something to upload; existing files without strong ETags are deferred |
+| `services/draftSync/tabs.js` | Web Locks, or leases in `localStorage` where there are none: which drafts are open in a composer of any tab, and one sync at a time |
+
+The ledger (`social.drafts.ledger`, per user and browser) holds, for each draft, the
+time both sides last agreed on, whether that was a deletion, and the file's etag, so
+an unchanged file is not downloaded. Both sides changed: the newer version keeps the
+draft, the older becomes a copy marked `isConflictCopy`. An edit outweighs a
+deletion. A tombstone is cleared from the folder after 60 days.
+
+**Losing a draft here is not deleting it.** Only `clearDraft()`, which publishing,
+deleting and emptying the box call, notes a deletion (`social.drafts.removed`). A
+draft the ledger knows but this browser has neither the draft nor such a note of is
+a file it has not seen: it is downloaded again. So neither the seven-day expiry
+nor a cleared storage can delete a draft on the phone. Drafts that are synced, or
+have a file, do not expire at all; a `''` draft older than a week moves to a slot of
+its own, so that New post opens empty.
+
+A draft has its id for life, whatever slot it is in. Account-scoped drafts from before sync are migrated in place when their identity can be saved; until then their words remain readable but are not synced. Unscoped drafts are never adopted. Turning sync off cancels the active run, and an unreadable switch disables sync. One that arrives gets the slot
+`draft.<ID>` and never takes the place of what is being written; such a slot stores
+`inReplyToId` and `quoteId`, as `redraft.*` does. The file as it arrived is kept with
+the draft (`carried`): `contentOf()` changes only the fields the composer changed, so
+a thread's other posts, the quote policy or fields of a newer app travel on. What only
+this composer has (an event, focal points, picture filters, alt text not saved yet) goes
+under `web` in the file; when an app that drops unknown fields returns the draft, the
+copy here still has them. A draft with `threadSegments` is not opened in the composer
+(`threadOf()`).
+
+`useComposerDraft` holds the draft in the box (`held`, told to the other tabs with
+`holdDraft()`), and writes nothing until something in the box changes: a draft that was
+only opened is no new version. `idempotencyKey` belongs to one version of the words.
+It changes with them, and the post is sent with it, so that a draft posted on two devices
+is one post; `idempotencyKeeper` never uses it for a second body.
 
 And when the thread is shorter than the post says it is, the page says so.
 `replies_count` is what the post's own instance reported plus what has arrived
@@ -5001,7 +5048,7 @@ $context->registerEventListener(PostPublishedEvent::class, MyListener::class);
 | Contacts Menu | `ContactsMenuProvider` | `appinfo/info.xml` | "Follow %s on Aloha Social" entry linking to the actor page |
 | Background Jobs | `Cron\Cache` | `appinfo/info.xml` | 12-minute interval, `MAX_DURATION` of 300 seconds: reaps deleted actors, refreshes local and remote actor caches, caches documents, recomputes hashtag trends off the hourly buckets (recounting only the hours that changed), closes polls, prunes remote statuses past retention (bounded to 5000 per run), sweeps cached remote actors nobody refers to (bounded to 500), syncs the timelines of the remote actors a local account follows (`getRemoteActorsToSync()` — accepted follows only, because a synced outbox feeds its followers' home timelines and nothing else reads it; its own batch — the refresh now stamps what it touched, so a shared selection would leave the sync nothing to do on a small instance), verifies profile links, reconciles group lists, finds out which servers the Discover page may ask (`FediverseDirectoryService::refresh()`) deletes the expired rows of `social_durable_cache`, forgets who was counted watching a video on the days before today (`VideoViewService::forgetEarlierDays()`), sweeps the OAuth tables (`ClientService::sweep()`: authorizations idle past the token TTL, and app registrations nobody authorized within seven days — `social_client.last_update` moving off `creation` at the first authorization is what marks one as used), and gives the actor icons cached before icons had a thumbnail theirs (`AvatarThumbnailBackfill`: 100 icons a pass in nid order from `avatar_thumb_cursor`, which reads `done` once a page comes back short). The budget is threaded through the steps and into the three loops that make a request per remote actor — the actor refresh and the details refresh each get at most `REMOTE_ACTOR_SECONDS` (90) of it and take batch after batch of `SYNC_BATCH` until then (`CacheActorService::walkDue()`), where one batch of fifty a pass could not keep the ten-day lifetime past about 60,000 cached actors; a step that has no time left is skipped and named in the log, and the next run **starts with the first step it skipped** (`cache_cron_start`), so the tail of the list is not the part that never runs |
 | Background Jobs | `Cron\Queue` | `appinfo/info.xml` | 12-minute interval: drains the outbound request queue and the inbound stream queue, each on a budget of its own (240 and 120 seconds) |
-| Background Jobs | `Cron\AlohaDirectory` | `appinfo/info.xml` | Every five minutes: the signed lists of the Aloha Directory once a day (an hour after a failed attempt), and, for a server that takes part, the outcome of a verification, the hourly heartbeat (with backoff after a failure), profile changes and the status every six hours (`DirectoryLists::refresh()`, `DirectoryParticipation::sync()`); two app-setting reads and nothing else on a server that uses neither |
+| Background Jobs | `Cron\AlohaDirectory` | `appinfo/info.xml` | Every five minutes: the signed lists of the Aloha Directory once a day (an hour after a failed attempt), and, for a server that is to be listed, the enrolment, the outcome of a verification, the hourly heartbeat (with backoff after a failure), profile changes and the status every six hours (`DirectoryLists::refresh()`, `DirectoryParticipation::sync()`); a few app-setting reads and nothing else on a server that uses neither |
 | Background Jobs | `Cron\BlocklistSync` | `appinfo/info.xml` | Daily: re-reads the block lists an administrator follows (`BlocklistSubscriptionService::fetchEnabled()`); one app-setting read and nothing else while no source is on |
 | Background Jobs | `Cron\StarterPackSources` | `appinfo/info.xml` | Daily: reads the starter packs the `starter_pack_sources` app value names (`CollectionPackService::refresh()`) — the fediverse's collections, checking every member's `featureAuthorization`, and Bluesky's suggested starter packs while Bluesky is on — and stores them; a source that cannot be reached keeps what was read from it last time. One run at a time (`setAllowParallelRuns(false)`), reading for at most `MAX_DURATION` (300 seconds); what it did not get to keeps what was read last time |
 | Background Jobs | `Cron\ActorCleanup` | queued by `PersonInterface::delete()` | Finishes detaching a deleted account from the posts that addressed it, when there are more of them than one inbox request should rewrite. Not in `appinfo/info.xml`, for the same reason `Cron\DomainPurge` is not: it is meaningless without an argument. Re-queues itself while rows remain |
@@ -5523,11 +5570,14 @@ The Aloha Directory (directory.aloha.social) publishes two signed lists: the ser
 
 **Taking part.** `DirectoryParticipation` keeps the enrolment in `directory_state`:
 
+- Whether a server takes part is `DirectoryParticipation::takesPart()`: the stored choice (`directory_advertise`), or without one whether anybody can sign up (`ExternalUserService::acceptsPublicRegistrations()`) on an https address whose name is not a reserved one. In the phase `none`, `sync()` enrols such a server once `obstacles()` is empty; a failure is kept in the state and tried again after an hour, doubling up to a day, also when a challenge expired. While nobody has chosen, `Security\PublicHost` must first find a public address for the name in this server's own DNS, so an internal server is not made known. `SetupChecks\AlohaDirectoryListing` shows what is missing.
 - `none` → `pending`: enrolling generates an Ed25519 key used for nothing else (`DirectoryKey`, sealed with `PrivateKeyCipher` as a sensitive app value) and receives a challenge, which `WellKnown\AlohaDirectoryHandler` serves at /.well-known/aloha-directory with the key id.
 - `pending` → `verifying`: the directory checks the challenge and NodeInfo in the background; the job and the administration page ask for the outcome. A failure goes back to `pending`, and verification may be asked for again while the challenge is valid (an hour).
 - `verifying` → `enrolled`: the pending key becomes the key, the profile and a first heartbeat are sent.
 
-*Leave the directory* (`withdraw()`) forgets the key and stops advertising once the directory confirmed the withdrawal, or when it has nothing to withdraw: it answers 404, `401 unknown_key` or `409 not_active` (delisted, rejected or withdrawn already). Any other refusal, such as `401 signature_expired` from a server clock more than five minutes off, is shown to the administrator and changes nothing, because the directory still lists the server and only the kept key can withdraw it.
+An automatic enrolment never writes the administrator's choice in `directory_advertise`; an explicit request to enrol or switch on sets it before contacting the directory. Once a default enrolment starts, it remains active until the administrator switches off. Every enrolment checks the current choice immediately before contacting the directory, and again before serving a challenge or requesting verification.
+
+Switching the listing off (`setListed(false)`, `withdraw()`) persists that choice immediately, stops serving the challenge and sending the profile and heartbeats, and enters `withdrawing` if a remote verification may be queued or a listing exists. The original domain and signing key remain available to poll verification and withdraw a verified listing, even if the configured domain changes. Failed requests retry every five minutes, doubling up to an hour, with errors shown to the administrator. The key is erased only when the directory confirms withdrawal or a definitive failure or expiry of verification, or confirms it has nothing to withdraw (404, `401 unknown_key` or `409 not_active` for a verified listing). An explicit switch back on waits for outstanding withdrawal to complete before enrolling again.
 
 *Replace the key* (`rotateKey()`) keeps the new key in `directory_next_key` until the outcome is known, because the directory may commit a rotation whose answer never arrives. On success it becomes the key. A refusal (a 4xx answer) drops it. When the directory could not be reached, timed out or answered 5xx, `GET …/status` signed with the new key decides: accepted, it becomes the key; `unknown_key` or no answer, the old key stays and the new one waits. Every signed request that the directory refuses with `401 unknown_key` asks the same question and, when the new key is accepted, repeats the request with it, so a lost answer does not leave the server unable to send heartbeats until it is paused. The next rotation settles a waiting key first; leaving the directory drops it.
 
@@ -5535,7 +5585,7 @@ Every request but the enrolment is signed by `MessageSigner` in the directory's 
 
 `ProfileBuilder` derives the listing profile from what the server says about itself (name, descriptions, rules, languages, contact, the signup mode, email check, minimum age and media quota of Social-only accounts, Bluesky) and takes what only the operator can say from the administration form (`directory_profile`). Enrolment needs every required field. The profile is sent whenever its `etag` changes and when the directory asks for it. `HeartbeatBuilder` reports the signup state that `/api/v2/instance` reports too, the free accounts (`ExternalUserService::freeAccounts()`, capped by `directory_advertised_accounts`), the approval backlog, the account count and whether federation deliveries are moving.
 
-**Being a search provider.** The directory puts a server into `search.json` only while its profile offers a capability, its heartbeat confirms it, and a curator accepted it as a provider. An administrator who turns on *Answer account searches from other Aloha servers* (`search.offer` in `directory_profile`) makes `ProfileBuilder` offer `accounts`, with the policy address and log retention (0 to 7 days) from the form, both then required, and `AccountApiController::LOOKUP_ANONYMOUS_PER_MINUTE` as the rate limit, because that is the anonymous limit of `/api/v1/accounts/lookup`, the question other servers ask together with `/api/v1/directory`. `HeartbeatBuilder` then sends `search: {accounts: true}`. Turned off, the profile carries no `search` group, which the directory reads as offering nothing.
+**Being a search provider.** The directory puts a server into `search.json` only while its profile offers a capability, its heartbeat confirms it, and a curator accepted it as a provider. Unless the administrator turns off *Answer account searches from other Aloha servers* (`search.offer` in `directory_profile`), `ProfileBuilder::searchOffer()` offers `accounts` once the form says how many days the logs are kept (0 to 7), which nothing but the administrator knows; the listing does not wait for it. The policy address is the About page, which then says what can be found and for how long searches are kept (`AboutService`), unless the form names another. The offer carries `AccountApiController::LOOKUP_ANONYMOUS_PER_MINUTE` as the rate limit, because that is the anonymous limit of `/api/v1/accounts/lookup`, the question other servers ask together with `/api/v1/directory`. `HeartbeatBuilder` then sends `search: {accounts: true}`. Turned off, the profile carries no `search` group, which the directory reads as offering nothing.
 
 The administration section (`AlohaDirectoryController`, `AlohaDirectorySection.vue`) is for administrators only.
 
@@ -5705,14 +5755,14 @@ audience and draft. The handles a reply is addressed to are `routingText`:
 leaves out a reply draft that is only handles. A restored reply draft keeps its
 audience (`resumedAudienceFor`) instead of taking the parent's. A re-draft
 stores `inReplyToId` and `quoteId` with its `redraft.*` draft and
-`restoreRedraftTargets()` puts the reply target and quote back, fetching a post
+`restoreTarget()` puts the reply target and quote back, fetching a post
 not in the store; when one cannot be found, the re-draft goes out on its own. `DraftsButton` sits in the header of the full composer (`Navigation.vue`).
 With `inline` it draws the same list on the page without the button and the
 dialog: that is the `#drafts` section of the own profile's Drafts tab
 (`ProfileDrafts.vue`), bound to `composerDisplayStatus` as `disabled` like the other
 places, so it reads the drafts again when the composer closes. Resuming there
 keeps the list on the page and hands the clicked row to the composer as its
-opener. `listDrafts()` only lists new posts, replies, quotes and re-drafts, so
+opener. `listDrafts()` only lists new posts, replies, quotes, re-drafts and drafts with a slot of their own, so
 the `dm.*` drafts of `DirectMessages.vue` are in neither list.
 
 Feed notices keep their outer card margin, border and background; only nested

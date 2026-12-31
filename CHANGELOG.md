@@ -6,6 +6,11 @@
 
 ## Unreleased
 
+### Features
+
+- **directory:** List a server in the Aloha Directory by default while anybody can sign up on it, as soon as its profile is complete. *Listed in the Aloha Directory* switches it off.
+- **directory:** Offer account search to other Aloha servers by default, and say on *About this server* what can be found and how long searches are kept.
+
 ### Bug fixes
 
 - **directory:** Stop using the signed lists of the Aloha Directory when it revokes the only key they are signed with.

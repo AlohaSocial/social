@@ -9,7 +9,9 @@ import { getFilePickerBuilder } from '@nextcloud/dialogs'
 import { setLanguage } from '@nextcloud/l10n'
 import { showError, showSuccess, showWarning } from '../../../src/services/toast.js'
 import Composer from '../../../src/components/Composer/Composer.vue'
-import { loadDraft } from '../../../src/services/draft.js'
+import { loadDraft, ownSlot, readDraft, removedDrafts, write } from '../../../src/services/draft.js'
+import { draftOf } from '../../../src/services/draftSync/content.js'
+import { isOpenHere } from '../../../src/services/draftSync/tabs.js'
 import ComposerPreview from '../../../src/components/Composer/ComposerPreview.vue'
 import LanguageSelect from '../../../src/components/Composer/LanguageSelect.vue'
 import PollEditor from '../../../src/components/Composer/PollEditor.vue'
@@ -46,6 +48,9 @@ vi.mock('../../../src/services/toast.js', () => ({
 }))
 
 // sound and touch are the device's business, and jsdom has neither
+const DRAFT_ID = '0F9B8F8E-3C1A-4C55-9A43-1D6F8C1B2A10'
+const OTHER_DRAFT_ID = '7A2C5D91-6B0E-4F3D-8C22-5E9A1B7D4F06'
+
 const { feel } = vi.hoisted(() => ({ feel: vi.fn() }))
 vi.mock('../../../src/services/senses.js', () => ({ feel }))
 
@@ -1304,7 +1309,7 @@ describe('Composer', () => {
 		})
 
 		it('opens rich drafts for review instead of silently sending hidden settings', async () => {
-			localStorage.setItem('social.composer.draft::alice', JSON.stringify({ text: 'Warned', spoilerText: 'Sensitive topic', savedAt: Date.now() }))
+			localStorage.setItem('social.composer.draft::alice', JSON.stringify({ id: DRAFT_ID, text: 'Warned', spoilerText: 'Sensitive topic', savedAt: Date.now() }))
 			const { wrapper, store } = mountComposer({ oneLine: true, listenForIntents: false })
 			await flushPromises()
 			const opened = vi.fn()
@@ -1337,7 +1342,7 @@ describe('Composer', () => {
 		})
 
 		it('restores a quote draft in its own context and ignores later global intents', async () => {
-			localStorage.setItem('social.composer.draft.quote.77::alice', JSON.stringify({ text: 'My saved commentary', savedAt: Date.now() }))
+			localStorage.setItem('social.composer.draft.quote.77::alice', JSON.stringify({ id: DRAFT_ID, text: 'My saved commentary', savedAt: Date.now() }))
 			const quoted = { id: '77', content: '<p>Quoted</p>', account: bob }
 			const { wrapper } = mountComposer({ initialQuote: quoted, listenForIntents: false, startExpanded: true })
 			await flushPromises()
@@ -1348,8 +1353,8 @@ describe('Composer', () => {
 		})
 
 		it('edits a listed re-draft in its own storage slot without overwriting the new-post draft', async () => {
-			localStorage.setItem('social.composer.draft::alice', JSON.stringify({ text: 'Unrelated new post', savedAt: Date.now() }))
-			localStorage.setItem('social.composer.draft.redraft.101::alice', JSON.stringify({ text: 'Saved revision', savedAt: Date.now() }))
+			localStorage.setItem('social.composer.draft::alice', JSON.stringify({ id: OTHER_DRAFT_ID, text: 'Unrelated new post', savedAt: Date.now() }))
+			localStorage.setItem('social.composer.draft.redraft.101::alice', JSON.stringify({ id: DRAFT_ID, text: 'Saved revision', savedAt: Date.now() }))
 			const { wrapper } = mountComposer({ initialDraftContext: 'redraft.101', listenForIntents: false, startExpanded: true })
 			await flushPromises()
 			expect(typed(wrapper)).toBe('Saved revision')
@@ -1388,7 +1393,7 @@ describe('Composer', () => {
 			await wrapper.find('.composer-line__expand').trigger('click')
 			store.setComposerDisplayStatus(true)
 			await flushPromises()
-			localStorage.setItem(replyKey, JSON.stringify({ text: 'Newer words from the full composer', visibility: 'followers', savedAt: Date.now() }))
+			localStorage.setItem(replyKey, JSON.stringify({ ...storedReply(), text: 'Newer words from the full composer', visibility: 'followers', savedAt: Date.now() }))
 
 			store.setComposerDisplayStatus(false)
 			await flushPromises()
@@ -1409,7 +1414,7 @@ describe('Composer', () => {
 			await wrapper.find('.composer-line__expand').trigger('click')
 			store.setComposerDisplayStatus(true)
 			await flushPromises()
-			localStorage.setItem(replyKey, JSON.stringify({ text: 'Newer words', savedAt: Date.now() }))
+			localStorage.setItem(replyKey, JSON.stringify({ ...storedReply(), text: 'Newer words', savedAt: Date.now() }))
 
 			wrapper.vm.language = 'de'
 			await flushPromises()
@@ -1461,7 +1466,7 @@ describe('Composer', () => {
 		})
 
 		it('keeps the audience a resumed reply draft was given', async () => {
-			localStorage.setItem(replyKey, JSON.stringify({ text: 'My answer', visibility: 'direct', savedAt: Date.now() }))
+			localStorage.setItem(replyKey, JSON.stringify({ id: DRAFT_ID, text: 'My answer', visibility: 'direct', savedAt: Date.now() }))
 			const { wrapper } = mountComposer({ inReplyTo: replyTo(), listenForIntents: false, startExpanded: true, showReplyContext: true })
 			await flushPromises()
 
@@ -1482,6 +1487,113 @@ describe('Composer', () => {
 			await flushPromises()
 
 			expect(currentVisibility(wrapper)).toBe('unlisted')
+		})
+	})
+
+	describe('a draft from another device', () => {
+		const ID = '0F9B8F8E-3C1A-4C55-9A43-1D6F8C1B2A10'
+		const slot = ownSlot(ID)
+		const AT = Date.now() - 60000
+		const arrive = (content) => write(slot, draftOf(ID, AT, { idempotencyKey: 'PHONE-KEY', ...content }, null))
+		const openIt = async (props = {}) => {
+			const mounted = mountComposer({ initialDraftContext: slot, listenForIntents: false, startExpanded: true, ...props })
+			await flushPromises()
+			return mounted
+		}
+
+		it('is not a new version for having been opened and closed', async () => {
+			arrive({ text: 'From the phone', pollOptions: ['Only one'], replyPolicy: 'followers' })
+			const before = readDraft(slot)
+			const { wrapper } = await openIt()
+			expect(typed(wrapper)).toBe('From the phone')
+			expect(isOpenHere(ID)).toBe(true)
+
+			wrapper.vm.rememberDraft()
+			wrapper.unmount()
+			expect(readDraft(slot)).toEqual(before)
+			expect(isOpenHere(ID)).toBe(false)
+		})
+
+		it('keeps its id, its slot and what this composer does not show when it is edited', async () => {
+			arrive({ text: 'From the phone', attachmentsLeftOnDevice: 1, quotePolicy: 'followers' })
+			const { wrapper } = await openIt()
+			await setContent(wrapper, 'Finished on the web')
+			expect(readDraft(slot)).toMatchObject({ id: ID, text: 'Finished on the web', carried: { attachmentsLeftOnDevice: 1, quotePolicy: 'followers' } })
+			expect(readDraft(slot).savedAt).toBeGreaterThan(AT)
+			expect(readDraft('')).toBeNull()
+		})
+
+		it('is sent with its key and what was chosen on the other device, and is deleted then', async () => {
+			arrive({ text: 'From the phone', sensitive: true, quotePolicy: 'followers' })
+			const { wrapper, store } = await openIt()
+			await submitButton(wrapper).trigger('click')
+			await flushPromises()
+
+			expect(store.post.mock.calls[0][0]).toMatchObject({ status: 'From the phone', sensitive: true, quote_approval_policy: 'followers' })
+			expect(JSON.stringify(store.post.mock.calls[0])).toContain('PHONE-KEY')
+			expect(readDraft(slot)).toBeNull()
+			expect(Object.keys(removedDrafts())).toEqual([ID])
+			expect(isOpenHere(ID)).toBe(false)
+		})
+
+		it.each([
+			['was edited', { text: 'From the phone' }, true],
+			['is the rest of a thread, whose first post had it', { text: 'From the phone', threadPosition: 1 }, false],
+		])('is not sent with the old key once it %s', async (_why, content, edit) => {
+			arrive(content)
+			const { wrapper, store } = await openIt()
+			if (edit) {
+				await setContent(wrapper, 'Edited')
+			}
+			await submitButton(wrapper).trigger('click')
+			await flushPromises()
+			expect(store.post).toHaveBeenCalledOnce()
+			expect(JSON.stringify(store.post.mock.calls[0])).not.toContain('PHONE-KEY')
+		})
+
+		it('that is a thread is never put in this box, which would lose the other posts', async () => {
+			arrive({ text: 'One', threadSegments: ['Two'] })
+			const { wrapper } = await openIt()
+			expect(typed(wrapper)).toBe('')
+			wrapper.vm.rememberDraft()
+			wrapper.unmount()
+			expect(readDraft(slot)).toMatchObject({ text: 'One', carried: { threadSegments: ['Two'] } })
+		})
+
+		it('keeps its audience as a reply, and what it answers', async () => {
+			arrive({ text: 'An answer', visibility: 'private', inReplyToID: '42' })
+			const { wrapper, store } = await openIt({ inReplyTo: replyTo() })
+			expect(currentVisibility(wrapper)).toBe('followers')
+			await setContent(wrapper, 'A better answer')
+			expect(readDraft(slot)).toMatchObject({ inReplyToId: '42', text: 'A better answer' })
+			await submitButton(wrapper).trigger('click')
+			await flushPromises()
+			expect(postedStatus(store).in_reply_to_id).toBe('42')
+		})
+
+		it('marked as made with AI says so in the words', async () => {
+			arrive({ text: 'A picture', marksAsAIGenerated: true })
+			const { wrapper } = await openIt()
+			expect(typed(wrapper)).toContain('#AIgenerated')
+			expect(readDraft(slot).text).toBe('A picture')
+		})
+
+		it('takes the descriptions of its pictures from the server', async () => {
+			arrive({ text: 'Two pictures', uploadedMediaIDs: ['media-1', 'gone-1'] })
+			get.mockImplementation(async (url) => {
+				if (url.endsWith('api/v1/media/media-1')) {
+					return { data: { ...media, description: 'Written on the phone' } }
+				}
+				if (url.includes('api/v1/media/')) {
+					throw Object.assign(new Error('not found'), { response: { status: 404 } })
+				}
+				return { data: { teams: [] } }
+			})
+			const { wrapper } = await openIt()
+			const items = wrapper.findAllComponents(PreviewGridItem)
+			expect(items).toHaveLength(1)
+			expect(items[0].find('textarea').element.value).toBe('Written on the phone')
+			expect(showWarning).toHaveBeenCalledWith('1 attachment of your draft is no longer on the server and was removed')
 		})
 	})
 
@@ -1529,6 +1641,7 @@ describe('Composer', () => {
 			// entry for it and the template reads `.text` off that, so the
 			// whole composer failed to render
 			localStorage.setItem('social.composer.draft::alice', JSON.stringify({
+				id: DRAFT_ID,
 				text: 'from elsewhere',
 				spoilerText: '',
 				visibility: 'local-only',
@@ -1676,6 +1789,7 @@ describe('Composer', () => {
 
 			it('takes off a picture the server no longer has, and says so', async () => {
 				localStorage.setItem('social.composer.draft::alice', JSON.stringify({
+					id: DRAFT_ID,
 					text: 'two pictures',
 					media: [keptMedia('gone-1'), keptMedia('media-1')],
 					savedAt: Date.now(),
@@ -1695,6 +1809,7 @@ describe('Composer', () => {
 
 			it('holds Post back until the server has answered for each picture', async () => {
 				localStorage.setItem('social.composer.draft::alice', JSON.stringify({
+					id: DRAFT_ID,
 					text: 'one picture',
 					media: [keptMedia('media-1')],
 					savedAt: Date.now(),
@@ -1717,6 +1832,7 @@ describe('Composer', () => {
 
 			it('comes back written as the team it was written as, once the teams are known', async () => {
 				localStorage.setItem('social.composer.draft::alice', JSON.stringify({
+					id: DRAFT_ID,
 					text: 'from the office',
 					postAs: 'press',
 					savedAt: Date.now(),
@@ -1760,7 +1876,7 @@ describe('Composer', () => {
 			})
 
 			it('is forgotten when the reply is away, and the post of its own is not', async () => {
-				localStorage.setItem('social.composer.draft::alice', JSON.stringify({ text: 'a post of my own', savedAt: Date.now() }))
+				localStorage.setItem('social.composer.draft::alice', JSON.stringify({ id: OTHER_DRAFT_ID, text: 'a post of my own', savedAt: Date.now() }))
 				const { wrapper } = mountComposer({ inReplyTo: replyTo() })
 				await setContent(wrapper, 'an answer')
 

@@ -320,8 +320,8 @@ describe('the compressed size of what a page downloads', () => {
 		['social-social.js', 88 * KB],
 		// 175 KB, loaded when a video is played
 		['social-hls.js', 193 * KB],
-		// 89 KB, the administration page
-		['social-adminSettings.js', 95 * KB],
+		// 95 KB, the administration page
+		['social-adminSettings.js', 100 * KB],
 		// 47 KB, the personal settings page
 		['social-settings.js', 53 * KB],
 		// 130 KB, loaded when the composer's emoji button is pressed
