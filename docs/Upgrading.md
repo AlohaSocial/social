@@ -132,6 +132,11 @@ servers, sending them the search text. To search only this server, set
 `occ config:app:set social directories --value='[]'`. See
 [Aloha Directory](Admin.md#aloha-directory).
 
+A server where anybody can sign up is to be listed in the Aloha Directory unless
+you switch that off. Nothing is sent before you have filled in the profile the
+directory needs. To rule it out, set
+`occ config:app:set social directory_advertise --value=0`.
+
 ## What users will notice
 
 - **The name.** The app is called Aloha Social, and its entry in the

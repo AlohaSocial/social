@@ -10,7 +10,10 @@ declare(strict_types=1);
 namespace OCA\Social\AlohaDirectory;
 
 use InvalidArgumentException;
+use OCA\Social\Exceptions\SocialAppConfigException;
+use OCA\Social\Security\PublicHost;
 use OCA\Social\Service\ConfigService;
+use OCA\Social\Service\ExternalUserService;
 use OCA\Social\Service\InstanceService;
 use OCP\AppFramework\Utility\ITimeFactory;
 use Psr\Log\LoggerInterface;
@@ -30,6 +33,9 @@ use Psr\Log\LoggerInterface;
  *   and the administration page ask for the outcome.
  * - `enrolled`: the domain is proven and requests are signed with the key.
  *   The directory decides about the listing; its state is in `status`.
+ *
+ * A server on which anybody can sign up takes part unless the administrator
+ * switched it off: `sync()` enrols it as soon as nothing is missing.
  */
 class DirectoryParticipation {
 	public const PHASE_NONE = 'none';
@@ -42,6 +48,14 @@ class DirectoryParticipation {
 	private const HEARTBEAT_MIN_SECONDS = 300;
 	private const STATUS_SECONDS = 6 * 3600;
 	private const CHALLENGE_SECONDS = 3600;
+	/** The wait before the background job enrols again; it doubles with every attempt, up to a day. */
+	private const ENROL_AGAIN_SECONDS = 3600;
+	private const ENROL_AGAIN_MAX_SECONDS = 86400;
+
+	/** What keeps this server from enrolling, as `obstacles()` names it. */
+	public const NEEDS_SIGNUPS = 'signups';
+	public const NEEDS_PROFILE = 'profile';
+	public const NEEDS_CONTACT = 'contact';
 
 	public function __construct(
 		private DirectoryConfig $config,
@@ -50,6 +64,8 @@ class DirectoryParticipation {
 		private HeartbeatBuilder $heartbeatBuilder,
 		private ConfigService $configService,
 		private InstanceService $instanceService,
+		private ExternalUserService $externalUserService,
+		private PublicHost $publicHost,
 		private ITimeFactory $time,
 		private LoggerInterface $logger,
 	) {
@@ -79,6 +95,88 @@ class DirectoryParticipation {
 	 */
 	public function contactEmail(): string {
 		return trim($this->instanceService->getLocal()->getEmail());
+	}
+
+	/**
+	 * Whether this server is to be listed: what the administrator chose or,
+	 * without a choice, whether anybody can sign up for an account on a server
+	 * that has a public https address.
+	 */
+	public function takesPart(): bool {
+		return $this->config->advertiseChoice()
+			?? ($this->externalUserService->acceptsPublicRegistrations() && $this->hasPublicName());
+	}
+
+	/**
+	 * What is missing before this server can enrol, as `NEEDS_*`.
+	 *
+	 * @return list<string>
+	 */
+	public function obstacles(): array {
+		return array_keys(array_filter([
+			self::NEEDS_SIGNUPS => !$this->externalUserService->acceptsPublicRegistrations(),
+			self::NEEDS_PROFILE => $this->profileBuilder->missing() !== [],
+			self::NEEDS_CONTACT => $this->contactEmail() === '',
+		]));
+	}
+
+	/**
+	 * Switches the listing on or off. On, the server enrols now, or as soon as
+	 * nothing is missing; off, it leaves the directory.
+	 *
+	 * @throws DirectoryApiException
+	 */
+	public function setListed(bool $listed): array {
+		if (!$listed) {
+			return $this->withdraw();
+		}
+		$this->config->saveSettings(['advertise' => true]);
+		if ($this->phase() !== self::PHASE_NONE || $this->obstacles() !== []) {
+			return $this->state();
+		}
+
+		return $this->enrol();
+	}
+
+	/**
+	 * Enrols a server that takes part and has nothing missing. A failure is
+	 * kept in the state and tried again later, less often each time. Where the
+	 * listing is only the default, the directory is not told about a server
+	 * that this server's own DNS has no public address for.
+	 */
+	public function enrolWhenReady(): void {
+		$state = $this->state();
+		$now = $this->time->getTime();
+		if ($state['phase'] !== self::PHASE_NONE || $now < (int)($state['enrolAgainAt'] ?? 0)
+			|| !$this->takesPart() || $this->obstacles() !== []) {
+			return;
+		}
+
+		$attempts = (int)($state['enrolAttempts'] ?? 0) + 1;
+		$this->update([
+			'enrolAttempts' => $attempts,
+			'enrolAgainAt' => $now + min(self::ENROL_AGAIN_MAX_SECONDS, self::ENROL_AGAIN_SECONDS << min($attempts - 1, 5)),
+		]);
+		if ($this->config->advertiseChoice() === null && !$this->publicHost->isReachable($this->domain())) {
+			$this->update(['error' => 'This server\'s DNS gives no public address for ' . $this->domain() . '. Ask now if other servers can reach it.']);
+
+			return;
+		}
+		try {
+			$this->enrol();
+		} catch (DirectoryApiException|InvalidArgumentException $e) {
+			$this->update(['error' => $e->getMessage()]);
+			$this->logger->notice('could not enrol in the Aloha Directory', ['exception' => $e]);
+		}
+	}
+
+	private function hasPublicName(): bool {
+		try {
+			return str_starts_with($this->configService->getCloudUrl(), 'https://')
+				&& !PublicHost::isReservedName($this->domain());
+		} catch (SocialAppConfigException) {
+			return false;
+		}
 	}
 
 	/**
@@ -136,7 +234,7 @@ class DirectoryParticipation {
 			throw new InvalidArgumentException('There is no enrolment waiting for its domain proof');
 		}
 		if ((int)($this->state()['challengeExpiresAt'] ?? 0) < $this->time->getTime()) {
-			$this->reset();
+			$this->expire();
 			throw new InvalidArgumentException('The challenge has expired; enrol again');
 		}
 
@@ -184,6 +282,8 @@ class DirectoryParticipation {
 			'pendingKeyId' => null,
 			'enrolledAt' => $this->time->getTime(),
 			'verification' => $verification,
+			'enrolAttempts' => 0,
+			'enrolAgainAt' => 0,
 			'error' => '',
 		]);
 		$this->pushProfile();
@@ -373,19 +473,25 @@ class DirectoryParticipation {
 	}
 
 	/**
-	 * What the background job does every few minutes: asks how a verification
+	 * What the background job does every few minutes: enrols a server that is
+	 * to be listed and has nothing missing, asks how a verification
 	 * went, sends the heartbeat when it is due (sooner after a failure, with
 	 * backoff), sends the profile when it changed, and reads the status.
 	 */
 	public function sync(): void {
 		$phase = $this->phase();
+		if ($phase === self::PHASE_NONE) {
+			$this->enrolWhenReady();
+
+			return;
+		}
 		if ($phase === self::PHASE_VERIFYING) {
 			$this->checkVerification();
 
 			return;
 		}
 		if ($phase === self::PHASE_PENDING && (int)($this->state()['challengeExpiresAt'] ?? 0) < $this->time->getTime()) {
-			$this->reset();
+			$this->expire();
 
 			return;
 		}
@@ -506,6 +612,17 @@ class DirectoryParticipation {
 		}
 
 		return $body;
+	}
+
+	/** Forgets an enrolment whose challenge ran out, but not how often it was tried or why it failed. */
+	private function expire(): void {
+		$state = $this->state();
+		$this->reset();
+		$this->update([
+			'enrolAttempts' => (int)($state['enrolAttempts'] ?? 0),
+			'enrolAgainAt' => (int)($state['enrolAgainAt'] ?? 0),
+			'error' => (string)($state['verification']['message'] ?? ''),
+		]);
 	}
 
 	private function reset(): void {

@@ -53,6 +53,7 @@ class AlohaDirectoryControllerTest extends TestCase {
 		$this->assertSame('cloud.example.com', $data['domain']);
 		$this->assertSame('plenty', $data['publishedEntry']['signup']['capacity']);
 		$this->assertSame('', $data['settings']['listMirror']);
+		$this->assertSame(['listed' => false, 'chosen' => false], array_intersect_key($data['settings'], ['listed' => 0, 'chosen' => 0]));
 	}
 
 	public function testARefusalIsA422WithTheSection(): void {
@@ -76,9 +77,9 @@ class AlohaDirectoryControllerTest extends TestCase {
 	}
 
 	public function testAnUnreachableDirectoryIsABadGateway(): void {
-		$this->participation->method('withdraw')->willThrowException(new DirectoryApiException(0, 'unreachable', 'down'));
+		$this->participation->method('setListed')->willThrowException(new DirectoryApiException(0, 'unreachable', 'down'));
 
-		$this->assertSame(Http::STATUS_BAD_GATEWAY, $this->controller()->withdraw()->getStatus());
+		$this->assertSame(Http::STATUS_BAD_GATEWAY, $this->controller()->listed(false)->getStatus());
 	}
 
 	public function testANonNumericAccountCapIsRefused(): void {

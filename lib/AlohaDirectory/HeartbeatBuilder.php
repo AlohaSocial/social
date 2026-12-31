@@ -40,6 +40,7 @@ class HeartbeatBuilder {
 		private ServerVersion $serverVersion,
 		private ITimeFactory $time,
 		private ConfigService $configService,
+		private ProfileBuilder $profileBuilder,
 	) {
 	}
 
@@ -80,8 +81,7 @@ class HeartbeatBuilder {
 			$heartbeat['profile_etag'] = $profileEtag;
 		}
 		// confirms the capability the profile offers, which search.json needs both of
-		$form = $this->config->json(DirectoryConfig::PROFILE);
-		if (($form['search']['offer'] ?? false) === true) {
+		if ($this->profileBuilder->searchOffer() !== null) {
 			$heartbeat['search'] = ['accounts' => true];
 		}
 		if ($this->atprotoConfig->isEnabled()) {

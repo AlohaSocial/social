@@ -19,8 +19,9 @@ use Throwable;
 
 /**
  * The Aloha Directory, every five minutes: the signed lists once a day and,
- * for a participating server, verification, the hourly heartbeat, profile
- * changes and the status. Otherwise a run reads two app settings and stops.
+ * for a server that is to be listed, the enrolment, verification, the hourly
+ * heartbeat, profile changes and the status. Otherwise a run reads a few app
+ * settings and stops.
  */
 class AlohaDirectory extends TimedJob {
 	public function __construct(
@@ -45,10 +46,11 @@ class AlohaDirectory extends TimedJob {
 		}
 
 		try {
-			if (($this->config->usesAlohaList() || $this->config->advertises()) && $this->lists->refreshDue()) {
+			$takesPart = $this->participation->takesPart();
+			if (($this->config->usesAlohaList() || $takesPart) && $this->lists->refreshDue()) {
 				$this->lists->refresh();
 			}
-			if ($this->participation->phase() !== DirectoryParticipation::PHASE_NONE) {
+			if ($takesPart || $this->participation->phase() !== DirectoryParticipation::PHASE_NONE) {
 				$this->participation->sync();
 			}
 		} catch (Throwable $e) {

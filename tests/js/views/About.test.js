@@ -38,6 +38,12 @@ async function mountAbout(data) {
 describe('the About page', () => {
 	beforeEach(() => vi.clearAllMocks())
 
+	it('says how long searches of other servers are kept, where they are offered', async () => {
+		expect((await mountAbout(COMPLETE)).text()).not.toContain('Searches from other servers')
+		expect((await mountAbout({ ...COMPLETE, search_log_days: 3 })).text()).toContain('for at most 3 days')
+		expect((await mountAbout({ ...COMPLETE, search_log_days: 0 })).text()).toContain('These searches are not kept in the logs.')
+	})
+
 	it('shows the rules, the contact and the legal links', async () => {
 		const wrapper = await mountAbout(COMPLETE)
 
