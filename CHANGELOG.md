@@ -23,6 +23,7 @@
 - **notifications:** Tell of at most 20 new followers an hour one by one, so that a move here does not flood the bell; all of them are on the list in the app.
 - **migration:** Keep a reply under the post it answers when they are imported in different runs.
 - **federation:** Let remote profile lookups recover sooner after temporary network failures and honor `Retry-After`.
+- **directory:** Stop using the signed lists of the Aloha Directory when it revokes the only key they are signed with.
 
 ## 1.0.1 (2026-12-23)
 

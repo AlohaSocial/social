@@ -198,6 +198,41 @@ class DirectoryListsTest extends TestCase {
 		$this->assertSame(0, $this->lists->summary()['lists']['servers']['serial'], 'dropped with its serial');
 	}
 
+	public function testRevokingTheOnlyListKeyDropsTheListsUntilANewKeyIsThere(): void {
+		[$root, $stolen, $new] = $this->useOwnKeys('root', 'stolen', 'new');
+		$this->serveKeySet($root, 1, ['stolen' => $stolen]);
+		$this->serveList('servers', ['stolen' => $stolen], PHP_INT_MAX - 1, 'evil.example');
+		$this->serveList('search', ['stolen' => $stolen], 10);
+		$this->assertTrue($this->lists->refresh()['ok']);
+		$this->assertSame('evil.example', $this->lists->servers()[0]['domain']);
+
+		$this->serveKeySet($root, 2, ['stolen' => $stolen], revoked: ['stolen']);
+		$this->now += 86400;
+		$result = $this->lists->refresh();
+		$this->assertFalse($result['ok']);
+		$this->assertSame(['keys'], $result['changed']);
+		$this->assertStringContainsString('no active list key', $result['error']);
+		$this->assertSame([], $this->lists->servers());
+		$summary = $this->lists->summary()['lists'];
+		$this->assertSame(2, $summary['keys']['serial']);
+		$this->assertSame(0, $summary['servers']['serial'], 'dropped with its serial');
+		$this->assertSame(0, $summary['search']['serial'], 'dropped with its serial');
+
+		$this->serveKeySet($root, 1, ['stolen' => $stolen]);
+		$this->now += 3600;
+		$this->assertStringContainsString('not higher', $this->lists->refresh()['error'], 'the revocation cannot be undone with the older key set');
+		$this->assertSame([], $this->lists->servers());
+
+		$this->serveKeySet($root, 3, ['stolen' => $stolen, 'new' => $new], revoked: ['stolen']);
+		$this->serveList('servers', ['new' => $new], 11, 'good.example');
+		$this->serveList('search', ['new' => $new], 11);
+		$this->now += 3600;
+		$this->assertTrue($this->lists->refreshDue());
+		$result = $this->lists->refresh();
+		$this->assertTrue($result['ok'], $result['error']);
+		$this->assertSame('good.example', $this->lists->servers()[0]['domain']);
+	}
+
 	public function testAListSignedByTheOldAndTheNewKeyKeepsItsSerialThroughTheRotation(): void {
 		[$root, $old, $new] = $this->useOwnKeys('root', 'old', 'new');
 		$this->serveKeySet($root, 1, ['old' => $old, 'new' => $new]);
