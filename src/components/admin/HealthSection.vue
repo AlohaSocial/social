@@ -181,7 +181,7 @@ export default {
 				showSuccess(t('social', 'Copied'))
 			} catch {
 				// not offered over plain HTTP: leave it selected to copy by hand
-				this.$refs.report.select()
+				/** @type {HTMLTextAreaElement} */ (this.$refs.report).select()
 			}
 		},
 
