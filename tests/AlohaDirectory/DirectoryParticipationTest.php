@@ -19,7 +19,9 @@ use OCA\Social\AlohaDirectory\HeartbeatBuilder;
 use OCA\Social\AlohaDirectory\ProfileBuilder;
 use OCA\Social\Model\Instance;
 use OCA\Social\Security\PrivateKeyCipher;
+use OCA\Social\Security\PublicHost;
 use OCA\Social\Service\ConfigService;
+use OCA\Social\Service\ExternalUserService;
 use OCA\Social\Service\InstanceService;
 use OCP\AppFramework\Utility\ITimeFactory;
 use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
@@ -37,6 +39,10 @@ class DirectoryParticipationTest extends TestCase {
 	private array $missing = [];
 	private int $now = 1794586000;
 	private string $contact = 'admin@example.com';
+	private bool $signupsOpen = true;
+	private string $cloudUrl = 'https://cloud.example.com';
+	/** @var list<string> */
+	private array $addresses = ['93.184.216.34'];
 	private DirectoryParticipation $participation;
 
 	protected function setUp(): void {
@@ -53,14 +59,19 @@ class DirectoryParticipationTest extends TestCase {
 		$heartbeat = $this->createStub(HeartbeatBuilder::class);
 		$heartbeat->method('build')->willReturn(['domain' => 'cloud.example.com']);
 		$configService = $this->createStub(ConfigService::class);
-		$configService->method('getCloudHost')->willReturn('cloud.example.com');
+		$configService->method('getCloudHost')->willReturnCallback(fn (): string => (string)parse_url($this->cloudUrl, PHP_URL_HOST));
+		$configService->method('getCloudUrl')->willReturnCallback(fn (): string => $this->cloudUrl);
+		$externalUsers = $this->createStub(ExternalUserService::class);
+		$externalUsers->method('acceptsPublicRegistrations')->willReturnCallback(fn (): bool => $this->signupsOpen);
+		$publicHost = $this->getStubBuilder(PublicHost::class)->onlyMethods(['addresses'])->getStub();
+		$publicHost->method('addresses')->willReturnCallback(fn (): array => $this->addresses);
 		$instanceService = $this->createStub(InstanceService::class);
 		$instanceService->method('getLocal')->willReturnCallback(fn (): Instance => (new Instance())->setEmail($this->contact));
 		$time = $this->createStub(ITimeFactory::class);
 		$time->method('getTime')->willReturnCallback(fn (): int => $this->now);
 
 		$this->participation = new DirectoryParticipation(
-			$this->config, $this->client, $this->profile, $heartbeat, $configService, $instanceService, $time, new NullLogger(),
+			$this->config, $this->client, $this->profile, $heartbeat, $configService, $instanceService, $externalUsers, $publicHost, $time, new NullLogger(),
 		);
 	}
 
@@ -82,6 +93,113 @@ class DirectoryParticipationTest extends TestCase {
 		$this->assertSame('the-challenge', $this->config->challenge());
 		$this->assertSame($state['pendingKeyId'], $this->config->key(DirectoryConfig::PENDING_KEY)?->keyId());
 		$this->assertTrue($this->config->advertises());
+	}
+
+	public function testAServerAnybodyCanSignUpOnIsToBeListedByDefault(): void {
+		$this->assertTrue($this->participation->takesPart());
+
+		$this->signupsOpen = false;
+		$this->assertFalse($this->participation->takesPart(), 'closed, full or by invitation only');
+
+		$this->signupsOpen = true;
+		foreach (['http://cloud.example.com', 'https://cloud.local', 'https://localhost', 'https://social.home.arpa'] as $address) {
+			$this->cloudUrl = $address;
+			$this->assertFalse($this->participation->takesPart(), $address);
+		}
+	}
+
+	public function testTheAdministratorsChoiceOutweighsTheDefault(): void {
+		$this->config->saveSettings(['advertise' => false]);
+		$this->client->expects($this->never())->method('enrol');
+		$this->assertFalse($this->participation->takesPart());
+		$this->participation->sync();
+
+		$this->config->saveSettings(['advertise' => true]);
+		$this->signupsOpen = false;
+		$this->assertTrue($this->participation->takesPart());
+	}
+
+	public function testTheBackgroundJobEnrolsOnceNothingIsMissing(): void {
+		$this->client->expects($this->once())->method('enrol')->willReturn(['challenge' => 'the-challenge']);
+		$this->missing = ['operator.name'];
+		$this->contact = '';
+		$this->participation->sync();
+		$this->assertSame([DirectoryParticipation::NEEDS_PROFILE, DirectoryParticipation::NEEDS_CONTACT], $this->participation->obstacles());
+		$this->assertSame(DirectoryParticipation::PHASE_NONE, $this->participation->phase());
+
+		$this->missing = [];
+		$this->contact = 'admin@example.com';
+		$this->participation->sync();
+		$this->assertSame(DirectoryParticipation::PHASE_VERIFYING, $this->participation->phase());
+	}
+
+	public function testAFailedEnrolmentIsTriedAgainLessAndLessOften(): void {
+		$attempts = 0;
+		$this->client->method('enrol')->willReturnCallback(function () use (&$attempts): array {
+			$attempts++;
+			throw new DirectoryApiException(0, 'unreachable', 'The Aloha Directory could not be reached');
+		});
+
+		$this->participation->sync();
+		$this->assertSame('The Aloha Directory could not be reached', $this->participation->state()['error']);
+		foreach ([1 => 3600, 2 => 7200, 3 => 14400, 4 => 28800, 5 => 57600, 6 => 86400, 7 => 86400] as $made => $wait) {
+			$this->now += $wait - 1;
+			$this->participation->sync();
+			$this->assertSame($made, $attempts, 'too early');
+			$this->now += 1;
+			$this->participation->sync();
+			$this->assertSame($made + 1, $attempts);
+		}
+	}
+
+	public function testAnExpiredChallengeKeepsTheWaitAndTheReason(): void {
+		$this->client->method('enrol')->willReturn(['challenge' => 'the-challenge']);
+		$this->client->method('verificationStatus')->willReturn(['status' => 'failed', 'message' => 'The address does not answer.']);
+		$this->participation->sync();
+		$this->participation->sync();
+		$this->assertSame(DirectoryParticipation::PHASE_PENDING, $this->participation->phase());
+
+		$this->now += 3601;
+		$this->participation->sync();
+		$state = $this->participation->state();
+		$this->assertSame(DirectoryParticipation::PHASE_NONE, $state['phase']);
+		$this->assertSame('The address does not answer.', $state['error']);
+		$this->assertSame(1, $state['enrolAttempts']);
+	}
+
+	public function testTheDirectoryIsNotToldAboutAnInternalServerUnlessAsked(): void {
+		$this->addresses = ['10.0.0.5'];
+		$this->client->expects($this->once())->method('enrol')->willReturn(['challenge' => 'the-challenge']);
+
+		$this->participation->sync();
+		$this->assertSame(DirectoryParticipation::PHASE_NONE, $this->participation->phase());
+		$this->assertStringContainsString('no public address for cloud.example.com', $this->participation->state()['error']);
+
+		$this->participation->setListed(true);
+		$this->assertSame(DirectoryParticipation::PHASE_VERIFYING, $this->participation->phase());
+	}
+
+	public function testSwitchingTheListingOnWaitsForWhatIsMissing(): void {
+		$this->missing = ['operator.name'];
+		$this->client->expects($this->never())->method('enrol');
+
+		$this->participation->setListed(true);
+
+		$this->assertTrue($this->config->advertises());
+		$this->assertSame(DirectoryParticipation::PHASE_NONE, $this->participation->phase());
+	}
+
+	public function testSwitchingTheListingOffLeavesTheDirectoryForGood(): void {
+		$this->enrol();
+		$this->client->method('verificationStatus')->willReturn(['status' => 'verified']);
+		$this->participation->checkVerification();
+		$this->client->expects($this->once())->method('withdraw')->willReturn([]);
+
+		$this->participation->setListed(false);
+		$this->participation->sync();
+
+		$this->assertFalse($this->participation->takesPart());
+		$this->assertSame(DirectoryParticipation::PHASE_NONE, $this->participation->phase());
 	}
 
 	public function testAnIncompleteProfileCannotEnrol(): void {

@@ -26,7 +26,6 @@ class AlohaDirectoryTest extends TestCase {
 	public function testAServerThatUsesNeitherDoesNothing(): void {
 		$config = $this->createStub(DirectoryConfig::class);
 		$config->method('usesAlohaList')->willReturn(false);
-		$config->method('advertises')->willReturn(false);
 		$lists = $this->createMock(DirectoryLists::class);
 		$lists->expects($this->never())->method('refresh');
 		$participation = $this->createMock(DirectoryParticipation::class);
@@ -34,6 +33,15 @@ class AlohaDirectoryTest extends TestCase {
 		$participation->expects($this->never())->method('sync');
 
 		$this->runJob(new AlohaDirectory($this->createStub(ITimeFactory::class), $config, $lists, $participation, new NullLogger()));
+	}
+
+	public function testAServerThatIsToBeListedIsSyncedBeforeItHasEnrolled(): void {
+		$participation = $this->createMock(DirectoryParticipation::class);
+		$participation->method('phase')->willReturn(DirectoryParticipation::PHASE_NONE);
+		$participation->method('takesPart')->willReturn(true);
+		$participation->expects($this->once())->method('sync');
+
+		$this->runJob(new AlohaDirectory($this->createStub(ITimeFactory::class), $this->createStub(DirectoryConfig::class), $this->createStub(DirectoryLists::class), $participation, new NullLogger()));
 	}
 
 	public function testTheListsAreReadWhenDueAndTheParticipationIsSynced(): void {

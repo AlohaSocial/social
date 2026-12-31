@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace OCA\Social\SetupChecks;
 
+use OCA\Social\Security\PublicHost;
 use OCA\Social\Service\ConfigService;
 use OCP\IL10N;
 use OCP\SetupCheck\ISetupCheck;
@@ -57,7 +58,7 @@ class ReachableByStrictPeers implements ISetupCheck {
 		$secure = str_starts_with(strtolower($url), 'https://');
 		$isIp = filter_var($host, FILTER_VALIDATE_IP) !== false;
 		$addresses = $isIp || $host === '' ? [$host] : $this->lookUp($host);
-		$public = $host === '' || array_filter($addresses, $this->isPublic(...)) !== [];
+		$public = $host === '' || array_filter($addresses, PublicHost::isPublicIp(...)) !== [];
 		$onlyLocalAnswer = !$public && !$isIp && $addresses !== [];
 
 		if ($secure && $public) {
@@ -90,26 +91,12 @@ class ReachableByStrictPeers implements ISetupCheck {
 		);
 	}
 
-	private function isPublic(string $ip): bool {
-		return filter_var(
-			$ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE
-		) !== false;
-	}
-
 	/**
 	 * The addresses this server's own DNS gives for a name; empty when it has none.
 	 *
 	 * @return list<string>
 	 */
 	protected function lookUp(string $host): array {
-		$records = @dns_get_record($host . '.', DNS_A | DNS_AAAA);
-		if (!is_array($records)) {
-			return [];
-		}
-
-		return array_values(array_filter(array_map(
-			static fn (array $record): string => (string)($record['ip'] ?? $record['ipv6'] ?? ''),
-			$records
-		)));
+		return (new PublicHost())->addresses($host);
 	}
 }
