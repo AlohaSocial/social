@@ -9,7 +9,6 @@ declare(strict_types=1);
 
 namespace OCA\Social\Tests\Service;
 
-use OCA\Social\Atproto\Firehose\FirehoseDaemon;
 use OCA\Social\Atproto\Service\ServiceRunner;
 use OCA\Social\Service\BackgroundHealthService;
 use OCA\Social\Service\BackgroundServices;
@@ -31,6 +30,7 @@ use OCP\Notification\INotification;
 use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
+use RuntimeException;
 
 #[AllowMockObjectsWithoutExpectations]
 class HealthAlertServiceTest extends TestCase {
@@ -48,6 +48,10 @@ class HealthAlertServiceTest extends TestCase {
 	private string $mode = 'cron';
 	private int $stale = 0;
 	private bool $workerManaged = false;
+	private bool $blueskyMissing = false;
+	private bool $notificationsBroken = false;
+	private bool $mailBroken = false;
+	private int $withdrawals = 0;
 	/** @var array{?float, ?float} */
 	private array $space = [500.0 * self::GIB, 1000.0 * self::GIB];
 
@@ -63,7 +67,9 @@ class HealthAlertServiceTest extends TestCase {
 		$federation = $this->createMock(FederationHealthService::class);
 		$federation->method('stuck')->willReturnCallback(fn (): array => ['abandoned' => 0, 'stale' => $this->stale]);
 		$services = $this->createMock(BackgroundServices::class);
-		$services->method('isManaged')->willReturnCallback(fn (string $id): bool => $this->workerManaged && $id === BackgroundServices::WORKER);
+		$services->method('missing')->willReturnCallback(fn (): array => $this->workerManaged ? [BackgroundServices::WORKER] : []);
+		$bluesky = $this->createMock(ServiceRunner::class);
+		$bluesky->method('isMissing')->willReturnCallback(fn (): bool => $this->blueskyMissing);
 		$appConfig = $this->createMock(IAppConfig::class);
 		$appConfig->method('getValueString')->willReturnCallback(fn (): string => $this->mode);
 
@@ -88,16 +94,23 @@ class HealthAlertServiceTest extends TestCase {
 		$notifications = $this->createMock(IManager::class);
 		$notifications->method('createNotification')->willReturn($notification);
 		$notifications->method('notify')->willReturnCallback(function () use (&$problem): void {
+			if ($this->notificationsBroken) {
+				throw new RuntimeException('no');
+			}
 			$this->told[] = $problem;
 		});
 		$notifications->method('markProcessed')->willReturnCallback(function () use (&$problem): void {
+			$this->withdrawals++;
+			if ($this->notificationsBroken) {
+				throw new RuntimeException('no');
+			}
 			$this->withdrawn[] = $problem;
 		});
 		$mailer = $this->createMock(IMailer::class);
 		$mailer->method('send')->willReturnCallback(function (): array {
 			$this->mails++;
 
-			return [];
+			return $this->mailBroken ? ['admin@example.org'] : [];
 		});
 		$l10n = $this->createMock(IL10N::class);
 		$l10n->method('t')->willReturnArgument(0);
@@ -106,7 +119,7 @@ class HealthAlertServiceTest extends TestCase {
 		$time = $this->createMock(ITimeFactory::class);
 		$time->method('getTime')->willReturnCallback(fn (): int => $this->now);
 
-		$alerts = new class($config, $jobs, $federation, $services, $this->createMock(ServiceRunner::class), $this->createMock(FirehoseDaemon::class), $this->createMock(IConfig::class), $appConfig, $groups, $notifications, $mailer, $factory, $this->createMock(IURLGenerator::class), $time, new NullLogger()) extends HealthAlertService {
+		$alerts = new class($config, $jobs, $federation, $services, $bluesky, $this->createMock(IConfig::class), $appConfig, $groups, $notifications, $mailer, $factory, $this->createMock(IURLGenerator::class), $time, new NullLogger()) extends HealthAlertService {
 			/** @var array{?float, ?float} */
 			public array $space;
 
@@ -182,6 +195,75 @@ class HealthAlertServiceTest extends TestCase {
 
 		$this->assertSame(['disk'], $this->told);
 		$this->assertSame(1, $this->mails);
+	}
+
+	public function testAWarningThatDidNotArriveIsSentAgain(): void {
+		$this->space = [1.0 * self::GIB, 1000.0 * self::GIB];
+		$this->alerts()->setSendsMail(true);
+		$this->notificationsBroken = true;
+		$this->alerts()->checkFromCron();
+		$this->assertSame([], $this->told);
+		$this->assertSame(1, $this->mails);
+
+		$this->notificationsBroken = false;
+		$this->alerts()->checkFromCron();
+		$this->alerts()->checkFromCron();
+		$this->assertSame(['disk'], $this->told);
+		$this->assertSame(1, $this->mails, 'the email had arrived');
+	}
+
+	public function testAnEmailThatIsRefusedIsTriedForADayWithoutAnotherNotification(): void {
+		$this->space = [1.0 * self::GIB, 1000.0 * self::GIB];
+		$this->mailBroken = true;
+		$this->alerts()->setSendsMail(true);
+		$this->alerts()->checkFromCron();
+		$this->alerts()->checkFromCron();
+		$this->assertSame(['disk'], $this->told);
+		$this->assertSame(2, $this->mails);
+
+		$this->now += 86400;
+		$this->alerts()->checkFromCron();
+		$this->assertSame(2, $this->mails);
+	}
+
+	public function testANotificationThatCouldNotBeTakenBackIsTriedAgain(): void {
+		$this->space = [1.0 * self::GIB, 1000.0 * self::GIB];
+		$this->alerts()->checkFromCron();
+
+		$this->space = [500.0 * self::GIB, 1000.0 * self::GIB];
+		$this->notificationsBroken = true;
+		$this->alerts()->checkFromCron();
+		$this->assertSame([], $this->alerts()->current(), 'the problem is over all the same');
+
+		$this->notificationsBroken = false;
+		$this->alerts()->checkFromCron();
+		$this->alerts()->checkFromCron();
+		$this->assertSame(['disk'], $this->withdrawn);
+		$this->assertSame(2, $this->withdrawals);
+	}
+
+	public function testAProblemThatComesBackIsToldAgain(): void {
+		$full = [1.0 * self::GIB, 1000.0 * self::GIB];
+		$this->space = $full;
+		$this->alerts()->checkFromCron();
+		$this->space = [500.0 * self::GIB, 1000.0 * self::GIB];
+		$this->notificationsBroken = true;
+		$this->alerts()->checkFromCron();
+
+		$this->notificationsBroken = false;
+		$this->space = $full;
+		$this->alerts()->checkFromCron();
+		$this->assertSame(['disk'], $this->withdrawn);
+		$this->assertSame(['disk', 'disk'], $this->told);
+	}
+
+	public function testAMissingBlueskyServiceIsToldToo(): void {
+		$this->blueskyMissing = true;
+		$this->alerts()->checkFromCron();
+		$this->now += 1200;
+		$this->alerts()->checkFromCron();
+
+		$this->assertSame(['services'], $this->told);
 	}
 
 	public function testASmallDiskOrAnUnknownOneIsNotAFullOne(): void {

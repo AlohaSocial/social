@@ -11,7 +11,6 @@ namespace OCA\Social\Service;
 
 use DateTime;
 use OCA\Social\AppInfo\Application;
-use OCA\Social\Atproto\Firehose\FirehoseDaemon;
 use OCA\Social\Atproto\Service\ServiceRunner;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\IAppConfig;
@@ -24,6 +23,7 @@ use OCP\L10N\IFactory;
 use OCP\Mail\IMailer;
 use OCP\Notification\IManager as INotificationManager;
 use Psr\Log\LoggerInterface;
+use RuntimeException;
 use Throwable;
 
 /**
@@ -50,6 +50,8 @@ class HealthAlertService {
 	private const PATIENCE = [self::CRON => 600, self::DELIVERIES => 3600, self::SERVICES => 1200];
 	/** overdue deliveries that are more than one dead server */
 	private const DELIVERIES_LATE = 20;
+	/** seconds after which nobody is tried again whom a warning did not reach */
+	private const RETRY_FOR = 86400;
 	private const DISK_FREE_BYTES = 2 * 1024 ** 3;
 	private const DISK_FREE_SHARE = 0.03;
 
@@ -59,7 +61,6 @@ class HealthAlertService {
 		private FederationHealthService $federation,
 		private BackgroundServices $services,
 		private ServiceRunner $blueskyServices,
-		private FirehoseDaemon $firehose,
 		private IConfig $config,
 		private IAppConfig $appConfig,
 		private IGroupManager $groupManager,
@@ -101,7 +102,7 @@ class HealthAlertService {
 
 	/** @return list<string> the problems the administrators have been told about and that still stand */
 	public function current(): array {
-		return array_keys(array_filter($this->state(), static fn (array $problem): bool => $problem['told']));
+		return array_keys(array_filter($this->state(), static fn (array $problem): bool => $problem['told'] && !($problem['over'] ?? false)));
 	}
 
 	public function sendsMail(): bool {
@@ -135,13 +136,7 @@ class HealthAlertService {
 	}
 
 	private function isServiceMissing(): bool {
-		foreach ([BackgroundServices::WORKER, BackgroundServices::STREAM] as $id) {
-			if ($this->services->isManaged($id) && !$this->services->isRunning($id)) {
-				return true;
-			}
-		}
-
-		return $this->blueskyServices->isManaged() && !($this->firehose->status()['running'] ?? false);
+		return $this->services->missing() !== [] || $this->blueskyServices->isMissing();
 	}
 
 	private function isDiskFull(): bool {
@@ -167,46 +162,92 @@ class HealthAlertService {
 		$known = $state[$problem] ?? null;
 		if (!$stands) {
 			if ($known !== null) {
-				unset($state[$problem]);
-				$this->save($state);
-				$this->withdraw($problem);
+				$this->clear($problem, $known);
 			}
 
 			return;
 		}
 
 		$now = $this->time->getTime();
-		$known ??= ['since' => $now, 'told' => false];
-		$tell = !$known['told'] && $now - $known['since'] >= (self::PATIENCE[$problem] ?? 0);
-		if (isset($state[$problem]) && !$tell) {
+		if (($known['over'] ?? false) && !$this->withdraw($problem)) {
+			// back before the old notification could be taken away: first that one
 			return;
 		}
-		$known['told'] = $known['told'] || $tell;
-		$state[$problem] = $known;
-		// written first: two looks at once tell once
-		$this->save($state);
+		if ($known === null || ($known['over'] ?? false)) {
+			$known = ['since' => $now, 'told' => false];
+		}
+		$lasted = $now - $known['since'] - (self::PATIENCE[$problem] ?? 0);
+		$left = $known['left'] ?? [];
+		$tell = $known['told'] ? ($left !== [] && $lasted < self::RETRY_FOR) : $lasted >= 0;
 		if ($tell) {
-			$this->tell($problem);
+			$known['told'] = true;
+			unset($known['left']);
+		}
+		if ($known !== ($state[$problem] ?? null)) {
+			// written before telling: two looks at once tell once
+			$this->keep($problem, $known);
+		}
+		if (!$tell) {
+			return;
+		}
+
+		$left = $this->tell($problem, $left);
+		if ($left !== []) {
+			$this->keep($problem, $known + ['left' => $left]);
 		}
 	}
 
-	private function tell(string $problem): void {
+	/**
+	 * Takes the notification back and forgets the problem, or remembers that
+	 * it is over until the notification could be taken back.
+	 *
+	 * @param array{since: int, told: bool, left?: list<string>, over?: bool} $known
+	 */
+	private function clear(string $problem, array $known): void {
+		if (!$known['told'] || $this->withdraw($problem)) {
+			$this->keep($problem, null);
+		} elseif (!($known['over'] ?? false)) {
+			$this->keep($problem, ['since' => $known['since'], 'told' => true, 'over' => true]);
+		}
+	}
+
+	/**
+	 * @param list<string> $only whom to tell, as this answered it before; empty for every administrator
+	 *
+	 * @return list<string> whom it did not reach, as `notification:uid` or `mail:uid`
+	 */
+	private function tell(string $problem, array $only): array {
+		$left = [];
 		foreach ($this->groupManager->get('admin')?->getUsers() ?? [] as $admin) {
-			try {
-				$notification = $this->notificationManager->createNotification();
-				$notification->setApp(Application::APP_ID)
-					->setUser($admin->getUID())
-					->setDateTime(new DateTime('@' . $this->time->getTime()))
-					->setObject(self::OBJECT_TYPE, $problem)
-					->setSubject(self::SUBJECT, ['problem' => $problem]);
-				$this->notificationManager->notify($notification);
-				if ($this->sendsMail()) {
-					$this->mail($admin, $problem);
+			$ways = ['notification' => fn () => $this->notify($admin, $problem)];
+			if ($this->sendsMail()) {
+				$ways['mail'] = fn () => $this->mail($admin, $problem);
+			}
+			foreach ($ways as $way => $send) {
+				$key = $way . ':' . $admin->getUID();
+				if ($only !== [] && !in_array($key, $only, true)) {
+					continue;
 				}
-			} catch (Throwable $e) {
-				$this->logger->warning('could not tell an administrator about a problem', ['problem' => $problem, 'exception' => $e]);
+				try {
+					$send();
+				} catch (Throwable $e) {
+					$left[] = $key;
+					$this->logger->warning('could not tell an administrator about a problem', ['problem' => $problem, 'way' => $way, 'exception' => $e]);
+				}
 			}
 		}
+
+		return $left;
+	}
+
+	private function notify(IUser $admin, string $problem): void {
+		$notification = $this->notificationManager->createNotification();
+		$notification->setApp(Application::APP_ID)
+			->setUser($admin->getUID())
+			->setDateTime(new DateTime('@' . $this->time->getTime()))
+			->setObject(self::OBJECT_TYPE, $problem)
+			->setSubject(self::SUBJECT, ['problem' => $problem]);
+		$this->notificationManager->notify($notification);
 	}
 
 	private function mail(IUser $admin, string $problem): void {
@@ -227,28 +268,40 @@ class HealthAlertService {
 		$message = $this->mailer->createMessage();
 		$message->setTo([$address]);
 		$message->useTemplate($template);
-		$this->mailer->send($message);
+		if ($this->mailer->send($message) !== []) {
+			throw new RuntimeException('the mail server refused the address');
+		}
 	}
 
-	private function withdraw(string $problem): void {
+	/** @return bool whether the notification is gone */
+	private function withdraw(string $problem): bool {
 		try {
 			$notification = $this->notificationManager->createNotification();
 			$notification->setApp(Application::APP_ID)->setObject(self::OBJECT_TYPE, $problem);
 			$this->notificationManager->markProcessed($notification);
+
+			return true;
 		} catch (Throwable $e) {
-			$this->logger->debug('could not withdraw a health notification', ['exception' => $e]);
+			$this->logger->warning('could not withdraw a health notification', ['exception' => $e]);
+
+			return false;
 		}
 	}
 
-	/** @return array<string, array{since: int, told: bool}> */
+	/** @return array<string, array{since: int, told: bool, left?: list<string>, over?: bool}> */
 	private function state(): array {
 		$state = json_decode((string)$this->configService->getAppValue(ConfigService::HEALTH_ALERTS), true);
 
 		return is_array($state) ? $state : [];
 	}
 
-	/** @param array<string, array{since: int, told: bool}> $state */
-	private function save(array $state): void {
+	/** @param ?array{since: int, told: bool, left?: list<string>, over?: bool} $known null to forget the problem */
+	private function keep(string $problem, ?array $known): void {
+		$state = $this->state();
+		unset($state[$problem]);
+		if ($known !== null) {
+			$state[$problem] = $known;
+		}
 		$this->configService->setAppValue(ConfigService::HEALTH_ALERTS, $state === [] ? '' : (string)json_encode($state));
 	}
 }

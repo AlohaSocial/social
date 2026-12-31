@@ -12,6 +12,7 @@ namespace OCA\Social\Service;
 use OCA\Social\AppInfo\Application;
 use OCA\Social\Atproto\Service\ServiceRunner;
 use OCA\Social\Cron\BackfillWatch;
+use OCA\Social\Exceptions\CannotRepairException;
 use OCA\Social\SetupChecks\Checks;
 use OCP\App\IAppManager;
 use OCP\BackgroundJob\IJobList;
@@ -86,10 +87,11 @@ class DoctorService {
 	 * Repairs what is safe to: nothing is deleted, and nothing is changed
 	 * that an administrator chose.
 	 *
-	 * @return list<string> what was done; empty when there was nothing to do
+	 * @return array{repaired: list<string>, failed: list<string>} what was done and what could not be, both empty when there was nothing to do
 	 */
 	public function repair(): array {
 		$done = [];
+		$failed = [];
 		foreach ([
 			$this->registerJobs(...),
 			$this->queueBackfills(...),
@@ -99,16 +101,19 @@ class DoctorService {
 		] as $repair) {
 			try {
 				$said = $repair();
+				if ($said !== '') {
+					$done[] = $said;
+				}
+			} catch (CannotRepairException $e) {
+				// says itself what is in the way
+				$failed[] = $e->getMessage();
 			} catch (Throwable $e) {
 				$this->logger->error('a repair failed', ['exception' => $e]);
-				$said = $this->l10n->t('One repair failed. Look at the Nextcloud log.');
-			}
-			if ($said !== '') {
-				$done[] = $said;
+				$failed[] = $this->l10n->t('One repair failed. Look at the Nextcloud log.');
 			}
 		}
 
-		return $done;
+		return ['repaired' => $done, 'failed' => $failed];
 	}
 
 	protected function isCommandLine(): bool {
@@ -140,14 +145,17 @@ class DoctorService {
 	}
 
 	private function startServices(): string {
-		$missing = array_filter(
-			[BackgroundServices::WORKER, BackgroundServices::STREAM],
-			fn (string $id): bool => $this->services->isManaged($id) && !$this->services->isRunning($id)
-		);
+		if ($this->services->missing() === [] && !$this->blueskyServices->isMissing()) {
+			return '';
+		}
+		if (!$this->services->isPossible()) {
+			throw new CannotRepairException($this->l10n->t('A background service has stopped, and PHP is not allowed to start programs on this server. Set the service up as a system service instead.'));
+		}
 		$this->services->ensure();
 		$this->blueskyServices->ensure();
 
-		return $missing === [] ? '' : $this->l10n->t('The background services that had stopped were started again.');
+		// they take a moment to report, and may stop again
+		return $this->l10n->t('The background services that had stopped are being started. Check again in a minute.');
 	}
 
 	/** Writes nothing for an account that already follows itself, so there is nothing to report. */

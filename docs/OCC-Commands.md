@@ -1520,9 +1520,9 @@ php occ social:doctor [--fix] [--report] [--offline] [--output FORMAT]
 | `--fix` | none | Repair what is safe to repair first: missing background jobs, lost upgrade jobs, interrupted deliveries, stopped services Nextcloud runs. Deletes nothing and changes no setting |
 | `--report` | none | Print a report for a bug report instead: versions, checks, jobs and queues, without names, addresses or folders |
 | `--offline` | none | Leave out the checks that go out on the network |
-| `--output` | plain, json, json_pretty | The format; as JSON, `repaired` and `checks` with `id`, `name`, `severity`, `description` and `link` |
+| `--output` | plain, json, json_pretty | The format; as JSON, `repaired` and `failed`, a line per repair, and `checks` with `id`, `name`, `severity`, `description` and `link` |
 
-Exits `1` when a check reports an error. The checks on PHP's upload limits and
+Exits `1` when a check reports an error or a repair failed, with `--report` too. The checks on PHP's upload limits and
 the memory cache are left to the web page, because the command line has PHP
 settings of its own.
 

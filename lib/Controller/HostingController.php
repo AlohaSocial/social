@@ -84,28 +84,33 @@ class HostingController extends Controller {
 	/** `GET /admin/hosting/health`: every check, run now, and the two settings of the Health card. */
 	#[FrontpageRoute(verb: 'GET', url: '/admin/hosting/health')]
 	public function health(): DataResponse {
-		$this->checkService->forgetResults();
-
-		return new DataResponse([
-			'checks' => $this->doctor->checks(),
-			'mail' => $this->alerts->sendsMail(),
-			'backup' => $this->keyBackup->isConfirmed(),
-		]);
+		return new DataResponse($this->state());
 	}
 
-	/** `POST /admin/hosting/repair`: the safe repairs, then the checks again. */
+	/** `POST /admin/hosting/repair`: the safe repairs, then what `GET health` answers. */
 	#[PasswordConfirmationRequired]
 	#[FrontpageRoute(verb: 'POST', url: '/admin/hosting/repair')]
 	public function repair(): DataResponse {
-		$repaired = $this->doctor->repair();
+		$done = $this->doctor->repair();
 
-		return new DataResponse(['repaired' => $repaired, 'checks' => $this->doctor->checks()]);
+		return new DataResponse($done + $this->state());
+	}
+
+	/** @return array{checks: list<array<string, ?string>>, mail: bool, backup: bool} */
+	private function state(): array {
+		$this->checkService->forgetResults();
+
+		return [
+			'checks' => $this->doctor->checks(),
+			'mail' => $this->alerts->sendsMail(),
+			'backup' => $this->keyBackup->isConfirmed(),
+		];
 	}
 
 	/** `GET /admin/hosting/report`: the report to paste into a bug report. */
 	#[FrontpageRoute(verb: 'GET', url: '/admin/hosting/report')]
 	public function report(): DataResponse {
-		return new DataResponse(['report' => $this->report->create()]);
+		return new DataResponse(['report' => $this->report->create($this->doctor->checks())]);
 	}
 
 	/** `POST /admin/hosting/alerts`: whether problems are also sent by email. */
