@@ -97,8 +97,9 @@ connecting, without anything else saying so, and each links back to this page.
 `occ social:check:install` runs the same classes (`lib/SetupChecks/`),
 prints each with its severity and exits `1` if any of them reports an error, so
 a deployment script can run it. It changes nothing unless `--repair` is given.
-`--offline` leaves out the WebFinger and client API probes, the two that go
-out on the network.
+`--offline` leaves out the ones that go out on the network. The checks of the
+upload size and the memory cache are only on the page, because the command line
+has PHP settings of its own.
 
 **Aloha Social: Aloha Directory.** On a server that is to be listed in the
 [Aloha Directory](#aloha-directory), which is the default while anybody can
@@ -1983,7 +1984,7 @@ administrator reaches for.
 
 ```bash
 occ social:check:install            # the setup checks; reads only, changes nothing
-occ social:check:install --offline  # the same without the two network probes
+occ social:check:install --offline  # the same without the ones that use the network
 occ social:queue:status             # what the outbound queue is doing
 occ social:debug:details <id>       # who can see one post and where it lands
 ```

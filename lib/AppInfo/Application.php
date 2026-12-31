@@ -56,22 +56,7 @@ use OCA\Social\Search\UnifiedSearchProvider;
 use OCA\Social\Service\IRecommendationSignalEvents;
 use OCA\Social\Service\IRecommendationSignalRecorder;
 use OCA\Social\Service\RecommendationSignalService;
-use OCA\Social\SetupChecks\AlohaDirectoryListing;
-use OCA\Social\SetupChecks\BlueskyReady;
-use OCA\Social\SetupChecks\ClientApiAtRoot;
-use OCA\Social\SetupChecks\CloudAddressMatches;
-use OCA\Social\SetupChecks\CronRanRecently;
-use OCA\Social\SetupChecks\IndexRepairsComplete;
-use OCA\Social\SetupChecks\InternationalDomainsResolve;
-use OCA\Social\SetupChecks\MemcacheConfigured;
-use OCA\Social\SetupChecks\OutboundQueueNotStuck;
-use OCA\Social\SetupChecks\ProxyForwardsTheScheme;
-use OCA\Social\SetupChecks\PublicReady;
-use OCA\Social\SetupChecks\ReachableByStrictPeers;
-use OCA\Social\SetupChecks\RetentionBoundsTheTables;
-use OCA\Social\SetupChecks\UploadLimitsAgree;
-use OCA\Social\SetupChecks\VideoConverter;
-use OCA\Social\SetupChecks\WebFingerReachable;
+use OCA\Social\SetupChecks\Checks;
 use OCA\Social\UserMigration\SocialMigrator;
 use OCA\Social\WellKnown\AlohaDirectoryHandler;
 use OCA\Social\WellKnown\WebfingerHandler;
@@ -190,22 +175,9 @@ class Application extends App implements IBootstrap {
 		$context->registerUserMigrator(SocialMigrator::class);
 		// Administration → Overview: what silently breaks federation or disables
 		// a protection.
-		$context->registerSetupCheck(WebFingerReachable::class);
-		$context->registerSetupCheck(CloudAddressMatches::class);
-		$context->registerSetupCheck(ReachableByStrictPeers::class);
-		$context->registerSetupCheck(UploadLimitsAgree::class);
-		$context->registerSetupCheck(VideoConverter::class);
-		$context->registerSetupCheck(CronRanRecently::class);
-		$context->registerSetupCheck(AlohaDirectoryListing::class);
-		$context->registerSetupCheck(BlueskyReady::class);
-		$context->registerSetupCheck(OutboundQueueNotStuck::class);
-		$context->registerSetupCheck(ClientApiAtRoot::class);
-		$context->registerSetupCheck(ProxyForwardsTheScheme::class);
-		$context->registerSetupCheck(InternationalDomainsResolve::class);
-		$context->registerSetupCheck(MemcacheConfigured::class);
-		$context->registerSetupCheck(IndexRepairsComplete::class);
-		$context->registerSetupCheck(RetentionBoundsTheTables::class);
-		$context->registerSetupCheck(PublicReady::class);
+		foreach (Checks::ALL as $check) {
+			$context->registerSetupCheck($check);
+		}
 	}
 
 	/**
