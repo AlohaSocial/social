@@ -152,6 +152,11 @@ tables have grown past the size where that starts to cost: more than a million
 posts, or about thirty million words in the search index. See
 [The post tables keep growing](#the-post-tables-keep-growing).
 
+**Aloha Social: international domain names.** Whether this version of Nextcloud
+can connect to servers whose domain name has characters such as `ü` or `é`.
+Information, not a warning: it concerns few servers. See
+[Servers with an international domain name](#servers-with-an-international-domain-name).
+
 **Aloha Social: ready to be public.** Whether a server that faces the public
 says who runs it and on what terms. See [Ready to be public](#ready-to-be-public).
 
@@ -695,6 +700,29 @@ server keeps its own copy: behind a load balancer a client gets the API
 budget and the inbox throttle once per server, and a replayed activity or a
 retried post that reaches another server is not recognised. The check then
 says so as information rather than a warning.
+
+### Servers with an international domain name
+
+A profile on a domain such as `schächner.de` does not load ("Could not load
+this profile!"), its posts and pictures are missing and nothing is delivered
+there, while the server itself answers. The Nextcloud log says `No DNS record
+found for cloud.xn--schchner-2za.de`.
+
+The cause is in Nextcloud, not in this app: its HTTP client looked the name up
+in Unicode, which DNS does not know, instead of in punycode
+([nextcloud/server#53185](https://github.com/nextcloud/server/issues/53185)).
+
+| Nextcloud | Affected | Fixed in |
+|---|---|---|
+| 34 | up to 34.0.7 | 34.0.8 |
+| 35 | up to 35.0.4 | 35.0.5 |
+| 36 | no | |
+
+Update Nextcloud to fix it; there is nothing to set in this app. A profile that
+failed is asked for again after half a minute, and deliveries that failed go
+out with a later run of the send job, for up to three days. Do not turn
+`allow_local_remote_servers` on to get around it: that also takes away the
+protection against requests into your own network.
 
 ### Videos do not play elsewhere
 

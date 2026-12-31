@@ -1101,6 +1101,97 @@ class CurlServiceTest extends TestCase {
 		], $pins);
 	}
 
+	/**
+	 * Resolves the punycode names only: `dns_get_record()` finds nothing for
+	 * a name in Unicode.
+	 */
+	private function internationalHosts(): void {
+		RemoteAddress::resolveWith(static fn (string $host): array => match ($host) {
+			'xn--bcher-kva.example' => ['93.184.216.34', '2606:2800:220:1:248:1893:25c8:1946'],
+			'media.xn--bcher-kva.example' => ['198.41.0.4'],
+			default => [],
+		});
+	}
+
+	#[\PHPUnit\Framework\Attributes\DataProvider('internationalSpellings')]
+	public function testAnInternationalHostIsAskedAndPinnedInPunycode(string $host): void {
+		$this->internationalHosts();
+		$sent = $this->captureRequest($this->answer('{"id":"bob"}', 200, 'application/activity+json'));
+
+		$this->service()->retrieveObject('https://' . $host . '/users/bob');
+
+		$this->assertSame('https://xn--bcher-kva.example/users/bob', $sent()['url']);
+		$this->assertSame(
+			['xn--bcher-kva.example:443:93.184.216.34,2606:2800:220:1:248:1893:25c8:1946'],
+			$sent()['options']['curl'][CURLOPT_RESOLVE]
+		);
+	}
+
+	#[\PHPUnit\Framework\Attributes\DataProvider('internationalSpellings')]
+	public function testAHandleOnAnInternationalHostIsLookedUpInPunycode(string $host): void {
+		$this->internationalHosts();
+		$webfinger = 'https://xn--bcher-kva.example/.well-known/webfinger?resource=acct%3Abob%40xn--bcher-kva.example';
+		$asked = $this->answerPerUrl([
+			$webfinger => $this->answer('{"subject":"acct:bob@xn--bcher-kva.example","links":[]}'),
+		]);
+
+		$account = 'bob@' . $host;
+		$this->service()->webfingerAccount($account);
+
+		$this->assertContains($webfinger, $asked());
+		$this->assertSame('bob@xn--bcher-kva.example', $account);
+	}
+
+	/** @return array<string, array{string}> */
+	public static function internationalSpellings(): array {
+		return ['unicode' => ['bücher.example'], 'punycode' => ['xn--bcher-kva.example']];
+	}
+
+	public function testARedirectToAnInternationalHostIsFollowedInPunycode(): void {
+		$this->internationalHosts();
+		$to = 'https://media.xn--bcher-kva.example/users/bob';
+		$asked = $this->answerPerUrl([
+			'https://xn--bcher-kva.example/@bob' => $this->redirect('https://media.bücher.example/users/bob'),
+			$to => $this->answer('{"id":"bob"}'),
+		]);
+
+		$this->assertSame('{"id":"bob"}', $this->service()->doRequest('get', 'https://xn--bcher-kva.example/@bob'));
+		$this->assertSame(['https://xn--bcher-kva.example/@bob', $to], $asked());
+	}
+
+	/** The spelling of a name does not get it past the local-address guard. */
+	public function testAnInternationalHostWithALocalAddressIsRefused(): void {
+		RemoteAddress::resolveWith(static fn (): array => ['10.0.0.5']);
+		$asked = $this->answerPerUrl([]);
+
+		$this->expectException(RequestServerException::class);
+
+		try {
+			$this->service()->retrieveObject('https://bücher.example/users/bob');
+		} finally {
+			$this->assertSame([], $asked());
+		}
+	}
+
+	public function testAFileOnAnInternationalHostIsOpenedInPunycode(): void {
+		$this->internationalHosts();
+		$pins = [];
+		$this->client->method('get')->willReturnCallback(
+			function (string $url, array $options) use (&$pins): IResponse {
+				$pins[$url] = $options['curl'][CURLOPT_RESOLVE] ?? null;
+
+				return $this->answer('bytes', 200, 'image/png');
+			}
+		);
+
+		$this->service()->openStream('https://media.bücher.example/a.png');
+
+		$this->assertSame(
+			['https://media.xn--bcher-kva.example/a.png' => ['media.xn--bcher-kva.example:443:198.41.0.4']],
+			$pins
+		);
+	}
+
 	public function testARedirectToAHostWithALocalAddressIsRefused(): void {
 		RemoteAddress::resolveWith(static fn (string $host): array => match ($host) {
 			'a.example' => ['93.184.216.34'],
@@ -2167,6 +2258,20 @@ class CurlServiceTest extends TestCase {
 	/** @return array{url: string, path: string, max: int, on_behalf_of: string} */
 	private function mediaDownload(string $path, int $max = 16, string $file = '/media/a.png'): array {
 		return ['url' => 'https://' . self::PUBLIC_IP . $file, 'path' => $path, 'max' => $max, 'on_behalf_of' => 'mastodon.example'];
+	}
+
+	public function testAFileOnAnInternationalHostIsDownloadedInPunycode(): void {
+		$this->internationalHosts();
+		$path = $this->tempPath();
+		$sent = [];
+		$this->sinkingTransport(['https://media.xn--bcher-kva.example/a.png' => 'bytes'], $sent);
+
+		$outcomes = $this->service()->downloadMany([
+			'a' => ['url' => 'https://media.bücher.example/a.png', 'path' => $path, 'max' => 16],
+		]);
+
+		$this->assertSame(['a' => null], $outcomes);
+		$this->assertSame('bytes', file_get_contents($path));
 	}
 
 	private function tempPath(): string {

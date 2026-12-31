@@ -795,6 +795,8 @@ class CurlService {
 		$promises = [];
 		$sinks = [];
 		foreach ($downloads as $key => $download) {
+			$download['url'] = self::asciiUrl($download['url']);
+			$downloads[$key] = $download;
 			try {
 				$options = $this->pinReachable($download['url'], $clientOptions, $download['on_behalf_of'] ?? '');
 				$sinks[$key] = new DroppingStream(Utils::streamFor(Utils::tryFopen($download['path'], 'w')), $download['max'] + 1);
@@ -1023,6 +1025,7 @@ class CurlService {
 		$clientOptions = $this->clientOptions('get', ['json_headers' => false, 'headers' => $headers, 'timeout' => $timeout]);
 		$clientOptions['allow_redirects'] = false;
 		$client = $this->clientService->newClient();
+		$url = self::asciiUrl($url);
 		$requested = $url;
 
 		$response = null;
@@ -1403,7 +1406,7 @@ class CurlService {
 			return '';
 		}
 
-		$target = HttpUrl::resolve($location, $from);
+		$target = self::asciiUrl(HttpUrl::resolve($location, $from));
 		if (!self::isHttpScheme(strtolower((string)parse_url($target, PHP_URL_SCHEME)))) {
 			throw new RequestServerException('redirect to a non-http location: ' . $target);
 		}
