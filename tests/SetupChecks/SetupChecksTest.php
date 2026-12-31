@@ -43,11 +43,13 @@ use OCA\Social\SetupChecks\WebFingerReachable;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\BackgroundJob\IJob;
 use OCP\BackgroundJob\IJobList;
+use OCP\IAppConfig;
 use OCP\ICacheFactory;
 use OCP\IL10N;
 use OCP\ServerVersion;
 use OCP\SetupCheck\SetupResult;
 use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\MockObject\Stub;
 use PHPUnit\Framework\TestCase;
@@ -292,7 +294,7 @@ class SetupChecksTest extends TestCase {
 		$this->assertStringContainsString('overwrite.cli.url', (string)$result->getDescription());
 	}
 
-	private function cron(int $lastRun, int $now = 1_757_548_800, int $registered = 0): CronRanRecently {
+	private function cron(int $lastRun, int $now = 1_757_548_800, int $registered = 0, string $mode = 'cron'): CronRanRecently {
 		$job = $this->createStub(IJob::class);
 		$job->method('getId')->willReturn('42');
 		$job->method('getLastRun')->willReturn($lastRun);
@@ -303,7 +305,25 @@ class SetupChecksTest extends TestCase {
 		$timeFactory = $this->createStub(ITimeFactory::class);
 		$timeFactory->method('getTime')->willReturn($now);
 
-		return new CronRanRecently($this->l10n, $jobList, $timeFactory);
+		$appConfig = $this->createStub(IAppConfig::class);
+		$appConfig->method('getValueString')->willReturnMap([['core', 'backgroundjobs_mode', 'ajax', false, $mode]]);
+
+		return new CronRanRecently($this->l10n, $jobList, $timeFactory, $appConfig);
+	}
+
+	/** A busy hour looks fine with AJAX; the night after it does not. */
+	#[TestWith(['ajax', 'AJAX'])]
+	#[TestWith(['webcron', 'Webcron'])]
+	public function testJobsRunFromWebRequestsAreAWarningEvenWhenOneJustRan(string $mode, string $name): void {
+		$check = $this->cron(1_757_548_800 - 600, mode: $mode);
+
+		$this->assertSame(SetupResult::WARNING, $check->run()->getSeverity());
+		$this->assertStringContainsString('with ' . $name . ',', (string)$check->run()->getDescription());
+		$this->assertSame(SetupResult::SUCCESS, $check->delivery()->getSeverity(), 'moving here only asks whether jobs run');
+	}
+
+	public function testAMissingDeliveryJobIsSaidBeforeTheCronMode(): void {
+		$this->assertSame(SetupResult::ERROR, $this->cron(-1, mode: 'ajax')->run()->getSeverity());
 	}
 
 	public function testADeliveryJobThatRanThisHourIsQuiet(): void {

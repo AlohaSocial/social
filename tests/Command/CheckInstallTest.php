@@ -17,10 +17,9 @@ use OCA\Social\Service\CacheActorService;
 use OCA\Social\Service\CheckService;
 use OCA\Social\Service\ConfigService;
 use OCA\Social\Service\MiscService;
-use OCA\Social\SetupChecks\ClientApiAtRoot;
-use OCA\Social\SetupChecks\CloudAddressMatches;
-use OCA\Social\SetupChecks\CronRanRecently;
-use OCA\Social\SetupChecks\OutboundQueueNotStuck;
+use OCA\Social\SetupChecks\Checks;
+use OCA\Social\SetupChecks\MemcacheConfigured;
+use OCA\Social\SetupChecks\VideoConverter;
 use OCA\Social\SetupChecks\WebFingerReachable;
 use OCP\IDBConnection;
 use OCP\SetupCheck\ISetupCheck;
@@ -28,6 +27,8 @@ use OCP\SetupCheck\SetupResult;
 use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
+use Psr\Container\ContainerInterface;
+use RuntimeException;
 use Symfony\Component\Console\Application;
 use Symfony\Component\Console\Tester\CommandTester;
 
@@ -45,6 +46,7 @@ class CheckInstallTest extends TestCase {
 	private StreamDestRequest&MockObject $streamDestRequest;
 	private StreamTagsRequest&MockObject $streamTagsRequest;
 	private CommandTester $tester;
+	private ?string $breaking = null;
 
 	protected function setUp(): void {
 		$this->checkService = $this->createMock(CheckService::class);
@@ -52,6 +54,8 @@ class CheckInstallTest extends TestCase {
 		$this->streamDestRequest = $this->createMock(StreamDestRequest::class);
 		$this->streamTagsRequest = $this->createMock(StreamTagsRequest::class);
 
+		$container = $this->createStub(ContainerInterface::class);
+		$container->method('get')->willReturnCallback($this->check(...));
 		$command = new CheckInstall(
 			$this->createMock(StreamRequest::class),
 			$this->streamDestRequest,
@@ -61,11 +65,7 @@ class CheckInstallTest extends TestCase {
 			$this->configService,
 			$this->createMock(MiscService::class),
 			$this->createMock(IDBConnection::class),
-			$this->passing(WebFingerReachable::class),
-			$this->passing(CloudAddressMatches::class),
-			$this->passing(CronRanRecently::class),
-			$this->passing(OutboundQueueNotStuck::class),
-			$this->passing(ClientApiAtRoot::class),
+			$container,
 		);
 		// added to an application for the question helper behind --index
 		$application = new Application();
@@ -78,10 +78,12 @@ class CheckInstallTest extends TestCase {
 	 * @param class-string<T> $class
 	 * @return T&MockObject
 	 */
-	private function passing(string $class): ISetupCheck&MockObject {
+	private function check(string $class): ISetupCheck&MockObject {
 		$check = $this->createMock($class);
 		$check->method('getName')->willReturn($class);
-		$check->method('run')->willReturn(SetupResult::success('fine'));
+		$check->method('run')->willReturnCallback(fn (): SetupResult => $class === $this->breaking
+			? throw new RuntimeException('no database')
+			: SetupResult::success('fine'));
 
 		return $check;
 	}
@@ -98,7 +100,7 @@ class CheckInstallTest extends TestCase {
 		$this->assertSame(0, $exit);
 		$this->assertStringContainsString('3 follows and 12 notes point to an account that is no longer cached', $display);
 		$this->assertStringContainsString('occ social:check:install --repair removes them; nothing was changed', $display);
-		$this->assertStringContainsString('all 5 checks passed', $display);
+		$this->assertStringContainsString(sprintf('all %d checks passed', count(Checks::ALL) - count(Checks::WEB)), $display);
 		$this->assertStringNotContainsString('configuration', $display);
 	}
 
@@ -109,7 +111,29 @@ class CheckInstallTest extends TestCase {
 		$this->tester->execute(['--offline' => true]);
 
 		$this->assertStringContainsString('no follows or notes point to an account that is no longer cached', $this->tester->getDisplay());
-		$this->assertStringContainsString('all 3 checks passed', $this->tester->getDisplay());
+		$this->assertStringContainsString(
+			sprintf('all %d checks passed', count(Checks::ALL) - count(Checks::WEB) - count(Checks::NETWORK)),
+			$this->tester->getDisplay()
+		);
+		$this->assertStringNotContainsString(WebFingerReachable::class, $this->tester->getDisplay());
+	}
+
+	/** The command line has PHP settings of its own, so those two would judge the wrong ones. */
+	public function testEveryCheckIsRunButTheOnesAboutPhpOnTheWeb(): void {
+		$this->tester->execute([]);
+
+		foreach (Checks::ALL as $class) {
+			$this->assertSame(!in_array($class, Checks::WEB, true), str_contains($this->tester->getDisplay(), $class), $class);
+		}
+		$this->assertContains(MemcacheConfigured::class, Checks::WEB);
+	}
+
+	public function testACheckThatBreaksIsAnErrorAndTheOthersStillRun(): void {
+		$this->breaking = VideoConverter::class;
+
+		$this->assertSame(1, $this->tester->execute([]));
+		$this->assertStringContainsString('this check could not be run: no database', $this->tester->getDisplay());
+		$this->assertStringContainsString(sprintf('1 of %d checks reported an error', count(Checks::ALL) - count(Checks::WEB)), $this->tester->getDisplay());
 	}
 
 	public function testRepairRemovesThemAndSaysHowMany(): void {

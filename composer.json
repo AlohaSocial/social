@@ -66,7 +66,7 @@
 		"psalm:clear": "psalm.phar --clear-cache && psalm.phar --clear-global-cache",
 		"psalm:fix": "psalm.phar --alter --issues=InvalidReturnType,InvalidNullableReturnType,MissingParamType,InvalidFalsableReturnType",
 		"recommendations:evaluate": "@php tools/recommendations/evaluate.php",
-		"test:unit": "@php -d memory_limit=512M vendor/bin/phpunit -c tests/phpunit.xml",
+		"test:unit": "@php -d memory_limit=1G vendor/bin/phpunit -c tests/phpunit.xml",
 		"test:integration": "vendor/bin/phpunit -c tests/Integration/phpunit.xml",
 		"test:interop": "vendor/bin/phpunit -c tests/Interop/phpunit.xml",
 		"test:mutation": [

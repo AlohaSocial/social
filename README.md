@@ -53,7 +53,9 @@ and your apps keep the same place.
 
 ### Photos
 
-Photos collects every post with a picture in it, as a feed or as a grid of tiles. Up to ten
+Photos collects every post with a picture in it, as a feed or as a grid of tiles. The feed shows one
+picture after another at the full width of the column, with a double-tap for your favorites and the
+comments beside the picture. Up to ten
 pictures fit in one post, each with a description for people who cannot see it. Location and
 camera data are removed from every photo before it is stored or sent anywhere.
 

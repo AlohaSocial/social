@@ -62,7 +62,7 @@ class MoveReadinessService {
 		$arrived = self::arrived($jobs);
 
 		$answer = [
-			'cron' => $this->cronRanRecently->run()->getSeverity() === SetupResult::SUCCESS,
+			'cron' => $this->cronRanRecently->delivery()->getSeverity() === SetupResult::SUCCESS,
 			'reachable' => $this->isReachable($actor),
 			'alias' => $options !== [] && in_array($options['source'], $actor->getAlsoKnownAs(), true),
 			'arrived' => $arrived,
