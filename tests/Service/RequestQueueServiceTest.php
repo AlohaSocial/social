@@ -94,6 +94,19 @@ class RequestQueueServiceTest extends TestCase {
 		$this->assertSame($held, $this->service->getHeld('https://cloud.example.com/apps/social/@alice/1'));
 	}
 
+	/** Delivered, running and abandoned rows are not waiting any more. */
+	public function testOnlyRowsOnStandbyAreWaiting(): void {
+		$waiting = $this->queued(InstancePath::PRIORITY_HIGH);
+		$this->requestQueueRequest->method('getByObject')->with(md5('https://remote.example/1'))->willReturn([
+			$this->queued(InstancePath::PRIORITY_HIGH, RequestQueue::STATUS_SUCCESS),
+			$waiting,
+			$this->queued(InstancePath::PRIORITY_HIGH, RequestQueue::STATUS_RUNNING),
+			$this->queued(InstancePath::PRIORITY_HIGH, RequestQueue::STATUS_ABANDONED),
+		]);
+
+		$this->assertSame([$waiting], $this->service->getWaiting('https://remote.example/1'));
+	}
+
 	/** A row a drain claimed meanwhile is not changed, and the caller is told. */
 	public function testReleasingARowThatIsNoLongerOnStandbySaysSo(): void {
 		$queue = $this->queued(InstancePath::PRIORITY_LOW);

@@ -156,6 +156,11 @@ tables have grown past the size where that starts to cost: more than a million
 posts, or about thirty million words in the search index. See
 [The post tables keep growing](#the-post-tables-keep-growing).
 
+**Aloha Social: international domain names.** Whether this version of Nextcloud
+can connect to servers whose domain name has characters such as `ü` or `é`.
+Information, not a warning: it concerns few servers. See
+[Servers with an international domain name](#servers-with-an-international-domain-name).
+
 **Aloha Social: ready to be public.** Whether a server that faces the public
 says who runs it and on what terms. See [Ready to be public](#ready-to-be-public).
 
@@ -700,6 +705,29 @@ budget and the inbox throttle once per server, and a replayed activity or a
 retried post that reaches another server is not recognised. The check then
 says so as information rather than a warning.
 
+### Servers with an international domain name
+
+A profile on a domain such as `schächner.de` does not load ("Could not load
+this profile!"), its posts and pictures are missing and nothing is delivered
+there, while the server itself answers. The Nextcloud log says `No DNS record
+found for cloud.xn--schchner-2za.de`.
+
+The cause is in Nextcloud, not in this app: its HTTP client looked the name up
+in Unicode, which DNS does not know, instead of in punycode
+([nextcloud/server#53185](https://github.com/nextcloud/server/issues/53185)).
+
+| Nextcloud | Affected | Fixed in |
+|---|---|---|
+| 34 | up to 34.0.7 | 34.0.8 |
+| 35 | up to 35.0.4 | 35.0.5 |
+| 36 | no | |
+
+Update Nextcloud to fix it; there is nothing to set in this app. A profile that
+failed is asked for again after half a minute, and deliveries that failed go
+out with a later run of the send job, for up to three days. Do not turn
+`allow_local_remote_servers` on to get around it: that also takes away the
+protection against requests into your own network.
+
 ### Videos do not play elsewhere
 
 An iPhone records `.mov`; Android phones, and iPhones exporting through some
@@ -769,10 +797,86 @@ requirements below are met. The design and what each phase delivers is in
 network can reach everything it needs, and
 [docs/Atproto-Live-Test.md](Atproto-Live-Test.md) goes through the rest by hand.
 
+### Bluesky, step by step
+
+Most of it is done on the Bluesky card in Administration settings → Aloha
+Social. Only the DNS record, the certificate and the web server rules have to be
+set up on the server, because Nextcloud may not change those.
+The order matters: the switch refuses while a step before it is missing.
+Replace `/var/www/nextcloud` with the folder of your Nextcloud,
+`social.example.com` with the *Handle host* and `https://cloud.example.com` with
+the *PDS endpoint* that the Bluesky card shows. Both name the same host, unless
+accounts are on [another domain than Nextcloud](#accounts-on-another-domain-than-nextcloud).
+The requirements below explain each step.
+
+1. **Allow the account addresses.** Every account gets an address of its own,
+   such as `alice.social.example.com`. Press "Allow the addresses" on the card
+   (press Re-check first if the card shows no checks yet).
+2. **Make the account addresses work.** Point the DNS record
+   `*.social.example.com` at this server, get a certificate and add the virtual
+   host at the end of `contrib/webserver/apache-social-root.conf`. A wildcard
+   certificate needs a check through DNS. With only a few accounts, a
+   certificate that lists each address is easier. "How to fix" on the card shows
+   this command with the addresses of your accounts filled in. Do not run it with
+   the example names: the certificate then covers those and not your accounts.
+   Run it again with all names when an account is added:
+
+   ```
+   sudo certbot certonly --apache --cert-name bluesky-handles -d alice.social.example.com -d bob.social.example.com
+   ```
+3. **Add the web server rules** for `/xrpc/` from the same folder, and restart
+   the web server. If your rules for Mastodon apps use another address than
+   `http://127.0.0.1`, such as `http://127.0.0.1:8081`, use that one here too.
+   Do not change the `ws://` line.
+4. **Start the Bluesky service** with "Start the service" on the card. Nextcloud
+   then runs it and starts it again when it stops, which needs background jobs
+   to run with cron. A busy server is better served by the systemd unit below.
+   The service waits until Bluesky is on.
+5. **Test that the web server reaches the service.** See the table below for
+   the answers:
+
+   ```
+   curl -i https://cloud.example.com/xrpc/com.atproto.sync.subscribeRepos
+   ```
+6. **Switch Bluesky on** in Administration settings → Aloha Social → Bluesky. If
+   it refuses, fix what is listed under "Fix these first", from top to bottom.
+7. **Tell Bluesky about this server** with "Tell the relays now" on the same
+   page, before the first account is made. Relays only read what happens after
+   they have connected.
+8. **Put accounts on Bluesky.** An account gets its Bluesky name with its first
+   public post. To do it now, use "Put on Bluesky" or "Put all accounts on
+   Bluesky" in the list of accounts on the card. The entry in the public
+   directory stays there. An account appears on Bluesky within a few minutes.
+
+What the test in step 5 answers:
+
+| Answer | Meaning |
+| --- | --- |
+| `426 Upgrade Required`, with the text "The service is running" | The web server reaches the service. This is the expected answer, because curl does not ask for a WebSocket connection here. |
+| `426` with `UpgradeRequired`, or `501` with `MethodNotImplemented`, in a JSON text | The request reached Nextcloud instead of the service. The `subscribeRepos` rule is missing, or it is below the general `/xrpc/` rule. |
+| `502` or `503`, with an error page of the web server | The rule works, but nothing answers behind it. The service is not running, or it uses another port than the rule. |
+| `404` | The web server has no rule for `/xrpc/`. |
+
+This shows that the service is reached, not that WebSocket connections work: a
+proxy that drops the `Upgrade` header gives the same answer. Once Bluesky is on,
+"Web server reaches the Bluesky service" on the card opens a real one. While
+Bluesky is off, the service answers a WebSocket connection with `503` and the
+text "waits until it is switched on".
+
+What the card says while everything is fine, or nearly:
+
+| Message | What to do |
+| --- | --- |
+| Under "Checked later, nothing to do now" | Nothing. These need Bluesky to be on, an account or a post. |
+| "has not read the account … yet", or "Bluesky does not show the account … yet" | The account existed before the relay connected. The server notices and announces it again by itself. To do it now, press "Announce again" behind the account on the card, or write a public post with it. |
+| Bluesky shows "Invalid handle" | Open `https://alice.social.example.com/.well-known/atproto-did`. If it shows a text that starts with `did:plc:`, the next public post corrects the name. If not, the certificate or the virtual host of step 2 is missing. |
+
+### Bluesky requirements
+
 **Requirements**, each a check on the Bluesky card and in the Overview's setup
 checks, and the card refuses to switch Bluesky on while one fails. On the card,
-the (i) behind a check that is not fine opens what to do about it, with the
-commands and rules for this server to copy:
+"How to fix" behind a failing check, and the (i) behind one that is worth a look,
+open what to do about it, with the commands and rules for this server to copy:
 
 - **https** on the instance host. A PDS is reached by relays and apps on the
   public network, and a plain-http one is not a PDS to them; the one exception is
@@ -784,7 +888,9 @@ commands and rules for this server to copy:
   web-server rules for that host are in `contrib/webserver` (the handles block
   at the end of each file).
 - **`*.<host>` in `trusted_domains`.** Nextcloud answers a request for a host it
-  does not trust with an error page, before the app sees it:
+  does not trust with an error page, before the app sees it. "Allow the
+  addresses" on the card adds the entry. With a read-only `config.php`, or by
+  hand, with the next free number in place of `3`:
 
   ```
   php occ config:system:set trusted_domains 3 --value='*.social.example.com'
@@ -820,7 +926,15 @@ commands and rules for this server to copy:
   fast as the relay reads it without holding up anybody else, and one address may
   start 6 replays a minute. A pass that fails, the database gone for a moment, is
   logged and tried again a second later; the process and its connections stay up.
-  Under systemd:
+  There are two ways to run it. *From the card:* "Start the service" makes
+  Nextcloud start it in the background as the user of the web server, and a
+  background job (`Cron\AtprotoServices`) starts it again when it has stopped,
+  within one cron run. It is replaced by a fresh one once a day and after an
+  update of the app, and "Stop the service" ends it. PHP has to be allowed to
+  start programs (`proc_open`), and the PHP command line has to be installed.
+  *As a system service*, back within seconds and the better choice on a busy
+  server; when it runs, Nextcloud starts nothing beside it.
+  Under systemd, as `/etc/systemd/system/aloha-social-bluesky.service`:
 
   ```
   [Unit]
@@ -844,7 +958,8 @@ commands and rules for this server to copy:
 - **The Jetstream listener (optional).** With a Jetstream endpoint set on the
   card (`wss://jetstream2.us-east.bsky.network`, Bluesky's own, or one you run),
   `occ social:atproto:listen` brings the posts of the Bluesky accounts people
-  here follow within seconds rather than on the poller's next pass. It is a
+  here follow within seconds rather than on the poller's next pass. Nextcloud
+  runs it too when the service was started from the card; otherwise it is a
   second unit like the one above, with
   `ExecStart=/usr/bin/php occ social:atproto:listen`. It reports to the card's
   "Reading Bluesky" part every fifteen seconds; without it, the poller does all
@@ -852,7 +967,7 @@ commands and rules for this server to copy:
   database rather than in the app's settings, so they cost the rest of the
   server nothing; a value an older version kept in the settings is moved over
   once.
-- **The relays.** The card's "Relays carry this server" check asks each
+- **The relays.** The card's "Relays know this server" check asks each
   configured relay how it sees this server: crawled or not, how many of its
   accounts it carries, and whether it throttles or bans it. A relay limits
   how many accounts and events a new server may have; when it throttles,
@@ -863,7 +978,8 @@ commands and rules for this server to copy:
   date with the last day's public posts — a post the listener missed is
   published, an edit within the grace period is replaced, a deleted post's
   record is removed — resends directory operations, prunes the firehose
-  past its window, drops retired keys, and removes Bluesky posts read here
+  past its window, drops retired keys, announces accounts again that the
+  first relay in the list has not heard of, and removes Bluesky posts read here
   that their authors deleted there. The ordinary cron requirement
   covers it.
 - **Direct messages (on by default).** The card's chat service
@@ -880,12 +996,17 @@ commands and rules for this server to copy:
 Start the daemon before: it waits until Bluesky is on, and the switch refuses
 while it is not running. While Bluesky is off, Re-check cannot judge what this
 server only offers with it on, and says so; the switch checks that too.
-The exception is the handle addresses: a new server has no identity to look up
-yet, so the switch only warns about them. Re-check once the identities exist.
-Then `php occ social:atproto:identities` gives every existing account its
-identity (new accounts, and any account the command missed, get one on their
-first public post), and `php occ social:atproto:crawl` tells the relays to
-subscribe. An identity is `pending` until the PLC directory has taken it —
+The handle addresses are tested for every account here, up to twenty: a missing
+certificate shows before anybody is on Bluesky. The switch refuses when none of
+them works, and warns when some do not.
+Then "Tell the relays now" or `php occ social:atproto:crawl` tells the relays to
+subscribe, and the list of accounts on the card or
+`php occ social:atproto:identities` gives every existing account its identity
+(new accounts, and any account the command missed, get one on their first public
+post; `--user alice` makes only one). In this order: a relay reads only what
+happens after it has connected, so an account made before that stays unknown to
+it until its next public post, or until the maintenance job announces it again. An identity is entered in the public PLC
+directory and stays there. An identity is `pending` until the PLC directory has taken it —
 at once when the directory answers, else when the maintenance job gets the
 operation through; nothing goes to Bluesky for it before, and the posts
 written meanwhile follow within a day of the directory taking it. From then on every public post of every account goes to Bluesky as
@@ -1118,7 +1239,7 @@ Federation health widget to `#federation`.
   section says what, one sentence each. The rules and the emoji were `occ`-only
   once, which is why most instances had neither.
 - **Retention** — how long remote statuses nobody here cares about are kept.
-- **Storage** — what is on disk, split into what was posted here (somebody's
+- **Media & Storage** — what is on disk, split into what was posted here (somebody's
   own work, not going anywhere) and what is cached from other servers. Added up
   by the background job once a day, because counting it is one file lookup per
   stored file; the page says when it was measured. `occ social:media:usage`
@@ -1667,6 +1788,7 @@ the moderation routes accept.
 | `client_api_root` | *(unset)* | Whether the client API answered at the domain root the last time the *Mastodon apps cannot connect* setup check probed it: `1`, `0`, or unset where nothing has asked yet. Written down rather than only cached because the OAuth discovery document is built from it, and that is a route any client may call. |
 | `client_api_scheme` | *(unset)* | Whether that probe's answer carried addresses in the scheme it was asked over: `0` once a proxy that drops the scheme has been seen (every absolute URL says `http` on an `https` site), which the same setup check reports. |
 | `dest_nid_filled` | `0` | Set to `1` by `Version1000Date20260917000001` once every recipient row carries the post's numeric id, which is what lets the home timeline use its fast page query; a flag, because asking the table for a row with a zero nid is a full scan of the largest table the app has. Bookkeeping, not a setting. |
+| `atproto_service_managed` | `0` | Whether Nextcloud runs the Bluesky service itself: set by "Start the service" and "Stop the service" on the Bluesky card, read by `Cron\AtprotoServices` and by the processes it started, which end when it is `0`. |
 | `atproto_firehose_status` | *(empty)* | The firehose daemon's last report (`occ social:atproto:serve`), as JSON: whether it runs, its pid, when it started and last reported, the head sequence number and how many relays are subscribed. The Bluesky card and the setup check read it; a daemon that has not reported for a minute is shown as stopped. |
 | `atproto_crawl_accepted` | `0` | Unix time of the latest relay crawl request accepted for this PDS. Bookkeeping used by the automatic retry schedule; do not edit it by hand. |
 | `atproto_crawl_attempted` | `0` | Unix time of the latest automatic relay crawl attempt, including attempts no relay accepted. Bookkeeping used to avoid requesting crawls too often; do not edit it by hand. |
@@ -1706,7 +1828,7 @@ both validate the ranges given here, and every one can be set with `occ`.
 | `rec_learning_paused` | `0` | Stops For you's activity learning for everyone, including accounts that opted in. |
 | `local_actor_cursor` | `''` | Bookkeeping, not a setting: where the cron's local-account refresh walk got to. It used to read every local account into memory on every pass; it pages now, and this is what makes the next pass carry on rather than start again. |
 | `profile_link_cursor` | `''` | Bookkeeping, not a setting: where the cron's walk over the local accounts whose profile fields carry a link got to, so the next pass checks the next ones. |
-| `video_quota` | `0` | How many megabytes of video **one account** may keep here; `0` is no quota, which is what every instance has in effect today. A different question from `max_video_size`, which is a ceiling on one file: that is about a single request, this about a year of them. Off by default because an instance that has been running without a quota and acquires one on upgrade would start refusing uploads from exactly the accounts that use it most. Checked once, where an upload is written, against the size recorded on each stored file — so a video uploaded before this app recorded sizes counts as nothing until the daily usage job has been past it, which fills the column in as it walks. The **ladders this server builds do not count against it**: they are made because an administrator asked for them, are several times the size of the upload, and would turn a quota somebody was told about into one several times smaller. They are counted in what an administrator is shown, because they are real disk. Who is holding what is under **Administration → Aloha Social → Storage**. |
+| `video_quota` | `0` | How many megabytes of video **one account** may keep here; `0` is no quota, which is what every instance has in effect today. A different question from `max_video_size`, which is a ceiling on one file: that is about a single request, this about a year of them. Off by default because an instance that has been running without a quota and acquires one on upgrade would start refusing uploads from exactly the accounts that use it most. Checked once, where an upload is written, against the size recorded on each stored file — so a video uploaded before this app recorded sizes counts as nothing until the daily usage job has been past it, which fills the column in as it walks. The **ladders this server builds do not count against it**: they are made because an administrator asked for them, are several times the size of the upload, and would turn a quota somebody was told about into one several times smaller. They are counted in what an administrator is shown, because they are real disk. Who is holding what is under **Administration → Aloha Social → Media & Storage**. |
 | `nsfw_policy` | `default` | What happens to media somebody marked sensitive, for readers who have not chosen for themselves. PeerTube's three NSFW policies under Mastodon's names for the same three states: `show_all` (PeerTube's *display*), `default` (its *blur* — covered, the blurhash showing, one press away, and what this app has always done) and `hide_all` (its *hide* — not drawn, and no button to draw it). Anybody can override it for themselves under **Settings** in the app, and "follow the instance" stays a state of its own, so changing this moves everybody who is following it and nobody who has chosen. A **content warning is a different thing** and always covers its post, whatever this says. |
 | `review_videos` | `0` | Whether every post with a video on it waits for a moderator. The third rule of the review queue, beside a new account's first post and the spam rules, and the one an instance that hosts video wants: a video is minutes of somebody's attention and a great deal of somebody else's disk. **Unlike the other two it is not about the account** — a trusted account with a thousand posts behind it is held by it too, every time, because what it is about is the video. A moderator's own video is not held, and neither is a direct message. Under **Administration → Aloha Social → Moderation → Posts waiting for review**, as **Hold every post with a video on it**. |
 | `inbox_throttle` | `300` | Incoming inbox requests allowed per minute, per source address (an IPv6 address by its /64) before the signature is checked, and four times that per verified origin host. `0` accepts everything, which is what an instance behind its own rate limiter wants. |
@@ -1723,7 +1845,7 @@ both validate the ranges given here, and every one can be set with `occ`.
 | `atproto_kept_records` | `100000` | How many lists, list items, starter packs, feed generators, thread and post gates and profile links **one account** may keep in its Bluesky repository, counted together. Bluesky apps write these and this server stores and publishes them as written; the limit is far above what a person collects and there to stop an app that writes without end. A write past it is refused with an `InvalidRequest` error naming the limits; deleting stays possible, and what this server writes itself or a move brings is counted but never refused. `0` is no limit. |
 | `atproto_kept_mb` | `100` | The same cap in megabytes: the total size of those records, as stored. `0` is no limit. |
 | `atproto_move_repo_mb` | `256` | The largest repository, in megabytes, a Bluesky account moving here may bring, whether this server downloads it (*Bring your Bluesky account here*) or a tool sends it (`com.atproto.repo.importRepo`). The repository is read into memory whole and takes about three times its size while it is checked and written, so the limit that applies is also never more than a quarter of PHP's `memory_limit` in the process doing it: the background job for a move started here, the web server for a tool's import. With Nextcloud's recommended 512 MB that is 128 MB; raise `memory_limit` (for `php-cli` and the web server) together with this to take larger accounts. A repository over the limit stops the move with `repo-too-large` (a tool gets **413**). An account of 100,000 posts and likes is roughly 30 to 50 MB. `0` is no limit but memory's. |
-| `domain_media_quota` | `0` | How many megabytes of media **one other server** may keep here. Every picture on a post somebody here follows is fetched and cached, and nothing bounded that by where it came from: one server posting large images at a high rate fills the disk of every instance that follows anybody on it. The server is the host of the file's own address (its `url`), which for a Mastodon instance is often a separate media host. Counted from the figure the daily storage walk takes, plus successfully cached bytes from that host since — rejected or unreadable downloads do not spend quota. The figure is up to a day coarse and errs towards refusing early. Off by default, because an instance that has been federating for a year and acquires a quota on upgrade would start refusing the pictures of the servers it talks to most. Who is holding what is under **Administration → Aloha Social → Storage**. |
+| `domain_media_quota` | `0` | How many megabytes of media **one other server** may keep here. Every picture on a post somebody here follows is fetched and cached, and nothing bounded that by where it came from: one server posting large images at a high rate fills the disk of every instance that follows anybody on it. The server is the host of the file's own address (its `url`), which for a Mastodon instance is often a separate media host. Counted from the figure the daily storage walk takes, plus successfully cached bytes from that host since — rejected or unreadable downloads do not spend quota. The figure is up to a day coarse and errs towards refusing early. Off by default, because an instance that has been federating for a year and acquires a quota on upgrade would start refusing the pictures of the servers it talks to most. Who is holding what is under **Administration → Aloha Social → Media & Storage**. |
 | `secure_mode` | `0` | Refuse ActivityPub fetches that are not signed. Mastodon's secure mode. Turning it on makes this instance invisible to every peer that does not sign what it asks for, and to every anonymous reader; it is a decision about who to federate with, not a hardening step to apply by default. |
 | `publish_blocks` | `0` | Publish the blocked and silenced instances, with their public reasons, on `/api/v1/instance/domain_blocks`, the way Mastodon does, so somebody choosing a server can see who it will not talk to. Whether *this* server wants that read by anybody is a disclosure decision. |
 | `allow_self_signed` | `0` | Accept peers whose certificates do not check out. **Development only**: on a server anybody else uses, this hands every federated request to whoever can answer for the address. |
@@ -1765,6 +1887,28 @@ both validate the ranges given here, and every one can be set with `occ`.
 | `autospam` | `1` | Hold a post that trips one of the spam rules — more than five links in a short post, or more than five mentions from an account nobody follows and that follows nobody. Nothing is ever refused by the rules, only shown to a person. |
 | `ai_tags` | *(empty)* | Hashtags that label a post as **made with AI**, comma-separated, added to the built-in list (`#aigenerated`, `#aigeneratedart`, `#generatedbyai`, `#genai`, `#generativeai`, `#madewithai`, `#midjourney`, `#stablediffusion`, `#dalle`, `#dalle3`, `#sora`, `#fluxai`, `#comfyui`). Compared without the `#` and without regard to case; a built-in tag cannot be removed. The generic topic tag `#AI` is always ignored, even if listed here; tags such as `#aiart`, `#aiimage`, `#aiphoto` and `#aivideo` are not built in but an administrator can add them. A reader who turns on **Hide posts made with AI** under Settings → Blocked and muted is shown no post carrying one of these tags, and no post whose picture states machine-generation provenance in its metadata (IPTC `DigitalSourceType` of `trainedAlgorithmicMedia` or `compositeWithTrainedAlgorithmicMedia`, in XMP or inside a C2PA manifest — read when the picture is stored, before the metadata is stripped). **What this can and cannot do:** it recognises *labels* — a hashtag the author or their tool added, a provenance mark a generator wrote into the file — and nothing else. A generated post that carries neither is not recognised; a real photograph tagged `#ai` by its author is not mistaken for generated. There is no classifier here and there should not be one. |
 | `blocklist_sources` | `[]` | The published block lists this instance follows, as JSON: one object per source with its id, where it is fetched from, which format it is in, whether it is on, and what the last run did. Empty until an administrator turns one on under **Block lists**; `Cron\BlocklistSync` re-reads the sources that are on daily. See [following a published list](#commands-by-task). |
+
+### Media & Storage
+
+`local_media_quota` is how many megabytes of media each local account may
+store. Its default is `0`, no quota: an instance that got one by updating would
+start refusing uploads from the accounts that use it most, and an import would
+leave out what does not fit. Once set, it applies to every local account,
+existing ones and those from OIDC or another Nextcloud user backend included.
+People who registered here themselves have `external_media_quota` instead, set
+under [External users](#external-users-1).
+
+The stored size of local attachments and profile banners is counted. Generated
+previews, video variants, custom video posters, avatars and media cached from
+other servers are not. Both quotas are separate from Nextcloud's quota for
+personal files, because Aloha Social stores media in app data. Lowering one
+never deletes media, but an account over it cannot add more until it uses less
+or the quota is raised.
+
+The uploads of an account with a quota are stored one after the other, through
+Nextcloud's locking provider; several web servers need a shared one. An upload
+that has waited ten seconds goes ahead, so uploads at the same moment can
+exceed the quota by a file.
 
 ### External users
 

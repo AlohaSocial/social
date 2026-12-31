@@ -117,6 +117,27 @@ class ExternalUserService {
 		return max(0, $this->configService->getAppValueInt(ConfigService::SOCIAL_EXTERNAL_QUOTA));
 	}
 
+	/** Megabytes of media every other local account may store; 0 is no quota. */
+	public function localMediaQuota(): int {
+		return max(0, $this->configService->getAppValueInt(ConfigService::SOCIAL_LOCAL_QUOTA));
+	}
+
+	/**
+	 * Writes the media quota of the accounts that are not external users.
+	 *
+	 * @return array<string, mixed> the settings as they now stand
+	 * @throws InvalidArgumentException a value out of range; nothing is written
+	 */
+	public function saveLocalMediaQuota(int $quota): array {
+		if ($quota < 0 || $quota > self::MAX_QUOTA_MB) {
+			throw new InvalidArgumentException('quota must be 0, or a size in MB up to ' . self::MAX_QUOTA_MB);
+		}
+
+		$this->configService->setAppValue(ConfigService::SOCIAL_LOCAL_QUOTA, (string)$quota);
+
+		return $this->settings();
+	}
+
 	public function mode(): string {
 		$mode = $this->configService->getAppValue(ConfigService::SOCIAL_EXTERNAL_MODE);
 
@@ -214,6 +235,7 @@ class ExternalUserService {
 			'enabled' => $this->isEnabled(),
 			'max' => $this->maxAccounts(),
 			'quota' => $this->mediaQuota(),
+			'localQuota' => $this->localMediaQuota(),
 			'mode' => $this->mode(),
 			'verifyEmail' => $this->verifiesEmail(),
 			'minAge' => $this->minimumAge(),

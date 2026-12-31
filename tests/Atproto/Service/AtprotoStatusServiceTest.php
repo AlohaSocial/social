@@ -20,7 +20,10 @@ use OCA\Social\Atproto\Model\StoredRecord;
 use OCA\Social\Atproto\Protocol\Cid;
 use OCA\Social\Atproto\Service\AtprotoConfig;
 use OCA\Social\Atproto\Service\AtprotoStatusService;
+use OCA\Social\Db\ActorsRequest;
 use OCA\Social\Db\AtprotoRepoRequest;
+use OCA\Social\Exceptions\AtprotoIdentityNotFoundException;
+use OCA\Social\Model\ActivityPub\Actor\Person;
 use OCA\Social\Service\ConfigService;
 use OCA\Social\Service\CurlService;
 use OCA\Social\Service\DurableCache;
@@ -28,6 +31,7 @@ use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\IConfig;
 use OCP\IL10N;
 use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 #[AllowMockObjectsWithoutExpectations]
@@ -40,6 +44,19 @@ class AtprotoStatusServiceTest extends TestCase {
 	private int $sealedKeys = 0;
 	/** what /xrpc/_health answers, '' for a page of the web server */
 	private string $health = '';
+	private bool $daemonRunning = true;
+	private string $handleFailure = '';
+	private int $handleStatus = 404;
+	/** @var array<string, string> what the address of an account answers with 404 */
+	private array $handleAnswers = [];
+	/** @var list<string> the accounts here */
+	private array $accounts = [];
+	/** @var array<string, Identity> account → its identity */
+	private array $identities = [];
+	/** @var list<string> handles somebody has already */
+	private array $taken = [];
+	/** what the web server answers a WebSocket handshake it does not upgrade */
+	private int $firehoseStatus = 426;
 
 	private function l10n(): IL10N {
 		$l10n = $this->createStub(IL10N::class);
@@ -58,12 +75,26 @@ class AtprotoStatusServiceTest extends TestCase {
 		$config->method('relays')->willReturn($relays);
 		$relayHost = (string)parse_url($pdsEndpoint, PHP_URL_HOST);
 		$curl = $this->createMock(CurlService::class);
-		$curl->method('doWebSocketHandshake')->willReturnCallback(static function (string $url, &$status) use ($firehoseUpgraded): bool {
-			$status = $firehoseUpgraded ? 101 : 426;
+		$curl->method('doWebSocketHandshake')->willReturnCallback(function (string $url, &$status) use ($firehoseUpgraded): bool {
+			$status = $firehoseUpgraded ? 101 : $this->firehoseStatus;
 
 			return $firehoseUpgraded;
 		});
 		$curl->method('doRequest')->willReturnCallback(function (string $verb, string $url, array $options, &$contentType, &$status) use ($oauthReachable, $oauthMissingRefreshGrant, $pdsEndpoint, $relayHost): string {
+			if (str_ends_with($url, '/.well-known/atproto-did')) {
+				$answer = $this->handleAnswers[(string)parse_url($url, PHP_URL_HOST)] ?? null;
+				if ($answer !== null) {
+					$status = 404;
+
+					return $answer;
+				}
+				if ($this->handleFailure !== '') {
+					throw new \RuntimeException($this->handleFailure);
+				}
+				$status = $this->handleStatus;
+
+				return '';
+			}
 			if (str_ends_with($url, '/.well-known/oauth-protected-resource')) {
 				if (!$oauthReachable) {
 					$status = 404;
@@ -130,17 +161,28 @@ class AtprotoStatusServiceTest extends TestCase {
 			return '';
 		});
 		$daemon = $this->createMock(FirehoseDaemon::class);
-		$daemon->method('status')->willReturn(['running' => true]);
+		$daemon->method('status')->willReturnCallback(fn (): array => ['running' => $this->daemonRunning]);
 
 		$keySeals = $this->createMock(KeySealService::class);
 		$keySeals->method('countSealed')->willReturnCallback(fn (): int => $this->sealedKeys);
 		$identities = $this->createMock(IdentityService::class);
 		$identities->method('latestActive')->willReturn($identity);
+		$identities->method('getAll')->willReturn($identity === null ? [] : [$identity]);
+		$identities->method('getByActorId')->willReturnCallback(fn (string $id): Identity => $this->identities[$id] ?? throw new AtprotoIdentityNotFoundException());
+		$identities->method('handleTaken')->willReturnCallback(fn (string $handle): bool => in_array($handle, $this->taken, true));
 
 		$configService = $this->createMock(ConfigService::class);
 		$configService->method('getAppValue')->willReturnCallback(static fn (string $key): string => $configValues[$key] ?? '0');
 
-		return new AtprotoStatusService($config, $configService, $identities, $this->createMock(InstanceKeyService::class), $this->createMock(EventService::class), $daemon, $this->createMock(AtprotoRepoRequest::class), $curl, $this->createMock(IConfig::class), $cache ?? $this->createMock(DurableCache::class), $this->createMock(ITimeFactory::class), $this->l10n(), null, null, null, $keySeals);
+		$actors = $this->createMock(ActorsRequest::class);
+		$actors->method('getPage')->willReturnCallback(fn (int $limit): array => array_map(static function (string $name): Person {
+			$person = new Person();
+			$person->setPreferredUsername($name)->setId($name);
+
+			return $person;
+		}, array_slice($this->accounts, 0, $limit)));
+
+		return new AtprotoStatusService($config, $configService, $identities, $this->createMock(InstanceKeyService::class), $this->createMock(EventService::class), $daemon, $this->createMock(AtprotoRepoRequest::class), $curl, $this->createMock(IConfig::class), $cache ?? $this->createMock(DurableCache::class), $this->createMock(ITimeFactory::class), $this->l10n(), null, null, null, $keySeals, actors: $actors);
 	}
 
 	public function testAdminStatusShowsAutomaticRelayCrawlTimesAndResults(): void {
@@ -231,8 +273,8 @@ class AtprotoStatusServiceTest extends TestCase {
 		$this->health = '{"version":"aloha-social/1.0.0"}';
 		$checks = array_column($this->service([], enabled: false)->checks(true), null, 'id');
 		$this->assertSame('ok', $checks['xrpc_root']['state']);
-		$this->assertSame('warning', $checks['oauth_discovery']['state']);
-		$this->assertSame('warning', $checks['firehose']['state']);
+		$this->assertSame('waiting', $checks['oauth_discovery']['state']);
+		$this->assertSame('waiting', $checks['firehose']['state']);
 		$this->assertStringContainsString('when you switch Bluesky on', $checks['firehose']['detail']);
 
 		$this->health = '';
@@ -260,14 +302,103 @@ class AtprotoStatusServiceTest extends TestCase {
 		$check = array_column($this->service(['https://bsky.network'], identity: $identity)->checks(true), null, 'id')['relay_repo'];
 
 		$this->assertSame('warning', $check['state']);
-		$this->assertSame('bsky.network has not read the account alice.social.example yet.', $check['detail']);
+		$this->assertSame('bsky.network has not read the account alice.social.example yet. This is normal until the account writes its next public post.', $check['detail']);
 	}
 
 	public function testHttp426BlocksEnablingThePdsUntilTheFirehoseWebsocketIsProxied(): void {
 		$firehose = array_values(array_filter($this->service([])->checks(true), static fn (array $check): bool => $check['id'] === 'firehose'))[0];
 
 		$this->assertSame('error', $firehose['state']);
-		$this->assertStringContainsString('WebSocket connection failed', $firehose['detail']);
+		$this->assertStringContainsString('not as a WebSocket connection', $firehose['detail']);
+	}
+
+	/** One cause is not reported as two: the web server is not blamed for a service that is not there. */
+	public function testAFirehoseWithoutItsServiceNamesTheService(): void {
+		$this->daemonRunning = false;
+		$this->firehoseStatus = 503;
+		$checks = array_column($this->service([])->checks(true), null, 'id');
+
+		$this->assertSame('error', $checks['daemon']['state']);
+		$this->assertSame('error', $checks['firehose']['state']);
+		$this->assertStringContainsString('Start the service first', $checks['firehose']['detail']);
+
+		$this->daemonRunning = true;
+		$firehose = array_column($this->service([])->checks(true), null, 'id')['firehose'];
+		$this->assertStringContainsString('does not reach it (HTTP 503)', $firehose['detail']);
+	}
+
+	public function testWhatHasNothingToJudgeYetIsWaitingAndHoldsNothingUp(): void {
+		$checks = array_column($this->service(['https://bsky.network'])->checks(true), null, 'id');
+		foreach (['relay_repo', 'did_resolution', 'appview_profile', 'appview_post'] as $id) {
+			$this->assertSame('waiting', $checks[$id]['state'], $id);
+		}
+		$this->assertSame('warning', $checks['handle_host']['state'], 'a missing certificate has to be prepared for');
+		$this->assertStringContainsString('*.social.example', $checks['handle_host']['detail']);
+	}
+
+	/** @return iterable<string, array{string, int, string}> */
+	public static function handleFailures(): iterable {
+		yield 'certificate' => ['cURL error 60: SSL: no alternative certificate subject name matches', 0, 'certificate of this server is not valid for alice.social.example'];
+		yield 'dns' => ['host does not resolve to a public address: alice.social.example', 0, 'no public DNS record for alice.social.example'];
+		yield 'rule' => ['', 404, 'answers with HTTP 404'];
+	}
+
+	#[DataProvider('handleFailures')]
+	public function testAFailingHandleNamesItsCause(string $failure, int $status, string $expected): void {
+		$this->handleFailure = $failure;
+		$this->handleStatus = $status;
+		$identity = new Identity(1, 'https://social.example/users/alice', 'did:plc:ewvi7nxzyoun6zhxrhs64oiz', 'alice.social.example', '', '', '', Identity::STATE_ACTIVE, '', 0);
+		$check = array_column($this->service([], identity: $identity)->checks(true), null, 'id')['handle_host'];
+
+		$this->assertSame('error', $check['state']);
+		$this->assertStringContainsString($expected, $check['detail']);
+	}
+
+	/** The certificate command lists the names this server gives, also while Bluesky is off. */
+	public function testTheCertificateListsTheNamesThisServerGives(): void {
+		$this->accounts = ['alice', 'bob', 'carol'];
+		$this->identities['alice'] = new Identity(1, 'alice', 'did:plc:alice', 'alice.example.net', '', '', '', Identity::STATE_ACTIVE, '', 0, 'alice-1.social.example', 'alice.example.net');
+		$this->taken = ['bob.social.example'];
+
+		$handles = $this->service([], enabled: false)->current()['status']['install']['handles'];
+
+		$this->assertSame('alice-1.social.example', $handles[0], 'not the name on a domain of her own');
+		$this->assertNotSame('bob.social.example', $handles[1], 'somebody has it');
+		$this->assertStringEndsWith('.social.example', $handles[1]);
+		$this->assertSame('carol.social.example', $handles[2]);
+	}
+
+	/** A missing certificate shows before anybody is on Bluesky, and names the accounts it is missing for. */
+	public function testTheAddressOfEveryAccountIsTestedBeforeSwitchingOn(): void {
+		$this->accounts = ['alice', 'bob', 'carol'];
+		$off = 'Bluesky is not enabled on this server';
+		$check = fn (): array => array_column($this->service([], enabled: false)->checks(true), null, 'id')['handle_host'];
+
+		$this->handleAnswers = ['alice.social.example' => $off, 'bob.social.example' => $off, 'carol.social.example' => $off];
+		$this->assertSame(['id' => 'handle_host', 'state' => 'ok', 'detail' => ''], $check());
+
+		$this->handleFailure = 'cURL error 60: SSL: no alternative certificate subject name matches';
+		$this->handleAnswers = ['alice.social.example' => $off];
+		$this->assertSame('warning', $check()['state'], 'the accounts that work may go to Bluesky');
+		$this->assertStringContainsString('not valid for bob.social.example', $check()['detail']);
+		$this->assertStringContainsString('The same goes for: carol.social.example.', $check()['detail']);
+
+		$this->handleAnswers = [];
+		$this->assertSame('error', $check()['state']);
+	}
+
+	public function testOnlyAFewAccountsAreListedForACertificate(): void {
+		$this->accounts = array_map(static fn (int $i): string => 'user' . $i, range(1, 21));
+		$service = $this->service([]);
+		$this->assertSame([], $service->current()['status']['install']['handles']);
+		$this->assertStringNotContainsString('cannot be tested', array_column($service->checks(true), null, 'id')['handle_host']['detail']);
+
+		$this->accounts = ['alice'];
+		$this->assertSame(['alice.social.example'], $this->service([])->current()['status']['install']['handles']);
+	}
+
+	public function testTheCardIsToldWhereNextcloudIsInstalled(): void {
+		$this->assertSame(\OC::$SERVERROOT, $this->service([])->current()['status']['install']['path']);
 	}
 
 	public function testAValidFirehoseWebsocketUpgradeIsHealthy(): void {

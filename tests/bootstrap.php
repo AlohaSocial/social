@@ -66,6 +66,7 @@ require_once __DIR__ . '/Helper/doctrine-parameter-types.php';
 if (!class_exists('OC', false)) {
 	class OC {
 		public static ?\OCA\Social\Tests\Helper\TestContainer $server = null;
+		public static string $SERVERROOT = '/var/www/nextcloud';
 	}
 }
 OC::$server = new \OCA\Social\Tests\Helper\TestContainer();

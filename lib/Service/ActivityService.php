@@ -31,6 +31,7 @@ use OCA\Social\Exceptions\UnauthorizedFediverseException;
 use OCA\Social\Model\ActivityPub\ACore;
 use OCA\Social\Model\ActivityPub\Activity\Create;
 use OCA\Social\Model\ActivityPub\Activity\Delete;
+use OCA\Social\Model\ActivityPub\Activity\QuoteRequest;
 use OCA\Social\Model\ActivityPub\Activity\Update;
 use OCA\Social\Model\ActivityPub\Actor\Person;
 use OCA\Social\Model\ActivityPub\Object\Note;
@@ -257,6 +258,26 @@ class ActivityService {
 	}
 
 	/**
+	 * Takes the requests to let one post quote another off the queue: they
+	 * were answered, or the post no longer quotes it. One sent after the
+	 * author took an approval back would ask for it again.
+	 */
+	public function withdrawQuoteRequest(string $quotingId, string $quotedId): void {
+		if ($quotingId === '' || $quotedId === '') {
+			return;
+		}
+
+		foreach ($this->requestQueueService->getWaiting($quotedId) as $queue) {
+			$activity = json_decode($queue->getActivity(), true);
+			if (is_array($activity)
+				&& ($activity['type'] ?? '') === QuoteRequest::TYPE
+				&& ($activity['instrument'] ?? '') === $quotingId) {
+				$this->requestQueueService->deleteRequest($queue);
+			}
+		}
+	}
+
+	/**
 	 * What one held row goes out with: its `Create` or `Update` built again
 	 * from the post, or the body it was queued with for anything else.
 	 * Built once per type and author, however many inboxes share it.
@@ -346,6 +367,9 @@ class ActivityService {
 		// Delete would put the post back on every server that received both
 		foreach ($this->requestQueueService->getHeld($item->getId()) as $held) {
 			$this->requestQueueService->deleteRequest($held);
+		}
+		if ($item instanceof Stream) {
+			$this->withdrawQuoteRequest($item->getId(), $item->getQuote());
 		}
 
 		// A recipient may only pass an activity on (AP §7.1.2) if it carries the
@@ -833,7 +857,8 @@ class ActivityService {
 			return false;
 		}
 
-		$url = $queue->getInstance()->getUri();
+		// before it is signed: the signature covers the host that is asked
+		$url = CurlService::asciiUrl($queue->getInstance()->getUri());
 		$body = $this->bodyFromQueue($queue);
 
 		$failure = null;
@@ -930,7 +955,7 @@ class ActivityService {
 					continue;
 				}
 
-				$url = $queue->getInstance()->getUri();
+				$url = CurlService::asciiUrl($queue->getInstance()->getUri());
 				$body = $this->bodyFromQueue($queue);
 				$sending[$i] = [
 					'method' => $this->methodFromQueue($queue),
