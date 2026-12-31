@@ -26,4 +26,18 @@ describe('the Idempotency-Key of a post being sent', () => {
 		keeper.sent()
 		expect(keeper.keyFor({ status: 'hello' })).not.toBe(first)
 	})
+
+	it('is the draft\'s own, so that a post another device already sent is recognised', () => {
+		const keeper = idempotencyKeeper()
+		expect(keeper.keyFor({ status: 'hello' }, 'DRAFT')).toBe('DRAFT')
+		expect(keeper.keyFor({ status: 'hello' }, 'DRAFT')).toBe('DRAFT')
+	})
+
+	it('is not the draft\'s for a second body, which the server would take for the first', () => {
+		const keeper = idempotencyKeeper()
+		keeper.keyFor({ status: 'hello' }, 'DRAFT')
+		expect(keeper.keyFor({ status: 'hello', media_ids: ['1'] }, 'DRAFT')).not.toBe('DRAFT')
+		keeper.sent()
+		expect(keeper.keyFor({ status: 'hello' }, 'DRAFT')).not.toBe('DRAFT')
+	})
 })

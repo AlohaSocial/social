@@ -37,6 +37,7 @@ const asyncStubs = {
 	NotificationDeliverySettings: { name: 'NotificationDeliverySettings', template: '<section class="notification-delivery-settings-stub" />' },
 	NotificationPolicySettings: { name: 'NotificationPolicySettings', template: '<section class="notification-policy-settings-stub" />' },
 	// reads its switch on mount
+	DraftSyncSettings: { name: 'DraftSyncSettings', template: '<section class="draft-sync-settings-stub" />' },
 	FilesCommentsSettings: { name: 'FilesCommentsSettings', template: '<section class="files-comments-settings-stub" />' },
 	// reads nothing, but travels in the same chunk as the rest
 	SensitiveMediaSettings: { name: 'SensitiveMediaSettings', template: '<section class="sensitive-media-settings-stub" />' },
@@ -137,6 +138,7 @@ describe('Settings', () => {
 			'notifications',
 			'apps',
 			'files-comments',
+			'draft-sync',
 			'migration',
 		])
 	})
@@ -182,6 +184,7 @@ describe('Settings', () => {
 		 */
 		it.each([
 			['#files-comments', 'Apps', '#files-comments'],
+			['#draft-sync', 'Apps', '#draft-sync'],
 			['#sensitive', 'Reading', '#sensitive'],
 			// the parts of a section open the section
 			['#notification-policy', 'Account and privacy', '#contact'],
@@ -313,11 +316,12 @@ describe('Settings', () => {
 	})
 
 	/** A self-registered external user has no Files to read replies in. */
-	it('offers replies in Files only to somebody who has Files', async () => {
+	it('offers replies and drafts in Files only to somebody who has Files', async () => {
 		useSettingsStore().setServerData({ externalMedia: { quota: 10, used: 0 } })
 		const wrapper = await mountSettings({ hash: '#apps' })
 
 		expect(headings(wrapper)).not.toContain('Replies in Files')
+		expect(headings(wrapper)).not.toContain('Drafts on all your devices')
 	})
 
 	/**

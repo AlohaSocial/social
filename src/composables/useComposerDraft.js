@@ -3,10 +3,11 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { isKnownVisibility } from '../components/Visibility/VisibilitiesInfos.js'
-import { hasAiMark } from '../services/aiContent.js'
-import { clearDraft, loadDraft, saveDraft } from '../services/draft.js'
+import { addAiMark, hasAiMark } from '../services/aiContent.js'
+import { clearDraft, identifiedDraft, loadDraft, namesNoTarget, saveDraft, threadOf, wordingOf } from '../services/draft.js'
+import { holdDraft } from '../services/draftSync/tabs.js'
 import logger from '../services/logger.js'
 import { useTimelineStore } from '../store/timeline.js'
 import { defaultLanguage, isLanguageCode } from '../utils/postLanguage.js'
@@ -38,17 +39,29 @@ export function useComposerDraft(props, post, box) {
 	let handedOffStored = false
 	/** the mentions this box put in by itself, which alone are no draft */
 	const routingText = ref('')
-	/** the draft context whose saved audience was restored, '' for none */
-	const resumedAudienceFor = ref('')
+	/** the draft context whose saved audience was restored, null for none */
+	const resumedAudienceFor = ref(/** @type {string|null} */ (null))
+	/** the posts a draft answers and quotes while they are being fetched */
+	const awaited = ref({ reply: '', quote: '' })
+
+	/** @type {import('../services/draft.js').HeldDraft} the draft in the box, as it was last read or written */
+	const held = { context: '', draft: null }
+	/** the id told to the other tabs, and to a sync, as open here */
+	let heldId = ''
+	let letGo = () => {}
+	/** what the box said when `held` was last read or written, null for not in step */
+	let inStep = /** @type {string|null} */ (null)
+	/** whether the box is being emptied or filled without anybody writing */
+	let paused = false
 
 	/**
 	 * Which draft this box is writing: a reply to one post, a quote of
 	 * one, or a post of its own, each kept separately. '' for a post of its own.
 	 */
 	const draftContext = computed(() => {
-		// a re-draft from Drafts keeps its own context when its reply or
-		// quote target is restored
-		if (props.initialDraftContext.startsWith('redraft.')) {
+		// a draft with a slot of its own, as from Drafts, keeps it when its
+		// reply or quote target is restored
+		if (namesNoTarget(props.initialDraftContext)) {
 			return props.initialDraftContext
 		}
 		if (post.replyTo.value !== null) {
@@ -72,8 +85,7 @@ export function useComposerDraft(props, post, box) {
 		const video = { title: post.videoTitle.value, category: post.videoCategory.value, licence: post.videoLicence.value }
 		const poll = { options: [...post.pollOptions.value], multiple: post.pollMultiple.value, expiresIn: post.pollExpiresIn.value }
 		const event = { name: post.eventName.value, start: post.eventStart.value, end: post.eventEnd.value, location: post.eventLocation.value }
-		// a re-draft's context does not say what it answers
-		const redraft = draftContext.value.startsWith('redraft.')
+		const sayTargets = namesNoTarget(draftContext.value)
 
 		return {
 			text: post.statusText.value,
@@ -90,8 +102,8 @@ export function useComposerDraft(props, post, box) {
 			place: post.placing.value ? post.place.value : null,
 			video: Object.values(video).some((value) => value !== '') ? video : null,
 			card: post.asCard.value ? post.cardGradientId.value : '',
-			inReplyToId: redraft ? String(post.replyTo.value?.id ?? '') : '',
-			quoteId: redraft ? String(post.quoteOf.value?.id ?? '') : '',
+			inReplyToId: sayTargets ? String(post.replyTo.value?.id ?? awaited.value.reply) : '',
+			quoteId: sayTargets ? String(post.quoteOf.value?.id ?? awaited.value.quote) : '',
 		}
 	})
 
@@ -100,11 +112,8 @@ export function useComposerDraft(props, post, box) {
 
 	// the words stay in the box when it is retargeted, so the stored
 	// draft moves with them instead of coming back on the next visit
-	watch(draftContext, (_now, before) => {
-		if (props.editItem) {
-			return
-		}
-		clearDraft(before)
+	watch(draftContext, () => {
+		inStep = null
 		rememberDraft()
 	})
 
@@ -117,13 +126,39 @@ export function useComposerDraft(props, post, box) {
 		}
 	})
 
+	onBeforeUnmount(() => letGo())
+
 	/**
-	 * Keeps what is in the box, so a failed post or a reload cannot eat it.
+	 * Takes a draft into the box, or none.
+	 *
+	 * @param {import('../services/draft.js').ComposerDraft|null} taken the draft
+	 */
+	function hold(taken) {
+		held.context = draftContext.value
+		held.draft = taken
+		tellHeld()
+	}
+
+	/** Tells the other tabs, and a sync, which draft is open here. */
+	function tellHeld() {
+		const id = held.draft?.id ?? ''
+		if (id === heldId) {
+			return
+		}
+		letGo()
+		heldId = id
+		letGo = id === '' ? () => {} : holdDraft(id)
+	}
+
+	/**
+	 * Keeps what is in the box, so a failed post or a reload cannot eat it. A
+	 * draft that was only opened is not written: that would be a change to
+	 * every other device.
 	 *
 	 * @return {boolean} whether browser storage took it
 	 */
 	function rememberDraft() {
-		if (props.editItem) {
+		if (props.editItem || paused) {
 			return false
 		}
 		// hidden behind the full composer it handed its draft to, this box
@@ -131,12 +166,53 @@ export function useComposerDraft(props, post, box) {
 		if (props.oneLine && handedOffDraft.value !== null && timelineStore.composerDisplayStatus) {
 			return false
 		}
-		return saveDraft(draft.value, draftContext.value, routingText.value)
+		if (isInStep()) {
+			return true
+		}
+		const kept = saveDraft(draft.value, draftContext.value, routingText.value, held)
+		inStep = kept ? wordingOf(draft.value) : null
+		tellHeld()
+		return kept
 	}
 
-	/** Drops the stored draft of what is being written. */
+	/** @return {boolean} whether the box says what the draft it holds says */
+	function isInStep() {
+		return held.draft !== null && inStep === wordingOf(draft.value)
+	}
+
+	/** Drops the draft of what is being written; what is written next is another. */
 	function forgetDraft() {
-		clearDraft(draftContext.value)
+		if (paused) {
+			return
+		}
+		clearDraft(draftContext.value, held)
+		startNewDraft()
+	}
+
+	/** Makes what is in the box a draft of its own, apart from the one it was. */
+	function startNewDraft() {
+		inStep = null
+		hold(null)
+	}
+
+	/**
+	 * What of the draft goes out with the post although nothing in the box
+	 * says so: the key that lets the server recognise a post it already made
+	 * from this draft, and what another app chose.
+	 *
+	 * @return {{idempotencyKey: string, sensitive: boolean, quotePolicy: string}}
+	 */
+	function sentAlong() {
+		const carried = held.draft?.carried ?? {}
+		// the rest of a thread was given the key of its first post, for which
+		// the server would answer with that post
+		const isOwnKey = isInStep() && !(carried.threadPosition > 0)
+		return {
+			idempotencyKey: isOwnKey ? held.draft.idempotencyKey : '',
+			// with a warning, sensitive is what the warning says
+			sensitive: carried.sensitive === true && !carried.spoilerText,
+			quotePolicy: typeof carried.quotePolicy === 'string' ? carried.quotePolicy : '',
+		}
 	}
 
 	/** Leaves the draft to the full composer, which is about to open. */
@@ -156,7 +232,10 @@ export function useComposerDraft(props, post, box) {
 		if (stored === null && !handedOffStored) {
 			return
 		}
+		paused = true
 		box.clear()
+		paused = false
+		startNewDraft()
 		if (stored !== null) {
 			restoreDraft(stored)
 		} else {
@@ -173,9 +252,12 @@ export function useComposerDraft(props, post, box) {
 	 * @return {boolean} whether there was one
 	 */
 	function restoreDraft(kept = props.initialDraft ?? loadDraft(draftContext.value)) {
-		if (kept === null || !box.isReady()) {
+		// the box shows one post: a thread opened in it would lose the others
+		if (kept === null || threadOf(kept).length > 0 || !box.isReady()) {
 			return false
 		}
+		hold(identifiedDraft(draftContext.value))
+		paused = true
 		post.moreOptionsOpen.value = kept.poll !== null
 			|| kept.event !== null
 			|| kept.scheduledAt !== ''
@@ -186,8 +268,9 @@ export function useComposerDraft(props, post, box) {
 			|| (isLanguageCode(kept.language) && kept.language !== defaultLanguage())
 			|| hasAiMark(kept.text)
 
-		if (kept.text !== '') {
-			box.replaceText(kept.text)
+		const text = kept.aiMarked ? addAiMark(kept.text) : kept.text
+		if (text !== '') {
+			box.replaceText(text)
 		}
 		if (kept.spoilerText !== '') {
 			post.showWarning.value = true
@@ -210,7 +293,7 @@ export function useComposerDraft(props, post, box) {
 		}
 		if (kept.poll !== null) {
 			post.showPoll.value = true
-			post.pollOptions.value = kept.poll.options.length >= 2 ? kept.poll.options : ['', '']
+			post.pollOptions.value = [...kept.poll.options, '', ''].slice(0, Math.max(2, kept.poll.options.length))
 			post.pollMultiple.value = kept.poll.multiple
 			post.pollExpiresIn.value = kept.poll.expiresIn
 		}
@@ -242,25 +325,29 @@ export function useComposerDraft(props, post, box) {
 		if (kept.media.length > 0) {
 			post.restoreDraftMedia(kept.media)
 		}
-		if (draftContext.value.startsWith('redraft.')) {
-			restoreTarget(post.replyTo, kept.inReplyToId ?? '')
-				.then(() => restoreTarget(post.quoteOf, kept.quoteId ?? ''))
+		if (namesNoTarget(draftContext.value)) {
+			awaited.value = { reply: kept.inReplyToId ?? '', quote: kept.quoteId ?? '' }
+			restoreTarget(post.replyTo, 'reply').then(() => restoreTarget(post.quoteOf, 'quote'))
 		}
 		box.update()
+		paused = false
+		inStep = wordingOf(draft.value)
 
 		return true
 	}
 
 	/**
-	 * Points a re-draft at the post it answered or quoted, fetching it if
-	 * needed; one that is gone is dropped.
+	 * Points a draft at the post it answered or quoted, fetching it if needed.
+	 * One that cannot be had is still in the draft.
 	 *
 	 * @param {import('vue').Ref<object|null>} target `replyTo` or `quoteOf`
-	 * @param {string} id the post, '' for none
+	 * @param {'reply'|'quote'} kind which of the two it is
 	 * @return {Promise<void>}
 	 */
-	async function restoreTarget(target, id) {
+	async function restoreTarget(target, kind) {
+		const id = awaited.value[kind]
 		if (id === '' || target.value !== null) {
+			awaited.value = { ...awaited.value, [kind]: '' }
 			return
 		}
 		let status = timelineStore.getStatus(id) ?? null
@@ -268,11 +355,14 @@ export function useComposerDraft(props, post, box) {
 			try {
 				status = await timelineStore.fetchStatus(id)
 			} catch (error) {
-				logger.debug('the post a re-draft answers or quotes could not be loaded', { error, id })
+				logger.debug('the post a draft answers or quotes could not be loaded', { error, id })
 			}
 		}
 		if (status && target.value === null) {
 			target.value = status
+		}
+		if (target.value !== null) {
+			awaited.value = { ...awaited.value, [kind]: '' }
 		}
 	}
 
@@ -284,6 +374,8 @@ export function useComposerDraft(props, post, box) {
 		resumedAudienceFor,
 		rememberDraft,
 		forgetDraft,
+		startNewDraft,
+		sentAlong,
 		handOffDraft,
 		restoreDraft,
 	}

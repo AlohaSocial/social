@@ -25,7 +25,7 @@
 				<h2 v-if="!inline">
 					{{ t('social', 'Drafts') }}
 				</h2>
-				<p>{{ t('social', 'Drafts are saved in this browser for your account.') }}</p>
+				<DraftSyncStatus />
 				<p v-if="error" class="drafts-list__error" role="alert">
 					{{ error }}
 				</p>
@@ -38,10 +38,14 @@
 							type="button"
 							class="drafts-list__item"
 							:disabled="resuming"
-							@click="resume(entry.context, $event)">
+							:aria-expanded="isThread(entry) ? expanded === entry.context : undefined"
+							@click="isThread(entry) ? toggle(entry.context) : resume(entry.context, $event)">
 							<strong>{{ preview(entry.draft) }}</strong>
-							<span>{{ contextLabel(entry.context) }}</span>
+							<span>{{ contextLabel(entry) }}</span>
 							<span v-if="entry.draft.media.length">{{ n('social', '%n attachment', '%n attachments', entry.draft.media.length) }}</span>
+							<span v-if="filesLeftElsewhere(entry.draft) > 0">{{ n('social', '%n attachment stayed on the device this was written on.', '%n attachments stayed on the device this was written on.', filesLeftElsewhere(entry.draft)) }}</span>
+							<span v-if="entry.draft.carried?.isConflictCopy === true">{{ t('social', 'Changed on two devices at once. This is the older version, kept so nothing is lost.') }}</span>
+							<span v-if="isThread(entry)">{{ t('social', 'This is a thread. Read it here, and go on with it in one of the Aloha Social apps.') }}</span>
 							<time v-if="entry.draft.savedAt" :datetime="new Date(entry.draft.savedAt).toISOString()">{{ savedAt(entry.draft.savedAt) }}</time>
 						</button>
 						<NcButton
@@ -54,6 +58,11 @@
 								<DeleteOutline :size="20" />
 							</template>
 						</NcButton>
+						<ol v-if="expanded === entry.context" class="drafts-list__posts">
+							<li v-for="(post, index) in [entry.draft.text, ...threadOf(entry.draft)]" :key="index" dir="auto">
+								{{ post }}
+							</li>
+						</ol>
 					</li>
 				</ul>
 				<p v-if="resuming" role="status">
@@ -66,7 +75,11 @@
 			:name="t('social', 'Delete this draft?')"
 			:buttons="deleteButtons"
 			@update:open="deleteDialogOpen = $event">
-			<p>{{ t('social', 'This draft will be permanently removed from this browser.') }}</p>
+			<p>
+				{{ draftSyncState.available && draftSyncState.enabled
+					? t('social', 'This draft will be permanently deleted, on your other devices too.')
+					: t('social', 'This draft will be permanently deleted.') }}
+			</p>
 		</NcDialog>
 	</div>
 </template>
@@ -78,14 +91,17 @@ import NcDialog from '@nextcloud/vue/components/NcDialog'
 import NcModal from '@nextcloud/vue/components/NcModal'
 import DeleteOutline from 'vue-material-design-icons/DeleteOutline.vue'
 import FileDocumentEditOutline from 'vue-material-design-icons/FileDocumentEditOutline.vue'
-import { clearDraft, listDrafts, loadDraft } from '../services/draft.js'
+import DraftSyncStatus from './DraftSyncStatus.vue'
+import { clearDraft, filesLeftElsewhere, listDrafts, loadDraft, threadOf } from '../services/draft.js'
+import { syncDrafts } from '../services/draftSync.js'
+import { draftSyncState } from '../services/draftSyncState.js'
 import eventBus from '../services/eventBus.js'
 import { useTimelineStore } from '../store/timeline.js'
 import { userLocale } from '../utils/locale.js'
 
 export default {
 	name: 'DraftsButton',
-	components: { NcButton, NcDialog, NcModal, DeleteOutline, FileDocumentEditOutline },
+	components: { NcButton, NcDialog, NcModal, DeleteOutline, DraftSyncStatus, FileDocumentEditOutline },
 	props: {
 		disabled: { type: Boolean, default: false },
 		/** the list itself rather than a button that opens it in a dialog */
@@ -93,7 +109,18 @@ export default {
 	},
 
 	data() {
-		return { drafts: listDrafts(), open: false, resuming: false, error: '', resumeRequest: 0, deleteContext: null, deleteDialogOpen: false }
+		return {
+			drafts: listDrafts(),
+			draftSyncState,
+			open: false,
+			/** the draft whose words are shown in full below its row, null for none */
+			expanded: /** @type {string|null} */ (null),
+			resuming: false,
+			error: '',
+			resumeRequest: 0,
+			deleteContext: null,
+			deleteDialogOpen: false,
+		}
 	},
 
 	computed: {
@@ -119,9 +146,15 @@ export default {
 				this.refresh()
 			}
 		},
+
+		// a sync brought or took some
+		'draftSyncState.revision': 'refresh',
 	},
 
 	mounted() {
+		if (this.inline) {
+			syncDrafts()
+		}
 		window.addEventListener('storage', this.refresh)
 		window.addEventListener('focus', this.refresh)
 	},
@@ -135,6 +168,8 @@ export default {
 	methods: {
 		t,
 		n,
+		filesLeftElsewhere,
+		threadOf,
 		refresh() {
 			this.drafts = listDrafts()
 		},
@@ -142,7 +177,9 @@ export default {
 		show() {
 			this.refresh()
 			this.error = ''
+			this.expanded = null
 			this.open = true
+			syncDrafts()
 		},
 
 		close() {
@@ -166,15 +203,34 @@ export default {
 			this.refresh()
 		},
 
-		contextLabel(context) {
-			if (context.startsWith('reply.')) {
-				return t('social', 'Reply draft')
-			}
-			if (context.startsWith('quote.')) {
-				return t('social', 'Quote draft')
-			}
+		/**
+		 * The composer shows one post, and would lose the others.
+		 *
+		 * @param {{draft: import('../services/draft.js').ComposerDraft}} entry a row
+		 * @return {boolean} whether the draft is a thread
+		 */
+		isThread({ draft }) {
+			return threadOf(draft).length > 0
+		},
+
+		/** @param {string} context the draft to show in full, or not any more */
+		toggle(context) {
+			this.expanded = this.expanded === context ? null : context
+		},
+
+		/**
+		 * @param {{context: string, draft: import('../services/draft.js').ComposerDraft}} entry a row
+		 * @return {string} what the draft will be
+		 */
+		contextLabel({ context, draft }) {
 			if (context.startsWith('redraft.')) {
 				return t('social', 'Re-draft')
+			}
+			if (draft.inReplyToId !== '') {
+				return t('social', 'Reply draft')
+			}
+			if (draft.quoteId !== '') {
+				return t('social', 'Quote draft')
 			}
 			return t('social', 'New post')
 		},
@@ -188,6 +244,28 @@ export default {
 			return new Intl.DateTimeFormat(userLocale(), { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value))
 		},
 
+		/** Says that the draft just chosen is not there as it was. */
+		sayGone() {
+			this.refresh()
+			this.error = t('social', 'This draft is no longer available.')
+		},
+
+		/**
+		 * @param {string} id a post a draft answers or quotes, '' for none
+		 * @return {Promise<object|null>} the post, null for none; one that
+		 *   cannot be had is an error
+		 */
+		async original(id) {
+			if (id === '') {
+				return null
+			}
+			const status = await useTimelineStore().fetchStatus(id)
+			if (!status) {
+				throw new Error('Original post unavailable')
+			}
+			return status
+		},
+
 		/**
 		 * @param {string} context the draft
 		 * @param {Event} [event] the click on its row
@@ -199,9 +277,9 @@ export default {
 			const request = ++this.resumeRequest
 			const draft = loadDraft(context)
 			this.error = ''
+			this.expanded = null
 			if (draft === null) {
-				this.refresh()
-				this.error = t('social', 'This draft is no longer available.')
+				this.sayGone()
 				return
 			}
 			this.resuming = true
@@ -209,21 +287,22 @@ export default {
 				const trigger = /** @type {{$el?: HTMLElement}|undefined} */ (this.$refs.trigger)
 				/** @type {{draft: import('../services/draft.js').ComposerDraft, context: string, opener?: HTMLElement, reply?: object, quote?: object}} */
 				const intent = { draft, context, opener: trigger?.$el ?? /** @type {HTMLElement|undefined} */ (event?.currentTarget ?? undefined) }
-				const target = /^(reply|quote)\.([0-9]+)$/.exec(context)
-				if (target) {
-					const status = await useTimelineStore().fetchStatus(target[2])
-					if (!status) {
-						throw new Error('Original post unavailable')
-					}
-					if (target[1] === 'reply') {
-						intent.reply = status
-					} else {
-						intent.quote = status
-					}
+				// the composer looks for a re-draft's posts itself
+				if (!context.startsWith('redraft.')) {
+					const [reply, quote] = await Promise.all([this.original(draft.inReplyToId), this.original(draft.quoteId)])
+					Object.assign(intent, { ...(reply && { reply }), ...(quote && { quote }) })
 				}
 				if (!this.listShown || request !== this.resumeRequest) {
 					return
 				}
+				// a sync may have been at it while the posts were fetched
+				const latest = loadDraft(context)
+				if (latest === null || this.isThread({ draft: latest })
+					|| latest.inReplyToId !== draft.inReplyToId || latest.quoteId !== draft.quoteId) {
+					this.sayGone()
+					return
+				}
+				intent.draft = latest
 				this.open = false
 				await this.$nextTick()
 				if (request !== this.resumeRequest || this.disabled) {
@@ -233,6 +312,8 @@ export default {
 			} catch {
 				if (this.listShown && request === this.resumeRequest) {
 					this.error = t('social', 'The original post could not be loaded. Your draft has been kept. Try again later.')
+					// the words can still be read and copied
+					this.expanded = context
 				}
 			} finally {
 				if (request === this.resumeRequest) {
@@ -261,8 +342,20 @@ export default {
 	ul { padding: 0; margin: 0; list-style: none; }
 	&__row {
 		display: flex;
+		flex-wrap: wrap;
 		align-items: center;
 		gap: 4px;
+	}
+
+	&__posts {
+		flex-basis: 100%;
+		padding-inline-start: 24px;
+		list-style: decimal;
+		overflow-wrap: anywhere;
+		white-space: pre-line;
+		user-select: text;
+
+		li + li { margin-block-start: 8px; }
 	}
 	&__row + &__row { margin-block-start: 8px; }
 

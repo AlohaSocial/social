@@ -215,8 +215,9 @@ title and a card. Attachments are kept too, with their descriptions, focal
 points and filters. When the draft comes back the server is asked about each
 attachment again; one it has cleared away in the meantime is taken off, and a
 short message says so. An attachment that is still uploading cannot be kept
-yet, so leaving the page while one is on its way asks you first. A draft is
-kept for a week, for your account only. A reply keeps its own draft, under the
+yet, so leaving the page while one is on its way asks you first. Drafts
+are for your account only, and are the same on all your devices (see
+[Drafts on all your devices](#drafts-on-all-your-devices)). A reply keeps its own draft, under the
 post it answers, and so does a quote, so starting one does not take the place
 of a post you were still writing. A resumed reply keeps the audience you chose
 for it. Opening a post is not a draft: a reply that holds only the names it is
@@ -367,6 +368,34 @@ approved rather than when you wrote it. A post you schedule is looked at when
 you schedule it, so you hear about it then; approved, it goes out at the time
 you picked, or at once if that time has passed. If it is refused, it is deleted and
 you are told.
+
+### Drafts on all your devices
+
+Your drafts are kept in your Nextcloud, in the folder **Aloha Social/Drafts** of
+your Files, and the Aloha Social apps for iPhone, iPad, Mac, Android and the
+desktop use the same folder. A post you began on the phone is under
+**Drafts** here a moment later, and the other way round. Pictures already
+uploaded come along; one that was not is still on the device you wrote it on, and
+the list says how many.
+
+- A draft is synced once you close the composer, not while you type. One that is
+  open somewhere is left alone.
+- Changed a draft on two devices before they could sync? You keep both: the
+  newer version stays the draft, and the older one is beside it with a note.
+- Deleting or posting a draft removes it on every device. Editing it elsewhere
+  after that brings it back.
+- A thread begun in one of the apps can be read in full here, and deleted, but
+  is continued in the app: the composer here writes one post at a time.
+- Synced drafts do not expire. A new post still opens empty after a week; what
+  you had begun is then under **Drafts**.
+
+The list says when drafts were last synced, and what is wrong if they could not
+be, for example when your storage is full. Until then they are in this browser
+only.
+
+This is on unless you turn it off: **Settings → Apps → Drafts on all your
+devices → Sync drafts**. The switch is for the browser you are in. With it off,
+or if your account has no Files, a draft is kept in this browser for a week.
 
 ### Replies in Files
 

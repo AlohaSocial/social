@@ -104,6 +104,7 @@ import { skeletonFor } from './utils/skeleton.js'
 import { isSamePage, pageDirection } from './services/pageOrder.js'
 import { canViewTransition, markDirection, startPageTransition } from './services/pageTransition.js'
 import { departFor, listenForPresses } from './services/sharedElements.js'
+import { startDraftSync } from './services/draftSync.js'
 import eventBus, { REACTION_PICK } from './services/eventBus.js'
 import { miniPlayer } from './services/miniPlayer.js'
 
@@ -175,6 +176,7 @@ export default {
 			/** whether the screen is phone-sized, which is when the bottom bar is drawn */
 			phone: isPhone(),
 			stopPhone: null,
+			stopDraftSync: null,
 			/**
 			 * Which Vue transition the next page change uses: the direction it
 			 * is going in, or '' where the browser is animating it itself.
@@ -243,6 +245,10 @@ export default {
 			this.phone = phone
 		})
 		this.watchNavigation()
+		if (!this.serverData.public && !this.serverData.setup && !this.serverData.needsAccount) {
+			// Files is not open to a self-registered external user
+			this.stopDraftSync = startDraftSync(!this.serverData.externalMedia)
+		}
 		eventBus.on('shortcut:help', this.toggleShortcutHelp)
 		eventBus.on('shortcut:home', this.goHome)
 		eventBus.on('shortcut:palette', this.togglePalette)
@@ -252,6 +258,7 @@ export default {
 	unmounted() {
 		this.stopShortcuts?.()
 		this.stopPhone?.()
+		this.stopDraftSync?.()
 		this.stopBefore?.()
 		this.stopAfter?.()
 		this.stopPresses?.()

@@ -75,7 +75,8 @@ on the side.
 
 Write a few words or attach pictures, videos and sound, add a poll, a content warning or a place,
 and choose who sees it. Pictures can have a gentle filter, and a quiet nudge reminds you to
-describe them. A post can wait for a time you pick, and your draft is kept if you close the window.
+describe them. A post can wait for a time you pick, and your draft is kept if you close the window,
+ready to be finished on your phone or another computer.
 
 <p align="center">
   <img src="img/readme/post-photo.webp" alt="Writing a post: typing the text, adding a picture, choosing a filter, describing the picture and posting it" width="100%">
