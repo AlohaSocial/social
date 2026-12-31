@@ -11,17 +11,22 @@ import { uuid } from './uuid.js'
  * A retry after a lost answer reuses the key, so the server returns the post
  * it already made. A changed body or a sent post gets a new key.
  *
- * @return {{keyFor: function(object): string, sent: function(): void}} the keeper
+ * A draft brings its own key, which another device or a reload may already
+ * have sent it with. It is used for one body only.
+ *
+ * @return {{keyFor: function(object, string=): string, sent: function(): void}} the keeper
  */
 export function idempotencyKeeper() {
 	/** @type {{body: string, key: string}|null} */
 	let pending = null
+	const used = new Set()
 
 	return {
-		keyFor(body) {
+		keyFor(body, draftKey = '') {
 			const serialized = JSON.stringify(body)
 			if (pending === null || pending.body !== serialized) {
-				pending = { body: serialized, key: uuid() }
+				pending = { body: serialized, key: draftKey !== '' && !used.has(draftKey) ? draftKey : uuid() }
+				used.add(pending.key)
 			}
 			return pending.key
 		},

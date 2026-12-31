@@ -11,6 +11,8 @@ test('the New post dialog lists browser drafts and resumes their original writin
 	await ensureAccount(api, USER)
 	const target = await postStatus(api, { status: `Original for draft ${Date.now()}` })
 	try {
+		// the count below is of this browser's drafts, not of what other tests left in Files
+		await page.addInitScript((user) => localStorage.setItem(`social.drafts.sync::${user}`, 'off'), USER)
 		await login(page)
 		await openApp(page, '/timeline/photos?scope=home')
 		await expect(page.getByRole('button', { name: 'New photo', exact: true })).toBeVisible()

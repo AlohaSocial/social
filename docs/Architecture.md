@@ -81,7 +81,7 @@ social/
 │   ├── store/                  # Pinia stores (index.js + timeline, account, settings, errors, notifications)
 │   ├── views/                  # Route- and entry-level components
 │   ├── components/             # UI components (`.vue`, plus MessageContent.js)
-│   ├── services/               # eventBus, logger, notifications, clock, draft, shortcuts
+│   ├── services/               # eventBus, logger, notifications, clock, draft, draftSync (+ draftSync/), shortcuts
 │   ├── composables/            # useAccount, useCurrentUser, useServerData, useSoundAutoplay, …
 │   ├── directives/             # focusOnCreate
 │   ├── styles/                 # shared Sass partials: _layout (breakpoints), _embed (the frame of link previews, quoted posts and events)
@@ -3847,7 +3847,7 @@ the hashtag interests and, where the administrator has recommendations on, the
 activity profile, plus the languages and one *Clear what was learned* —,
 `#sensitive`, `#counts`), **Activities**
 (`#notifications`: right away or once a day, and quiet hours), **Apps** (`#apps`,
-`#files-comments`, `#storage`) and **Bluesky** where the server gives every account
+`#files-comments`, `#draft-sync`, `#storage`) and **Bluesky** where the server gives every account
 a Bluesky identity (`#bluesky` — `BlueskySettings.vue`, the handle, the DID, your
 own domain as the handle, the pause switch, the recovery phrase and the app
 passwords —, `#bluesky-feeds` — `BlueskyFeedsSettings.vue`, the Bluesky custom feeds
@@ -4356,6 +4356,53 @@ has no id yet. That alone is what the leave guard asks about: a `beforeunload`
 listener and a `router.beforeEach` guard the composer registers on mount and
 removes on unmount, both silent unless `hasPendingUploads`. The router's
 question is `admin/ConfirmDialog.vue`, and the navigation waits on its answer.
+
+**Drafts are the same on every device.** Each draft of a post is also a file in the person's Files,
+`Aloha Social/Drafts/<ID IN CAPITALS>.json`, which the Apple, Android and desktop
+apps read and write by the same rules. All of it happens in the browser, over
+WebDAV with the person's session (`remote.php/dav/files/<uid>/…`); this app has no
+route for it, and the server knows nothing of drafts.
+
+| Module | What it does |
+|---|---|
+| `services/draftSync.js` | When: 5 s after the page settled, when a list of drafts opens, 3 s after a draft was kept, deleted or let go of (`DRAFTS_CHANGED`), and on `focus` or `online` at most once a minute. In the main bundle; it fetches the rest, the `draft-sync` chunk, with the first sync |
+| `services/draftSyncState.js` | The switch, the ledger, and how the last sync went, for the list and the settings |
+| `services/draftSync/format.js` | The file: `format` 1, `id`, `updatedAt`, `draft`, or `deletedAt` on a tombstone. A newer format or anything unreadable is left alone |
+| `services/draftSync/content.js` | A composer draft as the file's `draft`, and back |
+| `services/draftSync/merge.js` | `plan()`, pure: the drafts here, the files there and the ledger in, the steps out |
+| `services/draftSync/synchroniser.js` | Carries the steps out, records each in the ledger, and starts over on a 412 |
+| `services/draftSync/folder.js` | PROPFIND, GET, PUT with `If-Match` or `If-None-Match: *`, DELETE, and MKCOL once there is something to upload |
+| `services/draftSync/tabs.js` | Web Locks, or leases in `localStorage` where there are none: which drafts are open in a composer of any tab, and one sync at a time |
+
+The ledger (`social.drafts.ledger`, per user and browser) holds, for each draft, the
+time both sides last agreed on, whether that was a deletion, and the file's etag, so
+an unchanged file is not downloaded. Both sides changed: the newer version keeps the
+draft, the older becomes a copy marked `isConflictCopy`. An edit outweighs a
+deletion. A tombstone is cleared from the folder after 60 days.
+
+**Losing a draft here is not deleting it.** Only `clearDraft()`, which publishing,
+deleting and emptying the box call, notes a deletion (`social.drafts.removed`). A
+draft the ledger knows but this browser has neither the draft nor such a note of is
+a file it has not seen: it is downloaded again. So neither the seven-day expiry
+nor a cleared storage can delete a draft on the phone. Drafts that are synced, or
+have a file, do not expire at all; a `''` draft older than a week moves to a slot of
+its own, so that New post opens empty.
+
+A draft has its id for life, whatever slot it is in. One that arrives gets the slot
+`draft.<ID>` and never takes the place of what is being written; such a slot stores
+`inReplyToId` and `quoteId`, as `redraft.*` does. The file as it arrived is kept with
+the draft (`carried`): `contentOf()` changes only the fields the composer changed, so
+a thread's other posts, the quote policy or fields of a newer app travel on. What only
+this composer has (an event, focal points, picture filters, alt text not saved yet) goes
+under `web` in the file; when an app that drops unknown fields returns the draft, the
+copy here still has them. A draft with `threadSegments` is not opened in the composer
+(`threadOf()`).
+
+`useComposerDraft` holds the draft in the box (`held`, told to the other tabs with
+`holdDraft()`), and writes nothing until something in the box changes: a draft that was
+only opened is no new version. `idempotencyKey` belongs to one version of the words.
+It changes with them, and the post is sent with it, so that a draft posted on two devices
+is one post; `idempotencyKeeper` never uses it for a second body.
 
 And when the thread is shorter than the post says it is, the page says so.
 `replies_count` is what the post's own instance reported plus what has arrived
@@ -5706,14 +5753,14 @@ audience and draft. The handles a reply is addressed to are `routingText`:
 leaves out a reply draft that is only handles. A restored reply draft keeps its
 audience (`resumedAudienceFor`) instead of taking the parent's. A re-draft
 stores `inReplyToId` and `quoteId` with its `redraft.*` draft and
-`restoreRedraftTargets()` puts the reply target and quote back, fetching a post
+`restoreTarget()` puts the reply target and quote back, fetching a post
 not in the store; when one cannot be found, the re-draft goes out on its own. `DraftsButton` sits in the header of the full composer (`Navigation.vue`).
 With `inline` it draws the same list on the page without the button and the
 dialog: that is the `#drafts` section of the own profile's Drafts tab
 (`ProfileDrafts.vue`), bound to `composerDisplayStatus` as `disabled` like the other
 places, so it reads the drafts again when the composer closes. Resuming there
 keeps the list on the page and hands the clicked row to the composer as its
-opener. `listDrafts()` only lists new posts, replies, quotes and re-drafts, so
+opener. `listDrafts()` only lists new posts, replies, quotes, re-drafts and drafts with a slot of their own, so
 the `dm.*` drafts of `DirectMessages.vue` are in neither list.
 
 Feed notices keep their outer card margin, border and background; only nested

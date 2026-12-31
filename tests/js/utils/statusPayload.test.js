@@ -29,6 +29,11 @@ function post(overrides = {}) {
 }
 
 describe('statusPayload', () => {
+	it('is sensitive without a warning, and says who may quote it, where a draft of another app does', () => {
+		expect(statusPayload(post({ sensitive: true, quotePolicy: 'followers' }))).toMatchObject({ sensitive: true, spoiler_text: '', quote_approval_policy: 'followers' })
+		expect(statusPayload(post({ quotePolicy: '' }))).not.toHaveProperty('quote_approval_policy')
+	})
+
 	it('is the words, the audience and the language for a plain post', () => {
 		expect(statusPayload(post())).toEqual({
 			content_type: '',

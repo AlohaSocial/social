@@ -43,3 +43,9 @@ export const NOTIFICATIONS_READ = 'social:notifications-read'
  * (`timelinePush.js`), and every timeline list on screen hears it here.
  */
 export const TIMELINE_PUSHED = 'social:timeline-pushed'
+
+/**
+ * A draft of a post was kept, changed or deleted in this tab, or a composer
+ * let go of one. What syncs the drafts with Files waits a moment and looks.
+ */
+export const DRAFTS_CHANGED = 'social:drafts-changed'
