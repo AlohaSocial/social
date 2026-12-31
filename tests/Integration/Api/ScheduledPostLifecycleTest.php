@@ -63,6 +63,31 @@ class ScheduledPostLifecycleTest extends ApiTestCase {
 		$this->assertSame(1, $this->copiesOf($text, $this->postsOf('bob')), 'the next run');
 	}
 
+	public function testALostScheduledResponseIsReplayedOnceAndNeverRepublished(): void {
+		$clock = $this->freezeClock(new FrozenClock(time() - 30 * 86400));
+		$text = 'retry probe ' . bin2hex(random_bytes(4));
+		$due = $clock->getTime() + self::LEAD;
+		$key = bin2hex(random_bytes(16));
+		$data = ['status' => $text, 'visibility' => 'public', 'scheduled_at' => gmdate('Y-m-d\TH:i:s\Z', $due)];
+		$first = $this->call(StatusApiController::class, 'statusNew', [], $data, 'bob', 'POST', headers: ['Idempotency-Key' => $key]);
+		$this->assertSame(200, $first->status);
+		$clock->set($due - 1);
+		$retry = $this->call(StatusApiController::class, 'statusNew', [], array_reverse($data, true), 'bob', 'POST', headers: ['Idempotency-Key' => $key]);
+		$this->assertSame(200, $retry->status);
+		$this->assertSame($first->body->id, $retry->body->id);
+		$this->assertSame([$first->body->id], $this->waiting('bob'));
+		$changed = $this->call(StatusApiController::class, 'statusNew', [], array_replace($data, ['status' => 'different']), 'bob', 'POST', headers: ['Idempotency-Key' => $key]);
+		$this->assertSame(409, $changed->status);
+		$clock->set($due);
+		$this->runCron();
+		$this->assertSame([], $this->waiting('bob'));
+		$this->assertSame(1, $this->copiesOf($text, $this->postsOf('bob')));
+		$retry = $this->call(StatusApiController::class, 'statusNew', [], $data, 'bob', 'POST', headers: ['Idempotency-Key' => $key]);
+		$this->assertSame(409, $retry->status);
+		$this->runCron();
+		$this->assertSame(1, $this->copiesOf($text, $this->postsOf('bob')));
+	}
+
 	/**
 	 * A cron killed after it stored the post and before it removed the row:
 	 * the row is taken over once the claim lapses, and there is still one post.

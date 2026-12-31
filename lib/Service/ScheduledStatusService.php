@@ -139,15 +139,34 @@ class ScheduledStatusService {
 	 * @throws PostHeldException a review rule holds it; nothing is scheduled
 	 * @throws InvalidActionException
 	 */
-	public function schedule(Person $actor, Status $status, array $request): ScheduledStatus {
+	public function schedule(Person $actor, Status $status, array $request, string $idempotencyKey = ''): ScheduledStatus {
+		$now = $this->time->getTime();
+		$digest = '';
+		if ($idempotencyKey !== '') {
+			$digest = hash_hmac('sha256', json_encode(self::canonicalRequest($request), JSON_THROW_ON_ERROR | JSON_PRESERVE_ZERO_FRACTION), $idempotencyKey);
+			$existing = $this->replay($actor, $idempotencyKey, $digest, $now);
+			if ($existing !== null) {
+				return $existing;
+			}
+		}
+
 		$when = $this->requestedTime($request);
 		if ($when === 0) {
 			throw new InvalidActionException('scheduled_at is missing');
 		}
 
-		$this->assertFarEnoughAhead($when);
-		$this->assertWithinCaps($actor->getId(), $when);
-		$this->assertPublishable($status->getStatus(), $status->getSpoilerText(), $status->getPoll());
+		try {
+			$this->assertFarEnoughAhead($when);
+			$this->assertWithinCaps($actor->getId(), $when);
+			$this->assertPublishable($status->getStatus(), $status->getSpoilerText(), $status->getPoll());
+		} catch (InvalidActionException $e) {
+			// Another accepted request may have filled the last available slot
+			// since the first read, or the publication time may have drawn near.
+			if ($idempotencyKey !== '' && ($existing = $this->replay($actor, $idempotencyKey, $digest, $now)) !== null) {
+				return $existing;
+			}
+			throw $e;
+		}
 
 		$scheduled = new ScheduledStatus();
 		$scheduled->setActorId($actor->getId())
@@ -163,10 +182,35 @@ class ScheduledStatusService {
 			$when
 		);
 
-		$this->scheduledRequest->save($scheduled);
+		if ($idempotencyKey === '') {
+			$this->scheduledRequest->save($scheduled);
+		} else {
+			$scheduled = $this->scheduledRequest->saveIdempotently($scheduled, $idempotencyKey, $digest, $now);
+		}
 		$this->hydrateMedia($scheduled, $actor);
 
 		return $scheduled;
+	}
+
+	private function replay(Person $actor, string $key, string $digest, int $now): ?ScheduledStatus {
+		$existing = $this->scheduledRequest->getByIdempotencyKey($actor->getId(), $key, $digest, $now);
+		if ($existing !== null) {
+			$this->hydrateMedia($existing, $actor);
+		}
+		return $existing;
+	}
+
+	/** JSON object key order is irrelevant; media and poll option order is not. */
+	private static function canonicalRequest(array $request): array {
+		if (!array_is_list($request)) {
+			ksort($request, SORT_STRING);
+		}
+		foreach ($request as &$value) {
+			if (is_array($value)) {
+				$value = self::canonicalRequest($value);
+			}
+		}
+		return $request;
 	}
 
 	/**
