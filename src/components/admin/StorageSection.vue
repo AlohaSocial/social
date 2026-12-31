@@ -4,6 +4,26 @@
 -->
 <template>
 	<div>
+		<div v-if="external" class="storage__quota">
+			<NcNoteCard type="info">
+				{{ t('social', 'This applies to every account on this server, existing ones included, except people who registered here themselves: they have a quota of their own under Sign-ups. Media already stored is kept, but an account over the quota cannot add more, and an import leaves out what does not fit.') }}
+			</NcNoteCard>
+			<form class="storage__quota-form" @submit.prevent="saveQuota">
+				<NcTextField
+					v-model="quota"
+					type="number"
+					min="0"
+					:label="t('social', 'Media quota for each account (MB)')"
+					:helperText="t('social', '0 is no limit. Stored local attachments and profile banners count; generated previews, video variants, custom posters and Nextcloud avatars are not included.')" />
+				<NcButton type="submit" variant="primary" :disabled="quotaSaving">
+					<template v-if="quotaSaving" #icon>
+						<NcLoadingIcon :size="20" />
+					</template>
+					{{ t('social', 'Save') }}
+				</NcButton>
+			</form>
+		</div>
+
 		<p v-if="!storage" class="social-admin__hint">
 			{{ t('social', 'Nothing has been measured yet. The background job adds this up once a day; it will appear after the next run.') }}
 		</p>
@@ -87,8 +107,15 @@
 </template>
 
 <script>
+import axios from '@nextcloud/axios'
 import { humanSize } from '../../utils/humanSize.js'
 import { translate as t, translatePlural as n } from '@nextcloud/l10n'
+import NcButton from '@nextcloud/vue/components/NcButton'
+import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
+import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
+import NcTextField from '@nextcloud/vue/components/NcTextField'
+import { externalUrl } from '../../services/externalApi.js'
+import { showError, showSuccess } from '../../services/toast.js'
 import MediaCacheLimits from './MediaCacheLimits.vue'
 
 /**
@@ -99,6 +126,10 @@ export default {
 	name: 'StorageSection',
 
 	components: {
+		NcButton,
+		NcLoadingIcon,
+		NcNoteCard,
+		NcTextField,
 		MediaCacheLimits,
 	},
 
@@ -120,6 +151,21 @@ export default {
 			type: Object,
 			default: null,
 		},
+
+		/** the External users state, whose settings carry the quota of the other accounts; null for delegates */
+		external: {
+			type: Object,
+			default: null,
+		},
+	},
+
+	emits: ['changed'],
+
+	data() {
+		return {
+			quota: String(this.external?.settings?.localQuota ?? 0),
+			quotaSaving: false,
+		}
 	},
 
 	computed: {
@@ -186,6 +232,26 @@ export default {
 		t,
 		n,
 
+		async saveQuota() {
+			const quota = Number(this.quota)
+			if (this.quota.trim() === '' || !Number.isSafeInteger(quota) || quota < 0) {
+				showError(t('social', 'Enter a non-negative whole number of megabytes.'))
+				return
+			}
+
+			this.quotaSaving = true
+			try {
+				const { data } = await axios.post(externalUrl('/media-quota'), { quota })
+				this.quota = String(data.localQuota)
+				this.$emit('changed', { ...this.external, settings: data })
+				showSuccess(t('social', 'Saved'))
+			} catch (error) {
+				showError(error?.response?.data?.message || t('social', 'Could not save the media quota'))
+			} finally {
+				this.quotaSaving = false
+			}
+		},
+
 		/**
 		 * @param {string} side 'local' or 'remote'
 		 * @return {number} the bytes on that side, attachments and avatars
@@ -241,6 +307,17 @@ export default {
 .storage__heading {
 	margin-block: 16px 4px;
 	font-weight: bold;
+}
+
+.storage__quota {
+	max-width: 720px;
+	margin-block-end: 24px;
+}
+
+.storage__quota-form {
+	display: flex;
+	align-items: flex-end;
+	gap: 16px;
 }
 
 .storage__accounts {

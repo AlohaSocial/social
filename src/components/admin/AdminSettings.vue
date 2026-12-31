@@ -705,13 +705,14 @@ export default {
 				},
 				{
 					id: 'storage',
-					group: 'server',
+					group: 'media-storage',
 					icon: 'IconStorage',
 					component: 'StorageSection',
-					props: { storage: state.storage, videoStorage: state.videoStorage, mediaCache: state.mediaCache },
-					title: t('social', 'Storage'),
-					lede: t('social', 'What Aloha Social keeps on disk, measured once a day, and how much media from other servers it keeps.'),
-					keywords: t('social', 'disk space media cache purge limit'),
+					props: { storage: state.storage, videoStorage: state.videoStorage, mediaCache: state.mediaCache, external: state.external },
+					on: { changed: this.onExternalChanged },
+					title: t('social', 'Media & Storage'),
+					lede: t('social', 'Per-account media limits and what Aloha Social keeps on disk.'),
+					keywords: t('social', 'disk space media cache quota purge limit'),
 				},
 				{
 					id: 'background',
@@ -766,10 +767,16 @@ export default {
 					description: t('social', 'Which servers this one talks to, and whether posts get through.'),
 				},
 				{
+					id: 'media-storage',
+					icon: 'IconStorage',
+					title: t('social', 'Media & Storage'),
+					description: t('social', 'Per-account media limits and what Aloha Social keeps on disk.'),
+				},
+				{
 					id: 'server',
 					icon: 'IconServer',
 					title: t('social', 'Server'),
-					description: t('social', 'What this server says about itself, its limits, retention, storage and background jobs.'),
+					description: t('social', 'What this server says about itself, its upload limits, retention and background jobs.'),
 				},
 			]
 				.map((group) => {
