@@ -41,6 +41,17 @@ CI compatibility matrix.
 
 ## Maintenance items with ongoing cost
 
+### Consent wording while translations catch up (2026-12-31)
+
+The web client and ATProto permission describer prefer current translations
+for renamed consent/privacy messages, then an equivalent legacy translation
+when the current key is still untranslated. English retains the current
+wording in the absence of a translation. The old literal keys are deliberately
+extractor-visible and narrowly exempt from the terminology test. Remove the
+fallbacks and exemptions once Transifex has translated the current messages;
+the other renamed strings also need translations there. This does not change
+an OAuth scope, setting value or protocol identifier.
+
 ### Text of Bluesky records kept as written (launch review, 2026-11-08)
 
 List names and descriptions (`app.bsky.graph.list`), starter packs and feed

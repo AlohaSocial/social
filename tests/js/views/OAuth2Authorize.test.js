@@ -6,6 +6,8 @@
 /* global setInitialState */
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { register, unregister } from '@nextcloud/l10n'
+import french from '../../../l10n/fr.json'
 import axios from '@nextcloud/axios'
 import OAuth2Authorize from '../../../src/views/OAuth2Authorize.vue'
 
@@ -163,6 +165,32 @@ describe('OAuth2Authorize', () => {
 		expect(items[0].text()).toContain('read:statuses')
 		expect(items[1].text()).toContain('Upload files as you')
 		expect(items[2].text()).toContain('read:invented')
+	})
+
+	it('keeps favorites consent translated in the French catalog before its new wording is available', () => {
+		setState('scopes', ['read:favourites', 'write:favourites', 'transition:generic'])
+		const catalog = {
+			'See your favourites': french.translations['See your favourites'] ?? 'Earlier translation 1',
+			'Favourite and unfavourite posts as you': french.translations['Favourite and unfavourite posts as you'] ?? 'Earlier translation 2',
+			'Post, like, follow, upload and read as you, everywhere on Bluesky': french.translations['Post, like, follow, upload and read as you, everywhere on Bluesky'] ?? 'Earlier translation 3',
+		}
+		register('social', catalog)
+		try {
+			const items = mount(OAuth2Authorize).findAll('.scopes__item')
+			expect(items[0].text()).toContain(catalog['See your favourites'])
+			expect(items[1].text()).toContain(catalog['Favourite and unfavourite posts as you'])
+			expect(items[2].text()).toContain(catalog['Post, like, follow, upload and read as you, everywhere on Bluesky'])
+		} finally {
+			unregister('social')
+		}
+	})
+
+	it('uses the new English consent text in an untranslated locale', () => {
+		setState('scopes', ['read:favourites', 'write:favourites', 'transition:generic'])
+		const items = mount(OAuth2Authorize).findAll('.scopes__item')
+		expect(items[0].text()).toContain('See your favorites')
+		expect(items[1].text()).toContain('Favorite posts, and remove them from favorites, as you')
+		expect(items[2].text()).toContain('Post, favorite, follow, upload and read as you, everywhere on Bluesky')
 	})
 
 	it('explains the stories scopes as 24-hour shorts, keeping the scope names', () => {
@@ -361,7 +389,7 @@ describe('OAuth2Authorize', () => {
 
 			expect(items).toHaveLength(3)
 			expect(items[0].text()).toContain('Know which account you are')
-			expect(items[1].text()).toContain('Post, like, follow, upload and read as you, everywhere on Bluesky')
+			expect(items[1].text()).toContain('Post, favorite, follow, upload and read as you, everywhere on Bluesky')
 			expect(items[2].text()).toContain('See your e-mail address')
 			expect(view.findAll('.scopes__icon').map((icon) => icon.classes('scopes__icon--write')))
 				.toEqual([false, true, false])

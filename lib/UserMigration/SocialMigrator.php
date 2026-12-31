@@ -205,7 +205,7 @@ class SocialMigrator implements IMigrator, ISizeEstimationMigrator {
 		return $this->l10n->t(
 			'Your Fediverse profile, the accounts you follow, block and mute, your own posts'
 			. ' with the pictures and videos in them, the direct messages you received, your'
-			. ' bookmarks, favourites, reactions, filters, notes, hashtags, albums and scheduled'
+			. ' bookmarks, favorites, reactions, filters, notes, hashtags, albums and scheduled'
 			. ' posts, and your Bluesky account where you have one. Your private keys stay behind.'
 		);
 	}
@@ -583,7 +583,7 @@ class SocialMigrator implements IMigrator, ISizeEstimationMigrator {
 				$output->writeln('Exported ' . count($urls) . ' entr(y|ies) to ' . $path . '…');
 			}
 		} catch (Throwable $e) {
-			throw new SocialMigratorException('Could not export the Social bookmarks and favourites', 0, $e);
+			throw new SocialMigratorException('Could not export the Social bookmarks and favorites', 0, $e);
 		}
 	}
 

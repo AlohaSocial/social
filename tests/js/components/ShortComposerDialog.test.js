@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import axios from '@nextcloud/axios'
 import ShortComposerDialog from '../../../src/components/ShortComposerDialog.vue'
+import visibilities from '../../../src/components/Visibility/VisibilitiesInfos.js'
 import { useSettingsStore } from '../../../src/store/settings.js'
 import { useTimelineStore } from '../../../src/store/timeline.js'
 import { showError, showSuccess } from '../../../src/services/toast.js'
@@ -218,6 +219,15 @@ describe('ShortComposerDialog', () => {
 		expect(showSuccess).toHaveBeenCalled()
 		expect(wrapper.emitted('posted')[0]).toEqual([{ id: 's1' }, 'kept'])
 		expect(wrapper.emitted('update:open')[0]).toEqual([false])
+	})
+
+	it('offers the audiences under the names the composer uses', async () => {
+		const { wrapper } = mountDialog()
+		await withVideo(wrapper)
+
+		const pills = wrapper.findAll('[aria-labelledby="short-audience"] [role="radio"]')
+		expect(pills.map((pill) => pill.text())).toEqual(['Everyone', 'Unlisted', 'Followers'])
+		expect(pills[1].attributes('title')).toBe(visibilities.find(({ id }) => id === 'unlisted').description)
 	})
 
 	it('cuts a trimmed video before uploading it, where the browser can', async () => {

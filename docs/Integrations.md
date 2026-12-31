@@ -13,11 +13,11 @@ remote policy and server configuration still affect live behavior.
 
 | Integration | Status | What Aloha Social can do | Key boundary |
 |---|---|---|---|
-| ActivityPub / Fediverse | Core | Host local identities; discover accounts; follow; publish, receive and read posts; reply, edit, delete, like and boost; process media, polls, warnings and supported object types | Federation is asynchronous. Delivery, profile completeness and media retrieval depend on remote servers and background jobs. |
+| ActivityPub / Fediverse | Core | Host local identities; discover accounts; follow; publish, receive and read posts; reply, edit, delete, favorite and boost; process media, polls, warnings and supported object types | Federation is asynchronous. Delivery, profile completeness and media retrieval depend on remote servers and background jobs. |
 | Mastodon clients and API | Broad compatibility | OAuth and app-password sign-in, accounts, timelines, posts, media, notifications, search and common interactions | Not complete API parity. Many clients need the web-server rules that expose `/api` and `/oauth` at the domain root. Streaming and optional endpoints have separate limits. |
 | Bluesky / AT Protocol | Optional, native hosting | Host an AT Protocol identity and repository; support sessions/OAuth and XRPC; publish and read supported records; synchronize with relays and proxy AppView/Chat methods | AT Protocol is independent of ActivityPub. PLC, relay, AppView and Chat availability, setup and indexing are separate dependencies. Not every Lexicon or account-management method is supported. |
 | Remote Bluesky accounts | Supported read/interactions | Resolve profiles and author feeds, use saved feeds/lists and starter packs, and exchange supported interactions and chat through configured services | AppView and Chat proxying is not the same as operating those Bluesky services. Their responses and moderation decisions remain external. |
-| Pixelfed | Partial interoperability | Exchange ActivityPub photo posts, comments and profile updates; send our stories to Pixelfed followers | Pixelfed delivers its own stories only to servers whose NodeInfo `software.name` is `pixelfed`, so Pixelfed stories never arrive here (an incoming bearcap story from any other sender is fetched and shown). Pixelfed's app-specific APIs and complete server behavior are not implemented as a full Pixelfed replacement. |
+| Pixelfed | Partial interoperability | Exchange ActivityPub photo posts, comments and profile updates; send our 24-hour shorts to Pixelfed followers | Pixelfed delivers its own stories only to servers whose NodeInfo `software.name` is `pixelfed`, so Pixelfed stories never arrive here (an incoming bearcap story from any other sender is fetched and shown). Pixelfed's app-specific APIs and complete server behavior are not implemented as a full Pixelfed replacement. |
 | PeerTube | Federated video support | Read remote videos and channels, play remote media through the supported proxy path, and publish supported local ActivityPub video objects; PeerTube apps can browse and play this server's public videos | PeerTube apps cannot sign in (see [PeerTube apps](#peertube-apps)). PeerTube's complete Studio, upload, account and moderation APIs are outside scope. Transcoding and HLS depend on optional server tools/settings. |
 | Events (including Gancio/Mobilizon) | Event display and calendar import | Read supported ActivityPub event metadata, show event cards and import an `.ics` copy to Nextcloud Calendar when that integration is available; Mobilizon `joinMode: external` links to its source participation page | Importing is a calendar copy, not an RSVP. The external link opens the source's own flow; it does not send a federated attendance response. |
 | Lemmy, PieFed and other communities | Partial ActivityPub interoperability | Display compatible actors and post types, including supported Page/community content | Community creation, roles, moderation, voting rules and full client workflows are not a Lemmy/PieFed replacement. |
@@ -65,7 +65,7 @@ password to the server (`POST /api/v1/users/token` with
 instead. Aloha Social never accepts a Nextcloud password from another app, so
 that endpoint answers every request with an error saying that PeerTube apps
 cannot sign in here, which the app shows to the person. To follow channels,
-comment or like, use the web interface or a Mastodon-compatible app.
+comment or favorite, use the web interface or a Mastodon-compatible app.
 
 ### Bluesky and AT Protocol
 

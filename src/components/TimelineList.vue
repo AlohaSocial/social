@@ -505,12 +505,12 @@ export default {
 				favourites: {
 					scene: 'plumeria',
 					title: t('social', 'No favorites found'),
-					description: t('social', 'Posts you like are kept here, for you alone to see'),
+					description: t('social', 'Posts you favorite are kept here, for you alone to see'),
 				},
 
 				profile: {
 					scene: 'board',
-					title: t('social', 'You have not tooted yet'),
+					title: t('social', 'You haven\'t posted yet'),
 				},
 
 				tags: {
@@ -555,13 +555,13 @@ export default {
 				bluesky: {
 					illustration: 'nobody-yet',
 					title: t('social', 'Nothing in this feed right now'),
-					description: t('social', 'Bluesky had no posts in this feed for you. Some feeds only fill up once you follow people or like posts there.'),
+					description: t('social', 'Bluesky had no posts in this feed for you. Some feeds only fill up once you follow people or favorite posts there.'),
 				},
 
 				interests: {
 					illustration: 'quiet-timeline',
 					title: t('social', 'Nothing here for you yet'),
-					description: t('social', 'For you ranks posts from the hashtags and people you follow and from local discovery. Turn on learning in its settings and it also learns from posts you open, like, boost or save, and from videos you watch most of; simply leaving a post on screen does not count.'),
+					description: t('social', 'For you ranks posts from the hashtags and people you follow and from local discovery. Turn on learning in its settings and it also learns from posts you open, favorite, boost or save, and from videos you watch most of; simply leaving a post on screen does not count.'),
 					action: {
 						label: t('social', 'Manage interests'),
 						to: { name: 'settings', hash: '#interests' },

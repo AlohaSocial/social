@@ -31,7 +31,7 @@ and be followed by people on Mastodon, Pixelfed, PeerTube and, if you like, Blue
   on Bluesky, with a handle under your own domain.
 - **Made for pictures and video.** Photos, Videos and Shorts each have a feed of their own, and a
   short can stay on your profile or last 24 hours.
-- **Calm by design.** No ads. Like counts stay hidden until you choose to see them, For you learns
+- **Calm by design.** No ads. Favorite counts stay hidden until you choose to see them, For you learns
   from your reading only if you switch it on, and a gentle reminder suggests a break after a long
   stretch of scrolling.
 - **Use the apps you like.** The web app works on any screen, Aloha Social for Android and Aloha Social for
@@ -63,7 +63,7 @@ camera data are removed from every photo before it is stored or sent anywhere.
 
 Videos looks like a video site's front page: large cards with running times, categories to narrow
 them down, and *Continue watching* for the ones you started. The PeerTube channels people here follow
-show up too. Shorts are upright videos, watched one at a time at full height, with like and reply
+show up too. Shorts are upright videos, watched one at a time at full height, with favorite and reply
 on the side.
 
 <p align="center">
@@ -86,15 +86,15 @@ ready to be finished on your phone or another computer.
 
 ### Conversations
 
-Like, boost and reply right from the feed, or open a post to read the whole conversation. Quote
+Favorite, boost and reply right from the feed, or open a post to read the whole conversation. Quote
 posts, emoji reactions and edits with their history are there too, and you decide who may quote
 you. Direct messages are private chats, one per person, with people here, on the fediverse and on
 Bluesky.
 
 <p align="center">
-  <img src="img/readme/like-boost-reply.webp" alt="Liking, boosting and replying to a post with a photo of green hills" width="100%">
+  <img src="img/readme/like-boost-reply.webp" alt="Favoriting, boosting and replying to a post with a photo of green hills" width="100%">
   <br>
-  <sub>Like, boost and reply · <a href="img/readme/like-boost-reply.mp4">Watch as video</a></sub>
+  <sub>Favorite, boost and reply · <a href="img/readme/like-boost-reply.mp4">Watch as video</a></sub>
 </p>
 
 <p align="center">
@@ -104,11 +104,11 @@ Bluesky.
 
 ### Activities
 
-Mentions, likes, boosts, new followers and poll results arrive in one calm list, sorted by day,
-with several likes of one post folded into one line. Filters keep just the mentions or just the
+Mentions, favorites, boosts, new followers and poll results arrive in one calm list, sorted by day,
+with several favorites of one post folded into one line. Filters keep just the mentions or just the
 follows, and the same news reaches the Nextcloud notification bell.
 
-![Activities: a mention, private messages, a like and a boost, marked as new](img/readme/notifications.jpg)
+![Activities: a mention, private messages, a favorite and a boost, marked as new](img/readme/notifications.jpg)
 
 ### Discover
 
@@ -177,11 +177,11 @@ says what is supported and where the limits are.
 
 | Network or app | What you can do |
 |---|---|
-| **Mastodon** | Follow, reply, like, boost and send direct messages, in both directions. |
+| **Mastodon** | Follow, reply, favorite, boost and send direct messages, in both directions. |
 | **Mastodon apps** | Sign in from phone and desktop apps, once the web server forwards the API ([rules included](contrib/webserver/)). |
 | **Pixelfed** | Share photo posts both ways; your 24-hour shorts appear in Pixelfed's stories bar. |
 | **PeerTube** | Follow channels and watch their videos in your Videos feed. |
-| **Loops** | Follow each other and share short videos both ways, with likes and comments. |
+| **Loops** | Follow each other and share short videos both ways, with favorites and comments. |
 | **Bluesky** | Optional: your server becomes a Bluesky host, so accounts here are on Bluesky too, and Bluesky apps can sign in. |
 | **Misskey, GoToSocial, Akkoma and more** | Follow and talk to people on other ActivityPub servers. |
 | **Lemmy and PieFed** | Read community posts; voting and community moderation stay on those servers. |
@@ -246,10 +246,10 @@ For administrators deciding whether it fits: what each part does, and where it s
 
 | Area | Supported features | Important limits |
 |---|---|---|
-| ActivityPub | Profiles, follows, posts, replies, edits, deletes, likes, boosts, polls, warnings, media and federated timelines | Remote delivery and imports depend on the other server, network access and scheduled Nextcloud jobs. |
+| ActivityPub | Profiles, follows, posts, replies, edits, deletes, favorites, boosts, polls, warnings, media and federated timelines | Remote delivery and imports depend on the other server, network access and scheduled Nextcloud jobs. |
 | Mastodon clients | A broad Mastodon-compatible API, OAuth, app passwords, media uploads, notifications and timelines | Not a full Mastodon replacement. Many clients need the root `/api` and `/oauth` rules; some optional API features are not implemented. |
-| Bluesky / AT Protocol | Optional hosted identities and PDS/XRPC, posts, profiles, follows, likes, custom feeds, lists, starter packs, chat proxying and synchronisation | Needs administrator setup and reachable PLC, relay, AppView and (for chat) chat services. A reachable endpoint does not guarantee indexing or remote availability. |
-| Pixelfed | Federated photo posts and media, profile collections and supported story flows | Pixelfed's own app API is partly covered; it is not a complete Pixelfed server replacement. |
+| Bluesky / AT Protocol | Optional hosted identities and PDS/XRPC, posts, profiles, follows, favorites, custom feeds, lists, starter packs, chat proxying and synchronisation | Needs administrator setup and reachable PLC, relay, AppView and (for chat) chat services. A reachable endpoint does not guarantee indexing or remote availability. |
+| Pixelfed | Federated photo posts and media, profile collections and supported 24-hour short flows | Pixelfed's own app API is partly covered; it is not a complete Pixelfed server replacement. |
 | PeerTube | Read and publish federated video posts, channels, playback and video metadata | PeerTube's creator, moderation and administration APIs are out of scope. Video processing depends on server configuration. |
 | Events | ActivityPub event cards and one-click import to Nextcloud Calendar where available | Calendar import copies an event; it is not an RSVP. |
 | Other fediverse services | Compatible ActivityPub profiles, posts and interactions; recognised articles, pages, audio, video, polls and events | Rendering and actions depend on the remote server's object types and extensions. Lemmy and PieFed community moderation and voting are not fully supported. |

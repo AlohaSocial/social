@@ -244,7 +244,7 @@ class BlueskyArchiveService {
 			'WHAT IS IN HERE',
 			'',
 			$summary['repository']
-				? 'repo.car        Your repository: every post, like, follow and profile record, signed, in the CAR format com.atproto.sync.getRepo answers. Another Bluesky server takes it with com.atproto.repo.importRepo (goat: `goat repo import repo.car`).'
+				? 'repo.car        Your repository: every post, favorite, follow and profile record, signed, in the CAR format com.atproto.sync.getRepo answers. Another Bluesky server takes it with com.atproto.repo.importRepo (goat: `goat repo import repo.car`).'
 				: 'repo.car        Not included: this server had no repository for the account.',
 			'blobs/          The pictures and videos your records name, one file per blob, named by its CID (' . $summary['blobs'] . ' files). `goat blob upload blobs/<cid>` uploads one; `goat account missing-blobs` lists the ones a server still lacks.',
 		];

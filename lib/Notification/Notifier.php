@@ -107,7 +107,7 @@ class Notifier implements INotifier {
 
 			case 'favourite':
 				$notification->setParsedSubject(
-					$l10n->t('%s liked your post', [$this->account($params)])
+					$l10n->t('%s favorited your post', [$this->account($params)])
 				);
 				$this->point($notification, $params);
 				break;
@@ -378,7 +378,7 @@ class Notifier implements INotifier {
 	private function digestWords(IL10N $l10n): array {
 		return [
 			'mention' => ['%n mention', '%n mentions'],
-			'favourite' => ['%n favourite', '%n favourites'],
+			'favourite' => ['%n favorite', '%n favorites'],
 			'reblog' => ['%n boost', '%n boosts'],
 			'follow' => ['%n new follower', '%n new followers'],
 			'follow_request' => ['%n follow request', '%n follow requests'],

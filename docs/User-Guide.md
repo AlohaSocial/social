@@ -494,7 +494,7 @@ in the sidebar.
   title, the channel, and how many views it has and how long ago it was
   published — the views of a video posted here are counted here, those of a
   video from elsewhere only where its own site counts them, and none at all
-  while you hide the numbers (see **Likes and followers** below). Rest the
+  while you hide the numbers (see **Favorites and followers** below). Rest the
   mouse on a card and after a moment it plays a silent preview; it does not on
   a touch screen, when your device asks for less motion, or when it asks to
   save data. Press a card to watch the video. Chips above the cards narrow
@@ -539,7 +539,7 @@ in the sidebar.
   there are no shorts yet, Shorts says so.
   On a phone the player fills the screen between Nextcloud's header and the
   bar at the bottom: the switch of whose videos floats over the top of the
-  video beside the **+** for a new short, the like, sound and next buttons
+  video beside the **+** for a new short, the favorite, sound and next buttons
   stand in a column on the right, and the caption keeps to two lines —
   **Show more** opens the whole of it in a sheet from the bottom, with
   **Open the post** under it; **Close** or Escape puts it away. Swipe up or
@@ -551,7 +551,7 @@ in the sidebar.
   you tap the speaker, which a "Tap for sound" hint points at. Once you have
   tapped it, the videos after it keep their sound as you scroll, and if you
   mute one they stay muted until you close the tab. Tap to pause,
-  arrow keys to move, space to pause, `m` for sound, `l` to like. The **+**
+  arrow keys to move, space to pause, `m` for sound, `l` to favorite. The **+**
   opens **New short**, which first asks how long it should last: **Keep it on
   my profile**, or **Only for 24 hours, for my followers**. A kept short is a
   video; a 24-hour one can also be a picture or a few words on a card.
@@ -565,7 +565,7 @@ in the sidebar.
     End for the ends). The preview loops over just the part you kept.
   - **Cover**: slide to the frame people see before the short plays.
   - Write a **caption**; the popular hashtags underneath add themselves with
-    one press. For a kept short, choose **Everyone**, **Quiet public** or
+    one press. For a kept short, choose **Everyone**, **Unlisted** or
     **Followers**, and switch on **Sensitive content** to hide it until
     somebody chooses to watch; a 24-hour short always goes to your followers.
   - **Post** shows how far it has got: cutting (as long as the trimmed short
@@ -588,12 +588,12 @@ in the sidebar.
   themselves: each new one carries a **New** tag beside its age and a bar
   down its edge, and a **New** heading is over them where the page also holds
   older ones. The rest are under the day they arrived: **Today**, **This
-  week** and **Earlier**. Several likes or boosts of one post, and several new
-  followers, are one row — *Anna, Bob and 4 others liked your post* — with
+  week** and **Earlier**. Several favorites or boosts of one post, and several new
+  followers, are one row — *Anna, Bob and 4 others favorited your post* — with
   their faces side by side. Each activity is a row like a post in My Feed: who did
   what and how long ago (*3h*, *2w*), with the post or account it is about
   underneath. People are named by their display name, and a small coloured
-  disc on their picture says what happened (a heart for a like, arrows for a
+  disc on their picture says what happened (a heart for a favorite, arrows for a
   boost). When the post is your own, it shows as a short, dimmed excerpt
   without your name above it. A private message is not laid out there beside the public
   mentions: its row says *sent you a private message* with a lock, shows its
@@ -646,11 +646,11 @@ in the sidebar.
   pushed out by what happens to be trending: the trending tags take only the
   room the rest leave, and a tag you already follow is not offered twice.
 - **Your profile** — besides your posts, your own profile has three tabs only
-  you see: **Saved** (your **Favorites**, the posts you liked, and your
+  you see: **Saved** (your **Favorites**, the posts you favorited, and your
   **Bookmarks**, saved with the bookmark button under a post; bookmarks are
   private and never leave this server), **Drafts** (drafts, scheduled posts,
   posts waiting for review and archived posts) and **Statistics**.
-- **Statistics** (on your profile) — what you have posted here and what came back: likes,
+- **Statistics** (on your profile) — what you have posted here and what came back: favorites,
   boosts, replies and quotes per post, your best posts, when your posts do
   best, which of your hashtags work, which servers your followers and the
   people who answer you are on, and where else your posts went out.
@@ -658,7 +658,7 @@ in the sidebar.
 Open a post (its timestamp, `o` or `Enter`) for its own page: the thread, a
 reply box, who boosted and favorited it, and the details a card leaves out —
 exact time, audience, language, whether it was edited, and a link to the
-original on its home server. **Like**, **Boost** and **Reply** sit under every
+original on its home server. **Favorite**, **Boost** and **Reply** sit under every
 post; a post's `…` menu adds **Bookmark**, **Open on original instance** and
 **Report**.
 
@@ -694,7 +694,7 @@ the people you follow, freshness and local discovery.
 With it on, For You learns which **hashtags** interest you from:
 
 - posts you open, pictures you open and links you follow;
-- posts you like, boost, reply to or save, from the web or from any app;
+- posts you favorite, boost, reply to or save, from the web or from any app;
 - in Shorts, how much of a video you watched;
 - a little *against* a post's hashtags when you scroll quickly past it, or
   mute its author.
@@ -709,7 +709,7 @@ When learning is on, a one-time note above the timeline says what it learns
 from, with a way to turn it off.
 
 The ranked recommendations have a second, separate **activity learning** switch
-(likes, saves, replies, qualified views, video watching and profile visits),
+(favorites, saves, replies, qualified views, video watching and profile visits),
 which is also off until you turn it on. For details about signals, consent, data
 export and operational limits, see [For-You.md](For-You.md).
 
@@ -771,11 +771,11 @@ then the date — and the full date when you point at it. A post shows who can
 see it only when that is not everybody: a mark for unlisted, followers-only or
 direct posts, nothing for public ones.
 
-The reply, boost and like buttons stay out of sight until you point at a post
-or reach it with the keyboard, so a page of posts is a page of words; a like
+The reply, boost and favorite buttons stay out of sight until you point at a post
+or reach it with the keyboard, so a page of posts is a page of words; a favorite
 or boost you have given shows as a small heart or arrows beside the post's age.
-With the numbers turned on, a post that has replies, boosts or likes keeps
-them in a row under its words, each beside a faint icon, and your own like or
+With the numbers turned on, a post that has replies, boosts or favorites keeps
+them in a row under its words, each beside a faint icon, and your own favorite or
 boost is shown there instead. On a phone they are always there. The
 three are on every post in the same place; one that cannot be used — a boost
 of a followers-only post, a reply the author does not take — is greyed out and
@@ -902,7 +902,7 @@ under the post takes your name off, and needs nobody's permission.
 
 **Settings → Account and privacy → Who can contact you** is one place for
 who may reach you at all: **Approve who follows you**, who may send you
-**Direct messages**, and under **Mentions, likes and follows** five rows, each
+**Direct messages**, and under **Mentions, favorites and follows** five rows, each
 answered **Allow** or **Hold for review**:
 
 - People you don't follow
@@ -912,9 +912,9 @@ answered **Allow** or **Hold for review**:
 - Private mentions you didn't ask for
 - Accounts this server limited
 
-Held people can still write to you. Their posts, likes and follows wait in
+Held people can still write to you. Their posts, favorites and follows wait in
 Activities until you look; they do not ring, push or mail. Everything a held
-person does waits together — mentions, replies, direct messages, likes,
+person does waits together — mentions, replies, direct messages, favorites,
 boosts, follows. A choice is saved the moment you make it; if the server
 refuses it, the row goes back and says why.
 
@@ -1100,18 +1100,18 @@ table as they always did — and if you already wrote a row called "Pronouns" by
 hand, it is picked up as one.
 
 
-- **Likes and followers.** You are not shown how many likes, dislikes, boosts
+- **Favorites and followers.** You are not shown how many favorites, dislikes, boosts
   or replies anything has, or how many times a video was watched — not on your
   posts, not on anybody else's — and
   other people's profiles show **Followers** without a number. A number next
   to a post is a score, and a score is pressure.
-  **Settings → Reading → Likes and followers → Show the numbers** brings them back. It
+  **Settings → Reading → Favorites and followers → Show the numbers** brings them back. It
   belongs to your account, so your phone apps follow it too: they are sent
-  zero for each of a post's numbers while they are hidden. Who liked or boosted a
+  zero for each of a post's numbers while they are hidden. Who favorited or boosted a
   post is still there to look at, and so is every reply; your own follower
   count, following and post counts are not hidden — your profile, Statistics
   and your phone apps all tell you how many people follow you.
-- **Sound and touch.** A tick on a like, a breath of air when a post goes
+- **Sound and touch.** A tick on a favorite, a breath of air when a post goes
   out, a chime when a direct message arrives, and on a phone a short tap in the
   hand (not when your system asks for less motion). Shorts start with their
   sound on where the browser allows it; muting one keeps the rest muted until
@@ -1243,7 +1243,7 @@ hand, it is picked up as one.
   alone. Anything about Bluesky is only on the page when this server has
   Bluesky switched on.
   Under **Keep a copy**, **Export** downloads a zip of your profile, follows, followers, blocks,
-  mutes, lists, blocked domains, bookmarks, likes and every post you wrote, the direct
+  mutes, lists, blocked domains, bookmarks, favorites and every post you wrote, the direct
   messages you received (Bluesky chat messages included), your filters, scheduled posts,
   notes about accounts, followed and featured hashtags, emoji reactions, albums and For You
   preferences — your private key is deliberately not in it. A large archive is written
@@ -1261,7 +1261,7 @@ hand, it is picked up as one.
   server's, and its administrators answer for them. Other people's posts and
   pictures, beyond the messages they sent you. And what only means something
   on this server: which conversations and announcements you have read, which
-  posts, stories and videos you saw and how far, the posts you hid from For
+  posts, shorts and videos you saw and how far, the posts you hid from For
   You, and delivery and import bookkeeping. Under **Bring an account here**, **Bring your follows
   with you** imports the follows from another network's export — a
   `following_accounts.csv`, or Pixelfed's `pixelfed-following.json` — and
@@ -1379,7 +1379,7 @@ hand, it is picked up as one.
 If the administrator has switched Bluesky on, your account is a Bluesky account
 too, hosted here: your handle there is `yourname.<this server>`, and anybody on
 Bluesky who looks it up sees your profile and your public posts, can follow you
-and like, reply to and quote what you wrote. Nothing is asked of you — no
+and favorite, reply to and quote what you wrote. Nothing is asked of you — no
 Bluesky account, no password, no switch.
 
 Every **public** post goes to Bluesky as you publish it. Bluesky posts hold 300
@@ -1429,7 +1429,7 @@ know. For 72 hours after a change, a key ranking above the one that made it can
 undo it; while that is so, the panel says until when and by which key.
 
 **Download your Bluesky account**, in the same section, gives you the account as
-files after your password: your repository (every post, like, follow and the
+files after your password: your repository (every post, favorite, follow and the
 profile, in the CAR format other Bluesky servers import), the pictures and videos,
 the history of your identifier from the PLC directory, and a README with the
 steps to move the account with your recovery phrase, even when this server is gone;
@@ -1444,8 +1444,8 @@ into search, the follow box or the composer's mention picker: the account
 appears with a butterfly badge next to its name, its profile page is
 `/@alice.bsky.social`, and following it is accepted at once (Bluesky has no
 follow requests). Their posts then come into your home feed within minutes,
-badged but otherwise ordinary: like, boost, reply and quote them as you would
-any post — a like or boost reaches Bluesky, a reply lands in their thread
+badged but otherwise ordinary: favorite, boost, reply and quote them as you would
+any post — a favorite or boost reaches Bluesky, a reply lands in their thread
 there, and a quote shows their post inside yours. Pictures and standard video
 embeds use the usual gallery and player. Audio is playable in the post; files
 from supported third-party Bluesky embeds appear as named downloads. Such files
@@ -1454,7 +1454,7 @@ feed loads. A post they delete on
 Bluesky disappears here too, once the server's regular check reaches it. If you limit who may quote a post
 of yours (followers only, or nobody), nobody on Bluesky can quote it —
 Bluesky has no "followers only". *Open on Bluesky* in the post menu leads to the post on bsky.app. When
-somebody on Bluesky follows you, likes, boosts, answers or mentions you, it
+somebody on Bluesky follows you, favorites, boosts, answers or mentions you, it
 shows in Activities like anything else, under your notification policy.
 
 **Labels and reports.** Bluesky's moderation service labels posts, and its
@@ -1473,7 +1473,7 @@ under it. There, make an
 **app password** and copy it — it is shown once. In the app, choose to sign in with
 a different hosting provider, give this server's address, then your Bluesky
 handle and the app password. This is not your Nextcloud password; never enter
-that in a Bluesky client. What you post, like or follow there happens
+that in a Bluesky client. What you post, favorite or follow there happens
 here too, as if you had done it in Aloha Social; blocks stay here and cannot
 be made from the app. Revoking the app password signs the app out. App
 passwords are made and revoked only here in Settings, never from an app.
@@ -1504,7 +1504,7 @@ the screen.
 | `⌘K` or `Ctrl+K` | Jump to a page, action or account |
 | `j` | Next post |
 | `k` | Previous post |
-| `l` or `f` | Like the post in focus |
+| `l` or `f` | Favorite the post in focus |
 | `b` | Boost the post in focus |
 | `r` | Reply to the post in focus |
 | `o` or `Enter` | Open the post in focus |

@@ -65,7 +65,7 @@ const PAUSES = [
 	},
 	{
 		key: 'learningPaused',
-		label: () => t('social', 'Pause learning from likes, saves and watching'),
+		label: () => t('social', 'Pause learning from favorites, saves and watching'),
 		hint: () => t('social', 'Stops it for everyone, including people who turned it on.'),
 	},
 ]

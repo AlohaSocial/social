@@ -34,7 +34,7 @@
 					:modelValue="activityLearning"
 					:disabled="saving || mode === 'off'"
 					@update:modelValue="setActivityLearning">
-					{{ t('social', 'Also learn from likes, saves and the videos I watch') }}
+					{{ t('social', 'Also learn from favorites, saves and the videos I watch') }}
 				</NcCheckboxRadioSwitch>
 			</fieldset>
 			<NcSelect
@@ -136,7 +136,7 @@ export default {
 
 		modeHint() {
 			return {
-				on: t('social', 'It learns from the hashtags of posts you open, like, boost, reply to or save.'),
+				on: t('social', 'It learns from the hashtags of posts you open, favorite, boost, reply to or save.'),
 				paused: t('social', 'For a day of reading something unusual: For you keeps what it knows and learns nothing new.'),
 				off: t('social', 'Nothing new is learned. For you still uses the hashtags and people you follow.'),
 			}[this.mode]

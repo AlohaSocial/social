@@ -20,7 +20,7 @@
 		</div>
 		<div id="notification-policy" class="contact-settings__part">
 			<h5 class="contact-settings__title">
-				{{ t('social', 'Mentions, likes and follows') }}
+				{{ t('social', 'Mentions, favorites and follows') }}
 			</h5>
 			<NotificationPolicySettings />
 		</div>

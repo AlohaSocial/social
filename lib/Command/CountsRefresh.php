@@ -31,7 +31,7 @@ class CountsRefresh extends SocialCommand {
 		parent::configure();
 		$this->setName('social:counts:refresh')
 			->setDescription(
-				'Ask where each remote post lives what its likes, boosts and replies are now'
+				'Ask where each remote post lives what its favorites, boosts and replies are now'
 			)
 			->addOption(
 				'force', 'f', InputOption::VALUE_NONE,

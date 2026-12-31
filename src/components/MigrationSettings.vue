@@ -483,7 +483,7 @@
 					{{ t('social', 'Export your data') }}
 				</h4>
 				<p>
-					{{ t('social', 'A zip file holding your profile, the people you follow, your followers, the accounts you block and mute, your bookmarks and likes, and every post you have written — with the photos and videos on those posts, and your profile banner, as files inside the archive rather than as links back to this server.') }}
+					{{ t('social', 'A zip file holding your profile, the people you follow, your followers, the accounts you block and mute, your bookmarks and favorites, and every post you have written — with the photos and videos on those posts, and your profile banner, as files inside the archive rather than as links back to this server.') }}
 				</p>
 				<details class="migration__how">
 					<summary>{{ t('social', 'How this works') }}</summary>
@@ -526,7 +526,7 @@
 					{{ t('social', 'Import an archive') }}
 				</h4>
 				<p>
-					{{ t('social', 'Reads an archive from the Export button — or from a Nextcloud account export — back into this account. Nothing is deleted: your profile, follows, blocks, mutes, bookmarks and likes are restored alongside what is already here.') }}
+					{{ t('social', 'Reads an archive from the Export button — or from a Nextcloud account export — back into this account. Nothing is deleted: your profile, follows, blocks, mutes, bookmarks and favorites are restored alongside what is already here.') }}
 				</p>
 				<details class="migration__how">
 					<summary>{{ t('social', 'How this works') }}</summary>
