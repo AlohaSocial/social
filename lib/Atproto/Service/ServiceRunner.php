@@ -88,9 +88,14 @@ class ServiceRunner {
 		if (!$this->firehoseRuns()) {
 			$this->launcher->launch('social:atproto:serve');
 		}
-		if ($this->config->isEnabled() && $this->config->jetstream() !== '' && !($this->listener->status()['running'] ?? false)) {
+		if ($this->listenerIsMissing()) {
 			$this->launcher->launch('social:atproto:listen');
 		}
+	}
+
+	/** Whether Nextcloud is asked to run the processes and one of them does not run. */
+	public function isMissing(): bool {
+		return $this->isManaged() && (!$this->firehoseRuns() || $this->listenerIsMissing());
 	}
 
 	/** @return Closure(): bool whether a process started here, by the version of the app running now, is still wanted */
@@ -102,6 +107,11 @@ class ServiceRunner {
 
 			return $this->isManaged() && $this->configService->getAppValue('installed_version') === $version;
 		};
+	}
+
+	/** The listener is only wanted while Bluesky is on and a Jetstream is set. */
+	private function listenerIsMissing(): bool {
+		return $this->config->isEnabled() && $this->config->jetstream() !== '' && !($this->listener->status()['running'] ?? false);
 	}
 
 	private function firehoseRuns(): bool {

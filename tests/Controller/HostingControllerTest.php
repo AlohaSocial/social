@@ -33,7 +33,7 @@ class HostingControllerTest extends TestCase {
 		$services->method('switchOff')->willReturnCallback(fn (): bool => $this->done);
 		$services->method('status')->willReturn([]);
 		$doctor = $this->createMock(DoctorService::class);
-		$doctor->method('repair')->willReturn(['one thing']);
+		$doctor->method('repair')->willReturn(['repaired' => ['one thing'], 'failed' => ['another']]);
 		$doctor->method('checks')->willReturn([['id' => 'A']]);
 		$l10n = $this->createMock(IL10N::class);
 		$l10n->method('t')->willReturnArgument(0);
@@ -50,7 +50,7 @@ class HostingControllerTest extends TestCase {
 	}
 
 	public function testARepairAnswersWithTheChecksAfterIt(): void {
-		$this->assertSame(['repaired' => ['one thing'], 'checks' => [['id' => 'A']]], $this->controller()->repair()->getData());
+		$this->assertSame(['repaired' => ['one thing'], 'failed' => ['another'], 'checks' => [['id' => 'A']], 'mail' => false, 'backup' => false], $this->controller()->repair()->getData());
 	}
 
 	public function testWhatStartsProgramsAsksForThePassword(): void {

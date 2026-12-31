@@ -13,7 +13,7 @@ use OCA\Social\Atproto\Service\AtprotoConfig;
 use OCA\Social\Service\BackgroundHealthService;
 use OCA\Social\Service\BackgroundServices;
 use OCA\Social\Service\CheckService;
-use OCA\Social\Service\DoctorService;
+use OCA\Social\Service\ConfigService;
 use OCA\Social\Service\FederationHealthService;
 use OCA\Social\Service\SupportReportService;
 use OCP\App\IAppManager;
@@ -28,10 +28,13 @@ use PHPUnit\Framework\TestCase;
 
 #[AllowMockObjectsWithoutExpectations]
 class SupportReportServiceTest extends TestCase {
-	/** @param list<array<string, mixed>> $checks */
-	private function report(array $checks = []): SupportReportService {
-		$doctor = $this->createMock(DoctorService::class);
-		$doctor->method('checks')->willReturn($checks);
+	private function report(): SupportReportService {
+		$own = $this->createMock(ConfigService::class);
+		$own->method('getAppValue')->willReturnCallback(static fn (string $key): string => match ($key) {
+			ConfigService::SOCIAL_URL => 'https://aloha.example.sh/apps/social/',
+			ConfigService::CLOUD_URL => 'https://example.sh',
+			default => '',
+		});
 		$jobs = $this->createMock(BackgroundHealthService::class);
 		$jobs->method('summary')->willReturn(['jobs' => [
 			['label' => 'Delivery', 'registered' => true, 'last' => time() - 7200, 'late' => true],
@@ -46,18 +49,20 @@ class SupportReportServiceTest extends TestCase {
 			default => '',
 		});
 
+		$config->method('getSystemValue')->willReturn(['localhost', 'nextcloud', '*.family.md:8443']);
+
 		return new SupportReportService(
-			$doctor, $jobs, $federation, $this->createMock(BackgroundServices::class), $this->createMock(AtprotoConfig::class),
+			$own, $jobs, $federation, $this->createMock(BackgroundServices::class), $this->createMock(AtprotoConfig::class),
 			$this->createMock(CheckService::class), $this->createMock(IAppManager::class), $this->createMock(IAppConfig::class),
 			$this->createMock(ICacheFactory::class), $config, $this->createMock(IDBConnection::class), $this->createMock(ServerVersion::class),
 		);
 	}
 
 	public function testItSaysWhatIsWrongAndNotWhoseServerItIs(): void {
-		$text = $this->report([[
+		$text = $this->report()->create([[
 			'id' => 'WebFingerReachable', 'name' => '', 'severity' => 'error', 'link' => null,
 			'description' => 'https://cloud.example.org/.well-known/webfinger does not answer for @alice@example.org',
-		]])->create();
+		]]);
 
 		$this->assertStringContainsString('- **error** WebFingerReachable: https://[host]/.well-known/webfinger does not answer for [account]', $text);
 		$this->assertStringContainsString('- Deliveries given up: 4', $text);
@@ -76,6 +81,9 @@ class SupportReportServiceTest extends TestCase {
 			'an email' => ['mail bob.b+x@mail.example.co.uk now', 'mail [account] now'],
 			'an account on a local server' => ['@bob@localhost:8080', '[account]'],
 			'a host by itself' => ['mastodon.example answered 503', '[host] answered 503'],
+			'this server, whose name looks like a script' => ['This server is at aloha.example.sh, which', 'This server is at [host], which'],
+			'its other names' => ['example.sh and files.family.md:8443', '[host] and [host]'],
+			'an account on it' => ['ask @bob@example.sh', 'ask [account]'],
 			'a host with a port' => ['ask db.example.org:3306', 'ask [host]'],
 			'an international name' => ['bücher.example', '[host]'],
 			'an IPv4 address' => ['from 192.168.1.20.', 'from [ip].'],
@@ -95,6 +103,7 @@ class SupportReportServiceTest extends TestCase {
 			'Configure APCu or Redis (memcache.local or memcache.distributed).',
 			'overwrite.cli.url is set, version 36.0.1, at 12:30:15',
 			'https://github.com/alohasocial/social/blob/main/docs/Admin.md#bluesky',
+			'Nextcloud runs entrypoint.sh, see my-example.sh and README.md',
 			'Nothing failed. The web interface works.',
 		] as $text) {
 			$this->assertSame($text, $this->report()->redact($text));

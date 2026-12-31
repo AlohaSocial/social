@@ -120,6 +120,18 @@ class ServiceRunnerTest extends TestCase {
 		$this->assertSame(['social:atproto:listen --managed --max-seconds 86400', 'social:atproto:serve --managed --max-seconds 86400'], $this->started(2));
 	}
 
+	public function testAListenerThatDoesNotRunIsMissingWhereOneIsWanted(): void {
+		$this->running = true;
+		$this->jetstream = 'wss://jetstream.example';
+		$this->assertFalse($this->runner()->isMissing(), 'nobody asked for it');
+
+		$this->values[ConfigService::ATPROTO_SERVICE_MANAGED] = '1';
+		$this->assertTrue($this->runner()->isMissing());
+
+		$this->enabled = false;
+		$this->assertFalse($this->runner()->isMissing(), 'Bluesky is off');
+	}
+
 	public function testNothingIsStartedBesideARunningServiceOrUnasked(): void {
 		$this->runner()->ensure();
 		$this->values[ConfigService::ATPROTO_SERVICE_MANAGED] = '1';

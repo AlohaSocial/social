@@ -119,12 +119,26 @@ class BackgroundServices {
 		return $this->await(fn (): bool => !$this->isRunning($id));
 	}
 
+	/** @return list<string> what Nextcloud is asked to run and does not run */
+	public function missing(): array {
+		return array_values(array_filter(
+			array_keys(self::COMMANDS),
+			fn (string $id): bool => $this->isManaged($id) && !$this->isRunning($id)
+		));
+	}
+
+	/** Whether this server lets PHP start a process that outlives the request. */
+	public function isPossible(): bool {
+		return $this->launcher->isPossible();
+	}
+
 	/** Starts what Nextcloud is asked to run and does not run. */
 	public function ensure(): void {
-		foreach (self::COMMANDS as $id => $command) {
-			if ($this->isManaged($id) && !$this->isRunning($id) && $this->launcher->isPossible()) {
-				$this->launcher->launch($command);
-			}
+		if (!$this->isPossible()) {
+			return;
+		}
+		foreach ($this->missing() as $id) {
+			$this->launcher->launch(self::COMMANDS[$id]);
 		}
 	}
 

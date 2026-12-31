@@ -59,7 +59,7 @@
 			</NcButton>
 		</div>
 
-		<template v-if="checks !== null">
+		<template v-if="settingsKnown">
 			<h4 class="health__title">
 				{{ t('social', 'Backup') }}
 			</h4>
@@ -114,7 +114,12 @@ export default {
 			/** @type {?Array<{id: string, name: string, severity: string, description: string, link: ?string}>} the worst first */
 			checks: null,
 			failed: false,
-			busy: false,
+			/** how many requests are on their way */
+			pending: 0,
+			/** goes up when a setting is saved, so an answer from before does not undo it */
+			saved: 0,
+			/** whether the server has said what `mail` and `backup` are */
+			settingsKnown: false,
 			report: '',
 			/** whether problems are also sent by email */
 			mail: false,
@@ -124,6 +129,11 @@ export default {
 	},
 
 	computed: {
+		/** @return {boolean} */
+		busy() {
+			return this.pending > 0
+		},
+
 		/** @return {object[]} what is not fine */
 		problems() {
 			return this.checks.filter((check) => check.severity !== 'success')
@@ -140,18 +150,38 @@ export default {
 
 		/** Runs the checks and reads the two settings. */
 		async load() {
-			this.busy = true
+			this.pending++
 			this.failed = false
+			const saved = this.saved
 			try {
 				const { data } = await axios.get(hostingUrl('/health'))
-				this.checks = data.checks ?? []
-				this.mail = data.mail
-				this.backup = data.backup
+				this.show(data, saved)
 			} catch {
 				this.failed = true
 			} finally {
-				this.busy = false
+				this.pending--
 			}
+		},
+
+		/**
+		 * @param {{checks: object[], mail: boolean, backup: boolean}} state what the server answered
+		 * @param {number} saved what `saved` was when it was asked
+		 */
+		show(state, saved) {
+			this.checks = state.checks ?? []
+			this.failed = false
+			if (saved === this.saved) {
+				this.mail = state.mail
+				this.backup = state.backup
+				this.settingsKnown = true
+			} else if (this.backup) {
+				this.passBackupCheck()
+			}
+		},
+
+		/** The reminder is answered; the server says so the next time it is asked. */
+		passBackupCheck() {
+			this.checks = this.checks.map((check) => check.id === 'AccountKeysSafe' && check.severity === 'info' ? { ...check, severity: 'success' } : check)
 		},
 
 		async repair() {
@@ -161,10 +191,17 @@ export default {
 				return
 			}
 			await this.attempt(async () => {
+				const saved = this.saved
 				const { data } = await axios.post(hostingUrl('/repair'))
-				this.checks = data.checks ?? []
-				this.failed = false
-				showSuccess(data.repaired.length > 0 ? data.repaired.join(' ') : t('social', 'Nothing needed repairing.'))
+				this.show(data, saved)
+				if (data.failed.length > 0) {
+					showError(data.failed.join(' '))
+				}
+				if (data.repaired.length > 0) {
+					showSuccess(data.repaired.join(' '))
+				} else if (data.failed.length === 0) {
+					showSuccess(t('social', 'Nothing needed repairing.'))
+				}
 			})
 		},
 
@@ -188,8 +225,9 @@ export default {
 		async confirmBackup() {
 			await this.attempt(async () => {
 				const { data } = await axios.post(hostingUrl('/backup'))
+				this.saved++
 				this.backup = data.backup
-				this.checks = this.checks.map((check) => check.id === 'AccountKeysSafe' && check.severity === 'info' ? { ...check, severity: 'success' } : check)
+				this.passBackupCheck()
 			})
 		},
 
@@ -197,19 +235,20 @@ export default {
 		async setMail(mail) {
 			await this.attempt(async () => {
 				const { data } = await axios.post(hostingUrl('/alerts'), { mail })
+				this.saved++
 				this.mail = data.mail
 			})
 		},
 
 		/** @param {() => Promise<void>} action what may fail */
 		async attempt(action) {
-			this.busy = true
+			this.pending++
 			try {
 				await action()
 			} catch {
 				showError(t('social', 'That did not work. Look at the Nextcloud log.'))
 			} finally {
-				this.busy = false
+				this.pending--
 			}
 		},
 	},

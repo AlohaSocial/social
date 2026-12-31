@@ -52,13 +52,55 @@ describe('the health of the server', () => {
 
 	it('repairs, and shows the checks after it', async () => {
 		const wrapper = await mountWith([check('Cron', 'error')])
-		post.mockResolvedValue({ data: { repaired: ['One job registered.'], checks: [check('Cron', 'success')] } })
+		post.mockResolvedValue({ data: { repaired: ['One job registered.'], failed: [], checks: [check('Cron', 'success')], mail: false, backup: false } })
 		await button(wrapper, 'Repair').trigger('click')
 		await flushPromises()
 
 		expect(post).toHaveBeenCalledWith(ROUTE + '/repair')
 		expect(showSuccess).toHaveBeenCalledWith('One job registered.')
 		expect(wrapper.text()).toContain('Everything this server needs is working.')
+	})
+
+	it('does not call a failed repair a success', async () => {
+		const wrapper = await mountWith([check('Cron', 'error')])
+		post.mockResolvedValue({ data: { repaired: [], failed: ['One repair failed.'], checks: [check('Cron', 'error')], mail: false, backup: false } })
+		await button(wrapper, 'Repair').trigger('click')
+		await flushPromises()
+
+		expect(showError).toHaveBeenCalledWith('One repair failed.')
+		expect(showSuccess).not.toHaveBeenCalled()
+	})
+
+	it('shows the saved settings when a repair is the first thing that works', async () => {
+		get.mockRejectedValue(new Error('500'))
+		const wrapper = mount(HealthSection)
+		await flushPromises()
+		expect(wrapper.find('input[type="checkbox"]').exists()).toBe(false)
+
+		post.mockResolvedValue({ data: { repaired: [], failed: [], checks: [], mail: true, backup: true } })
+		await button(wrapper, 'Repair').trigger('click')
+		await flushPromises()
+
+		expect(wrapper.find('input[type="checkbox"]').element.checked).toBe(true)
+		expect(wrapper.text()).toContain('You confirmed')
+	})
+
+	it('keeps a setting saved while the checks were running', async () => {
+		const wrapper = await mountWith([check('Cron', 'success')])
+		let answer
+		get.mockReturnValue(new Promise((resolve) => {
+			answer = resolve
+		}))
+		await button(wrapper, 'Check again').trigger('click')
+		post.mockResolvedValue({ data: { mail: true } })
+		await wrapper.find('input[type="checkbox"]').setValue(true)
+		await flushPromises()
+		expect(button(wrapper, 'Check again').attributes('disabled')).toBeDefined()
+
+		answer({ data: { checks: [check('Cron', 'success')], mail: false, backup: false } })
+		await flushPromises()
+		expect(wrapper.find('input[type="checkbox"]').element.checked).toBe(true)
+		expect(button(wrapper, 'Check again').attributes('disabled')).toBeUndefined()
 	})
 
 	it('takes the backup reminder away once the backup is confirmed', async () => {

@@ -27,7 +27,7 @@ class SupportReportService {
 	private const FILES = 'php|conf|json|xml|md|ini|log|js|vue|sh|htaccess|service';
 
 	public function __construct(
-		private DoctorService $doctor,
+		private ConfigService $configService,
 		private BackgroundHealthService $jobs,
 		private FederationHealthService $federation,
 		private BackgroundServices $services,
@@ -42,8 +42,12 @@ class SupportReportService {
 	) {
 	}
 
-	/** The report, as Markdown. */
-	public function create(bool $offline = false): string {
+	/**
+	 * The report, as Markdown.
+	 *
+	 * @param list<array{id: string, name: string, severity: string, description: string, link: ?string}> $checks what `DoctorService::checks()` found
+	 */
+	public function create(array $checks): string {
 		$lines = ['### Aloha Social support report', ''];
 		foreach ($this->facts() as $name => $value) {
 			$lines[] = '- ' . $name . ': ' . $value;
@@ -52,7 +56,7 @@ class SupportReportService {
 		$lines[] = '';
 		$lines[] = '#### Checks';
 		$lines[] = '';
-		foreach ($this->doctor->checks($offline) as $check) {
+		foreach ($checks as $check) {
 			$lines[] = '- **' . $check['severity'] . '** ' . $check['id'] . ': ' . $check['description'];
 		}
 
@@ -102,13 +106,37 @@ class SupportReportService {
 		], static fn (string $path): bool => strlen($path) > 1, ARRAY_FILTER_USE_KEY);
 		$text = str_replace(array_keys($known), array_values($known), $text);
 
+		$hosts = $this->ownHosts();
+		$own = $hosts === [] ? '~(?!)~' : '~(?<![\w-])(?:[\w-]+\.)*(?:' . implode('|', array_map(static fn (string $host): string => preg_quote($host, '~'), $hosts)) . ')(?![\w-])(?::\d+)?~iu';
+
 		return (string)preg_replace([
 			'~\b(https?)://(?!(?:github|docs\.nextcloud)\.com/)[^\s/"\'<>)]+~i',
 			'~@?[\w.+%-]+@[\w-]+(?:\.[\w-]+)*(?::\d+)?~u',
 			'~\b\d{1,3}(?:\.\d{1,3}){3}\b(?!\.\d)~',
 			'~(?<![\w:])(?=[0-9a-f:]*::|(?:[0-9a-f]+:){5})(?:[0-9a-f]{0,4}:){2,7}[0-9a-f]{1,4}(?![\w:])~i',
+			$own,
 			'~(?<![\w./-])(?!(?:github|docs\.nextcloud)\.com\b|(?:memcache|overwrite)\.)(?:[\p{L}\d](?:[\p{L}\d-]*[\p{L}\d])?\.)+(?!(?:' . self::FILES . ')\b)\p{L}{2,}\b(?::\d+)?~iu',
 			'~\blocalhost(?::\d+)?~i',
-		], ['$1://[host]', '[account]', '[ip]', '[ip]', '[host]', '[host]'], $text);
+		], ['$1://[host]', '[account]', '[ip]', '[ip]', '[host]', '[host]', '[host]'], $text);
+	}
+
+	/** @return list<string> the names of this server, one of which may look like a file: `example.sh` */
+	private function ownHosts(): array {
+		$hosts = [];
+		foreach ([
+			(string)$this->configService->getAppValue(ConfigService::SOCIAL_URL),
+			(string)$this->configService->getAppValue(ConfigService::CLOUD_URL),
+			$this->config->getSystemValueString('overwrite.cli.url'),
+			$this->config->getSystemValueString('overwritehost'),
+			...array_filter((array)$this->config->getSystemValue('trusted_domains', []), is_string(...)),
+		] as $address) {
+			$host = preg_replace('~^(?:[a-z]+://)?(?:\*\.)?|[:/].*$~i', '', $address);
+			// a name without a dot may be an ordinary word, such as "nextcloud"
+			if ($host !== null && str_contains($host, '.') && !str_contains($host, '*')) {
+				$hosts[] = $host;
+			}
+		}
+
+		return array_values(array_unique($hosts));
 	}
 }
