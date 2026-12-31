@@ -99,7 +99,7 @@ class AtprotoIdentities extends SocialCommand {
 		}
 		$output->writeln(sprintf('- %d identities made, %d accounts already had one, %d failed', $made, count($actors) - $made - $failed, $failed));
 		if ($pending > 0) {
-			$output->writeln('An account marked (pending) is not in the Bluesky directory yet. This is tried again by itself.');
+			$output->writeln('An account marked (pending) is not in the Bluesky directory yet. This is tried again by itself, unless the directory refused the account: then the Nextcloud log says why.');
 		}
 		if ($made > 0) {
 			$output->writeln('A new account appears on Bluesky after a few minutes. If it does not, its next public post brings it there.');

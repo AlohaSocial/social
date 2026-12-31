@@ -58,7 +58,7 @@ class AtprotoServe extends SocialCommand {
 			);
 		} catch (CannotListenException $e) {
 			$output->writeln('<error>' . $e->getMessage() . '</error>');
-			$output->writeln('Is the service already running? Then there is nothing to do. Otherwise another program uses this port: choose a different one with --bind, and use the same one in the web server rule.');
+			$output->writeln('If the address is already in use, the service is probably running, and there is nothing to do; if another program uses the port, choose a different one with --bind and use the same one in the web server rule. Otherwise check that the address in --bind belongs to this server.');
 
 			return 1;
 		}

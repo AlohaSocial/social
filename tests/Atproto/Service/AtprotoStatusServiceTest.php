@@ -22,6 +22,7 @@ use OCA\Social\Atproto\Service\AtprotoConfig;
 use OCA\Social\Atproto\Service\AtprotoStatusService;
 use OCA\Social\Db\ActorsRequest;
 use OCA\Social\Db\AtprotoRepoRequest;
+use OCA\Social\Exceptions\AtprotoIdentityNotFoundException;
 use OCA\Social\Model\ActivityPub\Actor\Person;
 use OCA\Social\Service\ConfigService;
 use OCA\Social\Service\CurlService;
@@ -50,6 +51,10 @@ class AtprotoStatusServiceTest extends TestCase {
 	private array $handleAnswers = [];
 	/** @var list<string> the accounts here */
 	private array $accounts = [];
+	/** @var array<string, Identity> account → its identity */
+	private array $identities = [];
+	/** @var list<string> handles somebody has already */
+	private array $taken = [];
 	/** what the web server answers a WebSocket handshake it does not upgrade */
 	private int $firehoseStatus = 426;
 
@@ -163,6 +168,8 @@ class AtprotoStatusServiceTest extends TestCase {
 		$identities = $this->createMock(IdentityService::class);
 		$identities->method('latestActive')->willReturn($identity);
 		$identities->method('getAll')->willReturn($identity === null ? [] : [$identity]);
+		$identities->method('getByActorId')->willReturnCallback(fn (string $id): Identity => $this->identities[$id] ?? throw new AtprotoIdentityNotFoundException());
+		$identities->method('handleTaken')->willReturnCallback(fn (string $handle): bool => in_array($handle, $this->taken, true));
 
 		$configService = $this->createMock(ConfigService::class);
 		$configService->method('getAppValue')->willReturnCallback(static fn (string $key): string => $configValues[$key] ?? '0');
@@ -170,7 +177,7 @@ class AtprotoStatusServiceTest extends TestCase {
 		$actors = $this->createMock(ActorsRequest::class);
 		$actors->method('getPage')->willReturnCallback(fn (int $limit): array => array_map(static function (string $name): Person {
 			$person = new Person();
-			$person->setPreferredUsername($name);
+			$person->setPreferredUsername($name)->setId($name);
 
 			return $person;
 		}, array_slice($this->accounts, 0, $limit)));
@@ -345,6 +352,20 @@ class AtprotoStatusServiceTest extends TestCase {
 
 		$this->assertSame('error', $check['state']);
 		$this->assertStringContainsString($expected, $check['detail']);
+	}
+
+	/** The certificate command lists the names this server gives, also while Bluesky is off. */
+	public function testTheCertificateListsTheNamesThisServerGives(): void {
+		$this->accounts = ['alice', 'bob', 'carol'];
+		$this->identities['alice'] = new Identity(1, 'alice', 'did:plc:alice', 'alice.example.net', '', '', '', Identity::STATE_ACTIVE, '', 0, 'alice-1.social.example', 'alice.example.net');
+		$this->taken = ['bob.social.example'];
+
+		$handles = $this->service([], enabled: false)->current()['status']['install']['handles'];
+
+		$this->assertSame('alice-1.social.example', $handles[0], 'not the name on a domain of her own');
+		$this->assertNotSame('bob.social.example', $handles[1], 'somebody has it');
+		$this->assertStringEndsWith('.social.example', $handles[1]);
+		$this->assertSame('carol.social.example', $handles[2]);
 	}
 
 	/** A missing certificate shows before anybody is on Bluesky, and names the accounts it is missing for. */

@@ -61,13 +61,21 @@ function rulesFor(rules, webroot) {
 }
 
 /**
+ * @param {string} value a word of a command
+ * @return {string} the word as a shell takes it, in quotes only where it needs them
+ */
+function quoted(value) {
+	return /^[\w@%+=:,./-]+$/.test(value) ? value : `'${value.replaceAll('\'', '\'\\\'\'')}'`
+}
+
+/**
  * @param {string} command what to run, from the command's name on
  * @param {HelpContext} context this server
  * @param {string} [env] a variable the command reads, as NAME=value
  * @return {string} the whole line, which works from any folder
  */
 function occ(command, { path = '', user = '' }, env = '') {
-	return ['sudo -u', user || DEFAULT_USER, env && `env ${env}`, 'php', `${path || DEFAULT_PATH}/occ`, command].filter(Boolean).join(' ')
+	return ['sudo -u', quoted(user || DEFAULT_USER), env && `env ${env}`, 'php', quoted(`${path || DEFAULT_PATH}/occ`), command].filter(Boolean).join(' ')
 }
 
 /** @return {HelpStep} where the rules have to point */
@@ -89,7 +97,7 @@ function restartApache() {
  */
 function testService({ endpoint }) {
 	return {
-		text: t('social', 'Test it. “426 Upgrade Required” is the right answer: the service is running and can be reached. “503” means that the service is not running, that the rule uses another port, or that Bluesky is still switched off. “404” means that the web server rule is missing.'),
+		text: t('social', 'Test it. “426 Upgrade Required” with the text “The service is running” is the right answer: the web server reaches the service. An answer in curly brackets comes from Nextcloud instead: the rule is missing, or it is below the other /xrpc/ rule. “502” or “503” means that the service is not running, or that the rule uses another port. “404” means that there is no /xrpc/ rule at all.'),
 		code: `curl -i ${endpoint}/xrpc/com.atproto.sync.subscribeRepos`,
 	}
 }
@@ -222,6 +230,7 @@ export function blueskyCheckHelp(id, context) {
 				},
 				restartApache(),
 				testService(context),
+				{ text: t('social', 'Then press Re-check. It opens a real WebSocket connection, which this test does not. If only Re-check fails, the web server does not pass the WebSocket headers on.') },
 			]
 		case 'relay_host':
 			return [

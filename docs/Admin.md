@@ -799,8 +799,11 @@ Most of it is done on the Bluesky card in Administration settings → Aloha
 Social. Only the DNS record, the certificate and the web server rules have to be
 set up on the server, because Nextcloud may not change those.
 The order matters: the switch refuses while a step before it is missing.
-Replace `social.example.com` with your domain and `/var/www/nextcloud` with the
-folder of your Nextcloud. The requirements below explain each step.
+Replace `/var/www/nextcloud` with the folder of your Nextcloud,
+`social.example.com` with the *Handle host* and `https://cloud.example.com` with
+the *PDS endpoint* that the Bluesky card shows. Both name the same host, unless
+accounts are on [another domain than Nextcloud](#accounts-on-another-domain-than-nextcloud).
+The requirements below explain each step.
 
 1. **Allow the account addresses.** Every account gets an address of its own,
    such as `alice.social.example.com`. Press "Allow the addresses" on the card
@@ -825,10 +828,11 @@ folder of your Nextcloud. The requirements below explain each step.
    then runs it and starts it again when it stops, which needs background jobs
    to run with cron. A busy server is better served by the systemd unit below.
    The service waits until Bluesky is on.
-5. **Test the service from outside.** See the table below for the answers:
+5. **Test that the web server reaches the service.** See the table below for
+   the answers:
 
    ```
-   curl -i https://social.example.com/xrpc/com.atproto.sync.subscribeRepos
+   curl -i https://cloud.example.com/xrpc/com.atproto.sync.subscribeRepos
    ```
 6. **Switch Bluesky on** in Administration settings → Aloha Social → Bluesky. If
    it refuses, fix what is listed under "Fix these first", from top to bottom.
@@ -844,11 +848,16 @@ What the test in step 5 answers:
 
 | Answer | Meaning |
 | --- | --- |
-| `426 Upgrade Required`, with the text "The service is running" | Everything is right. curl does not open a WebSocket connection, so this is the expected answer. |
-| `426`, with `UpgradeRequired` in a JSON text | The request reached Nextcloud instead of the service. The `subscribeRepos` rule is missing, or it is below the general `/xrpc/` rule. |
-| `503`, with an error page of the web server | The rule works, but nothing answers behind it. The service is not running, or it uses another port than the rule. |
-| `503`, with the text "waits until it is switched on" | The service sees that Bluesky is off. Switch it on. |
+| `426 Upgrade Required`, with the text "The service is running" | The web server reaches the service. This is the expected answer, because curl does not ask for a WebSocket connection here. |
+| `426` with `UpgradeRequired`, or `501` with `MethodNotImplemented`, in a JSON text | The request reached Nextcloud instead of the service. The `subscribeRepos` rule is missing, or it is below the general `/xrpc/` rule. |
+| `502` or `503`, with an error page of the web server | The rule works, but nothing answers behind it. The service is not running, or it uses another port than the rule. |
 | `404` | The web server has no rule for `/xrpc/`. |
+
+This shows that the service is reached, not that WebSocket connections work: a
+proxy that drops the `Upgrade` header gives the same answer. Once Bluesky is on,
+"Web server reaches the Bluesky service" on the card opens a real one. While
+Bluesky is off, the service answers a WebSocket connection with `503` and the
+text "waits until it is switched on".
 
 What the card says while everything is fine, or nearly:
 

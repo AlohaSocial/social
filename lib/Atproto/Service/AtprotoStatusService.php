@@ -24,6 +24,7 @@ use OCA\Social\Db\ActorsRequest;
 use OCA\Social\Db\AtprotoRepoRequest;
 use OCA\Social\Db\AtprotoWatchRequest;
 use OCA\Social\Db\CoreRequestBuilder;
+use OCA\Social\Exceptions\AtprotoIdentityNotFoundException;
 use OCA\Social\Service\ConfigService;
 use OCA\Social\Service\CurlService;
 use OCA\Social\Service\DurableCache;
@@ -135,8 +136,12 @@ class AtprotoStatusService {
 	private function accountHandles(int $limit): array {
 		$handles = [];
 		foreach ($this->actors?->getPage($limit) ?? [] as $actor) {
-			$handles[] = $this->identities->forActor($actor, false)?->handle
-				?? HandleMapper::handle($actor->getPreferredUsername(), $this->config->handleHost(), static fn (string $handle): bool => in_array($handle, $handles, true));
+			try {
+				// a name on a person's own domain has a certificate of theirs
+				$handles[] = $this->identities->getByActorId($actor->getId())->assignedHandle();
+			} catch (AtprotoIdentityNotFoundException) {
+				$handles[] = HandleMapper::handle($actor->getPreferredUsername(), $this->config->handleHost(), fn (string $handle): bool => in_array($handle, $handles, true) || $this->identities->handleTaken($handle));
+			}
 		}
 
 		return $handles;
@@ -350,10 +355,8 @@ class AtprotoStatusService {
 		$handles = $this->safe(fn (): array => $this->accountHandles(self::MAX_LISTED_HANDLES), []);
 		$first = $this->identities->getAll(1)[0] ?? null;
 		if ($handles === [] && $first !== null) {
-			$handles = [$first->handle];
+			$handles = [$first->assignedHandle()];
 		}
-		// a name on a person's own domain is theirs to serve
-		$handles = array_values(array_filter($handles, static fn (string $handle): bool => str_ends_with($handle, '.' . $host)));
 		if ($handles === []) {
 			return ['id' => 'handle_host', 'state' => 'warning', 'detail' => $this->l10n->t('This cannot be tested before there is an account. Prepare it now: %1$s needs a DNS record, a certificate and a web server rule.', ['*.' . $host])];
 		}

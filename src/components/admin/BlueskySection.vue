@@ -506,7 +506,7 @@ export default {
 			}
 
 			if (count('warning') > 0) {
-				return t('social', 'Bluesky is on, and this server is set up correctly. Take a look at the open points; some settle by themselves.')
+				return t('social', 'Bluesky is on. Take a look at the points below; some settle by themselves, others keep posts from reaching Bluesky.')
 			}
 
 			return count('waiting') > 0
@@ -773,11 +773,12 @@ export default {
 			} catch (error) {
 				// a refusal carries the same object as a success, with the
 				// checks that say why; the page follows them either way
-				if (error?.response?.data?.settings) {
+				const refused = Boolean(error?.response?.data?.settings)
+				if (refused) {
 					this.apply(error.response.data)
 				}
 				this.saved = false
-				const reason = (fields.enabled && this.refusal()) || errorOf(error, t('social', 'Could not save the Bluesky settings'))
+				const reason = (refused && fields.enabled && this.refusal()) || errorOf(error, t('social', 'Could not save the Bluesky settings'))
 				this.message = typeof reason === 'string' ? reason : reason.text
 				showError(reason)
 

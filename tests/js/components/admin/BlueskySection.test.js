@@ -312,6 +312,17 @@ describe('the Bluesky card', () => {
 			expect(showSuccess).toHaveBeenCalled()
 		})
 
+		it('gives the error of this request, not of a check from before', async () => {
+			const wrapper = mountCard(admin({ settings: { enabled: false }, checks: [{ id: 'daemon', state: 'error', detail: 'An old problem.' }] }))
+			post.mockRejectedValue({ response: { status: 500, data: { error: 'The database is away' } } })
+
+			toggle(wrapper).vm.$emit('update:modelValue', true)
+			await flushPromises()
+
+			expect(wrapper.text()).not.toContain('Bluesky was not switched on')
+			expect(wrapper.vm.message).not.toContain('An old problem.')
+		})
+
 		it('falls back when the server refuses, and shows the checks it refused on', async () => {
 			post.mockRejectedValue({
 				response: {

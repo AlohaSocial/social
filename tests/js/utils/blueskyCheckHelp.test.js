@@ -58,6 +58,16 @@ describe('the help of the Bluesky checks', () => {
 		expect(text(help('trusted_domains'))).not.toContain('press “Allow the addresses”')
 	})
 
+	it('quotes a folder or user the shell would take apart', () => {
+		expect(code(help('did_resolution', { path: '/srv/next cloud\'s', user: 'web user' })).trim())
+			.toBe('sudo -u \'web user\' php \'/srv/next cloud\'\\\'\'s/occ\' social:atproto:plc --repair')
+	})
+
+	it('tells the answer of the service from the one of Nextcloud', () => {
+		expect(text(help('firehose'))).toContain('An answer in curly brackets comes from Nextcloud')
+		expect(text(help('firehose'))).toContain('opens a real WebSocket connection')
+	})
+
 	it('asks for a certificate with the real accounts, never with made-up names', () => {
 		const handles = ['alice.social.example.org', 'bob.social.example.org']
 		expect(code(help('handle_host', { handles }))).toContain('-d alice.social.example.org -d bob.social.example.org')
@@ -65,7 +75,7 @@ describe('the help of the Bluesky checks', () => {
 	})
 
 	it('says that 426 is the right answer to the test of the service', () => {
-		expect(text(help('firehose'))).toContain('“426 Upgrade Required” is the right answer')
+		expect(text(help('firehose'))).toContain('“426 Upgrade Required” with the text “The service is running” is the right answer')
 		expect(code(help('firehose'))).toContain('curl -i https://cloud.example.org/xrpc/com.atproto.sync.subscribeRepos')
 	})
 
