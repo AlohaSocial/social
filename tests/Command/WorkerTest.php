@@ -10,7 +10,12 @@ declare(strict_types=1);
 namespace OCA\Social\Tests\Command;
 
 use OCA\Social\Command\Worker;
+use OCA\Social\Cron\FillInteractions;
+use OCA\Social\Cron\FillPosts;
+use OCA\Social\Cron\FillThread;
 use OCA\Social\Cron\MastodonPushNotification;
+use OCA\Social\Cron\ResolveActor;
+use OCA\Social\Cron\SyncRemoteTimeline;
 use OCA\Social\Model\RequestQueue;
 use OCA\Social\Model\StreamQueue;
 use OCA\Social\Service\ActivityService;
@@ -22,6 +27,7 @@ use OCA\Social\Service\StreamQueueService;
 use OCA\Social\Service\WorkerStatus;
 use OCP\BackgroundJob\IJob;
 use OCP\BackgroundJob\IJobList;
+use OCP\BackgroundJob\QueuedJob;
 use OCP\IDBConnection;
 use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
 use PHPUnit\Framework\MockObject\MockObject;
@@ -42,6 +48,14 @@ use Symfony\Component\Console\Tester\CommandTester;
  */
 #[AllowMockObjectsWithoutExpectations]
 class WorkerTest extends TestCase {
+	private const FETCH_JOBS = [
+		SyncRemoteTimeline::class,
+		ResolveActor::class,
+		FillThread::class,
+		FillPosts::class,
+		FillInteractions::class,
+	];
+
 	private RequestQueueService|MockObject $requestQueueService;
 	private StreamQueueService|Stub $streamQueueService;
 	private ActivityService|MockObject $activityService;
@@ -60,7 +74,7 @@ class WorkerTest extends TestCase {
 		$this->jobList = $this->createMock(IJobList::class);
 		$this->status = $this->createMock(WorkerStatus::class);
 		$this->services = $this->createMock(BackgroundServices::class);
-		$this->worker = new Worker(
+		$arguments = [
 			$this->requestQueueService,
 			$this->streamQueueService,
 			$this->activityService,
@@ -71,7 +85,12 @@ class WorkerTest extends TestCase {
 			$this->jobList,
 			$this->status,
 			$this->services,
-		);
+		];
+		$this->worker = new class(...$arguments) extends Worker {
+			protected function nativeChatJobClass(): ?string {
+				return NativeChatWorkerProbe::class;
+			}
+		};
 		$this->tester = new CommandTester($this->worker);
 	}
 
@@ -93,6 +112,56 @@ class WorkerTest extends TestCase {
 		$this->assertSame(0, $this->tester->execute(['--once' => true, '--quiet-log' => true]));
 
 		return $this->tester->getDisplay();
+	}
+
+	/** Native chat has a dedicated job class and never drains an entire backlog before ordinary deliveries. */
+	public function testNativeChatSendsOneMessageAfterEachOrdinaryDeliveryPass(): void {
+		$events = [];
+		$waiting = [];
+		foreach (['native1', 'native2'] as $name) {
+			$job = $this->createMock(IJob::class);
+			$job->expects($this->once())->method('start')->with($this->jobList)
+				->willReturnCallback(static function () use (&$events, $name): void {
+					$events[] = $name;
+				});
+			$waiting[] = $job;
+		}
+		$this->jobList->method('getNext')->willReturnCallback(
+			function (bool $timeSensitive, ?array $classes) use (&$waiting): ?IJob {
+				$this->assertFalse($timeSensitive);
+				if ($classes === [MastodonPushNotification::class] || $classes === self::FETCH_JOBS) {
+					return null;
+				}
+				$this->assertSame([NativeChatWorkerProbe::class], $classes);
+				return array_shift($waiting);
+			}
+		);
+		$this->requestQueueService->method('getRequestStandby')->willReturnCallback(static function () use (&$events): array {
+			$events[] = 'deliveries';
+			return [];
+		});
+		$this->assertStringContainsString('2 item(s) handled', $this->drain());
+		$this->assertSame(['deliveries', 'native1', 'deliveries', 'native2', 'deliveries'], $events);
+	}
+
+	public function testNativeChatReservationIsUnlockedIfWorkerStopsBeforeStart(): void {
+		$job = $this->createMock(IJob::class);
+		$job->expects($this->never())->method('start');
+		$this->jobList->method('getNext')->willReturnCallback(function (bool $timeSensitive, ?array $classes) use ($job): ?IJob {
+			if ($classes === [NativeChatWorkerProbe::class]) {
+				(new \ReflectionProperty(Worker::class, 'stopping'))->setValue($this->worker, true);
+				return $job;
+			}
+			return null;
+		});
+		$this->jobList->expects($this->once())->method('unlockJob')->with($job);
+		$this->assertStringContainsString('0 item(s) handled (stopped)', $this->drain());
+	}
+
+	public function testExpiredDeadlineDoesNotClaimANativeChatJob(): void {
+		$this->jobList->expects($this->never())->method('getNext');
+		$batch = new \ReflectionMethod(Worker::class, 'nativeChatBatch');
+		$this->assertSame(0, $batch->invoke($this->worker, time() - 1));
 	}
 
 	/** A batch goes out in waves, several servers at a time, never one row after another. */
@@ -228,7 +297,10 @@ class WorkerTest extends TestCase {
 		$this->jobList->method('getNext')->willReturnCallback(
 			function (bool $timeSensitive, ?array $classes) use (&$waiting): ?IJob {
 				$this->assertFalse($timeSensitive);
-				$this->assertSame([MastodonPushNotification::class], $classes, 'no other job is the worker\'s to run');
+				if ($classes === self::FETCH_JOBS || $classes === [NativeChatWorkerProbe::class]) {
+					return null;
+				}
+				$this->assertSame([MastodonPushNotification::class], $classes, 'only allowlisted job types are the worker\'s to run');
 
 				return array_shift($waiting);
 			}
@@ -241,6 +313,79 @@ class WorkerTest extends TestCase {
 
 		$this->assertStringContainsString('3 item(s) handled', $this->drain());
 		$this->assertSame(['push', 'push', 'push', 'deliveries'], array_slice($events, 0, 4));
+	}
+
+	/** The entire interactive backlog cannot stand between two delivery passes. */
+	public function testOneInteractiveFetchIsAdmittedBetweenDeliveryPasses(): void {
+		$events = [];
+		$waiting = [];
+		foreach (self::FETCH_JOBS as $class) {
+			$job = $this->createMock(IJob::class);
+			$job->expects($this->once())->method('start')->with($this->jobList)
+				->willReturnCallback(static function () use (&$events, $class): void {
+					$events[] = $class;
+				});
+			$waiting[] = $job;
+		}
+		$this->jobList->method('getNext')->willReturnCallback(function (bool $timeSensitive, ?array $classes) use (&$waiting): ?IJob {
+			$this->assertFalse($timeSensitive);
+			if ($classes === [MastodonPushNotification::class] || $classes === [NativeChatWorkerProbe::class]) {
+				return null;
+			}
+			$this->assertSame(self::FETCH_JOBS, $classes);
+
+			return array_shift($waiting);
+		});
+		$this->requestQueueService->method('getRequestStandby')->willReturnCallback(static function () use (&$events): array {
+			$events[] = 'deliveries';
+
+			return [];
+		});
+
+		$this->assertStringContainsString('5 item(s) handled', $this->drain());
+		$this->assertSame([
+			'deliveries', SyncRemoteTimeline::class,
+			'deliveries', ResolveActor::class,
+			'deliveries', FillThread::class,
+			'deliveries', FillPosts::class,
+			'deliveries', FillInteractions::class,
+			'deliveries',
+		], $events);
+	}
+
+	public function testInteractiveFetchIsNotClaimedWhenStoppingOrPastDeadline(): void {
+		$this->jobList->expects($this->never())->method('getNext');
+		$fetch = new \ReflectionMethod(Worker::class, 'interactiveFetch');
+		$this->assertSame(0, $fetch->invoke($this->worker, time() - 1));
+		(new \ReflectionProperty(Worker::class, 'stopping'))->setValue($this->worker, true);
+		$this->assertSame(0, $fetch->invoke($this->worker, 0));
+	}
+
+	public function testStopDuringReservationReleasesTheJobForCronWithoutRunningIt(): void {
+		$job = $this->createMock(IJob::class);
+		$job->expects($this->never())->method('start');
+		$this->jobList->expects($this->once())->method('getNext')->with(false, self::FETCH_JOBS)
+			->willReturnCallback(function () use ($job): IJob {
+				(new \ReflectionProperty(Worker::class, 'stopping'))->setValue($this->worker, true);
+
+				return $job;
+			});
+		$this->jobList->expects($this->once())->method('unlockJob')->with($job);
+
+		$this->assertSame(0, (new \ReflectionMethod(Worker::class, 'interactiveFetch'))->invoke($this->worker, 0));
+	}
+
+	public function testAJobThatOutlastsTheDeadlineDoesNotAdmitAnotherFetch(): void {
+		$job = $this->createMock(IJob::class);
+		$job->expects($this->once())->method('start')->with($this->jobList)
+			->willReturnCallback(static function (): void {
+				usleep(1_100_000);
+			});
+		$this->jobList->expects($this->once())->method('getNext')->with(false, self::FETCH_JOBS)->willReturn($job);
+		$fetch = new \ReflectionMethod(Worker::class, 'interactiveFetch');
+		$deadline = time() + 1;
+		$this->assertSame(1, $fetch->invoke($this->worker, $deadline));
+		$this->assertSame(0, $fetch->invoke($this->worker, $deadline));
 	}
 
 	public function testAJobListThatFailsDoesNotStopTheDeliveries(): void {
@@ -280,5 +425,12 @@ class WorkerTest extends TestCase {
 		$this->status->expects($this->never())->method('stopped');
 
 		$this->tester->execute(['--once' => true]);
+	}
+}
+
+/** A no-op job standing in for the optional native chat publisher in unit tests. */
+class NativeChatWorkerProbe extends QueuedJob {
+	#[\Override]
+	protected function run($argument): void {
 	}
 }

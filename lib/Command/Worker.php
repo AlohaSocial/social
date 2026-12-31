@@ -10,7 +10,12 @@ declare(strict_types=1);
 namespace OCA\Social\Command;
 
 use Closure;
+use OCA\Social\Cron\FillInteractions;
+use OCA\Social\Cron\FillPosts;
+use OCA\Social\Cron\FillThread;
 use OCA\Social\Cron\MastodonPushNotification;
+use OCA\Social\Cron\ResolveActor;
+use OCA\Social\Cron\SyncRemoteTimeline;
 use OCA\Social\Exceptions\SocialAppConfigException;
 use OCA\Social\Model\RequestQueue;
 use OCA\Social\Security\AsyncRequestSigner;
@@ -22,6 +27,7 @@ use OCA\Social\Service\ProcessMemos;
 use OCA\Social\Service\RequestQueueService;
 use OCA\Social\Service\StreamQueueService;
 use OCA\Social\Service\WorkerStatus;
+use OCP\BackgroundJob\IJob;
 use OCP\BackgroundJob\IJobList;
 use OCP\IDBConnection;
 use Psr\Log\LoggerInterface;
@@ -43,7 +49,8 @@ use Throwable;
  *
  * A row whose attempt ends outside `ActivityService`'s own error handling is
  * put back on standby, and each pass starts with the Web Push jobs that are
- * due, which otherwise wait for the next cron run. The loop also reaps stale rows and forgets the breaker
+ * due, which otherwise wait for the next cron run. After delivery and inbound
+ * resolution it reads one interactive federation fetch job. The loop also reaps stale rows and forgets the breaker
  * rows of recovered hosts. An empty pass sleeps,
  * growing up to `IDLE_MAX`. `--once` drains and returns, `--max-seconds` gives
  * systemd something to restart around, and SIGTERM finishes the wave in hand
@@ -65,6 +72,15 @@ class Worker extends SocialCommand {
 
 	/** How often the stale-row reaper runs, in seconds of wall clock. */
 	private const REAP_EVERY = 300;
+
+	/** Only remote fetches requested by visible pages, not maintenance or other apps. */
+	private const INTERACTIVE_FETCH_JOBS = [
+		SyncRemoteTimeline::class,
+		ResolveActor::class,
+		FillThread::class,
+		FillPosts::class,
+		FillInteractions::class,
+	];
 
 	/** Whether a signal has asked this worker to finish and stop. */
 	private bool $stopping = false;
@@ -149,6 +165,8 @@ class Worker extends SocialCommand {
 			ProcessMemos::reset();
 
 			$did = $this->pushBatch($deadline) + $this->deliverBatch($deadline) + $this->cacheBatch($deadline);
+			$did += $this->nativeChatBatch($deadline);
+			$did += $this->interactiveFetch($deadline);
 			$delivered += $did;
 
 			if ($did > 0) {
@@ -220,6 +238,40 @@ class Worker extends SocialCommand {
 	}
 
 	/**
+	 * Claim at most one visible-page fetch per pass, even if it is fast: a
+	 * slow peer can make one fetch last longer than the worker's deadline,
+	 * but an entire fetch backlog cannot delay the next delivery pass.
+	 *
+	 * Nextcloud reserves rows atomically and QueuedJob::start() removes the
+	 * reserved row before running it, just as when invoked by cron. If
+	 * stopping after the claim, unlock it rather than removing the job.
+	 */
+	private function interactiveFetch(int $deadline): int {
+		if ($this->stopping || ($deadline > 0 && time() >= $deadline)) {
+			return 0;
+		}
+
+		try {
+			$job = $this->jobList->getNext(false, self::INTERACTIVE_FETCH_JOBS);
+			if ($job === null) {
+				return 0;
+			}
+			if ($this->stopping || ($deadline > 0 && time() >= $deadline)) {
+				$this->jobList->unlockJob($job);
+				return 0;
+			}
+
+			$job->start($this->jobList);
+
+			return 1;
+		} catch (Throwable $e) {
+			$this->logger->warning('[social:worker] could not run a queued interactive federation fetch', ['exception' => $e]);
+		}
+
+		return 0;
+	}
+
+	/**
 	 * One batch of deliveries, several servers at a time. A row whose host has
 	 * an open circuit breaker is not attempted and does not count, or a batch
 	 * of only those would keep the loop from ever sleeping.
@@ -286,6 +338,49 @@ class Worker extends SocialCommand {
 		}
 
 		return $done;
+	}
+
+	/**
+	 * Claim one due native chat message after each delivery/cache pass.
+	 * A slow remote send cannot drain the entire queue before the next
+	 * ordinary delivery. Nextcloud's reservation and start also protect
+	 * this job against simultaneous cron or worker execution.
+	 */
+	private function nativeChatBatch(int $deadline): int {
+		if ($this->stopping || ($deadline > 0 && time() >= $deadline)) {
+			return 0;
+		}
+
+		try {
+			$class = $this->nativeChatJobClass();
+			if ($class === null) {
+				return 0;
+			}
+			$job = $this->jobList->getNext(false, [$class]);
+			if ($job === null) {
+				return 0;
+			}
+			if ($this->stopping || ($deadline > 0 && time() >= $deadline)) {
+				$this->jobList->unlockJob($job);
+				return 0;
+			}
+			$job->start($this->jobList);
+			return 1;
+		} catch (Throwable $e) {
+			$this->logger->warning('[social:worker] could not send a queued native Bluesky message', ['exception' => $e]);
+		}
+
+		return 0;
+	}
+
+	/** @return class-string<IJob>|null The companion native-chat PR may not be installed yet. */
+	protected function nativeChatJobClass(): ?string {
+		$class = 'OCA\\Social\\Cron\\AtprotoChatPublish';
+		if (!is_a($class, IJob::class, true)) {
+			return null;
+		}
+		/** @var class-string<IJob> $class */
+		return $class;
 	}
 
 	/**

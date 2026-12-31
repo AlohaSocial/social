@@ -1828,6 +1828,17 @@ least one a pass, and starts none past `--max-seconds`: an item may be a media
 download with a two-minute timeout, and 200 of them stood between a post and
 its delivery.
 
+After these queues, each pass claims at most one due interactive remote fetch
+(`SyncRemoteTimeline`, `ResolveActor`, `FillThread`, `FillPosts` or
+`FillInteractions`) through Nextcloud's atomic, class-filtered job list.
+A profile opened on a worker-backed instance no longer has to wait until the
+next cron run for its queued outbox read. Other background jobs are not run
+by the worker; normal cron remains the fallback for all of them. One fetch may
+outlast the deadline while waiting on remote servers: the worker admits no
+more than one between delivery passes, checks the stop/deadline before and
+after claiming it, and unlocks an unused reservation for cron or another worker
+rather than interrupting a fetch already in progress.
+
 The circuit breaker used to be per-pass: `manageInit()` emptied it at the start
 of every run, so a dead peer was rediscovered every twelve minutes, one
 30-second timeout at a time, for every row addressed to it. It then moved to the
@@ -5844,3 +5855,15 @@ The indexed visual-feed candidate window expands `visual` into the stored
 `image`, `video`, `gifv` and `mixed` kinds. The ordinary viewer-aware query still
 filters those candidates, so the optimized Home and public Photos paths match
 the attachment-based path used before media-index backfill completes.
+
+### Native Bluesky chat job admission
+
+When the native chat feature is installed, the message-only
+`AtprotoChatPublish` queued job can be claimed by the continuous Social
+worker. It is processed at most once per pass after normal push,
+delivery and inbound work, before the next interactive fetch. The
+class filter names only the dedicated chat job, never the ordinary
+Bluesky publication queue. If the companion native chat change has not
+yet been installed there are no such jobs, and the worker continues
+normally. Nextcloud cron remains the fallback. An already started
+network request can exceed the soft worker deadline.
