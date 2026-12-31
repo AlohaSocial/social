@@ -163,7 +163,12 @@
 				{{ t('social', 'The directory and the apps show this. Empty fields use what this server already says about itself; the grey text shows that value.') }}
 			</p>
 			<NcNoteCard v-if="missing.length > 0" type="warning">
-				{{ missingLine }}
+				<p>{{ missingLine }}</p>
+				<ul class="aloha-directory__missing">
+					<li v-for="label in missingLabels" :key="label">
+						{{ label }}
+					</li>
+				</ul>
 			</NcNoteCard>
 			<form class="aloha-directory__form" @submit.prevent="saveProfile">
 				<fieldset v-for="group in groups" :key="group.id" class="aloha-directory__group">
@@ -373,7 +378,19 @@ export default {
 		missingLine() {
 			return this.missing.length === 0
 				? t('social', 'The profile is complete.')
-				: t('social', 'The profile still needs: {fields}', { fields: this.missing.join(', ') })
+				: n('social', 'The profile still needs %n entry.', 'The profile still needs %n entries.', this.missing.length)
+		},
+
+		/** @return {string[]} what is missing, named as in the form below */
+		missingLabels() {
+			const labels = { 'terms.rules': t('social', 'Server rules, under "About this server"') }
+			for (const group of this.groups) {
+				for (const field of group.fields) {
+					labels[group.id + '.' + field.key] = group.title + ': ' + field.label
+				}
+			}
+
+			return this.missing.map((path) => labels[path] ?? path)
 		},
 
 		verifyingLine() {
@@ -707,6 +724,12 @@ export default {
 .aloha-directory__not-ready::before {
 	content: '•';
 	color: var(--color-warning-text);
+}
+
+.aloha-directory__missing {
+	margin-block-start: 4px;
+	padding-inline-start: 20px;
+	list-style: disc;
 }
 
 .aloha-directory__facts {
