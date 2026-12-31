@@ -331,13 +331,44 @@ class PostServiceQuoteTest extends TestCase {
 		$this->service->createPost($this->post('11'));
 
 		$requests = array_values(array_filter($sent, static fn (ACore $a): bool => $a instanceof QuoteRequest));
-		$this->assertCount(1, $requests);
+		$this->assertNotSame([], $requests);
 		/** @var QuoteRequest $request */
 		$request = $requests[0];
 		$this->assertSame(self::ACTOR_ID, $request->getActor()->getId());
 		$this->assertSame(self::QUOTED_ID, $request->getObjectId());
 		$this->assertSame(self::GENERATED_ID, $request->getInstrument());
 		$this->assertContains(self::BOB_ID, $request->getToArray());
+	}
+
+	/**
+	 * Mastodon drops, without an answer, a request it handles while it is
+	 * still storing the quoting post. The same request is therefore queued
+	 * again for later: under one id, so a server that has taken it knows it.
+	 */
+	public function testAQuoteRequestIsQueuedAgainForLater(): void {
+		$this->holding($this->quoted());
+		$this->expectCreateActivity($note);
+
+		$sent = [];
+		$this->activityService->method('request')->willReturnCallback(
+			function (ACore $activity, int $holdUntil = 0) use (&$sent): string {
+				$sent[] = [$activity->getId(), $holdUntil];
+
+				return 'token-2';
+			}
+		);
+
+		$before = time();
+		$this->service->createPost($this->post('11'));
+		$after = time();
+
+		$this->assertCount(1 + count(PostService::QUOTE_REQUEST_REPEATS), $sent);
+		$this->assertCount(1, array_unique(array_column($sent, 0)));
+		$this->assertSame(0, $sent[0][1], 'the first request goes out at once');
+		foreach (PostService::QUOTE_REQUEST_REPEATS as $i => $delay) {
+			$this->assertGreaterThanOrEqual($before + $delay, $sent[$i + 1][1]);
+			$this->assertLessThanOrEqual($after + $delay, $sent[$i + 1][1]);
+		}
 	}
 
 	/**
@@ -483,6 +514,23 @@ class PostServiceQuoteTest extends TestCase {
 
 		$this->expectException(InvalidActionException::class);
 		$this->service->editPost(12, $this->actor(), 'look at this', atprotoEmbedProvided: true, quotedId: '11');
+	}
+
+	/** A request about a quote the post no longer carries is not repeated. */
+	public function testAnEditThatTakesTheQuoteOffWithdrawsItsRequest(): void {
+		$own = new Note();
+		$own->setId(self::GENERATED_ID);
+		$own->setNid(12);
+		$own->setAttributedTo(self::ACTOR_ID);
+		$own->setLocal(true);
+		$own->setVisibility(Stream::TYPE_PUBLIC);
+		$own->setQuote(self::QUOTED_ID);
+		$this->streamRequest->method('getStreamByNid')->willReturn($own);
+		$this->activityService->expects($this->once())->method('withdrawQuoteRequest')
+			->with(self::GENERATED_ID, self::QUOTED_ID);
+		$this->activityService->expects($this->never())->method('request');
+
+		$this->service->editPost(12, $this->actor(), 'on second thought', atprotoEmbedProvided: true);
 	}
 
 	/** The author may always quote their own post, whatever its policy. */

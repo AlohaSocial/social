@@ -503,6 +503,43 @@ class ActivityServiceTest extends TestCase {
 	 * way the reply itself did, so the post stays visible on every instance
 	 * that only ever received it forwarded.
 	 */
+	private function waitingRow(array $activity): RequestQueue {
+		return new RequestQueue(
+			(string)json_encode($activity),
+			new InstancePath(self::BOB_INBOX, InstancePath::TYPE_INBOX, InstancePath::PRIORITY_HIGH),
+			self::ALICE_ID
+		);
+	}
+
+	/** Other people quote and like the same post; their rows stay. */
+	public function testWithdrawingAQuoteRequestTakesOnlyThatPostsRequests(): void {
+		$quoted = 'https://remote.example/notes/quoted';
+		$mine = $this->waitingRow(['type' => 'QuoteRequest', 'object' => $quoted, 'instrument' => self::NOTE_ID]);
+		$this->requestQueueService->method('getWaiting')->with($quoted)->willReturn([
+			$this->waitingRow(['type' => 'QuoteRequest', 'object' => $quoted, 'instrument' => self::NOTE_ID . '0']),
+			$mine,
+			$this->waitingRow(['type' => 'Like', 'object' => $quoted]),
+		]);
+		$this->requestQueueService->expects($this->once())->method('deleteRequest')->with($this->identicalTo($mine));
+
+		$this->service->withdrawQuoteRequest(self::NOTE_ID, $quoted);
+	}
+
+	/** The other server would be asked about a post that is gone. */
+	public function testDeletingAQuoteWithdrawsItsRequest(): void {
+		$quoted = 'https://remote.example/notes/quoted';
+		$note = $this->note();
+		$note->setActorId(self::ALICE_ID);
+		$note->setQuote($quoted);
+		$this->actorsRequest->method('getFromId')->willReturn($this->alice());
+		$mine = $this->waitingRow(['type' => 'QuoteRequest', 'object' => $quoted, 'instrument' => self::NOTE_ID]);
+		$this->requestQueueService->method('getHeld')->willReturn([]);
+		$this->requestQueueService->method('getWaiting')->with($quoted)->willReturn([$mine]);
+		$this->requestQueueService->expects($this->once())->method('deleteRequest')->with($this->identicalTo($mine));
+
+		$this->service->deleteActivity($note);
+	}
+
 	public function testADeleteIsSignedByItsAuthor(): void {
 		$note = $this->note();
 		$note->setActorId(self::ALICE_ID);
