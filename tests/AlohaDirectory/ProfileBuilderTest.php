@@ -141,6 +141,14 @@ class ProfileBuilderTest extends TestCase {
 		$this->assertArrayNotHasKey('search', $this->builder->build());
 	}
 
+	public function testANegativeNumberIsNoAnswer(): void {
+		foreach ([-1, '-1'] as $days) {
+			$this->builder->saveForm(['search' => ['log_retention_days' => $days]]);
+			$this->assertSame(['search.log_retention_days'], $this->builder->missingForSearch());
+			$this->assertNull($this->builder->searchOffer());
+		}
+	}
+
 	public function testALogRetentionAboveTheDirectorysLimitIsNotKept(): void {
 		$form = $this->builder->saveForm(['search' => ['offer' => true, 'log_retention_days' => 30]]);
 

@@ -201,10 +201,16 @@ class DirectoryParticipation {
 
 		$domain = $this->domain();
 		$key = DirectoryKey::generate();
+		$choice = $this->config->advertiseChoice();
 		$answer = $this->client->enrol($domain, $key, $contact);
 		$challenge = is_string($answer['challenge'] ?? null) ? $answer['challenge'] : '';
 		if ($challenge === '') {
 			throw new DirectoryApiException(502, 'bad_answer', 'The directory answered the enrolment without a challenge');
+		}
+		$this->configService->forgetAppValues();
+		if ($choice !== false && $this->config->advertiseChoice() === false) {
+			// switched off while the directory answered; it drops an enrolment nobody verifies
+			return $this->state();
 		}
 
 		$this->config->setKey($key, DirectoryConfig::PENDING_KEY);
@@ -233,19 +239,24 @@ class DirectoryParticipation {
 		if ($this->phase() !== self::PHASE_PENDING || $key === null) {
 			throw new InvalidArgumentException('There is no enrolment waiting for its domain proof');
 		}
-		if ((int)($this->state()['challengeExpiresAt'] ?? 0) < $this->time->getTime()) {
+		if ($this->challengeExpired()) {
 			$this->expire();
 			throw new InvalidArgumentException('The challenge has expired; enrol again');
 		}
 
 		$this->client->verify($this->domain(), $key);
+		if ($this->abandoned($key)) {
+			return $this->state();
+		}
 
 		return $this->update(['phase' => self::PHASE_VERIFYING, 'verification' => ['status' => 'queued', 'checkedAt' => $this->time->getTime()]]);
 	}
 
 	/**
 	 * Asks for the outcome of the verification. Once verified, the pending key
-	 * becomes the key, and the profile and a first heartbeat are sent.
+	 * becomes the key, and the profile and a first heartbeat are sent. Without
+	 * an outcome while the challenge is valid, the enrolment is given up, and
+	 * the background job enrols again later.
 	 */
 	public function checkVerification(): array {
 		$key = $this->config->key(DirectoryConfig::PENDING_KEY);
@@ -256,7 +267,15 @@ class DirectoryParticipation {
 		try {
 			$answer = $this->client->verificationStatus($this->domain(), $key);
 		} catch (DirectoryApiException $e) {
-			return $this->update(['error' => $e->getMessage()]);
+			if ($this->abandoned($key)) {
+				return $this->state();
+			}
+			$state = $this->update(['error' => $e->getMessage()]);
+
+			return $this->challengeExpired() ? $this->expire() : $state;
+		}
+		if ($this->abandoned($key)) {
+			return $this->state();
 		}
 
 		$status = is_string($answer['status'] ?? null) ? $answer['status'] : 'queued';
@@ -267,10 +286,12 @@ class DirectoryParticipation {
 			'checkedAt' => $this->time->getTime(),
 		];
 		if ($status === 'failed') {
-			return $this->update(['phase' => self::PHASE_PENDING, 'verification' => $verification]);
+			return $this->update(['phase' => self::PHASE_PENDING, 'verification' => $verification, 'error' => '']);
 		}
 		if ($status !== 'verified') {
-			return $this->update(['verification' => $verification]);
+			$state = $this->update(['verification' => $verification, 'error' => '']);
+
+			return $this->challengeExpired() ? $this->expire() : $state;
 		}
 
 		$this->config->setKey($key);
@@ -490,7 +511,7 @@ class DirectoryParticipation {
 
 			return;
 		}
-		if ($phase === self::PHASE_PENDING && (int)($this->state()['challengeExpiresAt'] ?? 0) < $this->time->getTime()) {
+		if ($phase === self::PHASE_PENDING && $this->challengeExpired()) {
 			$this->expire();
 
 			return;
@@ -614,14 +635,30 @@ class DirectoryParticipation {
 		return $body;
 	}
 
-	/** Forgets an enrolment whose challenge ran out, but not how often it was tried or why it failed. */
-	private function expire(): void {
+	private function challengeExpired(): bool {
+		return (int)($this->state()['challengeExpiresAt'] ?? 0) < $this->time->getTime();
+	}
+
+	/** Whether another request ended the enrolment with this key while the directory answered. */
+	private function abandoned(DirectoryKey $key): bool {
+		$this->configService->forgetAppValues();
+
+		return $this->config->key(DirectoryConfig::PENDING_KEY)?->keyId() !== $key->keyId();
+	}
+
+	/**
+	 * Forgets an enrolment whose challenge ran out, but not how often it was tried or why it failed.
+	 *
+	 * @return array<string, mixed>
+	 */
+	private function expire(): array {
 		$state = $this->state();
 		$this->reset();
-		$this->update([
+
+		return $this->update([
 			'enrolAttempts' => (int)($state['enrolAttempts'] ?? 0),
 			'enrolAgainAt' => (int)($state['enrolAgainAt'] ?? 0),
-			'error' => (string)($state['verification']['message'] ?? ''),
+			'error' => (string)(($state['error'] ?? '') ?: ($state['verification']['message'] ?? '')),
 		]);
 	}
 

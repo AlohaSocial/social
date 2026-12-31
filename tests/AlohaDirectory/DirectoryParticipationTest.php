@@ -202,6 +202,66 @@ class DirectoryParticipationTest extends TestCase {
 		$this->assertSame(DirectoryParticipation::PHASE_NONE, $this->participation->phase());
 	}
 
+	public function testSwitchingTheListingOffWhileTheDirectoryAnswersEndsTheEnrolment(): void {
+		$off = function (): void {
+			$this->participation->setListed(false);
+		};
+		foreach (['enrol', 'verify', 'verificationStatus'] as $during) {
+			$this->setUp();
+			$this->client->method('enrol')->willReturnCallback(static function () use ($during, $off): array {
+				$during !== 'enrol' || $off();
+
+				return ['challenge' => 'the-challenge'];
+			});
+			$this->client->method('verify')->willReturnCallback(static function () use ($during, $off): array {
+				$during !== 'verify' || $off();
+
+				return ['status' => 'queued'];
+			});
+			$this->client->method('verificationStatus')->willReturnCallback(static function () use ($off): array {
+				$off();
+
+				return ['status' => 'verified'];
+			});
+			$this->client->expects($this->never())->method('putProfile');
+
+			$this->participation->sync();
+			$this->participation->sync();
+
+			$this->assertFalse($this->config->advertiseChoice(), $during);
+			$this->assertSame(DirectoryParticipation::PHASE_NONE, $this->participation->phase(), $during);
+			$this->assertNull($this->config->key(DirectoryConfig::PENDING_KEY), $during);
+			$this->assertNull($this->config->key(), $during);
+			$this->assertSame('', $this->config->challenge(), $during);
+		}
+	}
+
+	public function testAVerificationWithoutAnOutcomeIsGivenUpWithTheChallenge(): void {
+		$answers = [
+			'still queued' => static fn (): array => ['status' => 'queued'],
+			'refused' => static fn (): array => throw new DirectoryApiException(410, 'challenge_expired', 'The challenge has expired; enrol again.'),
+		];
+		foreach ($answers as $name => $answer) {
+			$this->setUp();
+			$this->client->expects($this->exactly(2))->method('enrol')->willReturn(['challenge' => 'the-challenge']);
+			$this->client->method('verificationStatus')->willReturnCallback($answer);
+			$this->participation->sync();
+			$this->now += 3600;
+			$this->participation->sync();
+			$this->assertSame(DirectoryParticipation::PHASE_VERIFYING, $this->participation->phase(), $name);
+
+			$this->now += 1;
+			$this->participation->sync();
+			$state = $this->participation->state();
+			$this->assertSame(DirectoryParticipation::PHASE_NONE, $state['phase'], $name);
+			$this->assertSame(1, $state['enrolAttempts'], $name);
+			$this->assertSame($name === 'refused' ? 'The challenge has expired; enrol again.' : '', $state['error'], $name);
+
+			$this->participation->sync();
+			$this->assertSame(DirectoryParticipation::PHASE_VERIFYING, $this->participation->phase(), $name);
+		}
+	}
+
 	public function testAnIncompleteProfileCannotEnrol(): void {
 		$this->missing = ['operator.name'];
 		$this->client->expects($this->never())->method('enrol');

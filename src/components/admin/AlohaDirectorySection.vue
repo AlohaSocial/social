@@ -21,6 +21,7 @@
 			</h4>
 
 			<NcCheckboxRadioSwitch
+				ref="listing"
 				:modelValue="listed"
 				type="switch"
 				:disabled="busy"
@@ -54,9 +55,7 @@
 						</p>
 					</NcNoteCard>
 					<p class="social-admin__hint">
-						{{ canEnrol
-							? t('social', 'Everything is ready. This server asks the directory within a few minutes.')
-							: t('social', 'As soon as this is complete, this server asks the directory by itself.') }}
+						{{ enrolLine }}
 					</p>
 					<NcButton v-if="canEnrol" :disabled="busy" @click="act('/enrol')">
 						{{ t('social', 'Ask now') }}
@@ -68,8 +67,8 @@
 				<p class="social-admin__hint">
 					{{ verifyingLine }}
 				</p>
-				<NcNoteCard v-if="verificationFailed" type="warning">
-					{{ verificationMessage }}
+				<NcNoteCard v-if="verificationFailed || enrolError !== ''" type="warning">
+					{{ enrolError || verificationMessage }}
 				</NcNoteCard>
 				<div class="aloha-directory__actions">
 					<NcButton
@@ -335,6 +334,18 @@ export default {
 
 		canEnrol() {
 			return this.view.signup.open && this.missing.length === 0 && this.hasContact
+		},
+
+		/** @return {string} when this server asks the directory by itself */
+		enrolLine() {
+			if (!this.canEnrol) {
+				return t('social', 'As soon as this is complete, this server asks the directory by itself.')
+			}
+			const again = (this.view.participation.enrolAgainAt ?? 0) * 1000
+
+			return again > Date.now()
+				? t('social', 'Everything is ready. This server asks the directory again after {time}.', { time: new Date(again).toLocaleString() })
+				: t('social', 'Everything is ready. This server asks the directory within a few minutes.')
 		},
 
 		/** @return {boolean} whether search is switched on but cannot be offered yet */
@@ -677,13 +688,19 @@ export default {
 			})
 		},
 
-		/** @param {boolean} listed whether this server is to be in the directory */
-		setListed(listed) {
-			if (!listed && this.phase !== 'none'
-				&& !window.confirm(t('social', 'Leave the Aloha Directory? Apps stop suggesting this server. You can switch the listing on again later; the curators then review the server again.'))) {
-				return
+		/**
+		 * @param {boolean} listed whether this server is to be in the directory
+		 * @return {Promise<void>}
+		 */
+		async setListed(listed) {
+			const confirmed = listed || this.phase === 'none'
+				|| window.confirm(t('social', 'Leave the Aloha Directory? Apps stop suggesting this server. You can switch the listing on again later; the curators then review the server again.'))
+			if (!confirmed || !await this.act('/listed', { listed })) {
+				// the click has changed the checkbox itself already
+				await this.$nextTick()
+				const { $el } = /** @type {import('vue').ComponentPublicInstance} */ (this.$refs.listing)
+				$el.querySelector('input').checked = this.listed
 			}
-			this.act('/listed', { listed })
 		},
 
 		rotateKey() {

@@ -209,7 +209,7 @@ class ProfileBuilder {
 	private static function typed($value, string $type) {
 		switch ($type) {
 			case 'int':
-				return (is_int($value) || (is_string($value) && ctype_digit(trim($value)))) ? (int)$value : null;
+				return ((is_int($value) && $value >= 0) || (is_string($value) && ctype_digit(trim($value)))) ? (int)$value : null;
 			case 'bool':
 				return is_bool($value) ? $value : null;
 			case 'list':

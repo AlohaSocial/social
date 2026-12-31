@@ -87,6 +87,44 @@ describe('the Aloha Directory section', () => {
 		confirm.mockRestore()
 	})
 
+	it.each([['the administrator cancels', false], ['the directory refuses', true]])('keeps the checkbox on when %s', async (_, confirmed) => {
+		get.mockResolvedValue({ data: section({ participation: { phase: 'enrolled', listing: 'listed' } }) })
+		post.mockRejectedValue({ response: { status: 503, data: { error: 'busy' } } })
+		const confirm = vi.spyOn(window, 'confirm').mockReturnValue(confirmed)
+		const wrapper = mount(AlohaDirectorySection, { attachTo: document.body })
+		await flushPromises()
+
+		const { element } = listing(wrapper).find('input')
+		expect(element.checked).toBe(true)
+		element.click()
+		await flushPromises()
+
+		expect(post).toHaveBeenCalledTimes(confirmed ? 1 : 0)
+		expect(element.checked).toBe(true)
+		confirm.mockRestore()
+		wrapper.unmount()
+	})
+
+	it('says when it asks again after a failure', async () => {
+		const enrolAgainAt = Math.floor(Date.now() / 1000) + 7200
+		get.mockResolvedValue({ data: section({ participation: { phase: 'none', error: 'busy', enrolAgainAt } }) })
+		const wrapper = mount(AlohaDirectorySection)
+		await flushPromises()
+
+		expect(wrapper.text()).toContain('asks the directory again after ' + new Date(enrolAgainAt * 1000).toLocaleString())
+		expect(wrapper.text()).not.toContain('within a few minutes')
+		expect(buttonByText(wrapper, 'Ask now')).toBeDefined()
+	})
+
+	it('says why the verification could not be asked for', async () => {
+		get.mockResolvedValue({ data: section({ participation: { phase: 'pending', verification: null, error: 'The Aloha Directory could not be reached' } }) })
+		const wrapper = mount(AlohaDirectorySection)
+		await flushPromises()
+
+		expect(wrapper.text()).toContain('The Aloha Directory could not be reached')
+		expect(buttonByText(wrapper, 'Check the domain again')).toBeDefined()
+	})
+
 	it('says why the last attempt failed', async () => {
 		get.mockResolvedValue({ data: section({ participation: { phase: 'none', error: 'The Aloha Directory could not be reached' } }) })
 		const wrapper = mount(AlohaDirectorySection)

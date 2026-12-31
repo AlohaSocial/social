@@ -14,11 +14,17 @@ namespace OCA\Social\Security;
  * tell: by its name, and by the addresses its own DNS gives for it.
  */
 class PublicHost {
-	/** Whether $ip is neither private nor reserved. */
+	/** Whether $ip is the address of one machine on the internet: not private, reserved, shared by a provider's customers or multicast. */
 	public static function isPublicIp(string $ip): bool {
-		return filter_var(
-			$ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE
-		) !== false;
+		if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) === false) {
+			return false;
+		}
+		// PHP's flags know neither 100.64.0.0/10 nor multicast, 224.0.0.0/4 and ff00::/8
+		$bytes = array_values((array)unpack('C2', (string)inet_pton($ip)));
+
+		return str_contains($ip, ':')
+			? $bytes[0] !== 0xff
+			: $bytes[0] < 224 && !($bytes[0] === 100 && ($bytes[1] & 0xc0) === 64);
 	}
 
 	/** Whether $host is a name that never exists outside one machine or network. */
