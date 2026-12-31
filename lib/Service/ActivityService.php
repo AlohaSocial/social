@@ -857,7 +857,8 @@ class ActivityService {
 			return false;
 		}
 
-		$url = $queue->getInstance()->getUri();
+		// before it is signed: the signature covers the host that is asked
+		$url = CurlService::asciiUrl($queue->getInstance()->getUri());
 		$body = $this->bodyFromQueue($queue);
 
 		$failure = null;
@@ -954,7 +955,7 @@ class ActivityService {
 					continue;
 				}
 
-				$url = $queue->getInstance()->getUri();
+				$url = CurlService::asciiUrl($queue->getInstance()->getUri());
 				$body = $this->bodyFromQueue($queue);
 				$sending[$i] = [
 					'method' => $this->methodFromQueue($queue),

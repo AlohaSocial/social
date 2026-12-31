@@ -20,6 +20,8 @@
 - **migration:** Go on with an import that was interrupted instead of failing it.
 - **notifications:** Tell of at most 20 new followers an hour one by one, so that a move here does not flood the bell; all of them are on the list in the app.
 - **migration:** Keep a reply under the post it answers when they are imported in different runs.
+- **federation:** Deliver posts to, follow redirects to, and download media from, servers whose domain name is written with special characters such as `ü`.
+- **admin:** Say when this version of Nextcloud cannot connect to servers with such a domain name, and which release fixes it.
 - **federation:** Let remote profile lookups recover sooner after temporary network failures and honor `Retry-After`.
 - **federation:** Ask again for the approval of a quote when the other server does not answer, so a quote of a Mastodon post no longer stays pending.
 

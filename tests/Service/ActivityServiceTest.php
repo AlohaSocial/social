@@ -2309,6 +2309,41 @@ class ActivityServiceTest extends TestCase {
 		$this->assertArrayHasKey('b.example', $this->breakerRows, 'the host that answered 503 is held back');
 	}
 
+	/** The signature covers the host, so it has to be the one that is asked. */
+	public function testAnInboxOnAnInternationalHostIsSignedAndSentInPunycode(): void {
+		$inbox = 'https://xn--bcher-kva.example/inbox';
+		$signed = [];
+		$this->signatureService->method('signRequest')->willReturnCallback(
+			static function (string $url) use (&$signed): array {
+				$signed[] = $url;
+
+				return [];
+			}
+		);
+		$sent = [];
+		$this->curlService->method('retrieveJson')->willReturnCallback(
+			static function (string $method, string $url) use (&$sent): array {
+				$sent[] = $url;
+
+				return [];
+			}
+		);
+		$this->curlService->method('sendMany')->willReturnCallback(
+			static function (array $requests) use (&$sent): array {
+				array_push($sent, ...array_column($requests, 'url'));
+
+				return array_fill_keys(array_keys($requests), null);
+			}
+		);
+
+		$this->service->manageInit();
+		$this->service->manageRequest($this->queue('https://bücher.example/inbox'));
+		$this->service->manageRequests([$this->queue('https://bücher.example/inbox')], time() + 60, $this->nothingHandedBack());
+
+		$this->assertSame([$inbox, $inbox], $signed);
+		$this->assertSame([$inbox, $inbox], $sent);
+	}
+
 	/**
 	 * Two rows for one host are not sent at once; and once the first has
 	 * failed, the second is held back by the breaker instead of spending a
