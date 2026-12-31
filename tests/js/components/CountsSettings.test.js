@@ -6,6 +6,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
+import { register, unregister } from '@nextcloud/l10n'
+import french from '../../../l10n/fr.json'
 import axios from '@nextcloud/axios'
 import { showError } from '../../../src/services/toast.js'
 import CountsSettings from '../../../src/components/CountsSettings.vue'
@@ -41,6 +43,22 @@ describe('CountsSettings', () => {
 		expect(toggle(wrapper).props('modelValue')).toBe(false)
 		expect(wrapper.text()).toContain('Show the numbers')
 		expect(wrapper.text()).toContain('Hidden')
+	})
+
+	it('explains both privacy states in French while the new wording is untranslated', () => {
+		const catalog = {
+			'Hidden: no likes, dislikes, boosts or replies are counted for you — on your posts, on anybody else\'s, and in your phone apps — and other people\'s profiles show no follower number. Who liked a post is still there to look at, and so is your own follower count.': french.translations['Hidden: no likes, dislikes, boosts or replies are counted for you — on your posts, on anybody else\'s, and in your phone apps — and other people\'s profiles show no follower number. Who liked a post is still there to look at, and so is your own follower count.'] ?? 'Earlier translation 1',
+			'Shown: posts say how many likes, dislikes, boosts and replies they have, and profiles how many followers, here and in your phone apps.': french.translations['Shown: posts say how many likes, dislikes, boosts and replies they have, and profiles how many followers, here and in your phone apps.'] ?? 'Earlier translation 2',
+		}
+		register('social', catalog)
+		try {
+			expect(mountSettings(true).find('.counts-settings__hint').text())
+				.toBe(catalog['Hidden: no likes, dislikes, boosts or replies are counted for you — on your posts, on anybody else\'s, and in your phone apps — and other people\'s profiles show no follower number. Who liked a post is still there to look at, and so is your own follower count.'])
+			expect(mountSettings(false).find('.counts-settings__hint').text())
+				.toBe(catalog['Shown: posts say how many likes, dislikes, boosts and replies they have, and profiles how many followers, here and in your phone apps.'])
+		} finally {
+			unregister('social')
+		}
 	})
 
 	it('shows the numbers when turned on, saves it, and the whole page follows at once', async () => {

@@ -105,7 +105,7 @@ class AlohaDirectoryController extends Controller {
 	#[FrontpageRoute(verb: 'POST', url: '/admin/aloha-directory/refresh')]
 	public function refresh(): DataResponse {
 		return $this->act(function (): void {
-			if ($this->participation->phase() === DirectoryParticipation::PHASE_VERIFYING) {
+			if (in_array($this->participation->phase(), [DirectoryParticipation::PHASE_VERIFYING, DirectoryParticipation::PHASE_WITHDRAWING], true)) {
 				$this->participation->checkVerification();
 
 				return;

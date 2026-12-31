@@ -53,4 +53,32 @@ class PermissionDescriberTest extends TestCase {
 
 		$this->assertSame([['Switch your Bluesky account off and on', true]], array_map(static fn (array $line): array => [$line['label'], $line['writes']], $lines));
 	}
+	public function testConsentUsesEarlierTranslationsOnlyWhileCurrentWordingIsUntranslated(): void {
+		$oldGeneric = 'Post, like, follow, upload and read as you, everywhere on Bluesky';
+		$newGeneric = 'Post, favorite, follow, upload and read as you, everywhere on Bluesky';
+		$oldTranslation = 'Publier, aimer, suivre, téléverser et lire en votre nom, partout sur Bluesky';
+		$newTranslation = 'Publier, mettre en favori, suivre, téléverser et lire en votre nom, partout sur Bluesky';
+		$scopes = ['transition:generic', 'repo:app.bsky.feed.like?action=create'];
+		$l10n = $this->createMock(IL10N::class);
+		$catalog = [
+			$oldGeneric => $oldTranslation,
+			'likes' => 'les J’aime',
+		];
+		$l10n->method('t')->willReturnCallback(static function (string $text, array $parameters = []) use (&$catalog): string {
+			return vsprintf($catalog[$text] ?? $text, $parameters);
+		});
+		$describer = new PermissionDescriber($l10n, $this->createMock(AtprotoConfig::class), $this->createMock(PermissionSets::class));
+
+		$lines = $describer->describe($scopes, 'fr');
+		$this->assertSame([$oldTranslation, 'Create: les J’aime'], array_column($lines, 'label'));
+		$this->assertSame([true, true], array_column($lines, 'writes'));
+
+		$catalog[$newGeneric] = $newTranslation;
+		$catalog['favorites'] = 'favoris';
+		$this->assertSame([$newTranslation, 'Create: favoris'], array_column($describer->describe($scopes, 'fr'), 'label'));
+
+		$catalog = [];
+		$this->assertSame([$newGeneric, 'Create: favorites'], array_column($describer->describe($scopes, 'en'), 'label'));
+	}
+
 }

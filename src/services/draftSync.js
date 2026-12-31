@@ -26,6 +26,8 @@ let changeTimer = null
 let stop = null
 /** @type {Promise<void>|null} the sync under way */
 let running = null
+/** @type {AbortController|null} cancels the sync under way */
+let cancellation = null
 
 /** What does the work, in a chunk of its own. */
 async function loadWork() {
@@ -65,6 +67,7 @@ export function startDraftSync(hasFiles) {
 	window.addEventListener('focus', back)
 	window.addEventListener('online', back)
 	stop = () => {
+		cancellation?.abort()
 		window.clearTimeout(settled)
 		window.clearTimeout(changeTimer)
 		eventBus.off(DRAFTS_CHANGED, changed)
@@ -115,20 +118,31 @@ export async function syncDrafts({ unlessWithin = 0 } = {}) {
  */
 async function perform(unlessWithin) {
 	const uid = getCurrentUser().uid
-	const isCurrent = () => getCurrentUser()?.uid === uid
+	const controller = new AbortController()
+	cancellation = controller
+	const isCurrent = () => !controller.signal.aborted && getCurrentUser()?.uid === uid && syncsDrafts()
 	draftSyncState.syncing = true
 	let work = null
 	try {
 		work = await loadWork()
 		const { synchronise, DraftFolder, openDrafts, oneTabAtATime } = work
+		if (!isCurrent()) {
+			return
+		}
 		await oneTabAtATime(async () => {
 			// another tab may have changed it, or just been at it
+			if (!isCurrent()) {
+				return
+			}
 			const ledger = readLedger()
-			if (!isCurrent() || Math.abs(Date.now() - ledger.lastSyncedAt) < unlessWithin) {
+			if (Math.abs(Date.now() - ledger.lastSyncedAt) < unlessWithin) {
 				draftSyncState.lastSyncedAt = ledger.lastSyncedAt
 				return
 			}
-			const { changed, conflicts, problem } = await synchronise({ folder: new DraftFolder(uid), ledger, open: openDrafts, isCurrent })
+			const { changed, conflicts, problem } = await synchronise({ folder: new DraftFolder(uid, { isCurrent, signal: controller.signal }), ledger, open: openDrafts, isCurrent })
+			if (!isCurrent()) {
+				return
+			}
 			draftSyncState.lastSyncedAt = ledger.lastSyncedAt
 			draftSyncState.problem = problem
 			if (changed) {
@@ -139,7 +153,7 @@ async function perform(unlessWithin) {
 			}
 		})
 	} catch (error) {
-		if (work !== null && error instanceof work.AccountChanged) {
+		if (!isCurrent() || (work !== null && error instanceof work.AccountChanged)) {
 			return
 		}
 		const status = work !== null && error instanceof work.FolderError ? error.status : 0
@@ -150,6 +164,7 @@ async function perform(unlessWithin) {
 			? 'expired'
 			: ([403, 404, 405].includes(status) ? 'nofiles' : 'failed')
 	} finally {
+		cancellation = null
 		draftSyncState.syncing = false
 	}
 }
@@ -160,7 +175,12 @@ async function perform(unlessWithin) {
 export function setDraftSync(enabled) {
 	setSwitch(enabled)
 	draftSyncState.problem = ''
-	if (enabled) {
+	if (!enabled || !syncsDrafts()) {
+		cancellation?.abort()
+	} else if (cancellation?.signal.aborted) {
+		// An earlier opt-out may still be unwinding its cancelled run.
+		running?.then(() => syncDrafts())
+	} else {
 		syncDrafts()
 	}
 }

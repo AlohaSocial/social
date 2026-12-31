@@ -4369,11 +4369,11 @@ route for it, and the server knows nothing of drafts.
 |---|---|
 | `services/draftSync.js` | When: 5 s after the page settled, when a list of drafts opens, 3 s after a draft was kept, deleted or let go of (`DRAFTS_CHANGED`), and on `focus` or `online` at most once a minute. In the main bundle; it fetches the rest, the `draft-sync` chunk, with the first sync |
 | `services/draftSyncState.js` | The switch, the ledger, and how the last sync went, for the list and the settings |
-| `services/draftSync/format.js` | The file: `format` 1, `id`, `updatedAt`, `draft`, or `deletedAt` on a tombstone. A newer format or anything unreadable is left alone |
+| `services/draftSync/format.js` | The file: `format` 1, `id`, `updatedAt`, and either a draft object or an explicit deletion time on a tombstone. Incomplete or contradictory envelopes, newer formats and unreadable files are left alone |
 | `services/draftSync/content.js` | A composer draft as the file's `draft`, and back |
 | `services/draftSync/merge.js` | `plan()`, pure: the drafts here, the files there and the ledger in, the steps out |
 | `services/draftSync/synchroniser.js` | Carries the steps out, records each in the ledger, and starts over on a 412 |
-| `services/draftSync/folder.js` | PROPFIND, GET, PUT with `If-Match` or `If-None-Match: *`, DELETE, and MKCOL once there is something to upload |
+| `services/draftSync/folder.js` | PROPFIND, GET, PUT with exact `If-Match` or `If-None-Match: *`, DELETE, and MKCOL once there is something to upload; existing files without strong ETags are deferred |
 | `services/draftSync/tabs.js` | Web Locks, or leases in `localStorage` where there are none: which drafts are open in a composer of any tab, and one sync at a time |
 
 The ledger (`social.drafts.ledger`, per user and browser) holds, for each draft, the
@@ -4390,7 +4390,7 @@ nor a cleared storage can delete a draft on the phone. Drafts that are synced, o
 have a file, do not expire at all; a `''` draft older than a week moves to a slot of
 its own, so that New post opens empty.
 
-A draft has its id for life, whatever slot it is in. One that arrives gets the slot
+A draft has its id for life, whatever slot it is in. Account-scoped drafts from before sync are migrated in place when their identity can be saved; until then their words remain readable but are not synced. Unscoped drafts are never adopted. Turning sync off cancels the active run, and an unreadable switch disables sync. One that arrives gets the slot
 `draft.<ID>` and never takes the place of what is being written; such a slot stores
 `inReplyToId` and `quoteId`, as `redraft.*` does. The file as it arrived is kept with
 the draft (`carried`): `contentOf()` changes only the fields the composer changed, so
@@ -5577,7 +5577,9 @@ The Aloha Directory (directory.aloha.social) publishes two signed lists: the ser
 - `pending` → `verifying`: the directory checks the challenge and NodeInfo in the background; the job and the administration page ask for the outcome. A failure goes back to `pending`, and verification may be asked for again while the challenge is valid (an hour).
 - `verifying` → `enrolled`: the pending key becomes the key, the profile and a first heartbeat are sent.
 
-Switching the listing off (`setListed(false)`, `withdraw()`) forgets the key and stops advertising once the directory confirmed the withdrawal, or when it has nothing to withdraw: it answers 404, `401 unknown_key` or `409 not_active` (delisted, rejected or withdrawn already). Any other refusal, such as `401 signature_expired` from a server clock more than five minutes off, is shown to the administrator and changes nothing, because the directory still lists the server and only the kept key can withdraw it.
+An automatic enrolment never writes the administrator's choice in `directory_advertise`; an explicit request to enrol or switch on sets it before contacting the directory. Once a default enrolment starts, it remains active until the administrator switches off. Every enrolment checks the current choice immediately before contacting the directory, and again before serving a challenge or requesting verification.
+
+Switching the listing off (`setListed(false)`, `withdraw()`) persists that choice immediately, stops serving the challenge and sending the profile and heartbeats, and enters `withdrawing` if a remote verification may be queued or a listing exists. The original domain and signing key remain available to poll verification and withdraw a verified listing, even if the configured domain changes. Failed requests retry every five minutes, doubling up to an hour, with errors shown to the administrator. The key is erased only when the directory confirms withdrawal or a definitive failure or expiry of verification, or confirms it has nothing to withdraw (404, `401 unknown_key` or `409 not_active` for a verified listing). An explicit switch back on waits for outstanding withdrawal to complete before enrolling again.
 
 *Replace the key* (`rotateKey()`) keeps the new key in `directory_next_key` until the outcome is known, because the directory may commit a rotation whose answer never arrives. On success it becomes the key. A refusal (a 4xx answer) drops it. When the directory could not be reached, timed out or answered 5xx, `GET …/status` signed with the new key decides: accepted, it becomes the key; `unknown_key` or no answer, the old key stays and the new one waits. Every signed request that the directory refuses with `401 unknown_key` asks the same question and, when the new key is accepted, repeats the request with it, so a lost answer does not leave the server unable to send heartbeats until it is paused. The next rotation settles a waiting key first; leaving the directory drops it.
 

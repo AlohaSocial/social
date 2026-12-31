@@ -50,6 +50,9 @@ describe('a draft file', () => {
 		['no time', appleFile({}, { updatedAt: 'yesterday' })],
 		['a deletion at no time', appleFile({}, { deletedAt: 'yesterday' })],
 		['a draft that is none', appleFile({}, { draft: 'words' })],
+		['no draft and no deletion', appleFile({}, { draft: undefined })],
+		['null draft and null deletion', appleFile({}, { draft: null, deletedAt: null })],
+		['a deletion with live content', appleFile({}, { deletedAt: '2027-01-15T08:00:00.123Z' })],
 	])('with %s is not taken for a draft', (_what, text) => {
 		expect(decode(text)).toBeNull()
 	})

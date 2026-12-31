@@ -31,9 +31,12 @@ export class DraftFolder {
 
 	/**
 	 * @param {string} uid whose Files
+	 * @param {{isCurrent?: () => boolean, signal?: AbortSignal}} [options] cancels a sync
 	 */
-	constructor(uid) {
+	constructor(uid, { isCurrent = () => true, signal = /** @type {AbortSignal|undefined} */ (undefined) } = {}) {
 		this.uid = uid
+		this.isCurrent = isCurrent
+		this.signal = signal
 	}
 
 	/**
@@ -76,6 +79,9 @@ export class DraftFolder {
 	 * @return {Promise<string|null>} the new etag, when the server gives one
 	 */
 	async write(id, text, over) {
+		if (over !== null && !isExactEtag(over)) {
+			throw new FolderError(412)
+		}
 		if (!this.#exists) {
 			await this.#create()
 		}
@@ -94,6 +100,9 @@ export class DraftFolder {
 	 * @param {string} over the etag of the file to remove
 	 */
 	async remove(id, over) {
+		if (!isExactEtag(over)) {
+			throw new FolderError(412)
+		}
 		await this.#request('DELETE', [...FOLDER, fileName(id)], { headers: { 'If-Match': over } }, [404])
 	}
 
@@ -113,11 +122,15 @@ export class DraftFolder {
 	 * @return {Promise<{status: number, data: string, headers: Record<string, string>}>}
 	 */
 	async #request(method, path, options, expected = []) {
+		if (!this.isCurrent()) {
+			throw new FolderError(0)
+		}
 		try {
 			return await axios({
 				method,
 				url: generateRemoteUrl(['dav', 'files', ...[this.uid, ...path].map(encodeURIComponent)].join('/')),
 				...options,
+				signal: this.signal,
 				responseType: 'text',
 				// both ways as it is: axios would parse the JSON
 				transformRequest: [(/** @type {string} */ data) => data],
@@ -150,8 +163,19 @@ function filesIn(xml) {
 		const isFolder = response.getElementsByTagNameNS('DAV:', 'collection').length > 0
 		const id = isFolder ? null : idOf(href.split('/').pop())
 		if (id !== null) {
-			files[id] = response.getElementsByTagNameNS('DAV:', 'getetag')[0]?.textContent.trim() || null
+			const etag = response.getElementsByTagNameNS('DAV:', 'getetag')[0]?.textContent.trim()
+			files[id] = isExactEtag(etag) ? etag : null
 		}
 	}
 	return files
+}
+
+/**
+ * A strong, single ETag: wildcards, weak validators and lists are unsafe here.
+ *
+ * @param {unknown} etag the validator
+ * @return {etag is string} whether it can protect a write
+ */
+function isExactEtag(etag) {
+	return typeof etag === 'string' && /^"[!#-~\x80-\xff]*"$/.test(etag)
 }

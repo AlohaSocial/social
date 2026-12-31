@@ -441,14 +441,89 @@ describe('the composer draft', () => {
 			expect(removedDrafts()).toEqual({})
 		})
 
-		it('is what makes it a draft: one without is removed', () => {
-			localStorage.setItem('social.composer.draft::alice', JSON.stringify({ text: 'Old', savedAt: Date.now() }))
-			localStorage.setItem('social.composer.draft.reply.42::alice', JSON.stringify({ text: 'Old', savedAt: Date.now(), id: 'x' }))
-			expect(listDrafts()).toEqual([])
-			expect(loadDraft('')).toBeNull()
-			expect(localStorage.getItem('social.composer.draft::alice')).toBeNull()
-			expect(localStorage.getItem('social.composer.draft.reply.42::alice')).toBeNull()
+		it('migrates only owned legacy drafts, retaining their words, fields and time', () => {
+			const savedAt = Date.now() - 60000
+			const legacy = { text: 'Old', spoilerText: 'Warning', visibility: 'followers', savedAt }
+			const contexts = ['', 'reply.42', 'quote.43', 'redraft.44']
+			for (const context of contexts) {
+				const key = context === '' ? KEY : `${KEY}.${context}`
+				localStorage.setItem(`${key}::alice`, JSON.stringify(legacy))
+				localStorage.setItem(key, JSON.stringify({ text: 'Unowned', savedAt }))
+			}
+			localStorage.setItem(`${KEY}::bob`, JSON.stringify({ text: 'Bob', savedAt }))
+			const drafts = listDrafts()
+			expect(drafts).toHaveLength(4)
+			expect(new Set(drafts.map(({ draft }) => draft.id)).size).toBe(4)
+			for (const { context, draft } of drafts) {
+				const key = context === '' ? KEY : `${KEY}.${context}`
+				expect(draft).toMatchObject(legacy)
+				expect(draft.id).toMatch(/^[0-9A-F]{8}(-[0-9A-F]{4}){3}-[0-9A-F]{12}$/)
+				expect(draft.idempotencyKey).toBeTruthy()
+				expect(JSON.parse(localStorage.getItem(`${key}::alice`))).toMatchObject(draft)
+				expect(readDraft(context)).toMatchObject(draft)
+			}
+			expect(readDraft('reply.42').inReplyToId).toBe('42')
+			expect(readDraft('quote.43').quoteId).toBe('43')
+			expect(localStorage.getItem(KEY)).toBeNull()
+			expect(JSON.parse(localStorage.getItem(`${KEY}::bob`))).toEqual({ text: 'Bob', savedAt })
 			expect(removedDrafts()).toEqual({})
+		})
+
+		it('leaves legacy text untouched until its new id can be saved', () => {
+			const old = JSON.stringify({ text: 'Old', savedAt: Date.now() })
+			localStorage.setItem(`${KEY}::alice`, old)
+			const store = vi.spyOn(localStorage, 'setItem').mockImplementation(() => {
+				throw new Error('denied')
+			})
+			expect(loadDraft('')).toMatchObject({ text: 'Old', id: '' })
+			expect(listDrafts()).toHaveLength(1)
+			expect(localStorage.getItem(`${KEY}::alice`)).toBe(old)
+			store.mockRestore()
+			expect(loadDraft('')).toMatchObject({ text: 'Old', id: expect.any(String) })
+		})
+
+		it.each(['', 'reply.42'])('recognises a held legacy draft once storage recovers, also when moved to %s', (context) => {
+			const old = JSON.stringify({ text: 'Old', savedAt: Date.now() })
+			localStorage.setItem(`${KEY}::alice`, old)
+			const store = vi.spyOn(localStorage, 'setItem').mockImplementation(() => {
+				throw new Error('denied')
+			})
+			const held = { context: '', draft: loadDraft('') }
+			expect(held.draft.id).toBe('')
+			store.mockRestore()
+			const id = readDraft('').id
+			expect(saveDraft({ text: 'Edited old' }, context, '', held)).toBe(true)
+			expect(held.draft.id).toBe(id)
+			expect(listDrafts()).toHaveLength(1)
+			expect(loadDraft(context).text).toBe('Edited old')
+		})
+
+		it('only clears the held legacy draft, including if it migrated while open', () => {
+			localStorage.setItem(`${KEY}::alice`, JSON.stringify({ text: 'Old', savedAt: Date.now() }))
+			const store = vi.spyOn(localStorage, 'setItem').mockImplementation(() => {
+				throw new Error('denied')
+			})
+			const held = { context: '', draft: loadDraft('') }
+			store.mockRestore()
+			const { id } = readDraft('')
+			expect(clearDraft('', held)).toBe(true)
+			expect(loadDraft('')).toBeNull()
+			expect(removedDrafts()[id]).toBeDefined()
+			expect(removedDrafts()['']).toBeUndefined()
+		})
+
+		it('does not replace another draft that now occupies the legacy composer slot', () => {
+			localStorage.setItem(`${KEY}::alice`, JSON.stringify({ text: 'Old', savedAt: Date.now() }))
+			const store = vi.spyOn(localStorage, 'setItem').mockImplementation(() => {
+				throw new Error('denied')
+			})
+			const held = { context: '', draft: loadDraft('') }
+			store.mockRestore()
+			write('', { text: 'Newer other draft', id: ID, savedAt: Date.now() + 1 })
+			expect(clearDraft('', held)).toBe(true)
+			expect(loadDraft('').text).toBe('Newer other draft')
+			expect(saveDraft({ text: 'Edited old' }, '', '', held)).toBe(true)
+			expect(listDrafts().map(({ draft }) => draft.text).sort()).toEqual(['Edited old', 'Newer other draft'])
 		})
 
 		it('keeps two drafts apart that meet in one slot', () => {

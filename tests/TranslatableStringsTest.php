@@ -29,6 +29,23 @@ class TranslatableStringsTest extends TestCase {
 	/** Directories the extractor reads, as `.l10nignore` leaves them. */
 	private const SOURCES = ['lib', 'src', 'templates'];
 
+	/** Temporary, equivalent consent translations until the current keys reach Transifex. */
+	private const LEGACY_WORDING = [
+		'src/utils/consentWording.js' => [
+			'See your favourites',
+			'Favourite and unfavourite posts as you',
+			'Post, like, follow, upload and read as you, everywhere on Bluesky',
+			'Hidden: no likes, dislikes, boosts or replies are counted for you — on your posts, on anybody else\'s, and in your phone apps — and other people\'s profiles show no follower number. Who liked a post is still there to look at, and so is your own follower count.',
+			'Shown: posts say how many likes, dislikes, boosts and replies they have, and profiles how many followers, here and in your phone apps.',
+			'Likes and followers',
+			'Whether you see how many likes, boosts, replies and followers posts and people have. Off unless you turn it on.',
+		],
+		'lib/Atproto/OAuth/PermissionDescriber.php' => [
+			'likes',
+			'Post, like, follow, upload and read as you, everywhere on Bluesky',
+		],
+	];
+
 	/**
 	 * Every `t('social', '…')` in the source, by the message it translates.
 	 *
@@ -119,6 +136,55 @@ class TranslatableStringsTest extends TestCase {
 	}
 
 	/**
+	 * All literal messages in a source file, including the second argument of
+	 * plural calls and PHP IL10N calls. PHP's other t()/n() methods are not
+	 * translation calls.
+	 *
+	 * @return string[]
+	 */
+	private static function glossaryMessages(string $body, bool $php): array {
+		$literal = <<<'REGEX'
+		('(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*")
+		REGEX;
+		$prefix = $php
+			? '\$(?:this->l10n|l10n|l)->'
+			: '(?<![\w$>])';
+		$domain = $php ? '' : '[\'"]social[\'"]\s*,\s*';
+		$found = [];
+		foreach (['t', 'n'] as $function) {
+			$pattern = '/' . $prefix . $function . '\(\s*' . $domain . $literal
+				. ($function === 'n' ? '\s*,\s*' . $literal : '') . '/';
+			preg_match_all($pattern, $body, $matches, PREG_SET_ORDER);
+			foreach ($matches as $match) {
+				foreach (array_slice($match, 1) as $message) {
+					$found[] = stripcslashes(substr($message, 1, -1));
+				}
+			}
+		}
+
+		return $found;
+	}
+
+	public function testGlossaryExtractorIncludesPhpAndPluralAlternatives(): void {
+		$this->assertSame(
+			['Favorites', 'One favorite', 'Many likes'],
+			self::glossaryMessages(<<<'PHP'
+			$this->l10n->t('Favorites');
+			$l10n->n('One favorite', 'Many likes', $count);
+			$other->t('Not a message');
+			PHP, true)
+		);
+		$this->assertSame(
+			['Favorite', 'One favorite', 'Many likes'],
+			self::glossaryMessages(<<<'JS'
+			t('social', "Favorite")
+			n('social', 'One favorite', "Many likes", count)
+			t('other', 'Not an app message')
+			JS, false)
+		);
+	}
+
+	/**
 	 * One word per thing, shared with the phone, desktop and terminal clients:
 	 * the heart is a favorite, the audience outside the public timelines is
 	 * unlisted, and a post is posted. "Like" itself is left out, being an
@@ -126,12 +192,18 @@ class TranslatableStringsTest extends TestCase {
 	 */
 	public function testMessagesKeepToTheGlossary(): void {
 		$retired = '/\b(likes|liked|liking|unlike[ds]?|undo like|favourit\w*|unfavorite|quiet public|toot(s|ed|ing)?)\b/i';
+		$violations = [];
+		foreach (self::sourceFiles() as $path) {
+			$relative = self::relative($path);
+			$messages = self::glossaryMessages((string)file_get_contents($path), str_ends_with($path, '.php'));
+			foreach (preg_grep($retired, $messages) as $message) {
+				if (!in_array($message, self::LEGACY_WORDING[$relative] ?? [], true)) {
+					$violations[] = $relative . ': ' . $message;
+				}
+			}
+		}
 
-		$this->assertSame(
-			[],
-			array_values(preg_grep($retired, array_merge(array_keys(self::singulars()), array_keys(self::plurals())))),
-			'say favorite, remove from favorites, unlisted or post instead'
-		);
+		$this->assertSame([], $violations, 'say favorite, remove from favorites, unlisted or post instead');
 	}
 
 	/**
@@ -200,6 +272,7 @@ class TranslatableStringsTest extends TestCase {
 			'src/views/AccountSetup.vue',
 			'src/components/AccountSetupForm.vue',
 			'src/views/OAuth2Authorize.vue',
+			'src/utils/consentWording.js',
 			'src/components/TimelinePost.vue',
 			'src/views/Timeline.vue',
 			'src/components/Search.vue',
@@ -226,8 +299,13 @@ class TranslatableStringsTest extends TestCase {
 		];
 		$messages = [];
 		foreach (self::singulars() as $message => $paths) {
-			if (array_intersect($files, $paths) !== []) {
-				$messages[] = $message;
+			foreach (array_intersect($files, $paths) as $path) {
+				// An equivalent older key is optional once this locale
+				// translates the current key.
+				if (!in_array($message, self::LEGACY_WORDING[$path] ?? [], true)) {
+					$messages[] = $message;
+					break;
+				}
 			}
 		}
 

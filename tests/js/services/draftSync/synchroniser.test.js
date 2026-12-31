@@ -354,6 +354,48 @@ describe('what this composer does not have', () => {
 })
 
 describe('when something goes wrong', () => {
+	it('keeps local words when an existing file has neither draft nor deletion', async () => {
+		files.put(FILE, appleFile())
+		await sync()
+		const original = readDraft(ownSlot(ID))
+		const malformed = appleFile({}, { draft: undefined, updatedAt: at(5000) })
+		files.put(FILE, malformed)
+		await sync()
+		expect(readDraft(ownSlot(ID))).toEqual(original)
+		expect(files.files.get(FILE).text).toBe(malformed)
+		expect(files.sent('PUT')).toHaveLength(0)
+	})
+
+	it('defers overwrites and tombstone cleanup until the server supplies exact validators', async () => {
+		files.put(FILE, appleFile())
+		await sync()
+		later()
+		write('My edit', ownSlot(ID))
+		const original = files.files.get(FILE).etag
+		files.files.get(FILE).etag = ''
+		const deleted = appleFile({}, { id: OTHER_ID, draft: undefined, updatedAt: at(-61 * DAY), deletedAt: at(-61 * DAY) })
+		files.put(`${OTHER_ID}.json`, deleted)
+		const tombstoneTag = files.files.get(`${OTHER_ID}.json`).etag
+		files.files.get(`${OTHER_ID}.json`).etag = '*'
+		expect((await sync()).problem).toBe('partly')
+		expect(files.sent('PUT')).toHaveLength(0)
+		expect(files.sent('DELETE')).toHaveLength(0)
+		expect(texts()).toEqual(['My edit'])
+		expect(files.file(ID).draft.text).toBe('From the phone')
+		files.files.get(FILE).etag = original
+		files.files.get(`${OTHER_ID}.json`).etag = tombstoneTag
+		expect((await sync()).problem).toBe('')
+		expect(files.sent('PUT')[0].headers['If-Match']).toBe(original)
+		expect(files.sent('DELETE')[0].headers['If-Match']).toBe(tombstoneTag)
+	})
+
+	it('will not issue a wildcard conditional write or deletion directly', async () => {
+		const folder = new DraftFolder('alice')
+		await expect(folder.write(ID, appleFile(), '*')).rejects.toMatchObject({ status: 412 })
+		await expect(folder.remove(ID, '*')).rejects.toMatchObject({ status: 412 })
+		expect(files.requests).toEqual([])
+	})
+
 	it('reads again instead of writing over a file that changed meanwhile', async () => {
 		files.put(FILE, appleFile())
 		await sync()

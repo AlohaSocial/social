@@ -53,8 +53,8 @@ export const TOMBSTONE_LIFETIME = 60 * 24 * 60 * 60 * 1000
 /**
  * One thing to do. `saveLocal` and `deleteLocal` hold only if the draft here
  * is still as it was at `expected`, null for absent; `upload` and
- * `removeRemote` only over the file with the etag `over`, null for none there
- * and '*' for one whose etag is not known. A `copy` has no file yet.
+ * `removeRemote` only over the file with the etag `over`, null for none there.
+ * A `copy` has no file yet.
  *
  * @typedef {{type: 'saveLocal', draft: SyncDraft, expected: number|null, etag: string|null, copy?: true}
  *   | {type: 'deleteLocal', id: string, expected: number, tombstone: DraftFile, etag: string|null}
@@ -97,7 +97,11 @@ export function plan({ local = [], remote = {}, ledger = {}, now, excluding = ne
  * @return {DraftAction[]}
  */
 function decide(id, local, remote, base, now, makeId) {
-	const over = remote === null ? null : (remote.etag || '*')
+	// A server without an exact ETag has not given us a safe precondition.
+	if (remote !== null && (!remote.etag || remote.etag === '*')) {
+		return []
+	}
+	const over = remote === null ? null : remote.etag
 	const upload = (/** @type {SyncDraft} */ draft) => uploadOf(draft, over)
 	const localChanged = local !== null && (base === null || base.deleted || local.updatedAt !== base.stamp)
 	const expired = (/** @type {number} */ stamp) => now - stamp > TOMBSTONE_LIFETIME

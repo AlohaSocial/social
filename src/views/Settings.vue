@@ -151,6 +151,7 @@ import IconDraftSync from 'vue-material-design-icons/CloudSyncOutline.vue'
 import IconStorage from 'vue-material-design-icons/Harddisk.vue'
 import { defineAsyncComponent } from 'vue'
 import { n, t } from '@nextcloud/l10n'
+import { countsSectionTitle, countsSectionDescription } from '../utils/consentWording.js'
 import { useServerData } from '../composables/useServerData.js'
 import { currentSection, scrollToSection, watchSections } from '../services/sectionRail.js'
 import { matchesQuery } from '../services/settingsSearch.js'
@@ -339,8 +340,8 @@ export default {
 					group: 'reading',
 					icon: 'IconCounts',
 					component: 'CountsSettings',
-					title: t('social', 'Favorites and followers'),
-					lede: t('social', 'Whether you see how many favorites, boosts, replies and followers posts and people have. Off unless you turn it on.'),
+					title: countsSectionTitle(),
+					lede: countsSectionDescription(),
 				},
 				{
 					id: 'break-reminder',

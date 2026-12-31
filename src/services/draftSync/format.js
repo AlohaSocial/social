@@ -75,7 +75,7 @@ export function tombstone(id, at) {
  * @return {boolean} whether it says the draft was deleted
  */
 export function isTombstone(file) {
-	return file.deletedAt !== null || file.draft === null
+	return file.deletedAt !== null
 }
 
 /**
@@ -105,7 +105,7 @@ export function decode(text) {
 	const updatedAt = readTime(file.updatedAt)
 	const deletedAt = readTime(file.deletedAt)
 	const draft = file.draft ?? null
-	if (!ID.test(id) || updatedAt === null || (deletedAt === null && (file.deletedAt ?? null) !== null) || (draft !== null && !isRecord(draft))) {
+	if (!ID.test(id) || updatedAt === null || (deletedAt === null && (file.deletedAt ?? null) !== null) || (deletedAt === null ? !isRecord(draft) : draft !== null)) {
 		return null
 	}
 	return { id, updatedAt, deletedAt, draft }

@@ -278,6 +278,7 @@ import NcButton from '@nextcloud/vue/components/NcButton'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import { loadState } from '@nextcloud/initial-state'
 import { t } from '@nextcloud/l10n'
+import { readFavoritesScope, writeFavoritesScope, genericBlueskyScope } from '../utils/consentWording.js'
 import { generateUrl } from '@nextcloud/router'
 import AccountSetupForm from '../components/AccountSetupForm.vue'
 import { confirmPassword } from '../services/externalApi.js'
@@ -368,7 +369,7 @@ export default {
 				'read:blocks': t('social', 'See the accounts you block'),
 				'read:bookmarks': t('social', 'See your bookmarks'),
 				'read:collections': t('social', 'See your collections'),
-				'read:favourites': t('social', 'See your favorites'),
+				'read:favourites': readFavoritesScope(),
 				'read:filters': t('social', 'See your filters'),
 				'read:follows': t('social', 'See who you follow and who follows you'),
 				'read:lists': t('social', 'See your lists'),
@@ -382,7 +383,7 @@ export default {
 				'write:bookmarks': t('social', 'Add and remove your bookmarks'),
 				'write:collections': t('social', 'Create and change your collections'),
 				'write:conversations': t('social', 'Manage your conversations'),
-				'write:favourites': t('social', 'Favorite posts, and remove them from favorites, as you'),
+				'write:favourites': writeFavoritesScope(),
 				'write:filters': t('social', 'Create and change your filters'),
 				'write:follows': t('social', 'Follow and unfollow accounts for you'),
 				'write:lists': t('social', 'Create and change your lists'),
@@ -396,7 +397,7 @@ export default {
 				'admin:read': t('social', 'Read the administration data of this server: accounts, reports and blocks'),
 				'admin:write': t('social', 'Moderate and administer this server as you'),
 				atproto: t('social', 'Know which account you are'),
-				'transition:generic': t('social', 'Post, favorite, follow, upload and read as you, everywhere on Bluesky'),
+				'transition:generic': genericBlueskyScope(),
 				'transition:email': t('social', 'See your e-mail address'),
 			}
 		},

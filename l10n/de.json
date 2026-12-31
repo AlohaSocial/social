@@ -3521,6 +3521,7 @@
     "_%n favorite_::_%n favorites_" : ["%n Favorit","%n Favoriten"],
     "_Favorited by %n person_::_Favorited by %n people_" : ["Favorisiert von %n Person","Favorisiert von %n Personen"],
     "Your Fediverse profile, the accounts you follow, block and mute, your own posts with the pictures and videos in them, the direct messages you received, your bookmarks, favorites, reactions, filters, notes, hashtags, albums and scheduled posts, and your Bluesky account where you have one. Your private keys stay behind." : "Dein Fediverse-Profil, die Konten, denen du folgst, die du blockierst und stummschaltest, deine eigenen Beiträge mit den Bildern und Videos darin, die Direktnachrichten, die du bekommen hast, deine Lesezeichen, Favoriten, Reaktionen, Filter, Notizen, Hashtags, Alben und geplanten Beiträge und dein Bluesky-Konto, falls du eines hast. Deine privaten Schlüssel bleiben zurück.",
-    "No favorites found" : "Keine Favoriten gefunden"
+    "No favorites found" : "Keine Favoriten gefunden",
+    "Withdrawal is pending. The directory is asked again until it confirms." : "Die Abmeldung steht noch aus. Das Verzeichnis wird so lange erneut angefragt, bis es sie bestätigt."
 },"pluralForm" :"nplurals=2; plural=(n != 1);"
 }

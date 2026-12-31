@@ -3539,6 +3539,7 @@ OC.L10N.register(
     "_%n favorite_::_%n favorites_" : ["%n Favorit","%n Favoriten"],
     "_Favorited by %n person_::_Favorited by %n people_" : ["Favorisiert von %n Person","Favorisiert von %n Personen"],
     "Your Fediverse profile, the accounts you follow, block and mute, your own posts with the pictures and videos in them, the direct messages you received, your bookmarks, favorites, reactions, filters, notes, hashtags, albums and scheduled posts, and your Bluesky account where you have one. Your private keys stay behind." : "Ihr Fediverse-Profil, die Konten, denen Sie folgen, die Sie blockieren und stummschalten, Ihre eigenen Beiträge mit den Bildern und Videos darin, die Direktnachrichten, die Sie erhalten haben, Ihre Lesezeichen, Favoriten, Reaktionen, Filter, Notizen, Hashtags, Alben und geplanten Beiträge und Ihr Bluesky-Konto, falls Sie eines haben. Ihre privaten Schlüssel bleiben zurück.",
-    "No favorites found" : "Keine Favoriten gefunden"
+    "No favorites found" : "Keine Favoriten gefunden",
+    "Withdrawal is pending. The directory is asked again until it confirms." : "Die Abmeldung steht noch aus. Das Verzeichnis wird so lange erneut angefragt, bis es sie bestätigt."
 },
 "nplurals=2; plural=(n != 1);");

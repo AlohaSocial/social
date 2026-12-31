@@ -48,7 +48,12 @@ class PermissionDescriber {
 			case Permissions::ATPROTO:
 				return $plain($this->l10n->t('Know which account you are'));
 			case Permissions::GENERIC:
-				return $plain($this->l10n->t('Post, favorite, follow, upload and read as you, everywhere on Bluesky'), true);
+				return $plain($this->preferTranslation(
+					'Post, favorite, follow, upload and read as you, everywhere on Bluesky',
+					$this->l10n->t('Post, favorite, follow, upload and read as you, everywhere on Bluesky'),
+					'Post, like, follow, upload and read as you, everywhere on Bluesky',
+					$this->l10n->t('Post, like, follow, upload and read as you, everywhere on Bluesky')
+				), true);
 			case Permissions::EMAIL:
 				return $plain($this->l10n->t('See your e-mail address'));
 			case Permissions::CHAT:
@@ -73,6 +78,14 @@ class PermissionDescriber {
 			'writes' => array_filter($rules, fn (array $r): bool => $this->writes($r)) !== [],
 			'items' => array_map(fn (array $r): string => $this->rule($r), $rules),
 		];
+	}
+
+	/**
+	 * Preserve equivalent translations for consent until the current keys
+	 * are translated. Never fall back to the legacy English wording.
+	 */
+	private function preferTranslation(string $current, string $translated, string $legacy, string $legacyTranslated): string {
+		return $translated !== $current || $legacyTranslated === $legacy ? $translated : $legacyTranslated;
 	}
 
 	private function writes(array $rule): bool {
@@ -139,7 +152,12 @@ class PermissionDescriber {
 		return match ($nsid) {
 			'*' => $this->l10n->t('records of any kind'),
 			'app.bsky.feed.post' => $this->l10n->t('posts'),
-			'app.bsky.feed.like' => $this->l10n->t('favorites'),
+			'app.bsky.feed.like' => $this->preferTranslation(
+				'favorites',
+				$this->l10n->t('favorites'),
+				'likes',
+				$this->l10n->t('likes')
+			),
 			'app.bsky.feed.repost' => $this->l10n->t('reposts'),
 			'app.bsky.graph.follow' => $this->l10n->t('follows'),
 			'app.bsky.graph.block' => $this->l10n->t('blocks'),
