@@ -8,55 +8,114 @@
 
 ### Features
 
-- **migration:** Check that everything is ready before the followers are moved here, and link to the form on the old Mastodon server.
-- **migration:** Say how long moving here takes, what a waiting import waits for, and whether everything arrived.
-- **migration:** Let a waiting import be called off.
-- **atproto:** Set Bluesky up from the administration page: start the Bluesky service, allow the account addresses, and put accounts on Bluesky without the command line.
-- **atproto:** Announce accounts a Bluesky relay has missed again, and test the address of every account before Bluesky is switched on.
 - **directory:** List a server in the Aloha Directory by default while anybody can sign up on it, as soon as its profile is complete. *Listed in the Aloha Directory* switches it off.
 - **directory:** Offer account search to other Aloha servers by default, and say on *About this server* what can be found and how long searches are kept.
-- **admin:** Limit how much media each local account may store, whichever way it signs in, under Media & Storage (`local_media_quota`, no limit by default), and show everyone how much they use. Accounts people registered themselves keep the limit set under Sign-ups (`external_media_quota`).
 
-### Bug fixes
-
-- **migration:** Follow everyone when moving here or importing follows: an import has an hourly limit of its own (`import_follow_limit`, 1000) and waits at it instead of failing after 100 accounts.
-- **migration:** Wait when the old server asks for fewer requests instead of ending with part of the posts and follows.
-- **migration:** Bring over up to 20,000 follows and 100,000 posts, not counting boosts.
-- **migration:** Go on with an import that was interrupted instead of failing it.
-- **notifications:** Tell of at most 20 new followers an hour one by one, so that a move here does not flood the bell; all of them are on the list in the app.
-- **migration:** Keep a reply under the post it answers when they are imported in different runs.
-- **federation:** Deliver posts to, follow redirects to, and download media from, servers whose domain name is written with special characters such as `ü`.
-- **admin:** Say when this version of Nextcloud cannot connect to servers with such a domain name, and which release fixes it.
-- **federation:** Let remote profile lookups recover sooner after temporary network failures and honor `Retry-After`.
-- **federation:** Ask again for the approval of a quote when the other server does not answer, so a quote of a Mastodon post no longer stays pending.
-- **atproto:** Say in the Bluesky section, the `occ social:atproto:*` commands and the admin guide what to do next, and tell what has to be fixed from what needs nothing.
-
-## 1.0.1 (2026-12-23)
+## 1.0.1 (2026-12-31)
 
 ### Features
 
-- **directory:** Pin the root key of the Aloha Directory ([61d854b2d](https://github.com/AlohaSocial/social/commit/61d854b2d6eab7226ad77de1f41b80ac3e01229f))
+- **atproto:** Set Bluesky up from the administration page ([e37da62b7](https://github.com/AlohaSocial/social/commit/e37da62b70b70fcc7308e53a7ad034953b710593))
+- **migration:** Guide people through the last step of moving here ([9672c560d](https://github.com/AlohaSocial/social/commit/9672c560d1af302e6a5db799dc6201b1cd5ff7f1))
+- **migration:** Bring large accounts over completely ([ad5d7840e](https://github.com/AlohaSocial/social/commit/ad5d7840e284bee356641d3bafdc16d4c05c9ecb))
+- **admin:** Add a copy button to the Apache rules ([0794d452e](https://github.com/AlohaSocial/social/commit/0794d452e26a2783b20cd059cf23c7215ec4bd13))
+- **social:** Broaden starter packs by language ([b68acbf66](https://github.com/AlohaSocial/social/commit/b68acbf66768209495e2628917670471028c79e1))
+- **admin:** Make the help of the Bluesky checks easy to copy ([0d3a325e1](https://github.com/AlohaSocial/social/commit/0d3a325e12f86207d97ba5f6fb31fdc8a3d5c8e7))
+- **admin:** Send Nextcloud AIO to its own rules for Mastodon apps ([0a0a6a357](https://github.com/AlohaSocial/social/commit/0a0a6a35720c010b64cabe799bc3a90f39603d38))
 
 ### Bug fixes
 
-- **release:** Keep development files out of the app tarball ([f729f7394](https://github.com/AlohaSocial/social/commit/f729f7394d8c15a876253864221e5a1adac9ddc7))
+- **deps:** Bump glob to 15.0.20 and minimatch to 11.0.31 via overrides ([bd9733fea](https://github.com/AlohaSocial/social/commit/bd9733fea40b003b97edd771330819f220a0fe69))
+- **admin:** Give the media quota lock a name that fits the lock table ([fd40af7ab](https://github.com/AlohaSocial/social/commit/fd40af7ab864082eb1ba8c38319449334838e4db))
+- **admin:** Leave local accounts without a media quota until one is set ([2c1ad8a7b](https://github.com/AlohaSocial/social/commit/2c1ad8a7b7d9eae164911c03d6752b8f6af9c96d))
+- **social:** Serialize media quota writes ([46915dfde](https://github.com/AlohaSocial/social/commit/46915dfde57016adf0e6db2ea0f44aff7c19f1db))
+- **social:** Enforce media quotas for all local accounts ([cd599c4a5](https://github.com/AlohaSocial/social/commit/cd599c4a532a3a942184d589662b7fa8e057e5d7))
+- **atproto:** Name the right cause and address in the Bluesky hints ([e1e332beb](https://github.com/AlohaSocial/social/commit/e1e332bebbd972aa926ee515cd50b6b44682605e))
+- **atproto:** Say what to do next while Bluesky is being set up ([a9c429138](https://github.com/AlohaSocial/social/commit/a9c429138c0d1dbea9c813090352d430c0a8ca6a))
+- **federation:** Deliver to inboxes with a Unicode host name ([2b864f5f6](https://github.com/AlohaSocial/social/commit/2b864f5f6494e2e1b7233faddf5e902efa8df6f4))
+- **federation:** Reach servers with an international domain name ([bc91c6e60](https://github.com/AlohaSocial/social/commit/bc91c6e605a512b0aafb9799f0898b89d9bc8262))
+- **federation:** Ask again when a quote request gets no answer ([65cd0ae9e](https://github.com/AlohaSocial/social/commit/65cd0ae9e5e212b57986b14c1fc41e432bcc9546))
+- **notifications:** Keep a wave of new followers from flooding the bell ([024aec244](https://github.com/AlohaSocial/social/commit/024aec244115fcf208f59e8fcd265f04ea6adba2))
+- **deps:** Patch vulnerable npm transitive packages ([be836635e](https://github.com/AlohaSocial/social/commit/be836635efb33acabcf0cdbb2a24f6a1eba11d6d))
+- **federation:** Recover actor lookups after transient failures ([d22ee7baa](https://github.com/AlohaSocial/social/commit/d22ee7baa58c82ffc95b5314db3dd5f1cc5b9965))
+- **discovery:** Exclude uncached suggestion sources ([70417991b](https://github.com/AlohaSocial/social/commit/70417991b459820ae705fa7433045ac2cc31b25e))
+- **discovery:** Respect hidden follow collections ([47cd5ea0a](https://github.com/AlohaSocial/social/commit/47cd5ea0acb70083189e1e9d269e9798e0965354))
+- **atproto:** Fence stale move recovery ([d62a1d33b](https://github.com/AlohaSocial/social/commit/d62a1d33badc69a14a2feacce20d059021c415fc))
+- **atproto:** Preserve TID precision across integer widths ([88a8c8fc3](https://github.com/AlohaSocial/social/commit/88a8c8fc32103ab7f047be238a210b72a1f214c4))
+- **atproto:** Lock repository heads before import ([d34233d17](https://github.com/AlohaSocial/social/commit/d34233d17a308c4683adc5a354666c5a00fdca96))
+- **atproto:** Preserve Jetstream cursors on 32-bit PHP ([4df05595e](https://github.com/AlohaSocial/social/commit/4df05595e357ba067ecf9b5c8452e9fb212eafac))
+- **atproto:** Bound Jetstream WebSocket exchanges ([ececec8bd](https://github.com/AlohaSocial/social/commit/ececec8bdf1762a276cac63f13951a12492bbbff))
+- **queue:** Sync retry attempts after failures ([1542dd36e](https://github.com/AlohaSocial/social/commit/1542dd36eb2ac7c67768a71a4b1afe586ed41330))
+- **queue:** Fence reclaimed worker attempts ([232b11a54](https://github.com/AlohaSocial/social/commit/232b11a5429b844ff3d1fb5447faa64cfc8d7924))
+- **atproto:** Retry failed video post publication ([ec3531d8b](https://github.com/AlohaSocial/social/commit/ec3531d8b7fc540d4ee3b79cf026d95913af4c11))
+- **queue:** Restart backoff after stale recovery ([b40a4df32](https://github.com/AlohaSocial/social/commit/b40a4df32b68fca6485c4b56b993d0bac20d3fda))
+- **atproto:** Handle unlimited repository uploads ([c27f3e532](https://github.com/AlohaSocial/social/commit/c27f3e532cfd568a2fe67c0bbffbfcdf405d053f))
+- **atproto:** Preserve repositories during move imports ([a273a6009](https://github.com/AlohaSocial/social/commit/a273a6009b16f38f35b656f5e7c72452c8923953))
+- **atproto:** Validate Jetstream event envelopes ([0465504ca](https://github.com/AlohaSocial/social/commit/0465504cacec444af77e399cf7243e1f599cdbec))
+- **atproto:** Validate Jetstream WebSocket URLs ([e0410ed78](https://github.com/AlohaSocial/social/commit/e0410ed78498ff27278a5db8d03e577db058cdc9))
+- **atproto:** Validate Jetstream upgrade response ([54340458e](https://github.com/AlohaSocial/social/commit/54340458ed68a7bcdc1aedb43ddd821702e72a83))
+- **atproto:** Use witnessed time for Jetstream cursor ([39399ac2b](https://github.com/AlohaSocial/social/commit/39399ac2b13931c8cadff6bbdaf6d60e4ef3d699))
+- **atproto:** Enforce Jetstream text fragment sequencing ([0e60c6c69](https://github.com/AlohaSocial/social/commit/0e60c6c69cdb0cd11345e7e57a56d5d1c095b39c))
+- **atproto:** Validate Jetstream control frames ([7ad0b3c5d](https://github.com/AlohaSocial/social/commit/7ad0b3c5d688d09c90f1a06e49054814e19bf1b9))
+- **atproto:** Bound Jetstream handshake headers ([66015c5d5](https://github.com/AlohaSocial/social/commit/66015c5d5912765539b23b687834f839cb8a265d))
+- **types:** Drop the count argument that translate() no longer takes ([ee4af3b17](https://github.com/AlohaSocial/social/commit/ee4af3b176695ef849635e1a6d6f3d72bd1877fe))
+- **admin:** Correct three of the reworded texts ([21207ed47](https://github.com/AlohaSocial/social/commit/21207ed47c66b464d735b14ab7d7e19f6b1f3525))
+- **admin:** Make warnings and explanations easier to understand ([5f78f1cee](https://github.com/AlohaSocial/social/commit/5f78f1cee8d548580d82d32aac994f7d35ca7429))
+- **admin:** Link to the documentation on the main branch ([ae165bc17](https://github.com/AlohaSocial/social/commit/ae165bc17d03d3f685db45c700b84cc5000b9c6d))
+- **admin:** Do not warn when only the local DNS gives a private address ([4c1cd4796](https://github.com/AlohaSocial/social/commit/4c1cd479636cd9a2aef71a9f818cd82c6c0c7fd1))
+- **deps:** Update pki-framework to 1.6.5 ([a0e8b29ce](https://github.com/AlohaSocial/social/commit/a0e8b29cef255eb2c08c658b592f6f90cbdd81f8))
+- **federation:** Repair outbox thread synchronization ([6903ec678](https://github.com/AlohaSocial/social/commit/6903ec678fccefc1c78f040a83d01873b7f7fa3e))
+- **security:** Bump HtmlSanitizer version for input cutoff ([e9296b57b](https://github.com/AlohaSocial/social/commit/e9296b57bae1d833ac16ea30983a2a6a515138bb))
+- **federation:** Harden delivery and bound remote HTML parsing ([6ff38cdad](https://github.com/AlohaSocial/social/commit/6ff38cdada4557076fc45b948a06d1acf7b60d3a))
+- **di:** Resolve stream queue lazily to break a dependency cycle ([87e249c72](https://github.com/AlohaSocial/social/commit/87e249c7207bbf3775cc2a30167b2271abddb458))
+- **sync:** Recover missing outbox media and follow relative object links ([5ea088c54](https://github.com/AlohaSocial/social/commit/5ea088c54df387ebb1739a4765ae0a825cb45f03))
+- **threads:** Fetch reply pages only while the reader needs more posts ([915aad811](https://github.com/AlohaSocial/social/commit/915aad811cdf2dac02e48ebbace83fee26508c64))
+- **federation:** Preserve cache policy through the JSON responder ([de969a064](https://github.com/AlohaSocial/social/commit/de969a064fecac3eda4eb7a1d14adcb4e8131a47))
+- **federation:** Stop repeat boost notifications and skip known outbox posts ([9c88e1058](https://github.com/AlohaSocial/social/commit/9c88e1058496b7f7e80776378e169826b2683ee8))
+- **federation:** Preserve mention identity and resolve relative reply links ([597dd883d](https://github.com/AlohaSocial/social/commit/597dd883dcfc70f6f8e68c40799cc71e4686f6cf))
+- **federation:** Keep WordPress actors and mentions addressable ([dd33bbbda](https://github.com/AlohaSocial/social/commit/dd33bbbdabb534128b0756f7452491c37414ac67))
+- **social:** Shrink avatar variants and cut redundant requests ([38d8616a7](https://github.com/AlohaSocial/social/commit/38d8616a7d0ab04faa845c583a66bd8650a729a5))
+- **federation:** Keep reader-specific ActivityPub answers out of shared caches ([96641f636](https://github.com/AlohaSocial/social/commit/96641f63626d61b5b78ab9abb0985abed4d143e8))
+- **federation:** Harden ActivityPub fetching, discovery and polling ([0dfdb7e27](https://github.com/AlohaSocial/social/commit/0dfdb7e274e4f6af40c6bd43b0e3f84d51a92c1f))
+- **federation:** Keep the ß in internationalised domains ([2abace430](https://github.com/AlohaSocial/social/commit/2abace4301ac06339cd62a9497dae9913e51a32a))
+- **admin:** Shorten the warning that Mastodon apps cannot connect ([a41d0debe](https://github.com/AlohaSocial/social/commit/a41d0debe81cb58d9d4b3a3b33bbc90efc4f36ee))
+- **admin:** Shorten the messages of the setup checks ([e30beb0ab](https://github.com/AlohaSocial/social/commit/e30beb0ab9639b1af2c5320694d630ad1bc723c2))
+- **admin:** Shorten the messages of the send job check ([c43d4913a](https://github.com/AlohaSocial/social/commit/c43d4913a40fa51e9436ff2fa9e5a6495f98d925))
+- **admin:** Give the delivery job an hour before saying it never ran ([fe6061a4c](https://github.com/AlohaSocial/social/commit/fe6061a4c27bd7f898309786e53066aa25d52db2))
+
+### Performance
+
+- **discovery:** Batch hidden follow source lookups ([b45f12d97](https://github.com/AlohaSocial/social/commit/b45f12d976714b80d7c850039c49166366070d69))
+- **atproto:** Bound blob migration memory ([1a5285342](https://github.com/AlohaSocial/social/commit/1a5285342ae2bf8eb134c8c88645979b32c58468))
+- **social:** Batch federation existence checks ([598f4a46f](https://github.com/AlohaSocial/social/commit/598f4a46fb7e88ccc7ce153f7c5bda73c6112526))
 
 ### Documentation
 
-- **agents:** Update the Nextcloud contribution policy snippet ([b42a95e75](https://github.com/AlohaSocial/social/commit/b42a95e751f95ac90878bfcb5eb8913c30d55243))
+- **atproto:** Document outbound move recovery risk ([67fe1e122](https://github.com/AlohaSocial/social/commit/67fe1e122daee27e152c668a2d4ab88f0c9572b6))
+- **agent:** Scope documentation-only validation ([a77c51b20](https://github.com/AlohaSocial/social/commit/a77c51b208a0e6eeab87a835b41457c77eaa0c64))
+- **admin:** Say that live updates do not work on Nextcloud AIO ([b081ba764](https://github.com/AlohaSocial/social/commit/b081ba7648b4a68a82ac7348ec33e1d0ff0d3220))
+- **admin:** Say which apps work on Nextcloud AIO ([5136836ec](https://github.com/AlohaSocial/social/commit/5136836ec9dfa5ac411207d66a5731fda0ef1f75))
+- **admin:** Say that the web server inside AIO takes no rules ([bb9b701a7](https://github.com/AlohaSocial/social/commit/bb9b701a759441c24239abbe6629c39084e57de3))
+- **admin:** Say how to connect Mastodon apps on Nextcloud AIO ([5c1ae704c](https://github.com/AlohaSocial/social/commit/5c1ae704c24c214ae30ac83ca5df17711472d3d4))
 
 ## 1.0.0 (2026-12-23)
 
 ### Features
 
+- **directory:** Pin the root key of the Aloha Directory ([61d854b2d](https://github.com/AlohaSocial/social/commit/61d854b2d6eab7226ad77de1f41b80ac3e01229f))
 - **admin:** Say what to do about each failing Bluesky check ([203b20a4d](https://github.com/AlohaSocial/social/commit/203b20a4de134116d03a1e792ff0b1ee29eb4e9a))
 
 ### Bug fixes
 
+- **release:** Keep development files out of the app tarball ([f729f7394](https://github.com/AlohaSocial/social/commit/f729f7394d8c15a876253864221e5a1adac9ddc7))
 - **atproto:** Lose no event while the firehose is switched on ([0108f148a](https://github.com/AlohaSocial/social/commit/0108f148a7cd077a81754cf150c032e54b19a7e5))
 - **admin:** Keep the check help open when it is asked for ([a4d163b92](https://github.com/AlohaSocial/social/commit/a4d163b928f56a05643d315cbc71aef915e957e3))
 - **atproto:** Recognise a working firehose route ([1967226cb](https://github.com/AlohaSocial/social/commit/1967226cbf98e41cff398e69db5848ce3a3d62c5))
 - **atproto:** Let the switch turn Bluesky on the first time ([1e4acb50a](https://github.com/AlohaSocial/social/commit/1e4acb50a1ae39d93aa01c8b0dc6fc604da4e6ec))
+
+### Documentation
+
+- **agents:** Update the Nextcloud contribution policy snippet ([b42a95e75](https://github.com/AlohaSocial/social/commit/b42a95e751f95ac90878bfcb5eb8913c30d55243))
 
 ## 1.0.0-beta.1 (2026-12-22)
 
