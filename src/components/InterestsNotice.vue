@@ -8,7 +8,7 @@
 	<section class="interests-notice" :aria-label="t('social', 'About For you')">
 		<TagHeart class="interests-notice__icon" :size="20" />
 		<p class="interests-notice__text">
-			{{ t('social', 'For you learns which hashtags you like from the posts you open, like, boost, reply to, save or scroll past, and from the videos you watch. This stays on this server and nobody else sees it.') }}
+			{{ t('social', 'For you learns which hashtags you like from the posts you open, favorite, boost, reply to, save or scroll past, and from the videos you watch. This stays on this server and nobody else sees it.') }}
 		</p>
 		<div class="interests-notice__actions">
 			<NcButton variant="tertiary" :to="{ name: 'settings', hash: '#interests' }">

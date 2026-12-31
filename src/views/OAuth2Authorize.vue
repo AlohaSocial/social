@@ -382,7 +382,7 @@ export default {
 				'write:bookmarks': t('social', 'Add and remove your bookmarks'),
 				'write:collections': t('social', 'Create and change your collections'),
 				'write:conversations': t('social', 'Manage your conversations'),
-				'write:favourites': t('social', 'Favorite and unfavorite posts as you'),
+				'write:favourites': t('social', 'Favorite posts, and remove them from favorites, as you'),
 				'write:filters': t('social', 'Create and change your filters'),
 				'write:follows': t('social', 'Follow and unfollow accounts for you'),
 				'write:lists': t('social', 'Create and change your lists'),
@@ -396,7 +396,7 @@ export default {
 				'admin:read': t('social', 'Read the administration data of this server: accounts, reports and blocks'),
 				'admin:write': t('social', 'Moderate and administer this server as you'),
 				atproto: t('social', 'Know which account you are'),
-				'transition:generic': t('social', 'Post, like, follow, upload and read as you, everywhere on Bluesky'),
+				'transition:generic': t('social', 'Post, favorite, follow, upload and read as you, everywhere on Bluesky'),
 				'transition:email': t('social', 'See your e-mail address'),
 			}
 		},

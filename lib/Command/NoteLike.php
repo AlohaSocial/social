@@ -43,9 +43,9 @@ class NoteLike extends SocialCommand {
 		parent::configure();
 		$this->setName('social:debug:note:like')
 			->addArgument('user_id', InputArgument::REQUIRED, 'userId of the author')
-			->addArgument('note_id', InputArgument::REQUIRED, 'Note to like')
-			->addOption('unlike', '', InputOption::VALUE_NONE, 'Unlike')
-			->setDescription('Like or unlike a post as a user (for testing)');
+			->addArgument('note_id', InputArgument::REQUIRED, 'Post to favorite')
+			->addOption('unlike', '', InputOption::VALUE_NONE, 'Remove the post from favorites instead')
+			->setDescription('Favorite a post as a user, or remove it from favorites (for testing)');
 	}
 
 	/**

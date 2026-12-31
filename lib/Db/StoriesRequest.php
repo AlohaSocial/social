@@ -138,7 +138,7 @@ class StoriesRequest extends CoreRequestBuilder {
 
 		$stories = $this->getStoriesFromRequest($qb);
 		if ($stories === []) {
-			throw new ItemNotFoundException('unknown story');
+			throw new ItemNotFoundException('unknown short');
 		}
 
 		return $stories[0];
@@ -179,7 +179,7 @@ class StoriesRequest extends CoreRequestBuilder {
 
 		$stories = $this->getStoriesFromRequest($qb);
 		if ($stories === []) {
-			throw new ItemNotFoundException('unknown story');
+			throw new ItemNotFoundException('unknown short');
 		}
 
 		return $stories[0];

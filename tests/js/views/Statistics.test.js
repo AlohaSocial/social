@@ -215,7 +215,7 @@ describe('Statistics', () => {
 		expect(axios.get.mock.calls[0][0]).toContain('/apps/social/api/v1/statistics')
 		expect(text(wrapper)).toContain('@alice')
 		expect(text(wrapper)).toContain('185')
-		expect(text(wrapper)).toContain('likes received')
+		expect(text(wrapper)).toContain('favorites received')
 		expect(text(wrapper)).toContain('4.3 per post')
 	})
 

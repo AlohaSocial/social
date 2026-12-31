@@ -365,7 +365,7 @@ class NotificationService {
 			$item->setAttributedTo($interaction->getActorId())
 				->setSubType($reply ? Stream::SUBTYPE_STORY_REPLY : Stream::SUBTYPE_STORY_REACT)
 				->setId($story->getOwnerId() . '/notification+story/' . md5($interaction->getSourceId()))
-				->setSummary($reply ? '{account} replied to your story' : '{account} reacted to your story')
+				->setSummary($reply ? '{account} replied to your short' : '{account} reacted to your short')
 				->setTo($story->getOwnerId())
 				->setLocal(true);
 

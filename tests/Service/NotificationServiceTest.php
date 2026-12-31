@@ -1107,7 +1107,7 @@ class NotificationServiceTest extends TestCase {
 		$this->installActivityPub();
 		$this->captureStoredRows();
 
-		$this->service->onBlueskyEvent(Stream::SUBTYPE_BLUESKY_REPOST_LIKED, self::ALICE, self::BOB, self::POST, '{account} liked your boost', 'at://like/1');
+		$this->service->onBlueskyEvent(Stream::SUBTYPE_BLUESKY_REPOST_LIKED, self::ALICE, self::BOB, self::POST, '{account} favorited your boost', 'at://like/1');
 		$this->service->onBlueskyEvent(Stream::SUBTYPE_BLUESKY_VERIFIED, self::ALICE, self::BOB, '', '{account} verified your account on Bluesky', 'at://v/1');
 		$this->service->onBlueskyEvent(Stream::SUBTYPE_BLUESKY_VERIFIED, 'https://remote.example/users/dave', self::BOB, '', 'x', 'at://v/2');
 

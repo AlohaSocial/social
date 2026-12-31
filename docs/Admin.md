@@ -626,7 +626,7 @@ occ social:stream:prune --dry-run                      # what the next pass woul
 ```
 
 Retention never touches a local post, a direct message, a post somebody here
-liked, boosted, bookmarked or replied to, a post a local post boosts or replies
+favorited, boosted, bookmarked or replied to, a post a local post boosts or replies
 to, or anything by an account somebody here follows. The cron pass removes up to
 5,000 posts a run; `occ social:stream:prune` removes all of them at once. Their
 cached media goes with them, and the orphaned-media sweep takes what is left.
@@ -1328,7 +1328,7 @@ consent model.
 
 Learning is **opt-in** for each reader. **Learn from my reading**, in their
 own For you settings, lets the hashtags they read count; **Also learn from
-likes, saves and the videos I watch** is a second consent on top of it. The
+favorites, saves and the videos I watch** is a second consent on top of it. The
 card's **Learn from reading for people who have not chosen** switch
 (`interests_default`) is off by default; turning it on makes the first of the
 two the default for every reader who has not chosen, which may need their
@@ -1338,7 +1338,7 @@ while learning is off.
 Two pauses under **If something goes wrong** are for an incident:
 **Pause fetching posts from other servers** (`rec_remote_discovery_paused`)
 leaves For you with the posts this server already has, and **Pause learning
-from likes, saves and watching** (`rec_learning_paused`) stops activity
+from favorites, saves and watching** (`rec_learning_paused`) stops activity
 learning for everyone. The four numbers that tune the hashtag interests
 (`interests_half_life`, `interests_threshold`, `interests_cap`,
 `interests_window`) are set with `occ config:app:set social` only.

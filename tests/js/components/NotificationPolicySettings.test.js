@@ -82,7 +82,7 @@ describe('NotificationPolicySettings', () => {
 	it('says what held means', async () => {
 		const wrapper = await mountSettings()
 
-		expect(wrapper.text()).toContain('Held people can still write to you. Their posts, likes and follows wait in Activities until you look; they do not ring, push or mail.')
+		expect(wrapper.text()).toContain('Held people can still write to you. Their posts, favorites and follows wait in Activities until you look; they do not ring, push or mail.')
 	})
 
 	it('saves a choice as it is made, naming only that key', async () => {

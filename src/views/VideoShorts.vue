@@ -97,7 +97,7 @@
 					class="short__like"
 					:class="{ 'short__like--on': entry.status.favourited === true }"
 					:aria-pressed="entry.status.favourited === true"
-					:aria-label="entry.status.favourited === true ? t('social', 'Unlike') : t('social', 'Like')"
+					:aria-label="entry.status.favourited === true ? t('social', 'Remove from favorites') : t('social', 'Favorite')"
 					@click.stop="toggleLike(index)">
 					<IconHeart v-if="entry.status.favourited === true" :size="24" />
 					<IconHeartOutline v-else :size="24" />
@@ -370,7 +370,7 @@
 			</section>
 		</template>
 		<p id="shorts-keyboard-help" class="hidden-visually">
-			{{ t('social', 'Use Up and Down to change shorts, Space to pause, M for sound and L to like.') }}
+			{{ t('social', 'Use Up and Down to change shorts, Space to pause, M for sound and L to favorite.') }}
 		</p>
 
 		<ShortComposerDialog v-model:open="composing" @posted="onPosted" />

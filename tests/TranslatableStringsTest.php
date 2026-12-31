@@ -119,6 +119,22 @@ class TranslatableStringsTest extends TestCase {
 	}
 
 	/**
+	 * One word per thing, shared with the phone, desktop and terminal clients:
+	 * the heart is a favorite, the audience outside the public timelines is
+	 * unlisted, and a post is posted. "Like" itself is left out, being an
+	 * ordinary word as well.
+	 */
+	public function testMessagesKeepToTheGlossary(): void {
+		$retired = '/\b(likes|liked|liking|unlike[ds]?|undo like|favourit\w*|unfavorite|quiet public|toot(s|ed|ing)?)\b/i';
+
+		$this->assertSame(
+			[],
+			array_values(preg_grep($retired, array_merge(array_keys(self::singulars()), array_keys(self::plurals())))),
+			'say favorite, remove from favorites, unlisted or post instead'
+		);
+	}
+
+	/**
 	 * A message that is only a URL, an address or a bare number.
 	 *
 	 * Ninety-eight locales are asked to translate it, every one of them can
@@ -376,7 +392,7 @@ class TranslatableStringsTest extends TestCase {
 				'Folge noch {count} Konten, dann können wir prüfen, wem sie folgen.',
 			],
 			'_%n view_::_%n views_' => ['%n Aufruf', '%n Aufrufe'],
-			'_%n like_::_%n likes_' => ['%n Like', '%n Likes'],
+			'_%n favorite_::_%n favorites_' => ['%n Favorit', '%n Favoriten'],
 			'_%n dislike_::_%n dislikes_' => ['%n Ablehnung', '%n Ablehnungen'],
 			'_%n new activity_::_%n new activities_' => ['%n neue Aktivität', '%n neue Aktivitäten'],
 			'_{names} did not answer. What is above is the rest._::_{names} did not answer. What is above is the rest._' => [

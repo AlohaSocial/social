@@ -73,7 +73,7 @@
 				<details class="account-setup__more">
 					<summary>{{ t('social', 'What is the fediverse?') }}</summary>
 					<p>
-						{{ t('social', 'The fediverse is not one website but thousands of them, run by different people and communities, that all speak the same language. An account on any of them can follow, like and reply to an account on any other, the way email works across providers. Nobody owns it and nobody can switch it off.') }}
+						{{ t('social', 'The fediverse is not one website but thousands of them, run by different people and communities, that all speak the same language. An account on any of them can follow an account on any other, favorite its posts and reply to them, the way email works across providers. Nobody owns it and nobody can switch it off.') }}
 					</p>
 				</details>
 			</div>

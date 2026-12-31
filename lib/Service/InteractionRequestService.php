@@ -61,7 +61,7 @@ class InteractionRequestService {
 		}
 		if (!$post->interactionNeedsApproval($interaction, $actorId)) {
 			return match ($interaction) {
-				Stream::INTERACTION_LIKE => 'the author of this post does not allow it to be favourited',
+				Stream::INTERACTION_LIKE => 'the author of this post does not allow it to be favorited',
 				Stream::INTERACTION_BOOST => 'the author of this post does not allow it to be boosted',
 				default => 'the author of this post does not allow replies to it',
 			};

@@ -605,7 +605,7 @@ export default {
 		audiences() {
 			return [
 				{ value: 'public', label: t('social', 'Everyone'), hint: t('social', 'Anybody, and in the public timelines'), icon: IconEarth },
-				{ value: 'unlisted', label: t('social', 'Quiet public'), hint: t('social', 'Anybody with the link, but not in the public timelines'), icon: IconMoon },
+				{ value: 'unlisted', label: t('social', 'Unlisted'), hint: t('social', 'Visible for all, but opted-out of discovery features'), icon: IconMoon },
 				{ value: 'private', label: t('social', 'Followers'), hint: t('social', 'Only the people who follow you'), icon: IconAccountGroup },
 			]
 		},

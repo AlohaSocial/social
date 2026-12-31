@@ -361,7 +361,7 @@ describe('OAuth2Authorize', () => {
 
 			expect(items).toHaveLength(3)
 			expect(items[0].text()).toContain('Know which account you are')
-			expect(items[1].text()).toContain('Post, like, follow, upload and read as you, everywhere on Bluesky')
+			expect(items[1].text()).toContain('Post, favorite, follow, upload and read as you, everywhere on Bluesky')
 			expect(items[2].text()).toContain('See your e-mail address')
 			expect(view.findAll('.scopes__icon').map((icon) => icon.classes('scopes__icon--write')))
 				.toEqual([false, true, false])

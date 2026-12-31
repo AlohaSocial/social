@@ -42,7 +42,7 @@ describe('notificationSummary', () => {
 		['reblog', 'bob@remote.tld boosted your post'],
 		['follow', 'bob@remote.tld started to follow you'],
 		['follow_request', 'bob@remote.tld requested to follow you'],
-		['favourite', 'bob@remote.tld liked your post'],
+		['favourite', 'bob@remote.tld favorited your post'],
 		['poll', 'bob@remote.tld ended the poll'],
 		['update', 'bob@remote.tld edited a status'],
 		['admin.sign_up', 'bob@remote.tld signed up'],
@@ -80,7 +80,7 @@ describe('notificationSummary', () => {
 		})
 
 		it.each([
-			['favourite', 'Bob Example liked your post'],
+			['favourite', 'Bob Example favorited your post'],
 			['reblog', 'Bob Example boosted your post'],
 			['mention', 'Bob Example mentioned you'],
 			['follow', 'Bob Example started to follow you'],
@@ -90,8 +90,8 @@ describe('notificationSummary', () => {
 		})
 
 		it('falls back to the handle when there is no display name', () => {
-			expect(notificationSummary(named('favourite', ''))).toBe('bob@remote.tld liked your post')
-			expect(notificationSummary(named('favourite', null))).toBe('bob@remote.tld liked your post')
+			expect(notificationSummary(named('favourite', ''))).toBe('bob@remote.tld favorited your post')
+			expect(notificationSummary(named('favourite', null))).toBe('bob@remote.tld favorited your post')
 		})
 
 		it('matches the grouped card, which names its first people the same way', () => {
@@ -100,8 +100,8 @@ describe('notificationSummary', () => {
 				entry('1', 'favourite', 'Bob', '7'),
 			])
 
-			expect(notificationSummary(card)).toBe('Anna and Bob liked your post')
-			expect(notificationSummary(entry('3', 'favourite', 'Anna', '8'))).toBe('Anna liked your post')
+			expect(notificationSummary(card)).toBe('Anna and Bob favorited your post')
+			expect(notificationSummary(entry('3', 'favourite', 'Anna', '8'))).toBe('Anna favorited your post')
 		})
 
 		it('does not let a display name inject markup into the summary', () => {
@@ -204,7 +204,7 @@ describe('grouping the notifications', () => {
 			entry('26', 'favourite', 'Eve', '7'),
 		])
 
-		expect(notificationSummary(cards[0])).toBe('Anna, Bob and 3 others liked your post')
+		expect(notificationSummary(cards[0])).toBe('Anna, Bob and 3 others favorited your post')
 	})
 
 	it('says both names when there are two', () => {
@@ -344,7 +344,7 @@ describe('what only Bluesky tells', () => {
 	it('says each in words', () => {
 		const said = (type) => notificationSummary({ type, account: { acct: 'bob.test' } })
 
-		expect(said('bluesky:repost_liked')).toBe('bob.test liked your boost')
+		expect(said('bluesky:repost_liked')).toBe('bob.test favorited your boost')
 		expect(said('bluesky:repost_reposted')).toBe('bob.test boosted your boost')
 		expect(said('bluesky:verified')).toBe('bob.test verified your account on Bluesky')
 		expect(said('bluesky:unverified')).toBe('bob.test no longer verifies your account on Bluesky')
