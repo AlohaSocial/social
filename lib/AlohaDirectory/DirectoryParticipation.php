@@ -33,6 +33,8 @@ use Psr\Log\LoggerInterface;
  *   and the administration page ask for the outcome.
  * - `enrolled`: the domain is proven and requests are signed with the key.
  *   The directory decides about the listing; its state is in `status`.
+ * - `withdrawing`: no longer advertising; waiting for verification or a
+ *   confirmed withdrawal before forgetting the signing key.
  *
  * A server on which anybody can sign up takes part unless the administrator
  * switched it off: `sync()` enrols it as soon as nothing is missing.
@@ -42,6 +44,7 @@ class DirectoryParticipation {
 	public const PHASE_PENDING = 'pending';
 	public const PHASE_VERIFYING = 'verifying';
 	public const PHASE_ENROLLED = 'enrolled';
+	public const PHASE_WITHDRAWING = 'withdrawing';
 
 	private const HEARTBEAT_SECONDS = 3600;
 	/** Heartbeats closer together are refused by the directory. */
@@ -104,7 +107,8 @@ class DirectoryParticipation {
 	 */
 	public function takesPart(): bool {
 		return $this->config->advertiseChoice()
-			?? ($this->externalUserService->acceptsPublicRegistrations() && $this->hasPublicName());
+			?? ($this->phase() !== self::PHASE_NONE && $this->phase() !== self::PHASE_WITHDRAWING
+				|| ($this->externalUserService->acceptsPublicRegistrations() && $this->hasPublicName()));
 	}
 
 	/**
@@ -135,7 +139,7 @@ class DirectoryParticipation {
 			return $this->state();
 		}
 
-		return $this->enrol();
+		return $this->enrol(false);
 	}
 
 	/**
@@ -163,7 +167,7 @@ class DirectoryParticipation {
 			return;
 		}
 		try {
-			$this->enrol();
+			$this->enrol(false);
 		} catch (DirectoryApiException|InvalidArgumentException $e) {
 			$this->update(['error' => $e->getMessage()]);
 			$this->logger->notice('could not enrol in the Aloha Directory', ['exception' => $e]);
@@ -185,8 +189,9 @@ class DirectoryParticipation {
 	 * @throws InvalidArgumentException when the profile is not complete, there is no contact address, or the server is enrolled
 	 * @throws DirectoryApiException
 	 */
-	public function enrol(): array {
-		if (in_array($this->phase(), [self::PHASE_ENROLLED, self::PHASE_VERIFYING], true)) {
+	public function enrol(bool $explicit = true): array {
+		$this->configService->forgetAppValues();
+		if (in_array($this->phase(), [self::PHASE_ENROLLED, self::PHASE_VERIFYING, self::PHASE_WITHDRAWING], true)) {
 			throw new InvalidArgumentException('This server is enrolled already');
 		}
 		$missing = $this->profileBuilder->missing();
@@ -201,27 +206,33 @@ class DirectoryParticipation {
 
 		$domain = $this->domain();
 		$key = DirectoryKey::generate();
-		$choice = $this->config->advertiseChoice();
+		if ($explicit) {
+			$this->config->saveSettings(['advertise' => true]);
+		}
+		$this->configService->forgetAppValues();
+		if (!$this->takesPart()) {
+			return $this->state();
+		}
 		$answer = $this->client->enrol($domain, $key, $contact);
 		$challenge = is_string($answer['challenge'] ?? null) ? $answer['challenge'] : '';
 		if ($challenge === '') {
 			throw new DirectoryApiException(502, 'bad_answer', 'The directory answered the enrolment without a challenge');
 		}
 		$this->configService->forgetAppValues();
-		if ($choice !== false && $this->config->advertiseChoice() === false) {
+		if ($this->config->advertiseChoice() === false) {
 			// switched off while the directory answered; it drops an enrolment nobody verifies
 			return $this->state();
 		}
 
 		$this->config->setKey($key, DirectoryConfig::PENDING_KEY);
 		$this->config->setChallenge($challenge);
-		$this->config->saveSettings(['advertise' => true]);
 		$this->update([
 			'phase' => self::PHASE_PENDING,
 			'domain' => $domain,
 			'pendingKeyId' => $key->keyId(),
 			'challengeExpiresAt' => $this->time->getTime() + self::CHALLENGE_SECONDS,
 			'verification' => null,
+			'verificationRequested' => false,
 			'error' => '',
 		]);
 
@@ -235,6 +246,10 @@ class DirectoryParticipation {
 	 * @throws DirectoryApiException
 	 */
 	public function requestVerification(): array {
+		$this->configService->forgetAppValues();
+		if ($this->config->advertiseChoice() === false) {
+			return $this->beginWithdrawal();
+		}
 		$key = $this->config->key(DirectoryConfig::PENDING_KEY);
 		if ($this->phase() !== self::PHASE_PENDING || $key === null) {
 			throw new InvalidArgumentException('There is no enrolment waiting for its domain proof');
@@ -244,7 +259,12 @@ class DirectoryParticipation {
 			throw new InvalidArgumentException('The challenge has expired; enrol again');
 		}
 
-		$this->client->verify($this->domain(), $key);
+		$this->update(['verificationRequested' => true]);
+		$this->configService->forgetAppValues();
+		if ($this->config->advertiseChoice() === false) {
+			return $this->beginWithdrawal();
+		}
+		$this->client->verify($this->enrolmentDomain(), $key);
 		if ($this->abandoned($key)) {
 			return $this->state();
 		}
@@ -259,13 +279,19 @@ class DirectoryParticipation {
 	 * the background job enrols again later.
 	 */
 	public function checkVerification(): array {
+		$this->configService->forgetAppValues();
+		if ($this->phase() === self::PHASE_WITHDRAWING || $this->config->advertiseChoice() === false) {
+			$this->beginWithdrawal();
+
+			return $this->retryWithdrawal();
+		}
 		$key = $this->config->key(DirectoryConfig::PENDING_KEY);
 		if ($this->phase() !== self::PHASE_VERIFYING || $key === null) {
 			return $this->state();
 		}
 
 		try {
-			$answer = $this->client->verificationStatus($this->domain(), $key);
+			$answer = $this->client->verificationStatus($this->enrolmentDomain(), $key);
 		} catch (DirectoryApiException $e) {
 			if ($this->abandoned($key)) {
 				return $this->state();
@@ -275,8 +301,8 @@ class DirectoryParticipation {
 			return $this->challengeExpired() ? $this->expire() : $state;
 		}
 		if ($this->abandoned($key)) {
-			if (($answer['status'] ?? '') === 'verified' && $this->config->advertiseChoice() === false) {
-				$this->withdrawVerified($key);
+			if ($this->phase() === self::PHASE_WITHDRAWING) {
+				return $this->finishWithdrawalVerification($answer);
 			}
 
 			return $this->state();
@@ -357,7 +383,7 @@ class DirectoryParticipation {
 	/** Sends the heartbeat now, and the profile again when the directory asks for it. */
 	public function sendHeartbeat(): array {
 		$key = $this->enrolledKey();
-		if ($key === null || !$this->config->advertises()) {
+		if ($key === null || !$this->takesPart()) {
 			return $this->state();
 		}
 
@@ -437,17 +463,113 @@ class DirectoryParticipation {
 	 * @throws DirectoryApiException
 	 */
 	public function withdraw(): array {
-		$key = $this->enrolledKey();
-		if ($key !== null) {
+		$this->config->saveSettings(['advertise' => false]);
+		$state = $this->beginWithdrawal();
+		if (($state['withdrawalVerified'] ?? false) === true) {
+			return $this->retryWithdrawal(true);
+		}
+
+		return $state;
+	}
+
+	/** Stop serving the proof, but keep the signing key until the directory confirms the outcome. */
+	private function beginWithdrawal(): array {
+		$this->configService->forgetAppValues();
+		$state = $this->state();
+		if ($state['phase'] === self::PHASE_WITHDRAWING) {
+			return $state;
+		}
+		$this->config->setChallenge('');
+		$verified = $state['phase'] === self::PHASE_ENROLLED || $this->config->key() !== null;
+		if ($this->config->key() === null && $this->config->key(DirectoryConfig::PENDING_KEY) === null) {
+			$this->reset();
+
+			return $this->state();
+		}
+		if (!$verified && $state['phase'] === self::PHASE_PENDING && ($state['verificationRequested'] ?? null) === false) {
+			$this->reset();
+
+			return $this->state();
+		}
+
+		return $this->update([
+			'phase' => self::PHASE_WITHDRAWING,
+			'domain' => $this->enrolmentDomain(),
+			'withdrawalVerified' => $verified,
+			'withdrawalAttempts' => 0,
+			'withdrawalAgainAt' => 0,
+			'error' => '',
+		]);
+	}
+
+	private function enrolmentDomain(): string {
+		return (string)($this->state()['domain'] ?? $this->domain());
+	}
+
+	/** @param array<string, mixed> $answer */
+	private function finishWithdrawalVerification(array $answer): array {
+		$status = $answer['status'] ?? '';
+		if ($status === 'failed') {
+			$this->reset();
+
+			return $this->state();
+		}
+		if ($status === 'verified') {
+			$this->update(['withdrawalVerified' => true, 'withdrawalAgainAt' => 0]);
+
+			return $this->retryWithdrawal();
+		}
+
+		return $this->state();
+	}
+
+	/** Retry even when off: a lost answer cannot tell us whether the server is listed. */
+	private function retryWithdrawal(bool $force = false): array {
+		$state = $this->state();
+		if ($state['phase'] !== self::PHASE_WITHDRAWING
+			|| (!$force && $this->time->getTime() < (int)($state['withdrawalAgainAt'] ?? 0))) {
+			return $state;
+		}
+		$key = $this->config->key() ?? $this->config->key(DirectoryConfig::PENDING_KEY);
+		if ($key === null) {
+			return $state;
+		}
+		$verified = ($state['withdrawalVerified'] ?? false) === true;
+		$domain = $this->enrolmentDomain();
+		try {
+			if (!$verified) {
+				return $this->finishWithdrawalVerification($this->client->verificationStatus($domain, $key));
+			}
 			try {
-				$this->signed($key, fn (DirectoryKey $key): array => $this->client->withdraw($this->domain(), $key));
+				$this->client->withdraw($domain, $key);
 			} catch (DirectoryApiException $e) {
-				if (!self::nothingToWithdraw($e)) {
+				$next = $this->config->key(DirectoryConfig::NEXT_KEY);
+				if ($e->getErrorCode() !== 'unknown_key' || $next === null) {
 					throw $e;
 				}
+				// A rotation may have succeeded without a response for the caller.
+				$this->client->withdraw($domain, $next);
 			}
+		} catch (DirectoryApiException $e) {
+			if (($verified && self::nothingToWithdraw($e))
+				|| (!$verified && ($e->getErrorCode() === 'challenge_expired'
+					|| ($this->challengeExpired() && self::nothingToWithdraw($e))))) {
+				$this->reset();
+
+				return $this->state();
+			}
+			$attempts = (int)($state['withdrawalAttempts'] ?? 0) + 1;
+			$state = $this->update([
+				'withdrawalAttempts' => $attempts,
+				'withdrawalAgainAt' => $this->time->getTime() + min(self::HEARTBEAT_SECONDS, self::HEARTBEAT_MIN_SECONDS << min($attempts - 1, 4)),
+				'error' => $e->getMessage(),
+			]);
+			if ($force) {
+				throw $e;
+			}
+
+			return $state;
 		}
-		$this->config->saveSettings(['advertise' => false]);
 		$this->reset();
 
 		return $this->state();
@@ -504,7 +626,16 @@ class DirectoryParticipation {
 	 * backoff), sends the profile when it changed, and reads the status.
 	 */
 	public function sync(): void {
+		$this->configService->forgetAppValues();
 		$phase = $this->phase();
+		if ($phase !== self::PHASE_NONE && $this->config->advertiseChoice() === false) {
+			$phase = $this->beginWithdrawal()['phase'];
+		}
+		if ($phase === self::PHASE_WITHDRAWING) {
+			$this->retryWithdrawal();
+
+			return;
+		}
 		if ($phase === self::PHASE_NONE) {
 			$this->enrolWhenReady();
 
@@ -520,7 +651,7 @@ class DirectoryParticipation {
 
 			return;
 		}
-		if ($phase !== self::PHASE_ENROLLED || !$this->config->advertises()) {
+		if ($phase !== self::PHASE_ENROLLED || !$this->takesPart()) {
 			return;
 		}
 
@@ -618,7 +749,10 @@ class DirectoryParticipation {
 	}
 
 	private function enrolledKey(): ?DirectoryKey {
-		return $this->phase() === self::PHASE_ENROLLED ? $this->config->key() : null;
+		$this->configService->forgetAppValues();
+
+		return $this->phase() === self::PHASE_ENROLLED && $this->config->advertiseChoice() !== false
+			? $this->config->key() : null;
 	}
 
 	private function requireKey(): DirectoryKey {
@@ -650,21 +784,13 @@ class DirectoryParticipation {
 	private function abandoned(DirectoryKey $key): bool {
 		$this->configService->forgetAppValues();
 		if ($this->config->advertiseChoice() === false) {
-			$this->reset();
+			$this->beginWithdrawal();
 
 			return true;
 		}
 
-		return $this->config->key(DirectoryConfig::PENDING_KEY)?->keyId() !== $key->keyId();
-	}
-
-	/** Leaves the directory again after it verified an enrolment that is not wanted any more. */
-	private function withdrawVerified(DirectoryKey $key): void {
-		try {
-			$this->client->withdraw($this->domain(), $key);
-		} catch (DirectoryApiException $e) {
-			$this->logger->warning('could not withdraw from the Aloha Directory', ['exception' => $e]);
-		}
+		return $this->phase() === self::PHASE_WITHDRAWING
+			|| $this->config->key(DirectoryConfig::PENDING_KEY)?->keyId() !== $key->keyId();
 	}
 
 	/**

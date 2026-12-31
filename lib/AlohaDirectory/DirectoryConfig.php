@@ -67,7 +67,7 @@ class DirectoryConfig {
 		return $this->advertiseChoice() === true;
 	}
 
-	/** What the administrator, or an enrolment, chose about being listed; null while nobody has. */
+	/** What the administrator chose about being listed; null while nobody has. */
 	public function advertiseChoice(): ?bool {
 		return $this->appConfig->getValueString(Application::APP_ID, self::ADVERTISE, '') === '' ? null : $this->switch(self::ADVERTISE, false);
 	}

@@ -1528,9 +1528,10 @@ long the approval queue is and whether deliveries are moving, and the number
 of accounts unless the counts are hidden (`hide_instance_counts`). The
 directory publishes only rough figures ("plenty of places"). Questions from the curators
 and complaints they share appear in the section, where you can answer them.
-Switching the listing off withdraws the server. When the directory refuses (for
-example because the server's clock is more than five minutes off), the section
-shows why and the server stays listed until it can withdraw.
+Switching the listing off immediately records the administrator's choice and
+stops advertising. If verification or withdrawal is still pending, the key is
+kept for the original domain and the background job retries cleanup, showing
+the error in the section. Switching on again waits for that cleanup to finish.
 
 **Search.** When people look for somebody to follow, the server asks up to four
 search providers the curators accepted, from the signed `search.json`, instead
@@ -1933,7 +1934,7 @@ Set from the External users cards; these are the keys they write.
 
 | Key | Default | Meaning |
 |-----|---------|---------|
-| `directory_advertise` | *(empty)* | Whether the server is listed in the Aloha Directory. Empty means yes while anybody can sign up and the server has a public address, once its profile is complete. Set by *Listed in the Aloha Directory* and when the server enrols. See [Aloha Directory](#aloha-directory). |
+| `directory_advertise` | *(empty)* | Whether the server is listed in the Aloha Directory. Empty means yes while anybody can sign up and the server has a public address, once its profile is complete. Set by *Listed in the Aloha Directory* or an explicit request to enrol; automatic enrolment preserves an unset choice. See [Aloha Directory](#aloha-directory). |
 | `directory_advertised_accounts` | *(empty)* | The most free accounts the heartbeat reports. Empty reports all of them. |
 | `directory_aloha_list` | `1` | Whether search asks the curated providers of `search.json`. |
 | `directory_list_mirror` | *(empty)* | An `https://` address to read the lists from instead of the directory. |

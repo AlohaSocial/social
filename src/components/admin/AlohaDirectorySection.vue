@@ -63,6 +63,18 @@
 				</template>
 			</template>
 
+			<template v-else-if="phase === 'withdrawing'">
+				<NcNoteCard type="warning">
+					<p>{{ t('social', 'Withdrawal is pending. The directory is asked again until it confirms.') }}</p>
+					<p v-if="enrolError !== ''" class="aloha-directory__details">
+						{{ enrolError }}
+					</p>
+				</NcNoteCard>
+				<NcButton :disabled="busy" @click="act('/refresh')">
+					{{ t('social', 'Ask for the result') }}
+				</NcButton>
+			</template>
+
 			<template v-else-if="phase === 'pending' || phase === 'verifying'">
 				<p class="social-admin__hint">
 					{{ verifyingLine }}

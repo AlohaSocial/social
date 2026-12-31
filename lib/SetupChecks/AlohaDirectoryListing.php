@@ -40,6 +40,9 @@ class AlohaDirectoryListing implements ISetupCheck {
 
 	#[\Override]
 	public function run(): SetupResult {
+		if ($this->participation->phase() === DirectoryParticipation::PHASE_WITHDRAWING) {
+			return SetupResult::info($this->l10n->t('Withdrawal is pending. The directory is asked again until it confirms.'), self::DOC);
+		}
 		if (!$this->participation->takesPart()) {
 			return SetupResult::success($this->l10n->t('This server is not listed in the Aloha Directory.'));
 		}
