@@ -90,13 +90,13 @@ class PrepareUpgrade implements IRepairStep {
 		$accounts = $this->count(CoreRequestBuilder::TABLE_CACHE_ACTORS);
 		$scan = $this->secondsFor('SELECT COUNT(*) FROM `*PREFIX*' . CoreRequestBuilder::TABLE_STREAM . '` WHERE `content` LIKE \'%aloha-probe%\'')
 			+ $this->secondsFor('SELECT COUNT(*) FROM `*PREFIX*' . CoreRequestBuilder::TABLE_CACHE_ACTORS . '` WHERE `summary` LIKE \'%aloha-probe%\'');
-		$seconds = $scan * $steps * self::SCANS_PER_STEP + $this->secondsPerSchemaRead() * self::SCHEMA_READS;
+		$seconds = $scan * (float)$steps * self::SCANS_PER_STEP + $this->secondsPerSchemaRead() * (float)self::SCHEMA_READS;
 
 		$text = sprintf(
 			'%s posts and %s accounts to upgrade. On this server that takes %s. Do not stop it.',
 			number_format($posts), number_format($accounts), self::inWords($seconds)
 		);
-		if ($seconds * 2 >= self::LONG && !UpgradeProgress::say($text)) {
+		if ($seconds * 2.0 >= (float)self::LONG && !UpgradeProgress::say($text)) {
 			// `occ upgrade` hides an info unless it is asked for it
 			$output->warning('Aloha Social: ' . $text);
 		} else {
@@ -106,7 +106,7 @@ class PrepareUpgrade implements IRepairStep {
 
 	/** An estimate, so a range: half to twice the seconds. */
 	public static function inWords(float $seconds): string {
-		$most = (int)ceil($seconds * 2 / 60);
+		$most = (int)ceil($seconds * 2.0 / 60.0);
 		if ($most <= 1) {
 			return 'less than a minute';
 		}
@@ -135,7 +135,7 @@ class PrepareUpgrade implements IRepairStep {
 				'SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND COLUMN_TYPE = \'longtext\''
 			)->fetchOne();
 
-			return $this->secondsFor($openAll) * $columns;
+			return $this->secondsFor($openAll) * (float)$columns;
 		} catch (Throwable) {
 			// MySQL before 8 has no such table, and no such problem
 			return 0.0;
@@ -150,6 +150,6 @@ class PrepareUpgrade implements IRepairStep {
 		$started = hrtime(true);
 		$this->connection->executeQuery($sql)->fetchAll();
 
-		return (hrtime(true) - $started) / 1e9;
+		return (float)(hrtime(true) - $started) / 1e9;
 	}
 }
