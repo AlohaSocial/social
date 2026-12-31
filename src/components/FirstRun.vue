@@ -259,6 +259,7 @@ import { holdBreakReminder } from '../services/breakReminderHold.js'
 import eventBus from '../services/eventBus.js'
 import logger from '../services/logger.js'
 import { showError, showSuccess } from '../services/toast.js'
+import { missingOf } from '../utils/importProgress.js'
 import { errorOf } from '../utils/serverError.js'
 import { useAccountStore } from '../store/account.js'
 import { useCurrentUser } from '../composables/useCurrentUser.js'
@@ -538,6 +539,7 @@ export default {
 						'{followed} accounts followed and {imported} posts brought over. The last step is on your old server; Moving your account in Settings names it.',
 						{ followed: job.report?.followed ?? 0, imported: job.report?.imported ?? 0 },
 					)
+					this.moveResult = [this.moveResult, ...missingOf(job)].join(' ')
 				}
 			} catch (error) {
 				logger.error('Moving in failed', { error })

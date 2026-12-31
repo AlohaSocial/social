@@ -1267,15 +1267,25 @@ hand, it is picked up as one.
   that case. Press **Move here** and this account is marked as also being
   that one, and in the background everyone the old account follows is followed
   from here and its public posts are written here as yours, dated when you
-  wrote them. **Your imports**, at the top of Bring an account here, shows where it has got to — and,
+  wrote them. A large account takes hours, and the page says about how long
+  before you start: the old server lets itself be read only so fast, and this
+  one follows only so many accounts an hour. It waits, goes on by itself and
+  picks up where it stopped after a restart, so you can close the page.
+  **Your imports**, at the top of Bring an account here, shows where it has got to and what it waits for,
+  names what could not be brought, and offers **Try again** where that helps
+  and **Stop** while it waits — and,
   when an import fails, why, in words you can act on, with the server's own
   sentence behind *Details* — and
   once it is done, **Copy newer posts** under it runs the copy again for
   whatever you wrote on the old account since — only what is new is written.
   Nothing is sent to anybody; your followers stay where they are until the
-  last step, which is done on the old server and which the page tells you
-  about when the run is done: on Mastodon, *Preferences → Account → Move to a
-  different account*, and enter your handle here. If the old server is Aloha
+  last step, which is done on the old server. The page checks first whether
+  it is safe to take — everything has arrived, other servers find this
+  account, background jobs run, the old account is still named here — because
+  it cannot be taken back and can be repeated only after thirty days. Then it
+  offers your handle to copy and a link to the old server's own form (on
+  Mastodon, *Preferences → Account → Move to a different account*).
+  Afterwards **Check again** shows how many followers have come. If the old server is Aloha
   Social too, the page offers **Finish the move from here** instead: you are
   sent to your old Nextcloud to log in and agree, and your followers are moved
   without a visit to its settings. The old Nextcloud warns that this server
