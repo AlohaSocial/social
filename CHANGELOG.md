@@ -11,6 +11,8 @@
 - **migration:** Check that everything is ready before the followers are moved here, and link to the form on the old Mastodon server.
 - **migration:** Say how long moving here takes, what a waiting import waits for, and whether everything arrived.
 - **migration:** Let a waiting import be called off.
+- **atproto:** Set Bluesky up from the administration page: start the Bluesky service, allow the account addresses, and put accounts on Bluesky without the command line.
+- **atproto:** Announce accounts a Bluesky relay has missed again, and test the address of every account before Bluesky is switched on.
 
 ### Bug fixes
 
@@ -24,6 +26,7 @@
 - **admin:** Say when this version of Nextcloud cannot connect to servers with such a domain name, and which release fixes it.
 - **federation:** Let remote profile lookups recover sooner after temporary network failures and honor `Retry-After`.
 - **federation:** Ask again for the approval of a quote when the other server does not answer, so a quote of a Mastodon post no longer stays pending.
+- **atproto:** Say in the Bluesky section, the `occ social:atproto:*` commands and the admin guide what to do next, and tell what has to be fixed from what needs nothing.
 
 ## 1.0.1 (2026-12-23)
 

@@ -15,12 +15,16 @@ use OCA\Social\Atproto\Moderation\BlocklistManager;
 use OCA\Social\Atproto\Service\AtprotoConfig;
 use OCA\Social\Atproto\Service\AtprotoFiguresService;
 use OCA\Social\Atproto\Service\AtprotoStatusService;
+use OCA\Social\Atproto\Service\BlueskyAccounts;
 use OCA\Social\Atproto\Service\RelayClient;
+use OCA\Social\Atproto\Service\ServiceRunner;
 use OCA\Social\Service\ConfigService;
 use OCP\AppFramework\Controller;
 use OCP\AppFramework\Http;
 use OCP\AppFramework\Http\Attribute\FrontpageRoute;
+use OCP\AppFramework\Http\Attribute\PasswordConfirmationRequired;
 use OCP\AppFramework\Http\DataResponse;
+use OCP\IConfig;
 use OCP\IL10N;
 use OCP\IRequest;
 use Throwable;
@@ -41,6 +45,9 @@ class AtprotoAdminController extends Controller {
 		private BlocklistManager $blocklistManager,
 		private AtprotoFiguresService $figures,
 		private IL10N $l10n,
+		private ServiceRunner $services,
+		private BlueskyAccounts $accounts,
+		private IConfig $systemConfig,
 	) {
 		parent::__construct(Application::APP_ID, $request);
 	}
@@ -164,6 +171,89 @@ class AtprotoAdminController extends Controller {
 		} catch (Throwable $e) {
 			return new DataResponse(['error' => $e->getMessage()], Http::STATUS_BAD_GATEWAY);
 		}
+	}
+
+	/**
+	 * `POST /admin/bluesky/service`: lets Nextcloud run the Bluesky service,
+	 * or stops the one it runs.
+	 */
+	#[PasswordConfirmationRequired]
+	#[FrontpageRoute(verb: 'POST', url: '/admin/bluesky/service')]
+	public function service(bool $run): DataResponse {
+		try {
+			$done = $run ? $this->services->switchOn() : $this->services->switchOff();
+		} catch (\InvalidArgumentException $e) {
+			return new DataResponse(['error' => $e->getMessage()], Http::STATUS_UNPROCESSABLE_ENTITY);
+		}
+		if (!$done) {
+			return new DataResponse(['error' => $run
+				? $this->l10n->t('The service was started but has not reported yet. Press Re-check in a minute. If it is still not running, look at the Nextcloud log.')
+				: $this->l10n->t('The service is still running. If it was set up as a system service, stop it there. Otherwise press Re-check in a minute.')], Http::STATUS_BAD_GATEWAY);
+		}
+		$this->status->checks(true);
+
+		return new DataResponse($this->status->current());
+	}
+
+	/**
+	 * `POST /admin/bluesky/trusted-domain`: adds `*.<host>` to
+	 * `trusted_domains`, and nothing else: the value is never the request's.
+	 */
+	#[PasswordConfirmationRequired]
+	#[FrontpageRoute(verb: 'POST', url: '/admin/bluesky/trusted-domain')]
+	public function trustDomain(): DataResponse {
+		if ($this->systemConfig->getSystemValue('config_is_read_only', false)) {
+			return new DataResponse(['error' => $this->l10n->t('The configuration of this Nextcloud is read-only. Add the entry in config.php.')], Http::STATUS_UNPROCESSABLE_ENTITY);
+		}
+		$domains = $this->systemConfig->getSystemValue('trusted_domains', []);
+		$domains = is_array($domains) ? $domains : [];
+		$wanted = '*.' . $this->config->handleHost();
+		if (!in_array($wanted, $domains, true)) {
+			$domains[] = $wanted;
+			$this->systemConfig->setSystemValue('trusted_domains', $domains);
+		}
+		$this->status->checks(true);
+
+		return new DataResponse($this->status->current());
+	}
+
+	/**
+	 * `GET /admin/bluesky/accounts`: a page of the accounts here, and
+	 * whether each is on Bluesky.
+	 */
+	#[FrontpageRoute(verb: 'GET', url: '/admin/bluesky/accounts')]
+	public function accounts(string $after = ''): DataResponse {
+		return new DataResponse($this->accounts->page($after));
+	}
+
+	/**
+	 * `POST /admin/bluesky/accounts`: puts one account on Bluesky, or
+	 * without `user` the next few after `after`.
+	 */
+	#[FrontpageRoute(verb: 'POST', url: '/admin/bluesky/accounts')]
+	public function putAccounts(string $user = '', string $after = ''): DataResponse {
+		try {
+			return new DataResponse($user !== '' ? $this->accounts->put($user) : $this->accounts->putPage($after));
+		} catch (\InvalidArgumentException $e) {
+			return new DataResponse(['error' => $e->getMessage()], Http::STATUS_UNPROCESSABLE_ENTITY);
+		} catch (Throwable $e) {
+			return new DataResponse(['error' => $e->getMessage()], Http::STATUS_BAD_GATEWAY);
+		}
+	}
+
+	/**
+	 * `POST /admin/bluesky/accounts/announce`: tells the relays about an
+	 * account again.
+	 */
+	#[FrontpageRoute(verb: 'POST', url: '/admin/bluesky/accounts/announce')]
+	public function announceAccount(string $user): DataResponse {
+		try {
+			$this->accounts->announce($user);
+		} catch (\InvalidArgumentException $e) {
+			return new DataResponse(['error' => $e->getMessage()], Http::STATUS_UNPROCESSABLE_ENTITY);
+		}
+
+		return new DataResponse([]);
 	}
 
 	/**

@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace OCA\Social\Command;
 
 use OCA\Social\Atproto\Reader\Jetstream\JetstreamListener;
+use OCA\Social\Atproto\Service\ServiceRunner;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Console\Output\OutputInterface;
@@ -20,6 +21,7 @@ use Symfony\Component\Console\Output\OutputInterface;
 class AtprotoListen extends SocialCommand {
 	public function __construct(
 		private JetstreamListener $listener,
+		private ServiceRunner $services,
 	) {
 		parent::__construct();
 	}
@@ -30,6 +32,7 @@ class AtprotoListen extends SocialCommand {
 		$this->setName('social:atproto:listen')
 			->setDescription('Read the followed Bluesky accounts from Jetstream as they post, until stopped')
 			->addOption('max-seconds', '', InputOption::VALUE_REQUIRED, 'stop after this long; 0 runs until stopped', '0')
+			->addOption('managed', '', InputOption::VALUE_NONE, 'used by Nextcloud when it runs the service itself: end when that is switched off or the app is updated')
 			->addOption('once', '', InputOption::VALUE_NONE, 'read what is there now and return');
 	}
 
@@ -39,6 +42,7 @@ class AtprotoListen extends SocialCommand {
 			static fn (string $line) => $output->writeln($line),
 			max(0, (int)$input->getOption('max-seconds')),
 			(bool)$input->getOption('once'),
+			$input->getOption('managed') ? $this->services->mayGoOn() : null,
 		);
 	}
 }
