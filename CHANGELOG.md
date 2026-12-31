@@ -18,6 +18,7 @@
 - **migration:** Wait when the old server asks for fewer requests instead of ending with part of the posts and follows.
 - **migration:** Bring over up to 20,000 follows and 100,000 posts, not counting boosts.
 - **migration:** Go on with an import that was interrupted instead of failing it.
+- **notifications:** Tell of at most 20 new followers an hour one by one, so that a move here does not flood the bell; all of them are on the list in the app.
 - **migration:** Keep a reply under the post it answers when they are imported in different runs.
 - **federation:** Let remote profile lookups recover sooner after temporary network failures and honor `Retry-After`.
 
