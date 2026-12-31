@@ -37,6 +37,7 @@ use OCA\Social\Tools\Http\BoundedSink;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\Http\Client\IClient;
 use OCP\Http\Client\IClientService;
+use OCP\Http\Client\IPromise;
 use OCP\Http\Client\IResponse;
 use OCP\Security\ICrypto;
 use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
@@ -1171,6 +1172,20 @@ class CurlServiceTest extends TestCase {
 		} finally {
 			$this->assertSame([], $asked());
 		}
+	}
+
+	/** The answers of a batch are still found under the ids that were asked for. */
+	public function testABatchFromAnInternationalHostIsSignedAndAskedInPunycode(): void {
+		$this->internationalHosts();
+		$url = 'https://xn--bcher-kva.example/users/bob';
+		$this->httpSignatureService->expects($this->once())->method('signFetch')->with($url);
+		$promise = $this->createStub(IPromise::class);
+		$promise->method('wait')->willReturn($this->answer('{"id":"bob"}', 200, 'application/activity+json'));
+		$this->client->expects($this->once())->method('getAsync')->with($url)->willReturn($promise);
+
+		$documents = $this->service()->retrieveObjectsMany(['https://bücher.example/users/bob']);
+
+		$this->assertSame('bob', $documents['https://bücher.example/users/bob']['id'] ?? null);
 	}
 
 	public function testAFileOnAnInternationalHostIsOpenedInPunycode(): void {
