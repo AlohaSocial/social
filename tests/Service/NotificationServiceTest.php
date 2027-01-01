@@ -228,6 +228,7 @@ class NotificationServiceTest extends TestCase {
 					throw new FollowNotFoundException('no follow');
 				}
 				$follow = new Follow();
+				$follow->setId('https://remote.example/follow/1');
 				$follow->setAccepted($this->follows[$reader . '|' . $actor]);
 
 				return $follow;
@@ -703,15 +704,61 @@ class NotificationServiceTest extends TestCase {
 	}
 
 	public function testFollowersWhoComeByTheHundredDoNotFloodTheBell(): void {
+		// this many arrived in the second the wave begins in, the one that begins it included
+		$this->followsRequest->method('countFollowersBetween')->willReturn(5);
 		for ($i = 0; $i < 500; $i++) {
 			$this->service->onNotification($this->row(Follow::TYPE, self::ALICE, self::BOB));
 		}
-		$this->assertCount(NotificationService::FOLLOWS_TOLD, $this->raised);
 		$this->assertCount(NotificationService::FOLLOWS_TOLD, $this->activities);
+
+		// one more entry counts the other 480, raised again at 10 and at 100
+		$this->assertSame(
+			['follow' => NotificationService::FOLLOWS_TOLD, 'followers' => 3],
+			array_count_values(array_column($this->raised, 'subject'))
+		);
+		$counting = array_slice($this->raised, NotificationService::FOLLOWS_TOLD);
+		$this->assertCount(1, array_unique(array_column(array_column($counting, 'object'), 1)), 'always the same entry');
+		$this->assertSame(array_column($counting, 'object'), array_column($this->withdrawn, 'object'));
+		$this->assertSame(self::ALICE, $counting[0]['parameters']['recipient']);
+		$this->assertEqualsWithDelta(time(), $counting[0]['parameters']['since'], 5);
+		$this->assertSame(4, $counting[0]['parameters']['told']);
+		$this->assertStringEndsWith('/followers', $counting[0]['parameters']['link']);
 
 		// everything else still rings
 		$this->service->onNotification($this->mention(self::ALICE, $this->post()));
 		$this->assertSame('mention', end($this->raised)['subject']);
+	}
+
+	public function testAWaveOfFollowersStaysQuietDuringADigest(): void {
+		$this->delivery->apply(['mode' => 'digest']);
+
+		for ($i = 0; $i < 50; $i++) {
+			$this->service->onNotification($this->row(Follow::TYPE, self::ALICE, self::BOB));
+		}
+
+		$this->assertSame([], $this->raised);
+	}
+
+	public function testAFollowNamesWhoFollowedWhom(): void {
+		$this->service->onNotification($this->row(Follow::TYPE, self::ALICE, self::BOB));
+
+		$this->assertSame(self::BOB, $this->raised[0]['parameters']['actor']);
+		$this->assertSame(self::ALICE, $this->raised[0]['parameters']['recipient']);
+	}
+
+	public function testFollowingBackTakesTheFollowOffTheBellAndKeepsTheRow(): void {
+		$this->follows[self::BOB . '|' . self::ALICE] = true;
+		$this->service->onFollowedBack($this->person(self::ALICE, 'alice'), self::BOB);
+
+		$this->assertCount(1, $this->withdrawn);
+		$this->assertSame(sha1('https://remote.example/follow/1/notification'), $this->withdrawn[0]['object'][1]);
+		$this->assertSame([], $this->deleted);
+	}
+
+	public function testFollowingSomebodyWhoDoesNotFollowLeavesTheBellAlone(): void {
+		$this->service->onFollowedBack($this->person(self::ALICE, 'alice'), self::BOB);
+
+		$this->assertSame([], $this->withdrawn);
 	}
 
 	public function testAFollowRequestIsItsOwnSubjectAndNamesWhoToAnswer(): void {

@@ -254,6 +254,25 @@ class FollowsRequest extends FollowsRequestBuilder {
 		return $this->getInt('count', $data, 0);
 	}
 
+	/** How many of an account's followers arrived from one moment to another, both included. */
+	public function countFollowersBetween(string $actorId, int $since, int $until): int {
+		$qb = $this->countFollowsSelectSql();
+		$this->limitToPrim($qb, 'object_id_prim', $actorId);
+		$qb->limitToType(Follow::TYPE);
+		$qb->limitToAccepted(true);
+		$expr = $qb->expr();
+		$qb->andWhere(
+			$expr->gte('f.creation', $qb->createNamedParameter($this->dateTime($since), IQueryBuilder::PARAM_DATE)),
+			$expr->lte('f.creation', $qb->createNamedParameter($this->dateTime($until), IQueryBuilder::PARAM_DATE))
+		);
+
+		$cursor = $qb->executeQuery();
+		$data = $cursor->fetch();
+		$cursor->closeCursor();
+
+		return $this->getInt('count', $data, 0);
+	}
+
 	/**
 	 * Where an account's followers are and when each arrived, for its
 	 * statistics: two columns, not hydrated `Follow`s. The host is parsed in

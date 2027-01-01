@@ -93,6 +93,13 @@ class NotificationService {
 	public const FOLLOWS_TOLD = 20;
 	private const FOLLOWS_WINDOW = 3600;
 
+	/**
+	 * The subject of the one notification that counts everybody who follows
+	 * after those, and for how long it does. `Notifier` counts when it is shown.
+	 */
+	public const SUBJECT_FOLLOWERS = 'followers';
+	public const FOLLOWERS_WAVE = 86400;
+
 	/** The `DurableCache` namespace the count of new followers lives in. */
 	private const CACHE_FOLLOWS = 'social.follows';
 
@@ -582,8 +589,15 @@ class NotificationService {
 		) || $this->isInMutedThread($notification, $recipientId)) {
 			return false;
 		}
-		if ($subject === 'follow' && $this->areManyFollowing($recipientId)) {
-			return false;
+		if ($subject === 'follow') {
+			$wave = $this->waveOfFollowers($recipientId);
+			if ($wave !== null) {
+				if (!$this->isHeld($notification, $subject, $recipient->getUserId(), $recipientId, $actorId)) {
+					$this->countFollower($recipient, $wave);
+				}
+
+				return false;
+			}
 		}
 
 		$local = $this->localActor($actorId);
@@ -595,6 +609,11 @@ class NotificationService {
 				: $this->postLink($notification),
 			'avatar' => $this->avatarOf($local, $actor),
 		];
+		if (in_array($subject, ['follow', 'follow_request'], true)) {
+			// what Notifier looks up who they are by
+			$parameters['actor'] = $actorId;
+			$parameters['recipient'] = $recipientId;
+		}
 		if ($subject === 'follow_request' && $actor !== null && $actor->getNid() > 0) {
 			// what Notifier builds the Accept and Decline actions from
 			$parameters['nid'] = $actor->getNid();
@@ -630,13 +649,67 @@ class NotificationService {
 	}
 
 	/**
-	 * Whether so many followed the account within the hour that one more is
-	 * left to the list of notifications in the app.
+	 * The wave of new followers the account is in, or null while there is
+	 * none. More than `FOLLOWS_TOLD` within an hour begin one, and it takes in
+	 * everybody who follows within `FOLLOWERS_WAVE`. Follows are stored to the
+	 * second, so `told` is how many of the second it began in were announced
+	 * one by one.
+	 *
+	 * @return array{since: int, told: int}|null
 	 */
-	private function areManyFollowing(string $recipientId): bool {
-		return $this->durableCache->inc(
-			self::CACHE_FOLLOWS, md5($recipientId), self::FOLLOWS_WINDOW
-		) > self::FOLLOWS_TOLD;
+	private function waveOfFollowers(string $recipientId): ?array {
+		$key = md5($recipientId);
+		$wave = $this->durableCache->get(self::CACHE_FOLLOWS, $key . '-wave');
+		if (is_array($wave) && isset($wave['since'], $wave['told'])) {
+			return ['since' => (int)$wave['since'], 'told' => (int)$wave['told']];
+		}
+		if ($this->durableCache->inc(self::CACHE_FOLLOWS, $key, self::FOLLOWS_WINDOW) <= self::FOLLOWS_TOLD) {
+			return null;
+		}
+
+		$since = time();
+		// all but the one that begins it, whose row is stored already
+		$wave = ['since' => $since, 'told' => max(0, $this->followsRequest->countFollowersBetween($recipientId, $since, $since) - 1)];
+		$this->durableCache->set(self::CACHE_FOLLOWS, $key . '-wave', $wave, self::FOLLOWERS_WAVE);
+
+		return $wave;
+	}
+
+	/**
+	 * Raises the notification that counts a wave of followers: for the first
+	 * of them, and again at ten, a hundred, a thousand and so on, as each
+	 * time also sends a push message. In between the number on the bell still
+	 * grows, because `Notifier` counts when it is shown.
+	 *
+	 * @param array{since: int, told: int} $wave
+	 */
+	private function countFollower(Person $recipient, array $wave): void {
+		$count = $this->durableCache->inc(
+			self::CACHE_FOLLOWS, md5($recipient->getId()) . '-' . $wave['since'], self::FOLLOWERS_WAVE
+		);
+		if (preg_match('/^10*$/', (string)$count) !== 1) {
+			return;
+		}
+
+		$object = 'followers-' . $wave['since'];
+		$older = $this->notificationManager->createNotification();
+		$older->setApp('social')
+			->setUser($recipient->getUserId())
+			->setObject(self::OBJECT, $object);
+		$this->notificationManager->markProcessed($older);
+
+		$raised = $this->notificationManager->createNotification();
+		$raised->setApp('social')
+			->setDateTime(new DateTime('now'))
+			->setUser($recipient->getUserId())
+			->setObject(self::OBJECT, $object)
+			->setSubject(self::SUBJECT_FOLLOWERS, [
+				'recipient' => $recipient->getId(),
+				'since' => $wave['since'],
+				'told' => $wave['told'],
+				'link' => $this->appLink('@' . $this->acctOf($recipient) . '/followers'),
+			]);
+		$this->notificationManager->notify($raised);
 	}
 
 	/**
@@ -741,6 +814,22 @@ class NotificationService {
 		} catch (Exception $e) {
 			$this->logger->debug('could not take a follow request off the bell', ['exception' => $e]);
 		}
+	}
+
+	/**
+	 * The viewer followed somebody: if that person's own follow is still on
+	 * the bell, offering to follow back, it is answered. The row in the app
+	 * stays, as it is still news who followed. Never throws.
+	 */
+	public function onFollowedBack(Person $viewer, string $followerId): void {
+		try {
+			$follow = $this->followsRequest->getByPersons($followerId, $viewer->getId());
+		} catch (Exception $e) {
+			return; // they do not follow the viewer
+		}
+
+		// the row is named after the follow (`FollowInterface::generateNotification()`)
+		$this->forget($viewer, $follow->getId() . '/notification');
 	}
 
 	/** This app's page for an account, or the actor's own address when it has no handle here. */

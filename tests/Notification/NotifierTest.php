@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace OCA\Social\Tests\Notification;
 
+use OCA\Social\Notification\FollowerDetails;
 use OCA\Social\Notification\Notifier;
 use OCP\IL10N;
 use OCP\IURLGenerator;
@@ -37,7 +38,8 @@ class NotifierTest extends TestCase {
 		$this->notifier = new Notifier(
 			$this->l10n,
 			$this->factory,
-			$this->urlGenerator
+			$this->urlGenerator,
+			$this->createStub(FollowerDetails::class)
 		);
 	}
 
@@ -194,7 +196,7 @@ class NotifierTest extends TestCase {
 			});
 			return $action;
 		});
-		$notification->method('addAction')->willReturnSelf();
+		$notification->method('addParsedAction')->willReturnSelf();
 
 		return $notification;
 	}
@@ -210,7 +212,7 @@ class NotifierTest extends TestCase {
 		);
 		$actions = [];
 		$notification = $this->notificationWith('follow_request', ['account' => 'Bob', 'link' => 'https://cloud.example/apps/social/@bob', 'nid' => 42], $actions);
-		$notification->expects($this->exactly(2))->method('addAction');
+		$notification->expects($this->exactly(2))->method('addParsedAction');
 
 		$this->notifier->prepare($notification, 'en');
 
@@ -227,7 +229,7 @@ class NotifierTest extends TestCase {
 		$this->translationsFor('en');
 		$actions = [];
 		$notification = $this->notificationWith('follow_request', ['account' => 'Bob', 'link' => ''], $actions);
-		$notification->expects($this->never())->method('addAction');
+		$notification->expects($this->never())->method('addParsedAction');
 
 		$this->notifier->prepare($notification, 'en');
 	}
@@ -296,7 +298,7 @@ class NotifierTest extends TestCase {
 		$notification = $this->notificationWith('report_resolved', ['account' => 'bob@remote.example', 'action_taken' => $actionTaken], $actions);
 		$notification->expects($this->once())->method('setParsedSubject')->with($subject);
 		$notification->expects($this->once())->method('setParsedMessage')->with($this->stringContains($message));
-		$notification->expects($this->never())->method('addAction');
+		$notification->expects($this->never())->method('addParsedAction');
 
 		$this->assertSame($notification, $this->notifier->prepare($notification, 'en'));
 	}

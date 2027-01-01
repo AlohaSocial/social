@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace OCA\Social\Tests\Notification;
 
+use OCA\Social\Notification\FollowerDetails;
 use OCA\Social\Notification\Notifier;
 use OCA\Social\Service\BackupService;
 use OCA\Social\Service\NotificationService;
@@ -67,7 +68,8 @@ class NotifierSubjectsTest extends TestCase {
 		$this->notifier = new Notifier(
 			$this->createStub(IL10N::class),
 			$this->factory,
-			$this->urlGenerator
+			$this->urlGenerator,
+			$this->createStub(FollowerDetails::class)
 		);
 	}
 

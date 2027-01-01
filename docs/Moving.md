@@ -85,7 +85,9 @@ Three steps, two of them here.
    copy, and shows how many of your followers have arrived. With thousands of
    them that takes a while. Followers on a server that is switched off, or that
    does not know moves, do not come. The bell tells you of the first 20 new
-   followers in an hour; the notifications in the app list all of them.
+   followers in an hour one by one, and counts everybody who follows within a
+   day after that in a single entry; the notifications in the app list all of
+   them.
 
    If you turned on *Approve who follows you* in the settings, turn it off for
    the move, or every follower who comes waits for your approval.

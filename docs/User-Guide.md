@@ -997,6 +997,13 @@ Under the rows, **Always allowed** lists everybody you accepted, each with
 **Stop allowing**, which hands that person back to your rows. Nobody is on it
 until you accept somebody.
 
+**New followers.** The bell says who somebody is when they follow you, as far
+as this server knows: their handle, whether you follow them too, how many
+followers and posts they have, and the start of their bio. **Follow back**
+follows them from there. When more than 20 people follow you within an hour, as
+when you move an account here, the rest of them, for a day, share one entry
+that keeps count and opens your list of followers.
+
 **Digests and quiet hours.** Who may reach you is about *whether* you are
 told; **Settings → Activities → When to tell you** is about *when* the Nextcloud
 bell — and with it the mobile app and the notification mail — rings for what
