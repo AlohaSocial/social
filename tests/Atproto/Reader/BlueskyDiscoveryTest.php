@@ -122,6 +122,26 @@ class BlueskyDiscoveryTest extends TestCase {
 		$this->assertSame('', $repeat['cursor']);
 	}
 
+	public function testEverySuggestionPageLimitIsBoundedBeforeQueryingEitherAppView(): void {
+		$this->suggestionsAnswer = ['actors' => array_map(
+			static fn (int $i): array => ['did' => 'did:plc:a' . $i, 'handle' => 'person' . $i . '.test'],
+			range(1, 100)
+		)];
+		$limits = [1 => 1, 8 => 8, 20 => 20, 80 => 20, 500 => 20, 100_000 => 20, -1 => 1];
+		foreach ([true, false] as $hasIdentity) {
+			$this->hasIdentity = $hasIdentity;
+			$this->suggestionsParams = [];
+			$this->asked = [];
+			$discovery = $this->discovery();
+			foreach ($limits as $asked => $expected) {
+				$page = $discovery->suggestions(new Person(), $asked);
+				$this->assertSame(['limit' => $expected], end($this->suggestionsParams));
+				$this->assertSame(['app.bsky.actor.getSuggestions', $hasIdentity], end($this->asked));
+				$this->assertLessThanOrEqual(20, count($page['accounts']), 'even if the AppView ignores the limit');
+			}
+		}
+	}
+
 	public function testSuggestionsCanAdvancePastAnEmptyFilteredPage(): void {
 		$this->suggestionsAnswer = ['actors' => [], 'cursor' => 'continue'];
 		$this->assertSame(['accounts' => [], 'cursor' => 'continue'], $this->discovery()->suggestions(new Person(), 0));

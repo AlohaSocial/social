@@ -102,11 +102,16 @@ class AtprotoFeedsControllerTest extends TestCase {
 
 	public function testNothingIsAnsweredWhileBlueskyIsOffOrNoOneIsSignedIn(): void {
 		$this->feeds->expects($this->never())->method('saved');
+		$this->discovery->expects($this->never())->method('suggestions');
 		$this->enabled = false;
 		$this->assertSame(Http::STATUS_NOT_FOUND, $this->controller()->saved()->getStatus());
+		$disabled = $this->controller()->suggestions(8, 'next');
+		$this->assertSame(Http::STATUS_NOT_FOUND, $disabled->getStatus());
+		$this->assertSame(['error' => 'Bluesky is not enabled on this server'], $disabled->getData());
 		$this->enabled = true;
 		$this->signedIn = false;
 		$this->assertSame(Http::STATUS_NOT_FOUND, $this->controller()->saved()->getStatus());
+		$this->assertSame(Http::STATUS_NOT_FOUND, $this->controller()->suggestions(8, 'next')->getStatus());
 	}
 
 	public function testTheSavedOnesAndTheOneAdded(): void {
