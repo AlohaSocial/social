@@ -248,6 +248,7 @@ export function namedFailures(job) {
  * @return {Record<string, Record<string, number>>} how many, by reason and server
  */
 function countedByName(named) {
+	/** @type {Record<string, Record<string, number>>} */
 	const reasons = {}
 	for (const [entry, why] of Object.entries(named)) {
 		const reason = why === BLOCKED_MESSAGE ? 'blocked' : 'other'
