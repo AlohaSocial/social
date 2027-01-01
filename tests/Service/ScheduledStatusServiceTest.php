@@ -317,6 +317,28 @@ class ScheduledStatusServiceTest extends TestCase {
 		$this->service->schedule($this->alice(), $this->aStatus($data), $data, 'key');
 	}
 
+	public function testAConcurrentConflictingScheduleDoesNotChangeTheUploadsVisibility(): void {
+		$this->scheduledRequest->expects($this->once())->method('getByIdempotencyKey')->willReturn(null);
+		$this->scheduledRequest->expects($this->once())->method('saveIdempotently')
+			->willThrowException(new ScheduledIdempotencyConflictException('different request'));
+		$attachment = (new MediaAttachment())->setId('7');
+		$resolved = [];
+		$this->documentService->method('mediaAttachmentsForEdit')->willReturnCallback(
+			static function (array $ids, string $account, string $visibility, bool $scopeVisibility = true) use (&$resolved, $attachment): array {
+				$resolved = [$ids, $account, $visibility, $scopeVisibility];
+				return [$attachment];
+			}
+		);
+		$data = ['status' => 'later', 'visibility' => 'public', 'media_ids' => ['7'], 'scheduled_at' => $this->iso(self::NOW + 86400)];
+		try {
+			$this->service->schedule($this->alice(), $this->aStatus($data), $data, 'key');
+			$this->fail('The conflicting request was accepted');
+		} catch (ScheduledIdempotencyConflictException $e) {
+			$this->assertSame('different request', $e->getMessage());
+		}
+		$this->assertSame([[7], 'alice', Stream::TYPE_PUBLIC, false], $resolved);
+	}
+
 	// ------------------------------------------------------------ the 5-minute rule
 
 	public function testAPostDueSoonerThanFiveMinutesIsRefused(): void {
@@ -935,8 +957,8 @@ class ScheduledStatusServiceTest extends TestCase {
 		$attachment = (new MediaAttachment())->setId('7');
 		$asked = [];
 		$this->documentService->method('mediaAttachmentsForEdit')
-			->willReturnCallback(function (array $ids, string $account, string $visibility) use (&$asked, $attachment): array {
-				$asked = [$ids, $account, $visibility];
+			->willReturnCallback(function (array $ids, string $account, string $visibility, bool $scopeVisibility = true) use (&$asked, $attachment): array {
+				$asked = [$ids, $account, $visibility, $scopeVisibility];
 
 				return [$attachment];
 			});
@@ -947,7 +969,7 @@ class ScheduledStatusServiceTest extends TestCase {
 
 		$this->service->publishDue();
 
-		$this->assertSame([[7], 'alice', Stream::TYPE_PUBLIC], $asked);
+		$this->assertSame([[7], 'alice', Stream::TYPE_PUBLIC, true], $asked);
 		$this->assertSame([$attachment], $this->posts[0]->getMedias());
 	}
 

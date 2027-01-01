@@ -977,13 +977,14 @@ class DocumentService {
 
 	/**
 	 * Resolves the full `media_ids` list for a post edit: only the author's own
-	 * uploads, in the requested order.
+	 * uploads, in the requested order. A scheduled review resolves and
+	 * validates the same uploads without changing their visibility.
 	 *
 	 * @param list<int|string> $mediaIds
 	 * @return MediaAttachment[]
 	 * @throws InvalidActionException
 	 */
-	public function mediaAttachmentsForEdit(array $mediaIds, string $account, string $visibility): array {
+	public function mediaAttachmentsForEdit(array $mediaIds, string $account, string $visibility, bool $scopeVisibility = true): array {
 		if (count($mediaIds) > Stream::MAX_ATTACHMENTS) {
 			throw new InvalidActionException('Too many media attachments');
 		}
@@ -1020,7 +1021,7 @@ class DocumentService {
 		$attachments = [];
 		foreach (array_keys($ids) as $id) {
 			$document = $byId[$id];
-			if ($document->isPublic() !== $public) {
+			if ($scopeVisibility && $document->isPublic() !== $public) {
 				$document->setPublic($public);
 				$this->cacheDocumentsRequest->update($document);
 			}

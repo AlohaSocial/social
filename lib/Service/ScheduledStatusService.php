@@ -177,7 +177,7 @@ class ScheduledStatusService {
 		// holds waits for a moderator instead, with its time kept, and the
 		// cron publishes the others exempt
 		$this->postService->review(
-			$this->statusAssemblyService->fromParams($actor, $scheduled),
+			$this->statusAssemblyService->fromParams($actor, $scheduled, scopeMediaVisibility: false),
 			$scheduled->paramString('in_reply_to_id'),
 			$when
 		);
