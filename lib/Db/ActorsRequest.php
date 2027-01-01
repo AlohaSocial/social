@@ -154,6 +154,30 @@ class ActorsRequest extends ActorsRequestBuilder {
 	}
 
 	/**
+	 * The private keys of a few live local accounts as they are stored,
+	 * sealed; for telling whether they open, not for signing.
+	 *
+	 * @return list<string>
+	 */
+	public function sealedPrivateKeys(int $limit): array {
+		$qb = $this->getQueryBuilder();
+		$qb->select('a.private_key')
+			->from(self::TABLE_ACTORS, 'a')
+			->where($qb->expr()->isNull('a.deleted'))
+			->orderBy('a.id_prim', 'asc')
+			->setMaxResults($limit);
+
+		$cursor = $qb->executeQuery();
+		$keys = [];
+		while ($row = $cursor->fetch()) {
+			$keys[] = (string)$row['private_key'];
+		}
+		$cursor->closeCursor();
+
+		return $keys;
+	}
+
+	/**
 	 * Return Actor from database based on the username
 	 *
 	 * @throws ActorDoesNotExistException

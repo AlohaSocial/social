@@ -13,6 +13,7 @@ use OCA\Social\AppInfo\Application;
 use OCA\Social\Model\Moderation;
 use OCA\Social\Model\Strike;
 use OCA\Social\Service\BackupService;
+use OCA\Social\Service\HealthAlertService;
 use OCA\Social\Service\SetupNotificationService;
 use OCP\IL10N;
 use OCP\IURLGenerator;
@@ -215,6 +216,13 @@ class Notifier implements INotifier {
 					$l10n->t('Somebody tried to open it. Nobody can use it until an administrator confirms the address of this server on its setup screen.')
 				);
 				$notification->setLink($this->url->linkToRouteAbsolute('social.Navigation.navigate'));
+				break;
+
+			case HealthAlertService::SUBJECT:
+				$words = HealthAlertService::describe((string)($params['problem'] ?? ''), $l10n);
+				$notification->setParsedSubject($words['subject']);
+				$notification->setParsedMessage($words['message']);
+				$notification->setLink($this->url->linkToRouteAbsolute('settings.AdminSettings.index', ['section' => 'social']));
 				break;
 
 			case 'moderation_warning':

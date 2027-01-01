@@ -30,6 +30,7 @@ use OCA\Social\External\ExternalGroupBackend;
 use OCA\Social\External\ExternalUserBackend;
 use OCA\Social\External\SignupLoginProvider;
 use OCA\Social\Listeners\AtprotoPostListener;
+use OCA\Social\Listeners\CronHealthListener;
 use OCA\Social\Listeners\ExternalAddressBookListener;
 use OCA\Social\Listeners\ExternalDavListener;
 use OCA\Social\Listeners\ExternalFirstLoginListener;
@@ -159,6 +160,7 @@ class Application extends App implements IBootstrap {
 		$context->registerEventListener(UserEnumerationFilterEvent::class, ExternalUserStatusListener::class);
 		$context->registerEventListener(UserFirstTimeLoggedInEvent::class, ExternalFirstLoginListener::class, ExternalFirstLoginListener::PRIORITY);
 		$context->registerEventListener(PageRenderedEvent::class, ExternalPageListener::class);
+		$context->registerEventListener(PageRenderedEvent::class, CronHealthListener::class);
 		$context->registerEventListener(ExternalNavigationListener::EVENT, ExternalNavigationListener::class);
 		$context->registerEventListener(SabrePluginAddEvent::class, ExternalDavListener::class);
 		$context->registerAlternativeLoginProvider(SignupLoginProvider::class);

@@ -12,8 +12,8 @@ namespace OCA\Social\SetupChecks;
 use OCP\SetupCheck\ISetupCheck;
 
 /**
- * Every setup check of the app, for the registration and
- * `occ social:check:install`.
+ * Every setup check of the app, for the registration, `occ social:doctor`,
+ * `occ social:check:install` and the administration page.
  */
 final class Checks {
 	/** @var list<class-string<ISetupCheck>> */
@@ -34,6 +34,7 @@ final class Checks {
 		IndexRepairsComplete::class,
 		RetentionBoundsTheTables::class,
 		PublicReady::class,
+		AccountKeysSafe::class,
 	];
 
 	/** The ones that ask the network, which `--offline` leaves out. */

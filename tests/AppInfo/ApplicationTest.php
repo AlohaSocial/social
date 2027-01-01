@@ -27,6 +27,7 @@ use OCA\Social\Events\PostDeletedEvent;
 use OCA\Social\Events\PostEditedEvent;
 use OCA\Social\Events\PostPublishedEvent;
 use OCA\Social\External\SignupLoginProvider;
+use OCA\Social\Listeners\CronHealthListener;
 use OCA\Social\Listeners\ExternalAddressBookListener;
 use OCA\Social\Listeners\ExternalDavListener;
 use OCA\Social\Listeners\ExternalFirstLoginListener;
@@ -112,8 +113,9 @@ class ApplicationTest extends TestCase {
 		$all = [];
 		$priorities = [];
 		$references = [];
-		$context->expects($this->exactly(28))->method('registerEventListener')
-			->willReturnCallback(function (string $event, string $listener, int $priority = 0) use (&$listeners, &$all, &$references, &$priorities): void {
+		$cronHealth = [];
+		$context->expects($this->exactly(29))->method('registerEventListener')
+			->willReturnCallback(function (string $event, string $listener, int $priority = 0) use (&$listeners, &$all, &$references, &$cronHealth, &$priorities): void {
 				if ($listener === FileCommentsListener::class) {
 					$all[] = $event;
 
@@ -121,6 +123,11 @@ class ApplicationTest extends TestCase {
 				}
 				if ($listener === PostReferenceListener::class) {
 					$references[] = $event;
+
+					return;
+				}
+				if ($listener === CronHealthListener::class) {
+					$cronHealth[] = $event;
 
 					return;
 				}
@@ -180,6 +187,8 @@ class ApplicationTest extends TestCase {
 		], $all);
 		// a link preview of an edited or deleted post is not served from the cache
 		$this->assertSame([PostEditedEvent::class, PostDeletedEvent::class], $references);
+		// cron cannot report its own absence, so a page view asks after it
+		$this->assertSame([PageRenderedEvent::class], $cronHealth);
 		// ahead of Files, which copies the skeleton on the same event
 		$this->assertSame(ExternalFirstLoginListener::PRIORITY, $priorities[UserFirstTimeLoggedInEvent::class]);
 		$this->assertGreaterThan(0, ExternalFirstLoginListener::PRIORITY);

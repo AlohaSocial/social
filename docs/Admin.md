@@ -95,8 +95,16 @@ Aloha Social registers its own checks in **Administration → Overview**, beside
 Nextcloud's own. They are the things that break federation, or stop clients
 connecting, without anything else saying so, and each links back to this page.
 
-`occ social:check:install` runs the same classes (`lib/SetupChecks/`),
-prints each with its severity and exits `1` if any of them reports an error, so
+**`occ social:doctor` runs all of them at once**, the worst first, and so does
+**Administration → Aloha Social → Health**. `--fix`, or **Repair** on the page,
+repairs what is safe to repair: missing background jobs, lost upgrade jobs,
+interrupted deliveries, stopped services. It deletes nothing and changes no
+setting. `--report`, or **Create a support report**, writes a text for a bug
+report, with versions, checks and queues and without names, addresses or
+folders.
+
+`occ social:check:install` runs the same classes (`lib/SetupChecks/`), except
+the two named below, prints each with its severity and exits `1` if any of them reports an error, so
 a deployment script can run it. It changes nothing unless `--repair` is given.
 `--offline` leaves out the ones that go out on the network. The checks of the
 upload size and the memory cache are only on the page, because the command line
@@ -162,6 +170,12 @@ posts, or about thirty million words in the search index. See
 can connect to servers whose domain name has characters such as `ü` or `é`.
 Information, not a warning: it concerns few servers. See
 [Servers with an international domain name](#servers-with-an-international-domain-name).
+
+**Aloha Social: account keys.** Whether the keys of the accounts open with the
+`secret` in `config.php`: an error when they do not, which is what a database
+restored beside another secret looks like. Information until an administrator
+confirms under **Health** that `config.php` is backed up, and again when the
+secret changes. See [Backup and restore](#backup-and-restore).
 
 **Aloha Social: ready to be public.** Whether a server that faces the public
 says who runs it and on what terms. See [Ready to be public](#ready-to-be-public).
@@ -1126,7 +1140,7 @@ administrator came to do, and one group is shown at a time:
 
 | Group | Sections |
 | --- | --- |
-| **Overview** | Needs attention, Activity here |
+| **Overview** | Needs attention, Health, Activity here |
 | **Moderation** | Reports, Posts waiting for review, Accounts, Verified accounts, Refused photos |
 | **Sign-ups** | Who may sign up, Waiting and invited, External accounts, Aloha Directory (only when the server sends them, see [External users](#external-users)) |
 | **Discover and features** | Topics on Discover, What may trend, Custom emoji, GIF library, Announcements, Features, For you |
@@ -1309,7 +1323,7 @@ says what they will cost before they do it.
 
 The page can be **delegated**: hand the Aloha Social section to a group under
 *Administration privileges* and that group can moderate without administering
-the server. Server settings, Background services and Relays are the exception — none is rendered for a
+the server. Server settings, Health, Background services and Relays are the exception — none is rendered for a
 delegate and their endpoints refuse them, because what they hold is a decision
 about the server rather than about a report: a relay changes what every
 federated timeline here holds and where every public post written here is
@@ -1776,6 +1790,10 @@ the moderation routes accept.
 | `media_cache_purged` | *(written by the purge)* | What the last purge of the media cache removed, as JSON with the moment it ran: files and bytes, per kind, and the rows whose files were already gone. Written by `Cron\MediaSweep` and by `occ social:media:purge` (not by a dry run); the Storage card shows it. Bookkeeping, not a setting; stored lazily, so Nextcloud loads it only when it is read. |
 | `media_usage` | *(written by the job)* | The last measurement of what is on disk, as JSON with the moment it was taken. Bookkeeping, not a setting: the walk is a `stat` per stored file and belongs in the cron, so the administration page reads this rather than counting on page load. Stored lazily, so Nextcloud loads it only when it is read; a value an earlier version stored the other way is moved over the first time it is read or written. |
 | `mastodon_stream_heartbeat` | *(written by the daemon)* | When `occ social:mastodon:stream` last said it was serving, as a Unix timestamp, renewed every 30 seconds and set to `0` when it stops. Bookkeeping, not a setting: the instance entity advertises a streaming address (`urls.streaming_api`, `configuration.urls.streaming`) only while this is less than 90 seconds old, so apps on a server without the daemon poll. Stored lazily. |
+| `health_alert_mail` | `0` | Whether administrators also get an email about a problem, see [What to watch](#what-to-watch). |
+| `health_alerts` | *(written by the job)* | The problems found, since when, and whether the administrators were told, whom that did not reach, and which notification still has to go, as JSON. Bookkeeping, not a setting. |
+| `health_cron_asked` | *(written by page loads)* | When a page load last looked at whether cron runs. Bookkeeping, not a setting. |
+| `secret_backup_confirmed` | *(empty)* | Which `secret` an administrator confirmed is backed up, as a fingerprint it cannot be read from. |
 | `worker_heartbeat` | *(written by the worker)* | The same for `occ social:worker`, which counts as running for five minutes after it. Stored lazily. |
 | `worker_managed` | `0` | Whether Nextcloud itself keeps `occ social:worker` running. Set with the button under **Background services**. |
 | `stream_managed` | `0` | The same for `occ social:mastodon:stream`. |
@@ -2331,6 +2349,13 @@ small, at the price of those pictures being missing here after a restore. The
 files posted here exist nowhere else.
 
 ## What to watch
+
+Administrators are told by a notification, once per problem, when background
+jobs have not run for two hours (only with Nextcloud set to **Cron**), at least
+20 deliveries have been overdue for more than a day, less than 2 GiB and 3 % of
+the data folder's disk is free, or a service Nextcloud runs does not come back.
+The notification goes when the problem does. **Also send an email** under
+**Administration → Aloha Social → Health** adds an email. Beyond that:
 
 - **Administration → Overview.** The setup checks above are there precisely so
   that an administrator who never opens Aloha Social still hears about it.

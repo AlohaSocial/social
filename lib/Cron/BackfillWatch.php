@@ -49,18 +49,28 @@ class BackfillWatch extends TimedJob {
 
 	#[\Override]
 	protected function run($argument): void {
-		foreach (self::pending($this->configService) as $class) {
-			foreach ($this->jobList->getJobsIterator($class, 1, 0) as $_) {
+		foreach (self::queueLost($this->configService, $this->jobList) as $class) {
+			$this->logger->info('[Cron\\BackfillWatch] queued ' . $class . ' again: it is not finished and no job was waiting');
+		}
+	}
+
+	/** @return list<class-string<IJob>> the unfinished backfills no job was waiting for, queued now */
+	public static function queueLost(ConfigService $configService, IJobList $jobList): array {
+		$queued = [];
+		foreach (self::pending($configService) as $class) {
+			foreach ($jobList->getJobsIterator($class, 1, 0) as $_) {
 				continue 2;
 			}
 
 			if (is_subclass_of($class, RowBackfill::class)) {
-				$class::queue($this->jobList);
+				$class::queue($jobList);
 			} else {
-				$this->jobList->add($class);
+				$jobList->add($class);
 			}
-			$this->logger->info('[Cron\\BackfillWatch] queued ' . $class . ' again: it is not finished and no job was waiting');
+			$queued[] = $class;
 		}
+
+		return $queued;
 	}
 
 	/** @return list<class-string<IJob>> the backfills that have not raised their flag */

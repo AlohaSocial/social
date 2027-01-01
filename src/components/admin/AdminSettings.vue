@@ -146,6 +146,7 @@ import IconFederation from 'vue-material-design-icons/Earth.vue'
 import IconFederationHealth from 'vue-material-design-icons/SendCheckOutline.vue'
 import IconFeatures from 'vue-material-design-icons/ViewGridOutline.vue'
 import IconGifs from 'vue-material-design-icons/FileGifBox.vue'
+import IconHealth from 'vue-material-design-icons/HeartPulse.vue'
 import IconInterests from 'vue-material-design-icons/TagHeartOutline.vue'
 import IconMedia from 'vue-material-design-icons/ImageOffOutline.vue'
 import IconModeration from 'vue-material-design-icons/ShieldAccountOutline.vue'
@@ -182,6 +183,7 @@ import ExternalRequestsSection from './ExternalRequestsSection.vue'
 import ExternalUsersSection from './ExternalUsersSection.vue'
 import FederationSection from './FederationSection.vue'
 import GifSection from './GifSection.vue'
+import HealthSection from './HealthSection.vue'
 import InterestsSection from './InterestsSection.vue'
 import MediaBlocksSection from './MediaBlocksSection.vue'
 import RelaysSection from './RelaysSection.vue'
@@ -305,6 +307,7 @@ export default {
 		IconFederationHealth,
 		IconFeatures,
 		IconGifs,
+		IconHealth,
 		IconInterests,
 		IconMedia,
 		IconModeration,
@@ -320,6 +323,7 @@ export default {
 		IconStorage,
 		IconTrends,
 		IconVerified,
+		HealthSection,
 		InterestsSection,
 		MediaBlocksSection,
 		NcTextField,
@@ -442,6 +446,17 @@ export default {
 					title: t('social', 'Needs attention'),
 					lede: t('social', 'What is waiting for you. Each line takes you to where it is dealt with.'),
 				},
+				...(administrator
+					? [{
+							id: 'health',
+							group: 'overview',
+							icon: 'IconHealth',
+							component: 'HealthSection',
+							title: t('social', 'Health'),
+							lede: t('social', 'Checks everything this server needs, repairs what it can, and tells you when something stops.'),
+							keywords: t('social', 'doctor check repair problem support report backup secret alert email'),
+						}]
+					: []),
 				{
 					id: 'activity',
 					group: 'overview',

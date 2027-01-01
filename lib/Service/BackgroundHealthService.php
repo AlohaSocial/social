@@ -96,6 +96,11 @@ class BackgroundHealthService {
 		return ['jobs' => $jobs, 'late' => $late, 'worst' => $worst];
 	}
 
+	/** When the delivery job last ran; 0 before its first run, null where it is not registered. */
+	public function lastDeliveryRun(): ?int {
+		return $this->lastRun(Queue::class);
+	}
+
 	/** When this job last ran, or null where it is not registered at all. */
 	private function lastRun(string $class): ?int {
 		try {
