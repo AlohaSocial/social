@@ -11,6 +11,7 @@ namespace OCA\Social\Tests\Service;
 
 use OCA\Social\Atproto\Move\FollowFrom;
 use OCA\Social\Exceptions\FollowLimitException;
+use OCA\Social\Exceptions\UnauthorizedFediverseException;
 use OCA\Social\Model\ActivityPub\Actor\Person;
 use OCA\Social\Model\ImportJob;
 use OCA\Social\Service\AccountService;
@@ -62,6 +63,8 @@ class LargeMoveInTest extends TestCase {
 	private array $written = [];
 	/** @var array<string, int> accounts whose server answers from this time on */
 	private array $downUntil = [];
+	/** @var string[] accounts on a server this one blocks */
+	private array $blocked = [];
 	/** @var (callable(string): void)|null called with each page asked for and each post written */
 	private $onWork = null;
 	private ImportQueueService $queue;
@@ -135,6 +138,9 @@ class LargeMoveInTest extends TestCase {
 		if ($id === self::OLD) {
 			return (new Person())->setId($id)->setAccount('alice@old.example')
 				->setFollowing(self::OLD . '/following')->setOutbox(self::OLD . '/outbox');
+		}
+		if (in_array($id, $this->blocked, true)) {
+			throw (new UnauthorizedFediverseException('Unauthorized Fediverse'))->setHost('actors.example');
 		}
 		if (($this->downUntil[$id] ?? 0) > $this->clock) {
 			throw new RequestNetworkException('no answer from ' . $id);
@@ -272,6 +278,34 @@ class LargeMoveInTest extends TestCase {
 		$this->assertArrayHasKey('https://remote.example/users/u3', $this->followed);
 		$this->assertSame(['https://remote.example/users/u4'], array_keys($job->getReport()['failures']));
 		$this->assertSame([29, 1], [$job->getReport()['followed'], $job->getReport()['failed']]);
+		$this->assertSame(['unreachable' => ['remote.example' => 1]], $job->getReport()['reasons']);
+	}
+
+	/** The report names 50 accounts, and still counts every one by why and by server. */
+	public function testWhoeverIsOnABlockedServerIsCountedByServer(): void {
+		$this->follows = 200;
+		$this->blocked = array_map(static fn (int $i): string => 'https://remote.example/users/u' . $i, range(0, 79));
+		$this->moveIn();
+
+		$report = $this->cron()->getReport();
+
+		$this->assertSame([120, 80], [$report['followed'], $report['failed']]);
+		$this->assertCount(50, $report['failures']);
+		$this->assertSame(['blocked' => ['actors.example' => 80]], $report['reasons'], 'the server that is refused, not the one the address names');
+	}
+
+	/** A run that was paused before the reasons were counted keeps those it knows by name. */
+	public function testARunFromBeforeTheReasonsKeepsWhatItNamed(): void {
+		$this->follows = 2;
+		$this->blocked = ['https://remote.example/users/u1'];
+		$this->moveIn();
+		$id = array_key_first($this->rows);
+		$this->rows[$id]->setState(['followed' => [
+			'at' => 1, 'waits' => 0, 'again' => [], 'again_at' => 0, 'followed' => 0, 'skipped' => 0,
+			'failed' => ['https://old.example/users/b' => 'Unauthorized Fediverse'], 'failed_count' => 1,
+		]]);
+
+		$this->assertSame(['blocked' => ['old.example' => 1, 'actors.example' => 1]], $this->cron()->getReport()['reasons']);
 	}
 
 	/** While it waits, the row says for what, and the posts do not wait for the follows. */

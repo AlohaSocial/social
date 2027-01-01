@@ -190,13 +190,13 @@ class MoveInService {
 		return $this->report($source['acct'], $follows, $withFollows, $withPosts, $run);
 	}
 
-	private const NOTHING_FOLLOWED = ['followed' => 0, 'skipped' => 0, 'failed' => [], 'failed_count' => 0];
+	private const NOTHING_FOLLOWED = ['followed' => 0, 'skipped' => 0, 'failed' => [], 'failed_count' => 0, 'reasons' => []];
 	private const NOTHING_WRITTEN = [
 		'imported' => 0, 'already' => 0, 'skipped' => 0, 'failed' => 0, 'failures' => [], 'media' => 0,
 	];
 
 	/**
-	 * @param array{followed: int, skipped: int, failed: array<string, string>, failed_count: int} $follows
+	 * @param array{followed: int, skipped: int, failed: array<string, string>, failed_count: int, reasons: array<string, array<string, int>>} $follows
 	 * @return array<string, mixed>
 	 */
 	private function report(string $acct, array $follows, bool $withFollows, bool $withPosts, ImportRun $run): array {
@@ -210,6 +210,7 @@ class MoveInService {
 			'skipped' => $follows['skipped'],
 			'failed' => $follows['failed_count'],
 			'failures' => $follows['failed'],
+			'reasons' => $follows['reasons'],
 			'imported' => $written['imported'],
 			'already' => $written['already'],
 			'posts_skipped' => $written['skipped'],

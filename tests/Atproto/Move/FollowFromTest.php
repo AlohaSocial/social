@@ -123,7 +123,7 @@ class FollowFromTest extends TestCase {
 			$progress[] = [$done, $total];
 		});
 
-		$this->assertSame(['followed' => 1, 'skipped' => 2, 'failed' => [], 'failed_count' => 0], $result);
+		$this->assertSame(['followed' => 1, 'skipped' => 2, 'failed' => [], 'failed_count' => 0, 'reasons' => []], $result);
 		$this->assertSame(['repo' => self::DID, 'collection' => 'app.bsky.graph.follow', 'limit' => 100], $this->calls[0]['query'], 'the public records, no password');
 		$this->assertSame('p2', $this->calls[1]['query']['cursor']);
 		$this->assertSame([3, 3], end($progress));
@@ -133,7 +133,7 @@ class FollowFromTest extends TestCase {
 		$this->pages = ['' => ['records' => [self::follow('did:plc:gone'), self::follow('did:plc:carol')]]];
 		$this->follows->method('followActor')->willReturnCallback(static fn (Person $actor, Person $target): bool => $target->getId() === 'at://did:plc:gone' ? throw new \RuntimeException('not found') : true);
 
-		$this->assertSame(['followed' => 1, 'skipped' => 0, 'failed' => ['did:plc:gone' => 'not found'], 'failed_count' => 1], $this->followFrom->run('bob', ['did' => self::DID, 'pds' => self::PDS]));
+		$this->assertSame(['followed' => 1, 'skipped' => 0, 'failed' => ['did:plc:gone' => 'not found'], 'failed_count' => 1, 'reasons' => ['other' => ['' => 1]]], $this->followFrom->run('bob', ['did' => self::DID, 'pds' => self::PDS]));
 	}
 
 	/** A PDS that hands back a cursor it named before is read no further. */

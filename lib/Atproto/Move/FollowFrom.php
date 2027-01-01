@@ -108,7 +108,7 @@ class FollowFrom {
 	 *
 	 * @param array{did?: string, pds?: string} $options what resolve() found
 	 * @param callable(int, int): void|null $progress told how many are done, of how many
-	 * @return array{followed: int, skipped: int, failed: array<string, string>, failed_count: int}
+	 * @return array{followed: int, skipped: int, failed: array<string, string>, failed_count: int, reasons: array<string, array<string, int>>}
 	 * @throws AtprotoException when the follows cannot be read
 	 * @throws ImportPausedException when `$progress` is an ImportRun that has to go on later
 	 */

@@ -5,7 +5,7 @@
 
 import { describe, expect, it } from 'vitest'
 
-import { aboutHowLong, isWorthRepeating, missingOf, progressNote, progressRows } from '../../../src/utils/importProgress.js'
+import { aboutHowLong, blockedServers, failureGroups, handleOf, isWorthRepeating, missingOf, progressNote, progressRows } from '../../../src/utils/importProgress.js'
 
 const moveIn = (more = {}) => ({ kind: 'move_in', status: 'done', total: 0, done: 0, failed: 0, options: { acct: 'alice@old.example' }, report: {}, ...more })
 
@@ -106,5 +106,39 @@ describe('importProgress', () => {
 		expect(aboutHowLong(1)).toBe('5 minutes')
 		expect(aboutHowLong(41)).toBe('45 minutes')
 		expect(aboutHowLong(61)).toBe('2 hours')
+	})
+
+	it('counts failed follows by why and server, the most first', () => {
+		const job = moveIn({ report: { failed: 90, reasons: { other: { '': 2, 'b.example': 1, 'a.example': 1 }, blocked: { 'c.example': 6, 'd.example': 80 } } } })
+
+		expect(failureGroups(job)).toEqual([
+			{ reason: 'blocked', count: 86, servers: [{ host: 'd.example', count: 80 }, { host: 'c.example', count: 6 }] },
+			{ reason: 'other', count: 4, servers: [{ host: 'a.example', count: 1 }, { host: 'b.example', count: 1 }] },
+		])
+		expect(blockedServers(job)).toEqual(['d.example', 'c.example'])
+	})
+
+	it('makes what it can of a report that only names the first ones', () => {
+		const failures = { 'https://x.example/users/a': 'Unauthorized Fediverse', 'https://x.example/@b': 'Unauthorized Fediverse', 'c@y.example': 'gone', 'https://z.example/users/d': 'host does not resolve to a public address: z.example' }
+
+		expect(failureGroups(moveIn({ report: { failed: 138, failures, reasons: [] } }))).toEqual([
+			{ reason: 'blocked', count: 2, servers: [{ host: 'x.example', count: 2 }] },
+			{ reason: 'unreachable', count: 1, servers: [{ host: 'z.example', count: 1 }] },
+			{ reason: 'other', count: 1, servers: [{ host: 'y.example', count: 1 }] },
+			{ reason: 'unknown', count: 134, servers: [] },
+		])
+	})
+
+	it('finds nothing where nothing failed, or nobody was followed', () => {
+		expect(failureGroups(moveIn({ report: { failed: 0, failures: [], reasons: [] } }))).toEqual([])
+		expect(failureGroups({ kind: 'blocks', status: 'done', failed: 3, report: { failed: { 'a@b.example': 'no' } } })).toEqual([])
+		expect(blockedServers({ options: {} })).toEqual([])
+	})
+
+	it('reads a handle from the address of an account', () => {
+		expect(handleOf('https://x.example/users/Gina')).toBe('@Gina@x.example')
+		expect(handleOf('https://x.example/@gina')).toBe('@gina@x.example')
+		expect(handleOf('https://x.example')).toBe('https://x.example')
+		expect(handleOf('did:plc:gone')).toBe('did:plc:gone')
 	})
 })

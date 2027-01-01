@@ -1343,7 +1343,7 @@ hand, it is picked up as one.
   picks up where it stopped after a restart, so you can close the page.
   **Your imports**, at the top of Bring an account here, shows a bar for the people you follow and one for your posts —
   light while the list is read from your old server, full as they are brought over — and what it waits for,
-  names what could not be brought, and offers **Try again** where that helps
+  says whom it could not follow, why and on which servers, and offers **Try again** where that helps
   and **Stop** while it waits — and,
   when an import fails, why, in words you can act on, with the server's own
   sentence behind *Details* — and

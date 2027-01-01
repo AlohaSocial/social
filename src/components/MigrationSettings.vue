@@ -22,6 +22,11 @@
 			</button>
 		</div>
 
+		<p v-if="!importsLoaded" class="migration__loading" role="status">
+			<NcLoadingIcon :size="20" />
+			{{ t('social', 'Looking up your imports …') }}
+		</p>
+
 		<!-- bring an account here -->
 		<div v-show="choice === 'bring'" id="migration-bring" class="migration__section">
 			<section v-if="imports.length > 0" class="migration__card migration__card--imports">
@@ -34,10 +39,12 @@
 						v-for="job in imports"
 						:key="job.id"
 						class="migration__import"
-						:class="['migration__import--' + job.status, { 'migration__import--active': isActive(job) }]">
+						:class="['migration__import--' + job.status, { 'migration__import--wide': isActive(job) || job.kind === 'move_in' }]">
 						<span class="migration__import-kind">
 							{{ kindLabel(job.kind) }}
-							<span v-if="isActive(job) && job.options?.acct" class="migration__import-source">@{{ job.options.acct }}</span>
+							<span v-if="job.options?.acct && !isReplaced(job)" class="migration__import-source">@{{ job.options.acct }}</span>
+							<span v-if="job.kind === 'move_in' && !isActive(job) && job.updated_at" class="migration__import-source">{{ fullDateTime(job.updated_at) }}</span>
+							<span v-if="isReplaced(job)" class="migration__import-source">{{ t('social', 'Replaced by the newer import above') }}</span>
 						</span>
 						<ImportProgress
 							v-if="isActive(job)"
@@ -49,7 +56,8 @@
 							class="migration__result"
 							:error="failureOf(job.report, 'import-failed')"
 							:alert="false" />
-						<span v-else class="migration__result">
+						<ImportResult v-else-if="job.kind === 'move_in' && !isReplaced(job)" class="migration__import-progress" :job="job" />
+						<span v-else-if="job.kind !== 'move_in'" class="migration__result">
 							{{ importSummary(job) }}
 							<span v-for="missing in missingOf(job)" :key="missing" class="migration__missing">{{ missing }}</span>
 						</span>
@@ -58,16 +66,18 @@
 								{{ line }}
 							</li>
 						</ul>
+						<ImportFailures v-if="job.kind !== 'move_in'" class="migration__import-failures" :job="job" />
 						<ul v-if="failuresOf(job).length > 0" class="migration__failures">
 							<li v-for="[what, why] in failuresOf(job)" :key="what">
 								<span class="migration__failure-what">{{ what }}</span> — {{ why }}
 							</li>
-							<li v-if="job.failed > failuresOf(job).length">
-								{{ n('social', 'and %n more', 'and %n more', job.failed - failuresOf(job).length) }}
+							<li v-if="failedBeside(job) > failuresOf(job).length">
+								{{ n('social', 'and %n more', 'and %n more', failedBeside(job) - failuresOf(job).length) }}
 							</li>
 						</ul>
 						<NcButton
-							v-if="isWorthRepeating(job)"
+							v-if="isWorthRepeating(job) && !isReplaced(job)"
+							variant="tertiary"
 							:disabled="moveStarting || moveInRunning"
 							@click="moveInAgain(job)">
 							{{ t('social', 'Try again') }}
@@ -660,7 +670,9 @@ import BackupSettings from './BackupSettings.vue'
 import BlueskyMoveAway from './BlueskyMoveAway.vue'
 import BlueskyMoveIn from './BlueskyMoveIn.vue'
 import BlueskyMoveInbound from './BlueskyMoveInbound.vue'
+import ImportFailures from './ImportFailures.vue'
 import ImportProgress from './ImportProgress.vue'
+import ImportResult from './ImportResult.vue'
 import MoveLastStep from './MoveLastStep.vue'
 import ServerError from './ServerError.vue'
 import NcButton from '@nextcloud/vue/components/NcButton'
@@ -684,6 +696,7 @@ import { n, t } from '@nextcloud/l10n'
 import logger from '../services/logger.js'
 import { aboutHowLong, isWorthRepeating, missingOf } from '../utils/importProgress.js'
 import { serverChecks } from '../utils/moveChecks.js'
+import { fullDateTime } from '../utils/relativeTime.js'
 
 /** The three jobs the page offers, by the hash that opens each. */
 const CHOICES = ['bring', 'copy', 'leave']
@@ -715,7 +728,9 @@ export default {
 		IconPostOutline,
 		IconUpload,
 		IconVolumeOff,
+		ImportFailures,
 		ImportProgress,
+		ImportResult,
 		MoveLastStep,
 		NcButton,
 		NcCheckboxRadioSwitch,
@@ -756,6 +771,8 @@ export default {
 			moveOutBusy: false,
 			/** @type {Array<object>} the imports this account asked for, newest first, as the server lists them */
 			imports: [],
+			/** whether the list has been asked for, or asking failed */
+			importsLoaded: false,
 			/** @type {number|null} the timer behind the next poll of the imports, while one runs */
 			pollTimer: null,
 			/** whether the section is gone while a request of its own still runs */
@@ -897,6 +914,8 @@ export default {
 		missingOf,
 
 		isWorthRepeating,
+
+		fullDateTime,
 
 		aboutHowLong,
 
@@ -1376,6 +1395,7 @@ export default {
 			} catch (error) {
 				logger.error('Failed to load the imports', { error })
 			}
+			this.importsLoaded = true
 			if (this.imports.some((job) => this.isActive(job))) {
 				this.schedulePoll()
 			}
@@ -1412,6 +1432,18 @@ export default {
 		},
 
 		/**
+		 * Whether a newer move from the same account says all this one could.
+		 *
+		 * @param {object} job the import as the server lists it
+		 * @return {boolean}
+		 */
+		isReplaced(job) {
+			return job.kind === 'move_in' && !this.isActive(job) && this.imports.some((other) => other.kind === 'move_in'
+				&& other.id > job.id && other.options?.acct === job.options?.acct
+				&& ['follows', 'posts'].every((half) => other.options?.[half] !== false || job.options?.[half] === false))
+		},
+
+		/**
 		 * @param {string} kind an import's kind
 		 * @return {string} what to call it
 		 */
@@ -1441,8 +1473,8 @@ export default {
 
 		/**
 		 * The first few failures, with their reasons. The server keeps them
-		 * under `failed` (account lists), `failures` (a move-in's follows)
-		 * or `post_failures` (its posts).
+		 * under `failed` (account lists), `failures` (posts) or
+		 * `post_failures` (a move-in's posts). Follows are for `ImportFailures`.
 		 *
 		 * @param {object} job the import as the server lists it
 		 * @return {Array<[string, string]>} what, and why
@@ -1451,9 +1483,20 @@ export default {
 			if (job.status !== 'done' || !job.report) {
 				return []
 			}
-			const named = { ...(job.report.failed ?? {}), ...(job.report.failures ?? {}), ...(job.report.post_failures ?? {}) }
+			const named = {
+				follows: {},
+				move_in: job.report.post_failures ?? {},
+			}[job.kind] ?? { ...(job.report.failed ?? {}), ...(job.report.failures ?? {}) }
 
 			return Object.entries(named).slice(0, 5)
+		},
+
+		/**
+		 * @param {object} job the import as the server lists it
+		 * @return {number} how many entries failed that `ImportFailures` does not speak for
+		 */
+		failedBeside(job) {
+			return { follows: 0, move_in: job.report?.posts_failed ?? 0 }[job.kind] ?? job.failed
 		},
 
 		/**
@@ -1465,18 +1508,6 @@ export default {
 		importSummary(job) {
 			if (job.kind === 'archive') {
 				return t('social', 'Your archive has been imported')
-			}
-			if (job.kind === 'move_in') {
-				return t(
-					'social',
-					'{followed} accounts followed and {imported} posts brought over; {skipped} were already here or not for bringing, {failed} could not be done',
-					{
-						followed: job.report?.followed ?? 0,
-						imported: job.report?.imported ?? 0,
-						skipped: job.skipped,
-						failed: job.failed,
-					},
-				)
 			}
 			if (job.kind === 'posts') {
 				return t(
@@ -1836,6 +1867,7 @@ export default {
 
 .migration__import {
 	display: flex;
+	flex-wrap: wrap;
 	align-items: center;
 	gap: 8px;
 	padding: 6px 12px;
@@ -1849,10 +1881,7 @@ export default {
 }
 
 /* the name and the Stop button on one line, the bars below them */
-.migration__import--active {
-	flex-wrap: wrap;
-	padding-block-end: 12px;
-
+.migration__import--wide {
 	/* as high as the button, which comes and goes */
 	.migration__import-kind {
 		display: flex;
@@ -1865,8 +1894,24 @@ export default {
 
 	.migration__import-progress {
 		order: 1;
-		flex-basis: 100%;
+		flex: 1 0 100%;
+		min-width: 0;
+		margin-block-end: 6px;
 	}
+}
+
+/* below the name, the result and the buttons */
+.migration__import-failures,
+.migration__import > .migration__failures {
+	order: 2;
+	flex-basis: 100%;
+}
+
+.migration__loading {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	color: var(--color-text-maxcontrast);
 }
 
 .migration__import-source {

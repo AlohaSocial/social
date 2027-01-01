@@ -281,7 +281,7 @@ class ImportQueueService {
 		switch ($job->getKind()) {
 			case ImportJob::KIND_FOLLOWS:
 				$result = $this->migrationService->importFollows($userId, $this->contents($job), $progress);
-				$this->tally($job, $result['followed'], $result['skipped'], $result['failed'], $result['failed_count']);
+				$this->tally($job, $result['followed'], $result['skipped'], $result['failed'], $result['failed_count'], $result['reasons']);
 				break;
 
 			case ImportJob::KIND_BLOCKS:
@@ -348,7 +348,7 @@ class ImportQueueService {
 
 			case ImportJob::KIND_BLUESKY_FOLLOWS:
 				$result = $this->followFrom->run($userId, $job->getOptions(), $progress);
-				$this->tally($job, $result['followed'], $result['skipped'], $result['failed'], $result['failed_count']);
+				$this->tally($job, $result['followed'], $result['skipped'], $result['failed'], $result['failed_count'], $result['reasons']);
 				break;
 
 			default:
@@ -359,12 +359,13 @@ class ImportQueueService {
 	/**
 	 * @param array<string, string> $failed handle => reason
 	 * @param int|null $failedCount how many failed, where `$failed` does not name them all
+	 * @param array<string, array<string, int>>|null $reasons how many failed by why and by server, where that is counted
 	 */
-	private function tally(ImportJob $job, int $done, int $skipped, array $failed, ?int $failedCount = null): void {
+	private function tally(ImportJob $job, int $done, int $skipped, array $failed, ?int $failedCount = null, ?array $reasons = null): void {
 		$job->setDone($done)->setSkipped($skipped)->setFailed($failedCount ?? count($failed));
 		$job->setReport(array_merge($job->getReport(), [
 			'failed' => array_slice($failed, 0, self::REPORT_FAILURES, true),
-		]));
+		], $reasons === null ? [] : ['reasons' => $reasons]));
 	}
 
 	private function fetchMedia(ImportJob $job): bool {

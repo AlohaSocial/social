@@ -52,6 +52,31 @@ describe('MoveLastStep', () => {
 		expect(wrapper.text()).toContain('It cannot be taken back')
 	})
 
+	it('says where the followers are now', async () => {
+		const wrapper = await mountStep()
+
+		expect(wrapper.text()).toContain('900 people follow your old account, and 4 follow this one')
+	})
+
+	it('holds the step back while this server blocks servers the account follows people on', async () => {
+		axios.get.mockResolvedValue({ data: READY })
+		const wrapper = mount(MoveLastStep, { props: { job: { id: 7, kind: 'move_in', status: 'done', options: {}, report: { failed: 81, reasons: { blocked: { 'blocked.example': 81 } } } } } })
+		await flushPromises()
+
+		expect(wrapper.find('.move-last-step__check--failed').text()).toContain('This server blocks blocked.example')
+		expect(wrapper.text()).toContain('Do not move your followers yet')
+		expect(wrapper.find('details').exists()).toBe(true)
+	})
+
+	it('warns of blocked servers also when the server does not say whether the step can be taken', async () => {
+		axios.get.mockRejectedValue(new Error('no answer'))
+		const wrapper = mount(MoveLastStep, { props: { job: { id: 7, kind: 'move_in', status: 'done', options: {}, report: { failed: 81, reasons: { blocked: { 'blocked.example': 81 } } } } } })
+		await flushPromises()
+
+		expect(wrapper.find('.move-last-step__check--failed').text()).toContain('This server blocks blocked.example')
+		expect(wrapper.find('details').exists()).toBe(true)
+	})
+
 	it('copies the handle the form asks for', async () => {
 		const writeText = vi.fn().mockResolvedValue(undefined)
 		vi.stubGlobal('navigator', { clipboard: { writeText } })
