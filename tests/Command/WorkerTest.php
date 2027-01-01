@@ -65,6 +65,7 @@ class WorkerTest extends TestCase {
 	private BackgroundServices|MockObject $services;
 	private CommandTester $tester;
 
+	#[\Override]
 	protected function setUp(): void {
 		$this->requestQueueService = $this->createMock(RequestQueueService::class);
 		$this->streamQueueService = $this->createStub(StreamQueueService::class);
@@ -87,6 +88,7 @@ class WorkerTest extends TestCase {
 			$this->services,
 		];
 		$this->worker = new class(...$arguments) extends Worker {
+			#[\Override]
 			protected function nativeChatJobClass(): ?string {
 				return NativeChatWorkerProbe::class;
 			}
@@ -282,6 +284,43 @@ class WorkerTest extends TestCase {
 		$this->assertLessThan(8, $done);
 	}
 
+	public function testPushIsNotReservedAfterDeadlineOrStop(): void {
+		$this->jobList->expects($this->never())->method('getNext');
+		$push = new \ReflectionMethod(Worker::class, 'pushBatch');
+		$this->assertSame(0, $push->invoke($this->worker, time() - 1));
+		(new \ReflectionProperty(Worker::class, 'stopping'))->setValue($this->worker, true);
+		$this->assertSame(0, $push->invoke($this->worker, 0));
+	}
+
+	public function testStopDuringPushReservationUnlocksWithoutRunning(): void {
+		$job = $this->createMock(IJob::class);
+		$job->expects($this->never())->method('start');
+		$this->jobList->expects($this->once())->method('getNext')->with(false, [MastodonPushNotification::class])
+			->willReturnCallback(function () use ($job): IJob {
+				(new \ReflectionProperty(Worker::class, 'stopping'))->setValue($this->worker, true);
+
+				return $job;
+			});
+		$this->jobList->expects($this->once())->method('unlockJob')->with($job);
+		$this->assertSame(0, (new \ReflectionMethod(Worker::class, 'pushBatch'))->invoke($this->worker, 0));
+	}
+
+	public function testInboundWorkIsNotStartedWhenLookupExceedsDeadline(): void {
+		$streamQueue = $this->createMock(StreamQueueService::class);
+		$streamQueue->expects($this->once())->method('getRequestStandby')->willReturnCallback(static function (): array {
+			usleep(1_100_000);
+
+			return [new StreamQueue()];
+		});
+		$streamQueue->expects($this->never())->method('manageStreamQueue');
+		$worker = new Worker(
+			$this->requestQueueService, $streamQueue, $this->activityService, $this->createStub(ConfigService::class),
+			$this->createStub(CacheActorService::class), $this->createStub(IDBConnection::class), new NullLogger(),
+			$this->jobList, $this->status, $this->services,
+		);
+		$this->assertSame(0, (new \ReflectionMethod(Worker::class, 'cacheBatch'))->invoke($worker, time() + 1));
+	}
+
 	/** The queued pushes go out before the deliveries, claimed through the job list like the cron's. */
 	public function testQueuedPushNotificationsAreSentFirst(): void {
 		$events = [];
@@ -428,9 +467,6 @@ class WorkerTest extends TestCase {
 	}
 }
 
-/** A no-op job standing in for the optional native chat publisher in unit tests. */
-class NativeChatWorkerProbe extends QueuedJob {
-	#[\Override]
-	protected function run($argument): void {
-	}
+/** A class identifier only; actual reserved jobs are IJob mocks in these tests. */
+abstract class NativeChatWorkerProbe extends QueuedJob {
 }

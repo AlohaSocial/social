@@ -215,6 +215,10 @@ class Worker extends SocialCommand {
 	 * @return int how many jobs ran
 	 */
 	private function pushBatch(int $deadline): int {
+		if ($this->shouldStopJob($deadline)) {
+			return 0;
+		}
+
 		$until = time() + static::PUSH_SLICE;
 		if ($deadline > 0) {
 			$until = min($until, $deadline);
@@ -227,9 +231,13 @@ class Worker extends SocialCommand {
 				if ($job === null) {
 					break;
 				}
+				if ($this->shouldStopJob($deadline)) {
+					$this->jobList->unlockJob($job);
+					break;
+				}
 				$job->start($this->jobList);
 				$done++;
-			} while (!$this->stopping && time() < $until);
+			} while (!$this->shouldStopJob($deadline) && time() < $until);
 		} catch (Throwable $e) {
 			$this->logger->warning('[social:worker] could not send the queued push notifications', ['exception' => $e]);
 		}
@@ -247,7 +255,7 @@ class Worker extends SocialCommand {
 	 * stopping after the claim, unlock it rather than removing the job.
 	 */
 	private function interactiveFetch(int $deadline): int {
-		if ($this->stopping || ($deadline > 0 && time() >= $deadline)) {
+		if ($this->shouldStopJob($deadline)) {
 			return 0;
 		}
 
@@ -256,7 +264,7 @@ class Worker extends SocialCommand {
 			if ($job === null) {
 				return 0;
 			}
-			if ($this->stopping || ($deadline > 0 && time() >= $deadline)) {
+			if ($this->shouldStopJob($deadline)) {
 				$this->jobList->unlockJob($job);
 				return 0;
 			}
@@ -308,7 +316,7 @@ class Worker extends SocialCommand {
 	 * @return int how many rows were attempted
 	 */
 	private function cacheBatch(int $deadline): int {
-		if ($deadline > 0 && time() >= $deadline) {
+		if ($this->shouldStopJob($deadline)) {
 			return 0;
 		}
 
@@ -322,8 +330,8 @@ class Worker extends SocialCommand {
 		$done = 0;
 
 		foreach ($items as $item) {
-			// the first item always runs, so a pass that found work does some
-			if ($this->stopping || ($done > 0 && time() >= $until)) {
+			// The first item may exceed the local slice, not the overall deadline.
+			if ($this->shouldStopJob($deadline) || ($done > 0 && time() >= $until)) {
 				break;
 			}
 
@@ -347,7 +355,7 @@ class Worker extends SocialCommand {
 	 * this job against simultaneous cron or worker execution.
 	 */
 	private function nativeChatBatch(int $deadline): int {
-		if ($this->stopping || ($deadline > 0 && time() >= $deadline)) {
+		if ($this->shouldStopJob($deadline)) {
 			return 0;
 		}
 
@@ -360,7 +368,7 @@ class Worker extends SocialCommand {
 			if ($job === null) {
 				return 0;
 			}
-			if ($this->stopping || ($deadline > 0 && time() >= $deadline)) {
+			if ($this->shouldStopJob($deadline)) {
 				$this->jobList->unlockJob($job);
 				return 0;
 			}
@@ -371,6 +379,11 @@ class Worker extends SocialCommand {
 		}
 
 		return 0;
+	}
+
+	/** Recheck the asynchronous signal flag and deadline after reserving a job. */
+	private function shouldStopJob(int $deadline): bool {
+		return $this->stopping || ($deadline > 0 && time() >= $deadline);
 	}
 
 	/** @return class-string<IJob>|null The companion native-chat PR may not be installed yet. */

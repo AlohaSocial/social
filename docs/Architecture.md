@@ -1822,9 +1822,12 @@ processes rather than by rewriting anything. On `SIGTERM` it finishes the wave
 in hand and starts no other (`manageRequests()` asks its `$stop` callback before
 each wave), because a delivery abandoned halfway is one the peer may already
 have taken; the rest of the batch is still on standby. Each pass first sends the Mastodon Web
-Push notifications that are due. Between two batches it
+Push notifications that are due. A stop request or the overall deadline is
+checked before claiming a notification and again after reservation; an unused
+claim is released, as for interactive and native-chat jobs. Between two batches it
 resolves inbound items (`cacheBatch()`) for `CACHE_SLICE` (five seconds), at
-least one a pass, and starts none past `--max-seconds`: an item may be a media
+least one a pass unless stopping or `--max-seconds` has elapsed while reading
+standby rows: an item may be a media
 download with a two-minute timeout, and 200 of them stood between a post and
 its delivery.
 
