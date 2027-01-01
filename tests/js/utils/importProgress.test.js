@@ -119,12 +119,13 @@ describe('importProgress', () => {
 	})
 
 	it('makes what it can of a report that only names the first ones', () => {
-		const failures = { 'https://x.example/users/a': 'Unauthorized Fediverse', 'https://x.example/@b': 'Unauthorized Fediverse', 'c@y.example': 'gone' }
+		const failures = { 'https://x.example/users/a': 'Unauthorized Fediverse', 'https://x.example/@b': 'Unauthorized Fediverse', 'c@y.example': 'gone', 'https://z.example/users/d': 'host does not resolve to a public address: z.example' }
 
 		expect(failureGroups(moveIn({ report: { failed: 138, failures, reasons: [] } }))).toEqual([
 			{ reason: 'blocked', count: 2, servers: [{ host: 'x.example', count: 2 }] },
+			{ reason: 'unreachable', count: 1, servers: [{ host: 'z.example', count: 1 }] },
 			{ reason: 'other', count: 1, servers: [{ host: 'y.example', count: 1 }] },
-			{ reason: 'unknown', count: 135, servers: [] },
+			{ reason: 'unknown', count: 134, servers: [] },
 		])
 	})
 

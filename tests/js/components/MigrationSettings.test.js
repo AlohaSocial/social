@@ -491,7 +491,7 @@ describe('Migration', () => {
 		await flushPromises()
 
 		expect(axios.post).toHaveBeenCalledWith(`${API}/migration/move-in`, { handle: '@alice@old.example', follows: '1', posts: '1', fetch_media: '1' })
-		expect(wrapper.find('.migration__result--move').text()).toMatch(/You now follow 3 accounts.*2 posts of your old account are here.*Your followers are not part of this/s)
+		expect(wrapper.find('.import-result').text()).toMatch(/People you follow\s*3\s*Your posts\s*2/)
 		expect(wrapper.find('.move-last-step__text').text()).toContain('@alice@cloud.example')
 	})
 
@@ -583,15 +583,32 @@ describe('Migration', () => {
 		await flushPromises()
 
 		expect(wrapper.find('.migration__loading').exists()).toBe(false)
-		expect(wrapper.find('.migration__result--move').text()).toMatch(/1,112 accounts.*2,214 posts/s)
+		expect(wrapper.findAll('.import-result__count').map((count) => count.text())).toEqual(['1,112 of 1,197', '2,214'])
 		const groups = wrapper.findAll('.import-failures__group')
 		expect(groups).toHaveLength(2)
 		expect(groups[0].text()).toMatch(/84 accounts are on servers that this server blocks/)
 		expect(groups[0].findAll('.import-failures__server').map((server) => server.text())).toEqual(['blocked.example 80', 'other.example 4'])
 		expect(groups[1].text()).toMatch(/1 account is on a server that did not answer/)
-		expect(wrapper.find('.import-failures__accounts').text()).toMatch(/@Gina@blocked\.example\s*@Ben@down\.example — timed out/)
+		expect(wrapper.find('.import-failures__accounts').text()).toMatch(/@Gina@blocked\.example\s*@Ben@down\.example$/)
 		expect(wrapper.find('.import-failures').text()).not.toContain('Unauthorized')
 		expect(wrapper.find('.migration__failures').text()).toBe('https://old.example/posts/1 — too large')
+	})
+
+	it('shows an earlier run of the same move in one line', async () => {
+		const options = { acct: 'alice@old.example', follows: true, posts: true }
+		const report = { followed: 1, imported: 1, failed: 1, failures: { 'https://x.example/users/a': 'gone' } }
+		axios.get.mockImplementation((url) => Promise.resolve({ data: url.endsWith('/migration/imports')
+			? { imports: [{ ...job('move_in', 'done', { failed: 1, options }, report), id: 8 }, job('move_in', 'done', { failed: 1, options }, report)] }
+			: { aliases: [] } }))
+
+		const wrapper = mountPage()
+		await flushPromises()
+
+		const [newer, earlier] = wrapper.findAll('.migration__import')
+		expect(newer.find('.import-result').exists()).toBe(true)
+		expect(earlier.find('.import-result').exists()).toBe(false)
+		expect(earlier.text()).toContain('Replaced by the newer import above')
+		expect(wrapper.findAll('button').filter((button) => button.text() === 'Try again')).toHaveLength(1)
 	})
 
 	it('names what did not arrive, and moves in again from the same account', async () => {
@@ -600,7 +617,7 @@ describe('Migration', () => {
 
 		const wrapper = mountPage()
 		await flushPromises()
-		expect(wrapper.find('.migration__missing').text()).toContain('300 of the 900')
+		expect(wrapper.find('.import-result__missing').text()).toContain('300 of the 900')
 
 		await buttonNamed(wrapper, 'Try again').trigger('click')
 		await flushPromises()

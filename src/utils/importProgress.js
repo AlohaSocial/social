@@ -182,7 +182,10 @@ export function aboutHowLong(minutes) {
 const REASONS = ['blocked', 'unreachable', 'other']
 
 /** What this server answers for an account on a server it blocks. */
-export const BLOCKED_MESSAGE = 'Unauthorized Fediverse'
+const BLOCKED_MESSAGE = 'Unauthorized Fediverse'
+
+/** What it answers for one on a server that is down or gone. */
+const UNREACHABLE_MESSAGE = /^(cURL error|host does not resolve|redirect to another host)/
 
 /**
  * @typedef {object} FailureGroup
@@ -251,7 +254,7 @@ function countedByName(named) {
 	/** @type {Record<string, Record<string, number>>} */
 	const reasons = {}
 	for (const [entry, why] of Object.entries(named)) {
-		const reason = why === BLOCKED_MESSAGE ? 'blocked' : 'other'
+		const reason = why === BLOCKED_MESSAGE ? 'blocked' : (UNREACHABLE_MESSAGE.test(why) ? 'unreachable' : 'other')
 		const host = hostOf(entry)
 		reasons[reason] ??= {}
 		reasons[reason][host] = (reasons[reason][host] ?? 0) + 1

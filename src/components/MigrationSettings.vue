@@ -42,7 +42,9 @@
 						:class="['migration__import--' + job.status, { 'migration__import--wide': isActive(job) || job.kind === 'move_in' }]">
 						<span class="migration__import-kind">
 							{{ kindLabel(job.kind) }}
-							<span v-if="job.options?.acct" class="migration__import-source">@{{ job.options.acct }}</span>
+							<span v-if="job.options?.acct && !isReplaced(job)" class="migration__import-source">@{{ job.options.acct }}</span>
+							<span v-if="job.kind === 'move_in' && !isActive(job) && job.updated_at" class="migration__import-source">{{ fullDateTime(job.updated_at) }}</span>
+							<span v-if="isReplaced(job)" class="migration__import-source">{{ t('social', 'Replaced by the newer import above') }}</span>
 						</span>
 						<ImportProgress
 							v-if="isActive(job)"
@@ -54,17 +56,8 @@
 							class="migration__result"
 							:error="failureOf(job.report, 'import-failed')"
 							:alert="false" />
-						<div v-else-if="job.kind === 'move_in'" class="migration__result migration__result--move">
-							<p v-for="line in arrivedLines(job)" :key="line" class="migration__arrived">
-								<IconCheck :size="20" />
-								{{ line }}
-							</p>
-							<span v-for="missing in missingOf(job)" :key="missing" class="migration__missing">{{ missing }}</span>
-							<p class="migration__note">
-								{{ t('social', 'Your followers are not part of this. They come with the last step, further down.') }}
-							</p>
-						</div>
-						<span v-else class="migration__result">
+						<ImportResult v-else-if="job.kind === 'move_in' && !isReplaced(job)" class="migration__import-progress" :job="job" />
+						<span v-else-if="job.kind !== 'move_in'" class="migration__result">
 							{{ importSummary(job) }}
 							<span v-for="missing in missingOf(job)" :key="missing" class="migration__missing">{{ missing }}</span>
 						</span>
@@ -73,7 +66,7 @@
 								{{ line }}
 							</li>
 						</ul>
-						<ImportFailures class="migration__import-failures" :job="job" />
+						<ImportFailures v-if="job.kind !== 'move_in'" class="migration__import-failures" :job="job" />
 						<ul v-if="failuresOf(job).length > 0" class="migration__failures">
 							<li v-for="[what, why] in failuresOf(job)" :key="what">
 								<span class="migration__failure-what">{{ what }}</span> — {{ why }}
@@ -83,7 +76,8 @@
 							</li>
 						</ul>
 						<NcButton
-							v-if="isWorthRepeating(job)"
+							v-if="isWorthRepeating(job) && !isReplaced(job)"
+							variant="tertiary"
 							:disabled="moveStarting || moveInRunning"
 							@click="moveInAgain(job)">
 							{{ t('social', 'Try again') }}
@@ -678,6 +672,7 @@ import BlueskyMoveIn from './BlueskyMoveIn.vue'
 import BlueskyMoveInbound from './BlueskyMoveInbound.vue'
 import ImportFailures from './ImportFailures.vue'
 import ImportProgress from './ImportProgress.vue'
+import ImportResult from './ImportResult.vue'
 import MoveLastStep from './MoveLastStep.vue'
 import ServerError from './ServerError.vue'
 import NcButton from '@nextcloud/vue/components/NcButton'
@@ -688,7 +683,6 @@ import IconAccountArrowLeft from 'vue-material-design-icons/AccountArrowLeft.vue
 import IconAccountArrowRight from 'vue-material-design-icons/AccountArrowRight.vue'
 import IconAccountMultiplePlus from 'vue-material-design-icons/AccountMultiplePlus.vue'
 import IconCancel from 'vue-material-design-icons/Cancel.vue'
-import IconCheck from 'vue-material-design-icons/Check.vue'
 import IconClose from 'vue-material-design-icons/Close.vue'
 import IconBookmarkOutline from 'vue-material-design-icons/BookmarkOutline.vue'
 import IconDomainOff from 'vue-material-design-icons/DomainOff.vue'
@@ -702,7 +696,7 @@ import { n, t } from '@nextcloud/l10n'
 import logger from '../services/logger.js'
 import { aboutHowLong, isWorthRepeating, missingOf } from '../utils/importProgress.js'
 import { serverChecks } from '../utils/moveChecks.js'
-import { formatCount } from '../utils/number.js'
+import { fullDateTime } from '../utils/relativeTime.js'
 
 /** The three jobs the page offers, by the hash that opens each. */
 const CHOICES = ['bring', 'copy', 'leave']
@@ -734,9 +728,9 @@ export default {
 		IconPostOutline,
 		IconUpload,
 		IconVolumeOff,
-		IconCheck,
 		ImportFailures,
 		ImportProgress,
+		ImportResult,
 		MoveLastStep,
 		NcButton,
 		NcCheckboxRadioSwitch,
@@ -920,6 +914,8 @@ export default {
 		missingOf,
 
 		isWorthRepeating,
+
+		fullDateTime,
 
 		aboutHowLong,
 
@@ -1436,6 +1432,18 @@ export default {
 		},
 
 		/**
+		 * Whether a newer move from the same account says all this one could.
+		 *
+		 * @param {object} job the import as the server lists it
+		 * @return {boolean}
+		 */
+		isReplaced(job) {
+			return job.kind === 'move_in' && !this.isActive(job) && this.imports.some((other) => other.kind === 'move_in'
+				&& other.id > job.id && other.options?.acct === job.options?.acct
+				&& ['follows', 'posts'].every((half) => other.options?.[half] !== false || job.options?.[half] === false))
+		},
+
+		/**
 		 * @param {string} kind an import's kind
 		 * @return {string} what to call it
 		 */
@@ -1489,25 +1497,6 @@ export default {
 		 */
 		failedBeside(job) {
 			return { follows: 0, move_in: job.report?.posts_failed ?? 0 }[job.kind] ?? job.failed
-		},
-
-		/**
-		 * What a finished move here brought, a sentence for each half.
-		 *
-		 * @param {object} job the import as the server lists it
-		 * @return {string[]}
-		 */
-		arrivedLines(job) {
-			const { followed = 0, skipped = 0, imported = 0, already = 0 } = job.report ?? {}
-			const lines = []
-			if (job.options?.follows !== false) {
-				lines.push(n('social', 'You now follow {count} account from your old account', 'You now follow {count} accounts from your old account', followed + skipped, { count: formatCount(followed + skipped) }))
-			}
-			if (job.options?.posts !== false) {
-				lines.push(n('social', '{count} post of your old account is here', '{count} posts of your old account are here', imported + already, { count: formatCount(imported + already) }))
-			}
-
-			return lines
 		},
 
 		/**
@@ -1893,8 +1882,6 @@ export default {
 
 /* the name and the Stop button on one line, the bars below them */
 .migration__import--wide {
-	padding-block-end: 12px;
-
 	/* as high as the button, which comes and goes */
 	.migration__import-kind {
 		display: flex;
@@ -1905,21 +1892,11 @@ export default {
 		min-block-size: var(--default-clickable-area);
 	}
 
-	.migration__import-progress,
-	.migration__result--move {
+	.migration__import-progress {
 		order: 1;
 		flex: 1 0 100%;
-	}
-}
-
-.migration__arrived {
-	display: flex;
-	align-items: center;
-	gap: 8px;
-	margin: 0 0 4px;
-
-	:deep(.material-design-icon) {
-		color: var(--color-success-text, var(--color-success));
+		min-width: 0;
+		margin-block-end: 6px;
 	}
 }
 
@@ -1943,7 +1920,7 @@ export default {
 	overflow-wrap: anywhere;
 }
 
-.migration__import .migration__result:not(.migration__result--move) {
+.migration__import .migration__result {
 	flex: 1;
 	margin: 0;
 }
