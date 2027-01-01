@@ -11,6 +11,7 @@ namespace OCA\Social\Controller;
 
 use Exception;
 use OCA\Social\AppInfo\Application;
+use OCA\Social\Atproto\Reader\BlueskyIds;
 use OCA\Social\Exceptions\AccountDoesNotExistException;
 use OCA\Social\Exceptions\ActorDoesNotExistException;
 use OCA\Social\Exceptions\CacheActorDoesNotExistException;
@@ -19,6 +20,7 @@ use OCA\Social\Exceptions\StreamNotFoundException;
 use OCA\Social\Exceptions\UrlCloudException;
 use OCA\Social\Middleware\AnonymousRateLimit;
 use OCA\Social\Model\ActivityPub\ACore;
+use OCA\Social\Model\ActivityPub\Actor\Person;
 use OCA\Social\Model\ActivityPub\Stream;
 use OCA\Social\Security\HtmlSanitizer;
 use OCA\Social\Service\AccountService;
@@ -84,7 +86,7 @@ class SocialPubController extends Controller {
 		try {
 			// only what this instance already knows: an anonymous page request is no
 			// reason to WebFinger whatever name is in the address
-			$actor = $this->cacheActorService->getFromAccount($username, false);
+			$actor = $this->profileActor($username);
 		} catch (CacheActorDoesNotExistException|ActorDoesNotExistException $e) {
 			// A remote profile need not be cached yet: the client resolves a
 			// well-formed federated handle through the rate-limited account-info API,
@@ -112,6 +114,24 @@ class SocialPubController extends Controller {
 
 		$displayName = $actor->getName() !== '' ? $actor->getName() : $actor->getPreferredUsername();
 		return $this->publicPage($displayName);
+	}
+
+	/** The app route names local accounts first, just as the in-app profile does.
+	 * A dotted local username can also look like a Bluesky handle. Resolve it
+	 * here before the generic, protocol-oriented resolver, without changing
+	 * how explicit Bluesky lookups elsewhere resolve ambiguous names.
+	 */
+	private function profileActor(string $username): Person {
+		$handle = ltrim(trim($username), '@');
+		if (BlueskyIds::isHandle($handle)) {
+			try {
+				return $this->accountService->getCachedLocalActor($handle);
+			} catch (ActorDoesNotExistException|CacheActorDoesNotExistException) {
+				// No available local account: the existing Bluesky cache may answer.
+			}
+		}
+
+		return $this->cacheActorService->getFromAccount($username, false);
 	}
 
 	private function publicPage(string $displayName): Response {

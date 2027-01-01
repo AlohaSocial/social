@@ -4599,7 +4599,7 @@ nested anchors is invalid and the browser resolves it by dropping content — an
 on the composer's reply and quote lines, where following one would abandon a
 draft.
 
-Local profile links on author names and avatars use `localProfileUrl()` to open the canonical Aloha Social page with the account handle. They remain valid when Nextcloud profiles are disabled, the Nextcloud login is not disclosed, or the actor belongs to a team. The native profile integration and its explicit sidebar shortcut are independent.
+Local profile links on author names and avatars use `localProfileUrl()` to open the canonical Aloha Social page with the account handle. They remain valid when Nextcloud profiles are disabled, the Nextcloud login is not disclosed, or the actor belongs to a team. The native profile integration and its explicit sidebar shortcut are independent. The browser profile route checks a dotted local username before treating it as a Bluesky handle, without changing protocol-specific lookup semantics or performing anonymous remote retrieval.
 
 **The sidebar's “My profile” shortcut leaves the Aloha Social router.** The Aloha Social
 posts section is registered on Nextcloud's user profile page by
