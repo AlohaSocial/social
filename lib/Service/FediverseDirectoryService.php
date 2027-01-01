@@ -102,6 +102,8 @@ class FediverseDirectoryService {
 	/** How long a server list, or one server's software, is trusted before it is asked again. */
 	private const DISCOVERY_TTL = 86400;
 	private const SOFTWARE_TTL = 604800;
+	/** Transport failures are retried sooner than a completed negative lookup. */
+	private const SOFTWARE_RETRY = 3600;
 
 	/**
 	 * Where `refresh()` writes what it found out about servers. An app value
@@ -316,7 +318,7 @@ class FediverseDirectoryService {
 	/**
 	 * Finds out what `sources()` reads: the server directory's list once a day
 	 * and each peer's software once a week. Called from `Cron\Cache`, never from
-	 * a request. Bounded by `LOOKUPS_PER_REFRESH`; peers not yet checked are
+	 * a request. NodeInfo lookups use bounded concurrent waves; peers not yet checked are
 	 * left out of `sources()`.
 	 */
 	public function refresh(): void {
@@ -331,6 +333,7 @@ class FediverseDirectoryService {
 		$wanted = $this->peersWanted($curatedInUse);
 		$found = 0;
 		$lookups = 0;
+		$pending = [];
 		foreach (($wanted < 1) ? [] : array_keys($this->instanceStatsRequest->remoteHostCounts()) as $host) {
 			$host = (string)$host;
 			if ($found >= $wanted || $lookups >= self::LOOKUPS_PER_REFRESH) {
@@ -341,16 +344,23 @@ class FediverseDirectoryService {
 			}
 
 			$entry = $known['software'][$host] ?? null;
-			if ($entry === null || $now - $entry['checked'] >= self::SOFTWARE_TTL) {
+			if ($entry === null || ($now >= ($entry['retry'] ?? 0) && $now - $entry['checked'] >= self::SOFTWARE_TTL)) {
 				$lookups++;
-				$entry = ['name' => $this->softwareName($host), 'checked' => $now];
-				// Remember a miss too; a server without NodeInfo is retried next week.
-				$known['software'][$host] = $entry;
-			}
-
-			if (isset(self::SOFTWARE_KINDS[$entry['name']])) {
+				$pending[] = $host;
+			} elseif (isset(self::SOFTWARE_KINDS[$entry['name']])) {
 				$found++;
 			}
+
+			// Ask only as many unknown peers as could still fill the available
+			// slots. A miss can open another wave, within the same lookup cap.
+			if ($pending !== [] && ($found + count($pending) >= $wanted || $lookups >= self::LOOKUPS_PER_REFRESH)) {
+				$found += $this->refreshSoftware($known['software'], $pending, $now);
+				$pending = [];
+			}
+		}
+
+		if ($pending !== []) {
+			$this->refreshSoftware($known['software'], $pending, $now);
 		}
 
 		// the most recently checked are the ones still worth keeping
@@ -361,12 +371,92 @@ class FediverseDirectoryService {
 	}
 
 	/**
+	 * @param array<string, array{name: string, checked: int, retry?: int}> $software
+	 * @param list<string> $hosts
+	 */
+	private function refreshSoftware(array &$software, array $hosts, int $now): int {
+		$found = 0;
+		$names = $this->softwareNames($hosts, $retries);
+		foreach ($hosts as $host) {
+			if (array_key_exists($host, $names)) {
+				// A completed lookup without usable NodeInfo is still a miss.
+				$software[$host] = ['name' => $names[$host], 'checked' => $now];
+			} else {
+				// No answer is not evidence that the peer changed software.
+				// Skip this peer briefly so unavailable hosts cannot starve the next wave.
+				$software[$host] ??= ['name' => '', 'checked' => 0];
+				$software[$host]['retry'] = $now + min(self::SOFTWARE_TTL, max(self::SOFTWARE_RETRY, $retries[$host] ?? 0));
+			}
+			if (isset(self::SOFTWARE_KINDS[$software[$host]['name']])) {
+				$found++;
+			}
+		}
+
+		return $found;
+	}
+
+	/**
+	 * NodeInfo needs the index before the actual software document. Ask all
+	 * peers in a bounded wave for their indexes, then their adjacent schema
+	 * documents. Both phases use CurlService's guarded JSON batch path.
+	 *
+	 * @param list<string> $hosts already checked against federation policy
+	 * @param array<string, int>|null $retries retry-after seconds by host
+	 * @return array<string, string> completed lookups, including misses
+	 */
+	private function softwareNames(array $hosts, ?array &$retries): array {
+		$names = [];
+		$retries = [];
+		$indexes = [];
+		foreach ($hosts as $host) {
+			$indexes[$host] = 'https://' . $host . '/.well-known/nodeinfo';
+		}
+
+		$options = ['timeout' => self::TIMEOUT, 'json_headers' => false, 'headers' => ['Accept' => 'application/json']];
+		try {
+			$answers = $this->curlService->retrieveJsonMany(array_values($indexes), $options, failed: $failed, retryAfters: $retryAfters);
+			$failed = array_fill_keys($failed ?? [], true);
+			$documents = [];
+			foreach ($indexes as $host => $url) {
+				if (isset($failed[$url])) {
+					$retries[$host] = $retryAfters[$url] ?? 0;
+					continue;
+				}
+				$document = self::nodeInfoDocument($answers[$url] ?? [], (string)$host, 'https');
+				if ($document !== '') {
+					$documents[$host] = $document;
+				} else {
+					$names[$host] = '';
+				}
+			}
+
+			if ($documents !== []) {
+				$answers = $this->curlService->retrieveJsonMany(array_values($documents), $options, failed: $failed, retryAfters: $retryAfters);
+				$failed = array_fill_keys($failed ?? [], true);
+				foreach ($documents as $host => $url) {
+					if (!isset($failed[$url])) {
+						$names[$host] = self::nodeInfoName($answers[$url] ?? []);
+					} else {
+						$retries[$host] = $retryAfters[$url] ?? 0;
+					}
+				}
+			}
+		} catch (Throwable $e) {
+			// Preserve already completed lookups; unchecked peers retain their
+			// prior software and are retried after a short cooldown.
+			$this->logger->debug('[FediverseDirectoryService] no nodeinfo batch', ['exception' => $e]);
+		}
+
+		return $names;
+	}
+
+	/**
 	 * What `refresh()` last wrote, normalised, since an app value can be edited
 	 * by hand.
 	 *
 	 * @return array{
 	 *     discovered: array{fetched: int, servers: list<array{host: string, software: string}>},
-	 *     software: array<string, array{name: string, checked: int}>
+	 *     software: array<string, array{name: string, checked: int, retry?: int}>
 	 * }
 	 */
 	private function known(): array {
@@ -385,6 +475,9 @@ class FediverseDirectoryService {
 		foreach (is_array($raw['software'] ?? null) ? $raw['software'] : [] as $host => $entry) {
 			if (is_array($entry) && is_string($entry['name'] ?? null)) {
 				$software[(string)$host] = ['name' => $entry['name'], 'checked' => (int)($entry['checked'] ?? 0)];
+				if (isset($entry['retry'])) {
+					$software[(string)$host]['retry'] = (int)$entry['retry'];
+				}
 			}
 		}
 
@@ -545,19 +638,7 @@ class FediverseDirectoryService {
 				['timeout' => self::TIMEOUT, 'json_headers' => false, 'headers' => ['Accept' => 'application/json']]
 			);
 
-			$document = '';
-			foreach ($index['links'] ?? [] as $link) {
-				$href = (string)(is_array($link) ? ($link['href'] ?? '') : '');
-				// Any schema version: they all carry the software name. Only
-				// the NodeInfo links, though: PeerTube lists its instance
-				// actor there as well (FEP-2677), after the schema
-				if (!self::isNodeInfoSchema(is_array($link) ? ($link['rel'] ?? '') : '')) {
-					continue;
-				}
-				if ($href !== '' && str_starts_with($href, $scheme . '://' . $host . '/')) {
-					$document = $href;
-				}
-			}
+			$document = self::nodeInfoDocument($index, $host, $scheme);
 
 			if ($document !== '') {
 				$nodeinfo = $this->curlService->retrieveJson(
@@ -565,7 +646,7 @@ class FediverseDirectoryService {
 					$document,
 					['timeout' => self::TIMEOUT, 'json_headers' => false, 'headers' => ['Accept' => 'application/json']]
 				);
-				$name = strtolower(trim((string)($nodeinfo['software']['name'] ?? '')));
+				$name = self::nodeInfoName($nodeinfo);
 			}
 		} catch (Throwable $e) {
 			$this->logger->debug('[FediverseDirectoryService] no nodeinfo', [
@@ -574,6 +655,33 @@ class FediverseDirectoryService {
 		}
 
 		return $name;
+	}
+
+	/** @param array<mixed> $index */
+	private static function nodeInfoDocument(array $index, string $host, string $scheme): string {
+		$document = '';
+		$links = $index['links'] ?? [];
+		foreach (is_array($links) ? $links : [] as $link) {
+			$href = is_array($link) ? ($link['href'] ?? '') : '';
+			// Any schema version carries the software name. Ignore other
+			// links, including PeerTube's FEP-2677 instance actor.
+			if (!self::isNodeInfoSchema(is_array($link) ? ($link['rel'] ?? '') : '')) {
+				continue;
+			}
+			if (is_string($href) && str_starts_with($href, $scheme . '://' . $host . '/')) {
+				$document = $href;
+			}
+		}
+
+		return $document;
+	}
+
+	/** @param array<mixed> $nodeinfo */
+	private static function nodeInfoName(array $nodeinfo): string {
+		$software = $nodeinfo['software'] ?? [];
+		$name = is_array($software) ? ($software['name'] ?? '') : '';
+
+		return is_string($name) ? strtolower(trim($name)) : '';
 	}
 
 	/**

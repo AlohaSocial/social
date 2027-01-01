@@ -1926,6 +1926,75 @@ class CurlServiceTest extends TestCase {
 		$this->assertSame([$url => 240], $retryAfters);
 	}
 
+	/** @return iterable<string, array{int, string, bool}> */
+	public static function followedBatchStatuses(): iterable {
+		yield 'missing' => [404, '', false];
+		yield 'rate limited' => [429, '240', true];
+		yield 'unavailable' => [503, '300', true];
+		yield 'successful' => [200, '', false];
+	}
+
+	#[DataProvider('followedBatchStatuses')]
+	public function testBatchReportsFinalStatusAndBackoffAfterRedirect(int $status, string $retryAfter, bool $failedRequest): void {
+		$base = 'https://' . self::PUBLIC_IP;
+		$url = $base . '/nodeinfo';
+		$target = $base . '/nodeinfo/2.0';
+		$other = $base . '/other';
+		$this->client->method('getAsync')->willReturnCallback(fn (string $asked) => $this->promiseOf(
+			$asked === $url ? $this->redirect($target) : $this->answer('{"other":true}')
+		));
+		$asked = $this->answerPerUrl([
+			$url => $this->redirect($target),
+			$target => $this->answer('{"ok":true}', $status, 'application/json', ['retry-after' => $retryAfter]),
+		]);
+		$answers = $this->service()->retrieveJsonMany([$url, $other], [], [], $statuses, $failed, $retryAfters);
+		$this->assertSame([$url => $status, $other => 200], $statuses);
+		$this->assertSame([$url => (int)$retryAfter, $other => 0], $retryAfters);
+		$this->assertSame($failedRequest ? [$url] : [], $failed);
+		$this->assertSame($status === 200 ? ['ok' => true] : null, $answers[$url]);
+		$this->assertSame(['other' => true], $answers[$other]);
+		$this->assertSame([$url, $target], $asked());
+	}
+
+	public function testBatchRedirectWithoutFinalResponseIsAFailure(): void {
+		$base = 'https://' . self::PUBLIC_IP;
+		$url = $base . '/nodeinfo';
+		$target = $base . '/nodeinfo/2.0';
+		$this->client->method('getAsync')->willReturn($this->promiseOf($this->redirect($target)));
+		$this->client->method('request')->willReturnCallback(function (string $method, string $asked) use ($url, $target): IResponse {
+			if ($asked === $url) {
+				return $this->redirect($target);
+			}
+			$this->assertSame($target, $asked);
+			throw new RuntimeException('peer did not answer after redirect');
+		});
+		$this->assertSame([$url => null], $this->service()->retrieveJsonMany([$url], [], [], $statuses, $failed, $retryAfters));
+		$this->assertSame([], $statuses);
+		$this->assertSame([], $retryAfters);
+		$this->assertSame([$url], $failed);
+	}
+
+	public function testBatchRedirectCannotReachPrivateAddress(): void {
+		$url = 'https://' . self::PUBLIC_IP . '/nodeinfo';
+		$target = 'http://127.0.0.1/admin';
+		$this->client->method('getAsync')->willReturn($this->promiseOf($this->redirect($target)));
+		$asked = $this->answerPerUrl([$url => $this->redirect($target)]);
+		$this->assertSame([$url => null], $this->service()->retrieveJsonMany([$url], [], [], $statuses, $failed));
+		$this->assertSame([$url], $asked(), 'the private target is never sent to transport');
+		$this->assertSame([], $statuses);
+		$this->assertSame([$url], $failed);
+	}
+
+	public function testBatchRedirectToNonJsonIsACompletedLookup(): void {
+		$url = 'https://' . self::PUBLIC_IP . '/nodeinfo';
+		$target = 'https://' . self::PUBLIC_IP . '/nodeinfo/2.0';
+		$this->client->method('getAsync')->willReturn($this->promiseOf($this->redirect($target)));
+		$this->answerPerUrl([$url => $this->redirect($target), $target => $this->answer('<html>no</html>', 200, 'text/html')]);
+		$this->assertSame([$url => null], $this->service()->retrieveJsonMany([$url], [], [], $statuses, $failed));
+		$this->assertSame([$url => 200], $statuses);
+		$this->assertSame([], $failed);
+	}
+
 	public function testABlockedHostIsNotReportedAsUnanswered(): void {
 		$this->fediverseService->method('authorized')->willThrowException(new UnauthorizedFediverseException('blocked'));
 

@@ -655,7 +655,7 @@ class CurlService {
 	 * @param string[] $urls
 	 * @param array{headers?: array<string, string>, timeout?: int, json_headers?: bool, allow_local_address?: bool, accept_errors?: bool, same_host?: bool} $options
 	 * @param array<string, array<string, mixed>> $perUrl options for one URL, merged over the shared ones
-	 * @param ?array<string, int> $statuses set to url => the HTTP status of its answer, for the URLs that were answered
+	 * @param ?array<string, int> $statuses set to url => the final HTTP status of its answer, for the URLs that were answered
 	 * @param list<string>|null $failed set to the URLs that got no answer
 	 * @param ?array<string, int> $retryAfters set to url => the requested wait in seconds, for answered URLs
 	 * @param ?array<string, string> $contentTypes set to url => the media type of the document, for the URLs that gave one
@@ -697,25 +697,35 @@ class CurlService {
 		}
 
 		foreach ($promises as $url => $promise) {
+			$status = null;
+			$retryAfter = 0;
 			try {
 				$response = $this->settledResponse($promise->wait());
-				if ($response !== null) {
-					$statuses[$url] = $response->getStatusCode();
-					$retryAfters[$url] = self::retryAfter($response);
+				if ($response === null) {
+					$failed[] = $url;
+					continue;
 				}
-				if ($response === null || in_array($response->getStatusCode(), [408, 429], true) || $response->getStatusCode() >= 500) {
+				$status = $response->getStatusCode();
+				$retryAfter = self::retryAfter($response);
+				$contentType = '';
+				$answers[$url] = $this->decodeOrFollow(
+					self::asciiUrl($url), $response, $this->mergeOptions($options, $perUrl[$url] ?? []),
+					$contentType, $status, $retryAfter
+				);
+				if ($status !== null && (in_array($status, [408, 429], true) || $status >= 500)) {
 					$failed[] = $url;
 				}
-				$contentType = '';
-				$answers[$url] = ($response !== null)
-					? $this->decodeOrFollow(self::asciiUrl($url), $response, $this->mergeOptions($options, $perUrl[$url] ?? []), $contentType)
-					: null;
 				if ($answers[$url] !== null) {
 					$contentTypes[$url] = $contentType;
 				}
 			} catch (Throwable $e) {
 				$failed[] = $url;
 				$this->logger->debug('[CurlService] no answer from ' . $url, ['exception' => $e]);
+			} finally {
+				if ($status !== null) {
+					$statuses[$url] = $status;
+					$retryAfters[$url] = $retryAfter;
+				}
 			}
 		}
 
@@ -1011,18 +1021,35 @@ class CurlService {
 	 *
 	 * @return array<string, mixed>|null
 	 */
-	private function decodeOrFollow(string $url, IResponse $response, array $options, string &$contentType = ''): ?array {
+	private function decodeOrFollow(string $url, IResponse $response, array $options, string &$contentType, ?int &$status, int &$retryAfter): ?array {
 		if ($this->redirectTarget($response, $url) !== '') {
-			// each hop is checked before it is followed, one request at a time
+			// Each hop is checked before it is followed, one request at a time.
+			// The initial 3xx is not evidence that the final document exists or
+			// that a transient failure at the target is a completed miss.
+			$retryAfter = 0;
 			try {
-				$status = 0;
 				$followed = '';
 				$document = $this->retrieveJson('get', $url, $options, $status, $followed);
 				$contentType = $followed;
 
 				return $document;
-			} catch (Throwable $e) {
+			} catch (RequestContentException $e) {
+				$status = $e->getCode();
+				$retryAfter = $e->getRetryAfter();
+
 				return null;
+			} catch (RequestResultNotJsonException) {
+				// A final non-JSON answer is a completed lookup, not an outage.
+				return null;
+			} catch (UnauthorizedFediverseException) {
+				// Like a directly refused host, a blocked redirect is not asked.
+				$status = null;
+
+				return null;
+			} catch (Throwable $e) {
+				// No final HTTP answer: let the per-URL batch failure handling run.
+				$status = null;
+				throw $e;
 			}
 		}
 
