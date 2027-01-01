@@ -628,6 +628,44 @@ class FilterServiceTest extends TestCase {
 		);
 	}
 
+	public function testAStatusOnlyHideFilterRemovesPostsAndBoostsFromTimelines(): void {
+		$this->covering(self::ALICE, 42, Filter::ACTION_HIDE);
+		$items = [
+			$this->aStatus('hidden', ['id' => '42']),
+			$this->aStatus('boost', ['id' => '77', 'reblog' => $this->aStatus('hidden', ['id' => '42'])]),
+			$this->aStatus('visible', ['id' => '43']),
+		];
+		$this->assertSame(['43'], array_column($this->service->apply($items, Filter::CONTEXT_HOME, $this->viewer(self::ALICE)), 'id'));
+		$this->assertSame(['42', '77', '43'], array_column($this->service->apply($items, Filter::CONTEXT_HOME, $this->viewer(self::BOB)), 'id'));
+	}
+
+	public function testAStatusOnlyWarningAppearsOnTheStatus(): void {
+		$filter = $this->covering(self::ALICE, 42);
+		$filter->setContexts([Filter::CONTEXT_THREAD]);
+		$status = $this->aStatus('hidden', ['id' => '42']);
+		$this->assertSame([], $this->service->applyToStatus($status, Filter::CONTEXT_HOME, $this->viewer(self::ALICE))['filtered']);
+		$shown = $this->service->applyToStatus($status, Filter::CONTEXT_THREAD, $this->viewer(self::ALICE));
+		$this->assertCount(1, $shown['filtered']);
+		$this->assertSame(['42'], $shown['filtered'][0]['status_matches']);
+		$this->assertSame([], $shown['filtered'][0]['keyword_matches']);
+	}
+
+	public function testAStatusOnlyFilterStopsApplyingAtExpiry(): void {
+		$filter = $this->covering(self::ALICE, 42);
+		$filter->setExpiresAt(1000);
+		$this->assertSame([$filter], $this->service->activeFilters(self::ALICE, Filter::CONTEXT_HOME, 999));
+		$this->assertSame([], $this->service->activeFilters(self::ALICE, Filter::CONTEXT_HOME, 1000));
+	}
+
+	public function testAStatusOnlyHideFilterAppliesToNotificationSubjects(): void {
+		$this->covering(self::ALICE, 42, Filter::ACTION_HIDE);
+		$subject = (new Note())->setNid(42)->setContent('hidden');
+		$notice = (new Note())->setNid(77)->setObject($subject);
+		$other = (new Note())->setNid(43)->setContent('visible');
+		$this->assertSame([$other], $this->service->applyToNotifications([$notice, $subject, $other], $this->viewer(self::ALICE)));
+		$this->assertSame([$notice, $subject, $other], $this->service->applyToNotifications([$notice, $subject, $other], $this->viewer(self::BOB)));
+	}
+
 	// the switch for posts made with AI
 
 	/** A status labelled by its hashtag, as the exporter hands it over. */

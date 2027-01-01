@@ -336,6 +336,25 @@ class MastodonEntitySchemaTest extends ApiTestCase {
 		$this->assertSame([$hello->id], $matched[0]->filtered[0]->status_matches);
 	}
 
+	public function testAFilterNamingOnlyAStatusIsAppliedToPublicFeeds(): void {
+		$hello = $this->aliceSaysHello();
+		$created = $this->call(FilterController::class, 'create', [], [
+			'title' => 'filter just this post',
+			'context' => ['public'],
+			'filter_action' => 'hide',
+		], 'carol', 'POST');
+		$this->assertSame(200, $created->status);
+		$added = $this->call(FilterController::class, 'addStatus', ['id' => (int)$created->body->id], ['status_id' => $hello->id], 'carol', 'POST');
+		$this->assertSame(200, $added->status);
+
+		$carol = $this->call(TimelineApiController::class, 'timelines', ['timeline' => 'public'], [], 'carol');
+		$this->assertSame(200, $carol->status);
+		$this->assertNotContains($hello->id, array_column($carol->body, 'id'));
+		$bob = $this->call(TimelineApiController::class, 'timelines', ['timeline' => 'public'], [], 'bob');
+		$this->assertSame(200, $bob->status);
+		$this->assertContains($hello->id, array_column($bob->body, 'id'));
+	}
+
 	public function testMarkersAreAnObjectOfMarkers(): void {
 		$hello = $this->aliceSaysHello();
 
