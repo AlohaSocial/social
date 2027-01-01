@@ -91,9 +91,10 @@ class WebfingerHandler implements IHandler {
 	public function handleWebfinger(IRequestContext $context, ?IResponse $previousResponse): ?IResponse {
 		$request = $context->getHttpRequest();
 		$subject = $this->getSubjectFromRequest($request);
-		if ($subject === '') {
-			// RFC 7033, section 4.2: the resource parameter is required
-			return $this->webfingerHeaders(new JrdResponse('', Http::STATUS_BAD_REQUEST));
+		if ($subject === null) {
+			// RFC 7033 §4.2 requires HTTP 400 for an absent or malformed resource.
+			// Return an actionable error, not an empty, apparently broken JRD.
+			return new WebfingerErrorResponse();
 		}
 
 		$subjectAcct = $subject;
@@ -370,16 +371,31 @@ class WebfingerHandler implements IHandler {
 		return $response;
 	}
 
-	private function getSubjectFromRequest(IRequest $request): string {
+	private function getSubjectFromRequest(IRequest $request): ?string {
 		$subject = $request->getParam('resource') ?? '';
-		if ($subject !== '') {
-			return $subject;
+		if ($subject === '') {
+			// On some setups (including tests), the data is not available from IRequest.
+			parse_str((string)parse_url($request->getRequestUri(), PHP_URL_QUERY), $query);
+			$subject = $query['resource'] ?? '';
 		}
 
-		// work around to extract resource:
-		// on some setup (i.e. tests) the data are not available from IRequest
-		parse_str((string)parse_url($request->getRequestUri(), PHP_URL_QUERY), $query);
+		// PHP can parse a query such as resource[]=... as an array. Reject it
+		// before strict string operations or any cache/database access.
+		if (!is_string($subject) || $subject === '' || preg_match('/[\x00-\x20\x7f]/', $subject) === 1) {
+			return null;
+		}
 
-		return $query['resource'] ?? '';
+		// Preserve existing loose handle and profile URL support. An explicit
+		// acct URI, however, must contain a username and host. Tolerate a leading
+		// @ for clients which already send acct:@username@host.
+		if (strncasecmp($subject, 'acct:', 5) === 0) {
+			$account = ltrim(substr($subject, 5), '@');
+			$parts = explode('@', $account);
+			if (count($parts) !== 2 || $parts[0] === '' || $parts[1] === '') {
+				return null;
+			}
+		}
+
+		return $subject;
 	}
 }
