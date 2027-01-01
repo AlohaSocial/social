@@ -149,7 +149,8 @@ class DocumentService {
 	 * the bytes turned out to be.
 	 *
 	 * A permanent failure is recorded on the row (or the row forgotten when the
-	 * file is gone or the instance blocked); a network or server failure leaves
+	 * file is gone or the instance blocked); a network failure, or an error on
+	 * the origin's side, leaves
 	 * the row for a later try. The post is told of a copy and of a refusal alike,
 	 * so its readers are not left waiting for a picture that will not come.
 	 *
@@ -201,6 +202,12 @@ class DocumentService {
 			);
 			$document->setError(self::ERROR_SIZE);
 		} catch (RequestContentException|UnauthorizedFediverseException $e) {
+			if ($e instanceof RequestContentException && self::mayPass($e->getCode())) {
+				$this->cacheDocumentsRequest->endCaching($document);
+
+				return self::RETRY;
+			}
+
 			$this->cacheDocumentsRequest->deleteById($document->getId());
 			$document->setError(self::ERROR_PERMISSION);
 			$this->streamRequest->updateAttachments($document);
@@ -216,6 +223,14 @@ class DocumentService {
 		$this->streamRequest->updateAttachments($document);
 
 		return self::SETTLED;
+	}
+
+	/**
+	 * Whether an error status is about the origin at this moment rather than
+	 * about the file: too slow, too busy, or broken on its side.
+	 */
+	private static function mayPass(int $status): bool {
+		return $status >= 500 || in_array($status, [408, 425, 429], true);
 	}
 
 	/**

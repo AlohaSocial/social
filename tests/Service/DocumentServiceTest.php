@@ -631,6 +631,25 @@ class DocumentServiceTest extends TestCase {
 		$this->service->cacheRemoteDocument(self::DOC_ID);
 	}
 
+	/** @return array<string, array{int}> */
+	public static function passingStatusProvider(): array {
+		return ['timed out' => [408], 'busy' => [429], 'broken' => [500], 'bad gateway' => [502], 'gateway timeout' => [504]];
+	}
+
+	/** An origin that is broken for a moment says nothing about the picture, which used to be forgotten for good. */
+	#[DataProvider('passingStatusProvider')]
+	public function testAnErrorOnTheOriginsSideKeepsTheDocument(int $status): void {
+		$doc = $this->document();
+		$this->cacheDocumentsRequest->expects($this->never())->method('deleteById');
+		$this->cacheDocumentsRequest->expects($this->once())->method('endCaching')->with($this->identicalTo($doc));
+		$this->streamRequest->expects($this->never())->method('updateAttachments');
+
+		$this->assertSame(DocumentService::RETRY, $this->service->storeRemoteDocument(
+			$doc, static fn (Document $document): string => throw new RequestContentException('origin', $status)
+		));
+		$this->assertSame(0, $doc->getError());
+	}
+
 	public function testCacheRemoteDocumentLeavesTransientErrorsRetryable(): void {
 		$doc = $this->document();
 		$this->cacheDocumentsRequest->method('getById')->willReturn($doc);
