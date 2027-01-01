@@ -670,6 +670,23 @@ describe('Composer', () => {
 			expect(currentVisibility(wrapper)).toBe('direct')
 		})
 
+		it('keeps an isolated collapsed reply anchored when another composer gets a global reply intent', async () => {
+			const target = replyTo(carol, { id: '99', visibility: 'followers' })
+			const { wrapper, store } = mountComposer({ inReplyTo: target, listenForIntents: false, activateAnchoredReply: false })
+			await flushPromises()
+			expect(wrapper.find('.new-post').classes().includes('new-post--collapsed')).toBe(true)
+			eventBus.emit('composer-reply', replyTo(bob))
+			await flushPromises()
+			expect(wrapper.find('.new-post').classes().includes('new-post--collapsed')).toBe(true)
+			await input(wrapper).trigger('focusin')
+			await flushPromises()
+			expect(typed(wrapper)).toContain('@carol')
+			await setContent(wrapper, 'Correct target')
+			await submitButton(wrapper).trigger('click')
+			await flushPromises()
+			expect(postedStatus(store)).toMatchObject({ in_reply_to_id: '99', visibility: 'followers' })
+		})
+
 		it('leaves a reply with the audience of the post it answers', async () => {
 			const { wrapper } = mountComposer({ inReplyTo: replyTo() })
 
@@ -3608,6 +3625,16 @@ describe('Composer', () => {
 
 			expect(collapsed(wrapper)).toBe(false)
 			popper.remove()
+		})
+
+		it('keeps an explicitly expanded composer stable when the next pointer interaction is outside it', async () => {
+			const { wrapper } = mountComposer({ startExpanded: true }, { attachTo: document.body })
+			await setContent(wrapper, 'Sent reply')
+			await submitButton(wrapper).trigger('click')
+			await flushPromises()
+			await clickOutside(wrapper)
+			expect(collapsed(wrapper)).toBe(false)
+			expect(wrapper.emitted('posted')[0]).toEqual([{ id: 'new-1' }])
 		})
 
 		it('is already open where writing a post is the whole point', () => {

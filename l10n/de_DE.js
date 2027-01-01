@@ -1758,6 +1758,8 @@ OC.L10N.register(
     "this server" : "dieser Server",
     "Translated from {language} by {provider}" : "Aus {language} übersetzt von {provider}",
     "Reply" : "Antworten",
+    "Reply to {name}" : "{name} antworten",
+    "Parent comment unavailable" : "Übergeordneter Kommentar nicht verfügbar",
     "Undo boost" : "Teilen rückgängig machen",
     "Boost" : "Verstärken",
     "Undo Like" : "Gefällt mir zurücknehmen",

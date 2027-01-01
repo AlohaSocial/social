@@ -35,6 +35,8 @@ test.describe('Shorts, in a browser', () => {
 	const posted = []
 	/** @type {object|null} */
 	let short = null
+	/** @type {object|null} */
+	let olderShort = null
 	let measured = true
 
 	test.beforeAll(async () => {
@@ -57,12 +59,17 @@ test.describe('Shorts, in a browser', () => {
 		}
 
 		const landscapeMedia = await upload(wide)
+		const olderShortMedia = await upload(upright)
 		const shortMedia = await upload(upright)
 		measured = [landscapeMedia, shortMedia].every((media) => (media.meta?.duration ?? 0) > 0 && (media.meta?.original?.height ?? 0) > 0)
 
 		// oldest first, so the short is the newest of the three
 		posted.push((await postStatus(api, { status: markers.landscape, media_ids: [landscapeMedia.id] })).id)
 		posted.push((await postStatus(api, { status: markers.text })).id)
+		olderShort = await postStatus(api, { status: `An earlier short ${run}`, media_ids: [olderShortMedia.id] })
+		posted.push(olderShort.id)
+		// Published timestamps have second precision; avoid equal-time ordering.
+		await new Promise((resolve) => setTimeout(resolve, 1100))
 		short = await postStatus(api, { status: markers.short, media_ids: [shortMedia.id] })
 		posted.push(short.id)
 		await api.dispose()
@@ -114,6 +121,28 @@ test.describe('Shorts, in a browser', () => {
 		await expect(page.locator('.shorts__page-error')).toContainText('current short is still available')
 		await expect(page.locator('article.short')).toHaveCount(1)
 		await expect(page.locator('.shorts__page-error').getByRole('button', { name: 'Try again' })).toBeEnabled()
+	})
+
+	test('a later short shows its playback recovery on the visible slide', async ({ page }) => {
+		test.skip(!measured, 'needs measured video fixtures')
+		await page.emulateMedia({ reducedMotion: 'reduce' })
+		const mediaUrl = olderShort.media_attachments[0].url
+		await page.route(mediaUrl, (route) => route.abort())
+		await login(page)
+		await openApp(page, '/shorts?scope=timeline')
+		const player = page.locator('video.short__video')
+		await expect(player).toHaveAttribute('src', short.media_attachments[0].url)
+		await page.getByRole('button', { name: 'Next short', exact: true }).click()
+		await expect(player).toHaveAttribute('src', mediaUrl)
+		const recovery = page.locator('.short__playback-error')
+		await expect(recovery).toBeVisible()
+		const track = page.locator('.shorts__track')
+		await expect.poll(async () => {
+			const message = await recovery.boundingBox()
+			const frame = await track.boundingBox()
+			return message.y >= frame.y && message.y + message.height <= frame.y + frame.height
+		}).toBe(true)
+		await expect(recovery.getByRole('button', { name: 'Try again' })).toBeVisible()
 	})
 
 	test('a reader with no shorts in their feed is told what a short is', async ({ page }) => {

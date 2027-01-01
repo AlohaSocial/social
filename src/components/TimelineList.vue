@@ -182,6 +182,7 @@ import { fetchRecommendationPreferences, isRecommendationLearningActive, isTrack
 import { contextFor, createInterestTracker } from '../services/interestTracker.js'
 import { accumulateVideoPlayback } from '../services/videoPlayback.js'
 import { isPostControl } from '../utils/postControls.js'
+import { commentThread } from '../utils/commentThread.js'
 import { useCurrentUser } from '../composables/useCurrentUser.js'
 import { useServerData } from '../composables/useServerData.js'
 
@@ -795,38 +796,9 @@ export default {
 		thread() {
 			const root = String(this.timelineStore.params?.singlePost ?? this.timelineStore.params?.id ?? '')
 			const chronological = [...this.timelineStore.getTimeline].reverse()
-			const byParent = new Map()
-			for (const status of chronological) {
-				const parent = String(status.in_reply_to_id ?? '')
-				if (!byParent.has(parent)) {
-					byParent.set(parent, [])
-				}
-				byParent.get(parent).push(status)
-			}
-
-			const order = []
-			const depth = /** @type {Record<string, number>} */ ({})
-			const seen = new Set()
-			const visit = (parentId, level) => {
-				for (const status of byParent.get(parentId) ?? []) {
-					if (seen.has(status.id)) {
-						continue
-					}
-					seen.add(status.id)
-					order.push(status)
-					depth[status.id] = level
-					visit(status.id, level + 1)
-				}
-			}
-			visit(root, 0)
-			for (const status of chronological) {
-				if (!seen.has(status.id)) {
-					seen.add(status.id)
-					order.push(status)
-					depth[status.id] = 0
-					visit(status.id, 1)
-				}
-			}
+			const rows = commentThread(root, chronological)
+			const order = rows.map((row) => row.status)
+			const depth = Object.fromEntries(rows.map((row) => [row.id, row.depth]))
 
 			return { order, depth }
 		},

@@ -28,13 +28,24 @@
 					<p v-else-if="commentsError" role="alert">
 						{{ t('social', 'Could not load comments') }}
 					</p>
-					<p v-else-if="comments.length === 0">
+					<p v-else-if="commentRows.length === 0">
 						{{ t('social', 'No comments yet') }}
 					</p>
 					<template v-else>
-						<article v-for="comment in comments" :key="comment.id" class="profile-status-card__comment">
-							<strong>{{ comment.account?.display_name || comment.account?.acct || t('social', 'Unknown account') }}</strong>
-							<MessageContent :item="comment" />
+						<article
+							v-for="comment in commentRows"
+							:key="comment.id"
+							class="profile-status-card__comment"
+							:class="{ 'profile-status-card__comment--nested': comment.depth > 0 }"
+							:style="{ '--comment-indent': `${Math.min(comment.depth, 3) * 12}px` }">
+							<strong>{{ nameOf(comment.status) }}</strong>
+							<p v-if="comment.parent" class="profile-status-card__parent">
+								{{ t('social', 'In reply to') }} {{ nameOf(comment.parent) }}
+							</p>
+							<p v-else-if="comment.parentMissing" class="profile-status-card__parent">
+								{{ t('social', 'Parent comment unavailable') }}
+							</p>
+							<MessageContent :item="comment.status" />
 						</article>
 					</template>
 				</section>
@@ -53,6 +64,7 @@ import PostReactedBy from './PostReactedBy.vue'
 import MessageContent from './MessageContent.js'
 import logger from '../services/logger.js'
 import { useSettingsStore } from '../store/settings.js'
+import { commentThread } from '../utils/commentThread.js'
 
 // Loaded only once there is a post to draw: this entry runs on every
 // Nextcloud profile page, and the renderer is a shared chunk.
@@ -66,7 +78,7 @@ export default {
 	},
 
 	data() {
-		return { likesOpen: false, commentsOpen: false, comments: [], commentsLoading: false, commentsError: false }
+		return { likesOpen: false, commentsOpen: false, comments: /** @type {import('../types/Mastodon.js').Status[]} */ ([]), commentsLoading: false, commentsError: false }
 	},
 
 	computed: {
@@ -82,10 +94,19 @@ export default {
 		commentCount() {
 			return Number(this.status.replies_count) || 0
 		},
+
+		commentRows() {
+			return commentThread(this.status.id, this.comments)
+		},
 	},
 
 	methods: {
 		t,
+		/** @param {import('../types/Mastodon.js').Status} status visible comment */
+		nameOf(status) {
+			return status.account?.display_name || status.account?.acct || t('social', 'Unknown account')
+		},
+
 		async toggleComments() {
 			this.commentsOpen = !this.commentsOpen
 			if (!this.commentsOpen || this.comments.length || this.commentsLoading) {
@@ -96,8 +117,7 @@ export default {
 			try {
 				const id = encodeURIComponent(String(this.status.id))
 				const { data } = await axios.get(generateUrl(`apps/social/api/v1/statuses/${id}/context`))
-				this.comments = (Array.isArray(data?.descendants) ? data.descendants : [])
-					.filter((reply) => String(reply.in_reply_to_id) === String(this.status.id))
+				this.comments = Array.isArray(data?.descendants) ? data.descendants : []
 			} catch (error) {
 				this.commentsError = true
 				logger.error('Failed to load profile post comments', { error, statusId: this.status.id })
@@ -134,5 +154,18 @@ export default {
 .profile-status-card__comment {
 	padding-block: 0.75rem;
 	border-bottom: 1px solid var(--color-border);
+	overflow-wrap: anywhere;
+}
+
+.profile-status-card__comment--nested {
+	margin-inline-start: var(--comment-indent, 12px);
+	padding-inline-start: 10px;
+	border-inline-start: 2px solid var(--color-border);
+}
+
+.profile-status-card__parent {
+	color: var(--color-text-maxcontrast);
+	font-size: 0.85em;
+	margin: 0;
 }
 </style>

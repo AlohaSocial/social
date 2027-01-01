@@ -58,16 +58,17 @@ describe('ProfileStatusCard', () => {
 		expect(ProfileStatusCard.components.TimelineEntry.__asyncLoader).toBeTypeOf('function')
 	})
 
-	it('loads only direct replies when the comments action is opened', async () => {
+	it('loads direct and nested replies in their correct branch when comments are opened', async () => {
 		const get = vi.spyOn(axios, 'get').mockResolvedValue({ data: { descendants: [
-			{ id: '43', in_reply_to_id: '42', content: '<p>Direct reply</p>' },
 			{ id: '44', in_reply_to_id: '43', content: '<p>Nested reply</p>' },
+			{ id: '43', in_reply_to_id: '42', content: '<p>Direct reply</p>', account: { display_name: 'Dana' } },
 		] } })
 		const wrapper = mount(ProfileStatusCard, { props: { status }, global: { stubs } })
 		await wrapper.findAll('.profile-status-card__toolbar button')[1].trigger('click')
 		await flushPromises()
 		expect(get).toHaveBeenCalledWith('/index.php/apps/social/api/v1/statuses/42/context')
-		expect(wrapper.findAll('.profile-status-card__comment')).toHaveLength(1)
+		expect(wrapper.findAll('.profile-status-card__comment')).toHaveLength(2)
+		expect(wrapper.find('.profile-status-card__comment--nested').text()).toContain('In reply to Dana')
 		expect(wrapper.find('.message-content-stub').attributes('data-content')).toContain('Direct reply')
 	})
 })
