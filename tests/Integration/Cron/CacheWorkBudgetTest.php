@@ -514,8 +514,9 @@ class CacheWorkBudgetTest extends TestCase {
 		$first = $this->step('manageHashtags');
 		$second = $this->step('manageHashtags');
 		if (StreamRequest::trendHourOf(time()) !== $hour) {
-			// the clock went into the next hour on the way, and the pass that
-			// sees that drops the oldest hour: ask for a quiet one again
+			// the clock went into the next hour on the way, and the first pass
+			// to see that drops the oldest hour: let one do so, then measure
+			$this->step('manageHashtags');
 			$second = $this->step('manageHashtags');
 		}
 
