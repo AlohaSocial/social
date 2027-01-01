@@ -17,23 +17,22 @@ use OCP\BackgroundJob\QueuedJob;
 use Psr\Log\LoggerInterface;
 
 /**
- * Gives the direct messages stored before `social_stream.root_prim` existed
- * the root of their thread.
+ * Gives direct messages their missing roots and repairs historical roots
+ * crossing known non-direct parents. Queued by the root migration and by
+ * BackfillWatch when the current direct-only backfill has not completed.
  *
- * Queued once by `Version1000Date20261016100400`, so not in `info.xml`. Walks
- * `social_stream` in nid order from a cursor in the app settings, a bounded
- * chunk per run (`ConversationsRequest::backfillRoots()`), requeueing itself
- * until a chunk comes back short; then it sets `thread_roots_filled`. Its row
- * is back in the job list before it starts, due after
- * `RowBackfill::RESUME_AFTER`, so a run whose process is killed is resumed. Messages with a root are skipped, so
- * reruns are safe; a failing one is logged and skipped.
+ * Walks `social_stream` in nid order from a cursor in the app settings, a
+ * bounded chunk per run, until a chunk comes back short. Its row is back
+ * in the job list before it starts, so a killed run is resumed. Messages
+ * with an unchanged valid direct root are skipped; a failing one is logged
+ * and skipped.
  */
 class ThreadRoots extends QueuedJob {
 	/** Where the job has got to, as a nid. */
-	public const CURSOR = 'thread_roots_cursor';
+	public const CURSOR = 'thread_roots_direct_cursor';
 
 	/** Set to 1 once every stored direct message has been looked at. */
-	public const FILLED = 'thread_roots_filled';
+	public const FILLED = 'thread_roots_direct_filled';
 
 	/** Posts read per chunk, direct messages or not. */
 	public const CHUNK = 2000;
@@ -68,7 +67,7 @@ class ThreadRoots extends QueuedJob {
 
 				if ($read['read'] < self::CHUNK) {
 					$this->configService->setAppValue(self::FILLED, '1');
-					$this->logger->info('[Cron\\ThreadRoots] every stored direct message has its thread root');
+					$this->logger->info('[Cron\\ThreadRoots] finished examining stored direct-message roots');
 					$this->jobList->remove(self::class);
 
 					return;

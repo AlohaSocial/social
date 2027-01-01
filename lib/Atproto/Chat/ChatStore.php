@@ -372,18 +372,28 @@ class ChatStore {
 	 * remembered before it goes, so a retry after a failure can tell
 	 * whether it went.
 	 */
-	public function attempting(string $noteId, int $time): void {
-		$this->durableCache->setShared(self::ATTEMPT, $noteId, $time, self::ATTEMPT_KEPT);
+	public function attempting(string $noteId, int $time, ?string $before = null): void {
+		$attempt = $before === null ? $time : ['time' => $time, 'before' => $before];
+		$this->durableCache->setShared(self::ATTEMPT, $noteId, $attempt, self::ATTEMPT_KEPT);
 	}
 
 	/**
-	 * When a message here was first attempted and not recorded as sent; 0
-	 * for none.
+	 * The first attempt's time and pre-send history boundary. An empty boundary
+	 * means an empty conversation; null means that no boundary was recorded.
+	 * @return array{time: int, before: ?string}
 	 */
-	public function attempted(string $noteId): int {
-		$time = $this->durableCache->getShared(self::ATTEMPT, $noteId);
+	public function attempt(string $noteId): array {
+		$value = $this->durableCache->getShared(self::ATTEMPT, $noteId);
+		if (is_array($value) && is_int($value['time'] ?? null)) {
+			return ['time' => $value['time'], 'before' => is_string($value['before'] ?? null) ? $value['before'] : null];
+		}
 
-		return is_int($time) ? $time : 0;
+		return ['time' => is_int($value) ? $value : 0, 'before' => null];
+	}
+
+	/** When this message was first attempted and not recorded as sent. */
+	public function attempted(string $noteId): int {
+		return $this->attempt($noteId)['time'];
 	}
 
 	/**

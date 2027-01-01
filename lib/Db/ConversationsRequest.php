@@ -25,9 +25,9 @@ use OCP\DB\QueryBuilder\IQueryBuilder;
  */
 class ConversationsRequest extends ConversationsRequestBuilder {
 	/**
-	 * How many levels of `in_reply_to` a thread walk follows, in either
-	 * direction, as `StreamThreads::MAX_DESCENDANT_DEPTH` does: a remote
-	 * server can create a cycle, which unbounded would loop for ever.
+	 * Normal depth of an `in_reply_to` walk, in either direction, as
+	 * `StreamThreads::MAX_DESCENDANT_DEPTH` does. Historical direct roots have
+	 * the separate, still bounded, conversation-width fallback.
 	 */
 	public const MAX_THREAD_DEPTH = 20;
 
@@ -228,12 +228,25 @@ class ConversationsRequest extends ConversationsRequestBuilder {
 		}
 
 		$root = $this->rootAbove($inReplyTo, $maxDepth) ?? $prim;
+		$this->persistRoot($prim, $root);
+	}
 
+	private function persistRoot(string $prim, string $root, bool $matchObserved = false, ?string $observed = null): bool {
 		$qb = $this->getQueryBuilder();
 		$qb->update(self::TABLE_STREAM)
 			->set('root_prim', $qb->createNamedParameter($root))
 			->where($qb->expr()->eq('id_prim', $qb->createNamedParameter($prim)));
-		$qb->executeStatement();
+		if ($matchObserved) {
+			$qb->andWhere($observed === null
+				? $qb->expr()->isNull('root_prim')
+				: $qb->expr()->eq('root_prim', $qb->createNamedParameter($observed)));
+		}
+		$updated = $qb->executeStatement();
+		if ($matchObserved && $updated === 0) {
+			// A live writer already changed the root. Do not overwrite it or
+			// move its descendants under an obsolete root.
+			return false;
+		}
 
 		$qb = $this->getQueryBuilder();
 		$qb->select('id_prim')
@@ -245,7 +258,7 @@ class ConversationsRequest extends ConversationsRequestBuilder {
 		$orphans = array_map(static fn (array $row): string => (string)$row['id_prim'], $cursor->fetchAll());
 		$cursor->closeCursor();
 		if ($orphans === []) {
-			return;
+			return true;
 		}
 
 		$qb = $this->getQueryBuilder();
@@ -253,6 +266,8 @@ class ConversationsRequest extends ConversationsRequestBuilder {
 			->set('root_prim', $qb->createNamedParameter($root))
 			->where($qb->expr()->in('root_prim', $qb->createNamedParameter($orphans, IQueryBuilder::PARAM_STR_ARRAY)));
 		$qb->executeStatement();
+
+		return true;
 	}
 
 	/**
@@ -290,21 +305,31 @@ class ConversationsRequest extends ConversationsRequestBuilder {
 	}
 
 	/**
-	 * Stores the roots of the direct messages that were stored without one,
-	 * reading the stream from after `$after` in nid order, `$chunk` posts at
-	 * a time. Oldest first, so a parent has its root before its replies ask
-	 * for it. A post that fails is logged and passed over.
+	 * Stores missing direct-message roots and repairs those pointing to a
+	 * non-direct or missing post or crossing a known non-direct parent.
+	 * Walks after `$after` in nid order, `$chunk` posts at a time. Oldest first,
+	 * so a parent has its root before its replies ask for it. A post that fails
+	 * is logged and passed over.
 	 *
 	 * @return array{read: int, last: string} how many posts were read, and the nid of the last
 	 */
 	public function backfillRoots(string $after, int $chunk): array {
 		$qb = $this->getQueryBuilder();
 		$expr = $qb->expr();
-		$dm = 'EXISTS (SELECT 1 FROM ' . $qb->getTableName(self::TABLE_STREAM_DEST) . ' d'
-			. ' WHERE d.stream_id = s.id_prim AND d.type = ' . (string)$qb->createNamedParameter('dm') . ')';
-		$qb->select('s.nid', 's.id', 's.in_reply_to', 's.root_prim')
+		$dm = $this->directCondition($qb, 's');
+		$rootDirect = 'EXISTS (SELECT 1 FROM ' . $qb->getTableName(self::TABLE_STREAM) . ' r'
+			. ' WHERE r.id_prim = s.root_prim AND ' . $this->directCondition($qb, 'r') . ')';
+		$qb->select('s.nid', 's.id', 's.id_prim', 's.in_reply_to', 's.root_prim')
+			->selectAlias('p.id_prim', 'parent_prim')
+			->selectAlias('p.root_prim', 'parent_root')
 			->selectAlias($qb->createFunction('CASE WHEN ' . $dm . ' THEN 1 ELSE 0 END'), 'dm')
+			->selectAlias($qb->createFunction('CASE WHEN ' . $rootDirect . ' THEN 1 ELSE 0 END'), 'root_direct')
+			->selectAlias($qb->createFunction('CASE WHEN ' . $this->directCondition($qb, 'p') . ' THEN 1 ELSE 0 END'), 'parent_direct')
 			->from(self::TABLE_STREAM, 's')
+			->leftJoin('s', self::TABLE_STREAM, 'p', $expr->andX(
+				$expr->eq('p.id_prim', 's.in_reply_to_prim'),
+				$expr->neq('s.in_reply_to_prim', $qb->createNamedParameter(''))
+			))
 			->where($expr->gt('s.nid', $qb->createNamedParameter($after)))
 			->orderBy('s.nid', 'asc')
 			->setMaxResults($chunk);
@@ -314,14 +339,41 @@ class ConversationsRequest extends ConversationsRequestBuilder {
 		$cursor->closeCursor();
 
 		$last = '0';
+		$changed = [];
 		foreach ($rows as $row) {
 			$last = (string)$row['nid'];
-			if ((int)$row['dm'] !== 1 || (string)($row['root_prim'] ?? '') !== '') {
+			$prim = (string)$row['id_prim'];
+			if ((int)$row['dm'] !== 1 || $prim === '') {
+				continue;
+			}
+
+			$stored = (string)($row['root_prim'] ?? '');
+			$parent = (string)($row['parent_prim'] ?? '');
+			// A deleted/missing parent need not split an already rooted thread.
+			// A known non-direct parent is a boundary. For a direct parent use
+			// its corrected root even if it changed after this chunk's read.
+			$expected = (int)$row['parent_direct'] === 1
+				? ($changed[$parent] ?? (string)($row['parent_root'] ?? ''))
+				: ($parent === '' ? '' : $prim);
+			if ((int)$row['root_direct'] === 1 && ($expected === '' || $expected === $stored)) {
 				continue;
 			}
 
 			try {
-				$this->storeRoot((string)$row['id'], (string)($row['in_reply_to'] ?? ''));
+				$root = $this->rootAbove((string)($row['in_reply_to'] ?? ''), self::MAX_THREAD_WIDTH) ?? $prim;
+				if ($root !== $stored) {
+					$observed = $row['root_prim'] === null ? null : $stored;
+					if ($this->persistRoot($prim, $root, true, $observed)) {
+						$changed[$prim] = $root;
+					} else {
+						// Use the winner's current root for children in this chunk.
+						$id = (string)$row['id'];
+						$current = $this->getStoredRoots([$id], true)[$id] ?? null;
+						if ($current !== null) {
+							$changed[$prim] = $current['idPrim'];
+						}
+					}
+				}
 			} catch (\Throwable $e) {
 				$this->logger->warning('could not store the thread root of a direct message', [
 					'exception' => $e, 'nid' => $last,
@@ -367,13 +419,42 @@ class ConversationsRequest extends ConversationsRequestBuilder {
 		foreach ($rooted as $id => $link) {
 			$thread[$id] ??= $link;
 		}
+		// A historical direct thread can still contain the former public root
+		// in root_prim. Load its indexed cohort, but accept only actual direct
+		// descendants of this thread, never unrelated replies to the public post.
+		$storedRootPrim = $thread[$rootId]['rootPrim'] ?? '';
+		$legacyRoot = $directOnly && $storedRootPrim !== '' && $storedRootPrim !== md5($rootId);
+		if ($legacyRoot) {
+			$cohort = $this->getRootedAtPrim($storedRootPrim, self::MAX_THREAD_WIDTH, true);
+			$children = [];
+			foreach ($cohort as $id => $link) {
+				$children[$link['inReplyTo']][$id] = $link;
+			}
+			$pending = array_keys($thread);
+			for ($i = 0; $i < count($pending) && count($thread) < self::MAX_THREAD_WIDTH; $i++) {
+				foreach ($children[$pending[$i]] ?? [] as $id => $link) {
+					if (isset($thread[$id])) {
+						continue;
+					}
+					$thread[$id] = $link;
+					$pending[] = $id;
+					if (count($thread) >= self::MAX_THREAD_WIDTH) {
+						break;
+					}
+				}
+			}
+		}
 		// If there is room left after the rooted read, every direct message
 		// with this stored root was already loaded. Do not spend the remaining
 		// reply limit on them; walk only missing or differently rooted rows.
 		$loadedRootPrim = ($directOnly && count($rooted) < self::MAX_THREAD_WIDTH) ? md5($rootId) : null;
 		$parents = array_keys($thread);
 
-		for ($depth = 0; $depth < self::MAX_THREAD_DEPTH && $parents !== []; $depth++) {
+		// A large or partially repaired legacy cohort can have gaps. Follow
+		// direct links only, and use the existing width bound as the depth bound
+		// for these exceptional threads.
+		$depthLimit = $legacyRoot ? self::MAX_THREAD_WIDTH : self::MAX_THREAD_DEPTH;
+		for ($depth = 0; $depth < $depthLimit && $parents !== []; $depth++) {
 			$remaining = self::MAX_THREAD_WIDTH - count($thread);
 			if ($remaining <= 0) {
 				break;
@@ -408,8 +489,13 @@ class ConversationsRequest extends ConversationsRequestBuilder {
 			return [];
 		}
 
+		return $this->getRootedAtPrim($prims[0], $limit, $directOnly);
+	}
+
+	/** @return array<string, array{id: string, idPrim: string, nid: int|string, inReplyTo: string}> */
+	protected function getRootedAtPrim(string $rootPrim, int $limit, bool $directOnly): array {
 		$qb = $this->getThreadLinkSelectSql();
-		$qb->andWhere($qb->expr()->eq('s.root_prim', $qb->createNamedParameter($prims[0])));
+		$qb->andWhere($qb->expr()->eq('s.root_prim', $qb->createNamedParameter($rootPrim)));
 		if ($directOnly) {
 			$qb->andWhere($this->directCondition($qb, 's'));
 		}

@@ -173,7 +173,14 @@ class StatusApiController extends MastodonApiController {
 				}
 			}
 
-			$blueskyChat = $data['bluesky_chat'] ?? false;
+			$blueskyChat = array_key_exists('bluesky_chat', $data) ? $data['bluesky_chat'] : false;
+			if (strtolower(trim(explode(';', $this->request->getHeader('Content-Type'), 2)[0])) === 'application/x-www-form-urlencoded') {
+				$blueskyChat = match ($blueskyChat) {
+					'true', '1' => true,
+					'false', '0' => false,
+					default => $blueskyChat,
+				};
+			}
 			if (!is_bool($blueskyChat) || ($blueskyChat && $directRecipients === null)) {
 				throw new InvalidActionException('Native Bluesky messages require explicit direct recipients');
 			}

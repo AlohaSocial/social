@@ -17,7 +17,7 @@
 					class="direct-messages__new-button"
 					:aria-label="t('social', 'New message')"
 					:title="t('social', 'New message')"
-					@click="newMessageOpen = true">
+					@click="openNewMessage">
 					<template #icon>
 						<MessagePlusOutline :size="20" />
 					</template>
@@ -37,7 +37,7 @@
 				@remove="removeConversation"
 				@loadMore="loadConversations(true)"
 				@retry="loadConversations()"
-				@newMessage="newMessageOpen = true" />
+				@newMessage="openNewMessage" />
 		</aside>
 
 		<section v-if="newMessageOpen" class="direct-messages__thread-panel direct-messages__new-message-panel" :aria-label="t('social', 'New direct message')">
@@ -47,7 +47,7 @@
 					variant="tertiary"
 					:aria-label="t('social', 'Back to conversations')"
 					:title="t('social', 'Back to conversations')"
-					@click="newMessageOpen = false">
+					@click="closeNewMessage">
 					<template #icon>
 						<ArrowLeft :size="20" />
 					</template>
@@ -68,7 +68,7 @@
 					v-if="newRecipient"
 					variant="tertiary"
 					class="direct-messages__change-person"
-					@click="newRecipient = null">
+					@click="changeRecipient">
 					{{ t('social', 'Change person') }}
 				</NcButton>
 			</header>
@@ -109,7 +109,7 @@
 					variant="tertiary"
 					:aria-label="t('social', 'Back to conversations')"
 					:title="t('social', 'Back to conversations')"
-					@click="$emit('select', '')">
+					@click="selectConversation('')">
 					<template #icon>
 						<ArrowLeft :size="20" />
 					</template>
@@ -151,7 +151,7 @@
 			<EmptyContent
 				class="direct-messages__welcome"
 				:item="welcome"
-				@action="newMessageOpen = true" />
+				@action="openNewMessage" />
 		</section>
 	</section>
 </template>
@@ -199,6 +199,9 @@ const THREADS_SHOWN = 8
 
 /** The maximum number of acknowledged messages held until the inbox catches up. */
 const ACKNOWLEDGMENTS = 32
+
+/** This specific 422 is returned before the server stores a direct reply. */
+const AUDIENCE_CHANGED = 'The members of this conversation changed; start a new message'
 
 /**
  * A Bluesky chat counts graphemes, not ActivityPub routing mentions.
@@ -294,11 +297,15 @@ export default {
 			threadError: false,
 			thread: { ancestors: [], descendants: [] },
 			threadOwnerId: '',
+			threadStatusOwners: /** @type {Map<string, string>} */ (new Map()),
 			markingRead: /** @type {Set<string>} */ (new Set()),
 			acknowledged: /** @type {Map<string, object>} */ (new Map()),
+			/** Accepted statuses not yet confirmed by a context response, not just its newest anchor. */
+			acceptedThreadMessages: /** @type {Map<string, { threadId: string, status: object }>} */ (new Map()),
 			newChatAcknowledged: /** @type {Map<string, object[]>} */ (new Map()),
 			/** One unchanged request per draft, for retries after an ambiguous failure. */
-			pendingSends: /** @type {Map<string, { fingerprint: string, body: object, key: string }>} */ (new Map()),
+			pendingSends: /** @type {Map<string, { fingerprint: string, body: object, key: string, targetId: string, uncertain: boolean }>} */ (new Map()),
+			recipientRequest: 0,
 			newMessageOpen: false,
 			newRecipient: null,
 			messageText: '',
@@ -342,7 +349,8 @@ export default {
 			if (this.recipients.length === 1 && this.recipients[0].id) {
 				contexts.push(`dm.new.${this.recipients[0].id}`)
 			}
-			return contexts.find((context) => context !== this.messageDraftContext && loadDraft(context)?.text) ?? ''
+			return contexts.find((context) => context !== this.messageDraftContext
+				&& !(this.sendingMessage && this.pendingSends.has(context)) && loadDraft(context)?.text) ?? ''
 		},
 
 		/** A new chat can show accepted messages before its first inbox row arrives. */
@@ -463,7 +471,10 @@ export default {
 			}
 
 			const ownThread = this.threadOwnerId === this.selectedConversationId ? this.thread : {}
+			const threadIds = new Set(this.activeConversation.threads.map((thread) => String(thread.id)))
+			const pending = [...this.acceptedThreadMessages.values()].filter((entry) => threadIds.has(entry.threadId))
 			const ordered = [
+				...pending.map((entry) => entry.status),
 				...(ownThread.ancestors ?? []).filter((message) => message.visibility === 'direct'),
 				...this.activeConversation.threads.map((thread) => thread.last_status).filter(Boolean),
 				...(ownThread.descendants ?? []).filter((message) => message.visibility === 'direct'),
@@ -528,6 +539,8 @@ export default {
 		recipientId(id) {
 			if (id !== '') {
 				this.openRecipient(id)
+			} else {
+				this.recipientRequest++
 			}
 		},
 
@@ -577,8 +590,9 @@ export default {
 		this.intervalId = window.setInterval(() => this.pollIfVisible(), this.pollEvery)
 		document.addEventListener('visibilitychange', this.pollOnReturn)
 
+		const recipientRequest = this.recipientRequest
 		await this.loadConversations()
-		if (this.recipientId !== '') {
+		if (this.recipientId !== '' && this.recipientRequest === recipientRequest) {
 			await this.openRecipient(this.recipientId)
 		}
 		if (this.selectedConversationId !== '') {
@@ -591,6 +605,7 @@ export default {
 		this.threadRequest++
 		this.listRequest++
 		this.acknowledged.clear()
+		this.acceptedThreadMessages.clear()
 		this.newChatAcknowledged.clear()
 		this.pendingSends.clear()
 		offTimelinePush(this.onPushed)
@@ -795,14 +810,15 @@ export default {
 		 * @return {string}
 		 */
 		participantsKey(conversation) {
-			const handles = (conversation?.accounts ?? [])
+			const identities = (conversation?.accounts ?? [])
 				.filter((account) => !this.isOwnAccount(account))
-				.map((account) => String(account.acct || account.id || '').toLocaleLowerCase())
+				.map((account) => account.id ? `id:${account.id}` : account.url ? `url:${account.url}` : account.acct ? `acct:${String(account.acct).toLocaleLowerCase()}` : '')
 				.filter(Boolean)
 				.sort()
 
-			// a row that names nobody can only be itself
-			return handles.length > 0 ? handles.join(' ') : `id:${String(conversation?.id)}`
+			// A recycled handle must not fold the former owner's history or drafts
+			// into the current owner's chat. A row naming nobody remains separate.
+			return identities.length > 0 ? JSON.stringify(identities) : `empty:${String(conversation?.id)}`
 		},
 
 		/**
@@ -826,6 +842,7 @@ export default {
 				this.selectConversation(String(existing.id))
 				return true
 			}
+			this.cancelRecipientLookup()
 			this.newRecipient = account
 			this.sendError = ''
 			this.clearRecipientSearch()
@@ -833,18 +850,57 @@ export default {
 		},
 
 		chatWith(account) {
-			return this.chats.find((conversation) => {
+			const matches = this.chats.filter((conversation) => {
 				const others = (conversation.accounts ?? []).filter((candidate) => !this.isOwnAccount(candidate))
-				return others.length === 1 && (others[0].id && account.id
-					? String(others[0].id) === String(account.id)
-					: Boolean(account.acct) && String(others[0].acct ?? '').toLowerCase() === String(account.acct).toLowerCase())
+				if (others.length !== 1) {
+					return false
+				}
+				if (others[0].id && account.id) {
+					return String(others[0].id) === String(account.id)
+				}
+				if (others[0].url && account.url) {
+					return others[0].url === account.url
+				}
+				return Boolean(account.acct) && String(others[0].acct ?? '').toLowerCase() === String(account.acct).toLowerCase()
 			})
+			return matches.length === 1 ? matches[0] : undefined
+		},
+
+		/**
+		 * A manual composer decision supersedes a pending profile deep link.
+		 *
+		 * @param {boolean} consume whether this action consumes the route itself
+		 */
+		cancelRecipientLookup(consume = true) {
+			this.recipientRequest++
+			if (consume && this.recipientId !== '') {
+				this.$emit('recipientConsumed', this.recipientId)
+			}
+		},
+
+		openNewMessage() {
+			this.cancelRecipientLookup()
+			this.newMessageOpen = true
+		},
+
+		closeNewMessage() {
+			this.cancelRecipientLookup()
+			this.newMessageOpen = false
+		},
+
+		changeRecipient() {
+			this.cancelRecipientLookup()
+			this.newRecipient = null
 		},
 
 		async openRecipient(id) {
+			const request = ++this.recipientRequest
+			const owner = userKey('dm.recipient')
+			const current = () => !this.left && this.recipientRequest === request
+				&& this.recipientId === id && userKey('dm.recipient') === owner
 			try {
 				const { data: account } = await axios.get(generateUrl(`apps/social/api/v1/accounts/${encodeURIComponent(id)}`))
-				if (this.left || this.recipientId !== id) {
+				if (!current()) {
 					return
 				}
 				if (String(account?.id) !== id || !account.acct || this.isOwnAccount(account)) {
@@ -852,18 +908,63 @@ export default {
 				}
 				this.newMessageOpen = true
 				await this.$nextTick()
-				if (!this.left && this.recipientId === id) {
-					if (!this.startConversation(account)) {
-						this.$emit('recipientConsumed', id)
-					}
+				if (current()) {
+					this.startConversation(account)
 				}
 			} catch (error) {
-				if (!this.left && this.recipientId === id) {
+				if (current()) {
 					this.newMessageOpen = true
-					this.$emit('recipientConsumed', id)
+					this.cancelRecipientLookup()
 					showError(this.refusalOf(error))
 				}
 			}
+		},
+
+		/**
+		 * A grouped inbox row can contain a narrower latest reply. Prefer the
+		 * newest direct parent whose server-reported audience exactly matches
+		 * the selected chat, never the text's potentially incidental mentions.
+		 * Older servers or unresolved identities fall back to their last status:
+		 * the server still checks the exact audience before sending anything.
+		 *
+		 * @param {object|null} target the active conversation
+		 * @param {object[]} addresses the recipients selected for this send
+		 * @return {{ status: object|null, threadId: string }} a direct reply parent and its original conversation
+		 */
+		replyParent(target, addresses) {
+			if (!target) {
+				return { status: null, threadId: '' }
+			}
+			const ownerOf = (status) => {
+				const row = target.threads.find((thread) => String(thread.last_status?.id) === String(status.id))
+				const pending = this.acceptedThreadMessages.get(String(status.id))
+				if (pending && target.threads.some((thread) => String(thread.id) === pending.threadId)) {
+					return pending.threadId
+				}
+				return row
+					? String(row.id)
+					: this.threadOwnerId === this.selectedConversationId
+						? this.threadStatusOwners.get(String(status.id))
+						: undefined
+			}
+			const ownUrl = this.ownAccount?.url
+				?? this.messages.find((message) => this.isOutgoing(message) && message.account?.url)?.account.url
+			const urls = [ownUrl, ...addresses.map((account) => account.url)]
+			if (urls.every((url) => typeof url === 'string' && url !== '')) {
+				const expected = new Set(urls)
+				const candidates = this.messages.filter((status) => status.visibility === 'direct'
+					&& asId(status.id) > 0n && ownerOf(status)
+					&& expected.size === urls.length
+					&& Array.isArray(status.direct_reply_participants)
+					&& status.direct_reply_participants.length === expected.size
+					&& new Set(status.direct_reply_participants).size === expected.size
+					&& status.direct_reply_participants.every((url) => expected.has(url)))
+				const newest = candidates.reduce((latest, candidate) => !latest || atLeastAsNew(candidate, latest) ? candidate : latest, null)
+				if (newest) {
+					return { status: newest, threadId: ownerOf(newest) }
+				}
+			}
+			return { status: target.last_status ?? null, threadId: String(target.id) }
 		},
 
 		async sendMessage() {
@@ -883,14 +984,14 @@ export default {
 			const draftContext = this.messageDraftContext
 			const draftOwner = userKey(draftContext)
 			const target = newRecipient ? null : this.activeConversation
-			const targetId = target ? String(target.id) : ''
 			const nativeBluesky = this.nativeBlueskyChat
 			this.sendingMessage = true
 			this.sendError = ''
 			try {
 				// a new-message composer can be open while another thread is still
 				// selected in the route; that thread is not the parent of this post
-				const replyTo = target?.last_status?.id
+				const parent = this.replyParent(target, addresses)
+				const replyTo = parent.status?.id
 					?? (newRecipient ? this.newChatAcknowledged.get(String(newRecipient.id))?.at(-1)?.id : null)
 				const body = {
 					status: nativeBluesky ? text : `${this.routingMentions(recipient)} ${text}`,
@@ -901,11 +1002,11 @@ export default {
 				}
 				// Retry the same message and recipients under the same key even when
 				// a new remote reply changed the thread's current last status.
-				const fingerprint = JSON.stringify([draftOwner, text, nativeBluesky, [...body.direct_recipients].sort()])
+				const fingerprint = JSON.stringify([userKey('dm.send'), text, nativeBluesky, [...body.direct_recipients].sort()])
 				const previous = this.pendingSends.get(draftContext)
 				const attempt = previous?.fingerprint === fingerprint
 					? previous
-					: { fingerprint, body, key: idempotencyKeeper().keyFor(body) }
+					: { fingerprint, body, key: idempotencyKeeper().keyFor(body), targetId: parent.threadId, uncertain: false }
 				this.pendingSends.delete(draftContext)
 				this.pendingSends.set(draftContext, attempt)
 				if (this.pendingSends.size > ACKNOWLEDGMENTS) {
@@ -920,6 +1021,13 @@ export default {
 				} catch (error) {
 					// kept for a moderator, so it is not to be written again
 					if (error.response?.data?.held_for_review !== true) {
+						if (!attempt.uncertain && error.response?.status === 422 && error.response?.data?.error === AUDIENCE_CHANGED) {
+							// A first, explicit pre-storage refusal is not an ambiguous send.
+							// A later context can reveal a compatible parent for the retry.
+							this.pendingSends.delete(draftContext)
+						} else {
+							attempt.uncertain = true
+						}
 						throw error
 					}
 					showInfo(t('social', 'Your post is waiting for a moderator to look at it. It has been kept — there is no need to write it again.'))
@@ -940,12 +1048,12 @@ export default {
 						this.$nextTick(() => this.fitMessageInput())
 					}
 				}
-				if (this.left) {
+				if (this.left || userKey(draftContext) !== draftOwner) {
 					return
 				}
 				// An existing thread can draw the server-accepted post immediately.
 				// A new chat still needs the inbox's authoritative conversation ID.
-				if (targetId !== '' && this.recordAcknowledged(targetId, accepted)) {
+				if (attempt.targetId !== '' && this.recordAcknowledged(attempt.targetId, accepted)) {
 					this.refresh()
 					return
 				}
@@ -960,6 +1068,9 @@ export default {
 					await this.loadThread(this.selectedConversationId, true)
 				}
 			} catch (error) {
+				if (this.left || userKey(draftContext) !== draftOwner) {
+					return
+				}
 				if (this.messageDraftContext === draftContext) {
 					this.sendError = this.refusalOf(error)
 				} else {
@@ -1011,11 +1122,17 @@ export default {
 				return
 			}
 			const conversation = this.chatWith(recipient)
-			const accepted = this.newChatAcknowledged.get(String(recipient.id))?.at(-1)
+			const acknowledged = this.newChatAcknowledged.get(String(recipient.id)) ?? []
+			const accepted = acknowledged.at(-1)
 			if (!conversation || (accepted && !conversation.threads.some((row) => atLeastAsNew(row.last_status, accepted)))) {
 				return
 			}
 			const draftContext = this.messageDraftContext
+			// Do not move an in-flight or uncertain send to another draft slot.
+			// Its original body, retry key and completion still belong here.
+			if (this.pendingSends.has(draftContext)) {
+				return
+			}
 			const next = loadDraft(draftContext)?.text ?? ''
 			const targetContext = `dm.${conversation.id}`
 			if (next !== '' && !loadDraft(targetContext)?.text) {
@@ -1024,10 +1141,23 @@ export default {
 					clearDraft(draftContext)
 				}
 			}
+			const acceptedRow = accepted && conversation.threads.find((row) => String(row.last_status?.id) === String(accepted.id))
+			if (acceptedRow) {
+				// The inbox now identifies the new chain exactly, but the context
+				// for its accepted replies may still be on its way.
+				acknowledged.forEach((status) => this.rememberAccepted(String(acceptedRow.id), status))
+			}
 			this.newChatAcknowledged.delete(String(recipient.id))
 			this.newMessageOpen = false
 			this.continueWriting = true
 			this.$emit('select', String(conversation.id))
+		},
+
+		rememberAccepted(id, status) {
+			this.acceptedThreadMessages.set(String(status.id), { threadId: id, status })
+			if (this.acceptedThreadMessages.size > ACKNOWLEDGMENTS) {
+				this.acceptedThreadMessages.delete(this.acceptedThreadMessages.keys().next().value)
+			}
 		},
 
 		recordAcknowledged(id, status) {
@@ -1035,13 +1165,27 @@ export default {
 				return false
 			}
 			const current = this.conversations.find((row) => String(row.id) === id)
-			if (!current || (current.last_status && !atLeastAsNew(status, current.last_status))) {
+			if (!current) {
 				return false
+			}
+			this.rememberAccepted(id, status)
+			const open = this.threadOwnerId === this.selectedConversationId && this.activeConversation?.threads.some((row) => String(row.id) === id)
+			if (open) {
+				this.threadStatusOwners.set(String(status.id), id)
+			}
+			if (current.last_status && !atLeastAsNew(status, current.last_status)) {
+				// An incoming reply may already be newer than the accepted send.
+				// Keep our canonical reply without rewinding the inbox anchor.
+				if (open) {
+					this.thread.ancestors.push(status)
+				}
+				return true
 			}
 			// The context excludes its anchor. Keep the previous anchor visible while
 			// the inbox and new context catch up with the accepted reply.
-			if (this.threadOwnerId === this.selectedConversationId && this.activeConversation?.threads.some((row) => String(row.id) === id) && current.last_status) {
+			if (open && current.last_status) {
 				this.thread.ancestors.push(current.last_status)
+				this.threadStatusOwners.set(String(current.last_status.id), id)
 			}
 			current.last_status = status
 			this.acknowledged.delete(id)
@@ -1114,10 +1258,12 @@ export default {
 			const request = ++this.threadRequest
 			if (this.threadOwnerId !== id) {
 				this.thread = { ancestors: [], descendants: [] }
+				this.threadStatusOwners.clear()
 			}
 			this.threadOwnerId = id
 			if (threads.length === 0) {
 				this.thread = { ancestors: [], descendants: [] }
+				this.threadStatusOwners.clear()
 				this.loadingThread = false
 				this.threadError = false
 				return
@@ -1140,10 +1286,35 @@ export default {
 					}
 					return
 				}
-				this.thread = {
-					ancestors: [...threads.map((thread) => thread.last_status), ...contexts.flatMap(({ data }) => (Array.isArray(data?.ancestors) ? data.ancestors : []))],
-					descendants: contexts.flatMap(({ data }) => (Array.isArray(data?.descendants) ? data.descendants : [])),
+				const ancestors = [...threads.map((thread) => thread.last_status), ...contexts.flatMap(({ data }) => (Array.isArray(data?.ancestors) ? data.ancestors : []))]
+				const descendants = contexts.flatMap(({ data }) => (Array.isArray(data?.descendants) ? data.descendants : []))
+				const owners = new Map()
+				contexts.forEach(({ data }, index) => {
+					const thread = threads[index]
+					const messages = [thread.last_status, ...(Array.isArray(data?.ancestors) ? data.ancestors : []), ...(Array.isArray(data?.descendants) ? data.descendants : [])]
+					for (const status of messages) {
+						const key = String(status.id)
+						const owner = String(thread.id)
+						// A historical context may span roots; don't guess which
+						// inbox row a non-anchor from both belongs to.
+						owners.set(key, owners.has(key) && owners.get(key) !== owner ? '' : owner)
+					}
+				})
+				const confirmed = new Set([...ancestors, ...descendants].map((status) => String(status.id)))
+				const threadIds = new Set(threads.map((thread) => String(thread.id)))
+				for (const [statusId, entry] of this.acceptedThreadMessages) {
+					if (!threadIds.has(entry.threadId)) {
+						continue
+					}
+					if (confirmed.has(statusId)) {
+						this.acceptedThreadMessages.delete(statusId)
+					} else {
+						ancestors.push(entry.status)
+						owners.set(statusId, entry.threadId)
+					}
 				}
+				this.threadStatusOwners = owners
+				this.thread = { ancestors, descendants }
 				// Render as soon as the contexts arrive, before read-marker requests.
 				this.loadingThread = false
 				this.threadError = false
@@ -1164,6 +1335,7 @@ export default {
 		resetThread() {
 			this.threadRequest++
 			this.threadOwnerId = ''
+			this.threadStatusOwners.clear()
 			this.thread = { ancestors: [], descendants: [] }
 			this.loadingThread = false
 			this.threadError = false
@@ -1228,6 +1400,8 @@ export default {
 		},
 
 		selectConversation(id) {
+			// The route selection itself consumes the recipient query.
+			this.cancelRecipientLookup(false)
 			this.newMessageOpen = false
 			this.sendError = ''
 			this.$emit('select', id)
@@ -1334,6 +1508,11 @@ export default {
 				this.removeError = true
 			} finally {
 				removed.forEach((id) => this.acknowledged.delete(id))
+				for (const [statusId, entry] of this.acceptedThreadMessages) {
+					if (removed.includes(entry.threadId)) {
+						this.acceptedThreadMessages.delete(statusId)
+					}
+				}
 				this.conversations = this.conversations.filter((item) => !removed.includes(String(item.id)))
 				if (removed.includes(this.selectedConversationId)) {
 					this.$emit('select', '')
@@ -1349,7 +1528,8 @@ export default {
 		},
 
 		resumeDraft(context) {
-			if (!context || this.messageText || !this.messageDraftContext || context === this.messageDraftContext) {
+			if (!context || this.messageText || !this.messageDraftContext || context === this.messageDraftContext
+				|| (this.sendingMessage && this.pendingSends.has(context))) {
 				return
 			}
 			const saved = loadDraft(context)?.text
@@ -1361,6 +1541,13 @@ export default {
 			saveDraft({ text: saved }, this.messageDraftContext)
 			if (loadDraft(this.messageDraftContext)?.text === saved) {
 				clearDraft(context)
+				const attempt = this.pendingSends.get(context)
+				if (attempt) {
+					// An explicitly recovered draft from this same logical chat
+					// carries its uncertain request too, not a fresh duplicate.
+					this.pendingSends.delete(context)
+					this.pendingSends.set(this.messageDraftContext, attempt)
+				}
 			}
 			this.$nextTick(() => this.fitMessageInput())
 		},

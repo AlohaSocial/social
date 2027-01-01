@@ -13,11 +13,12 @@ import { createPinia, setActivePinia } from 'pinia'
 import DirectMessages from '../../../src/components/DirectMessages.vue'
 import MessageThread from '../../../src/components/DirectMessages/MessageThread.vue'
 import { useNotificationsStore } from '../../../src/store/notifications.js'
+import { useAccountStore } from '../../../src/store/account.js'
 import { useSettingsStore } from '../../../src/store/settings.js'
 import { offTimelinePush, onTimelinePush } from '../../../src/services/timelinePush.js'
-import { showInfo } from '../../../src/services/toast.js'
+import { showError, showInfo } from '../../../src/services/toast.js'
 import { shortAgo } from '../../../src/utils/relativeTime.js'
-import { saveDraft } from '../../../src/services/draft.js'
+import { loadDraft, saveDraft } from '../../../src/services/draft.js'
 
 vi.mock('../../../src/services/timelinePush.js', () => ({
 	onTimelinePush: vi.fn(() => false),
@@ -498,6 +499,140 @@ describe('DirectMessages', () => {
 			expect(wrapper.emitted('select')).toEqual([['20']])
 		})
 
+		it.each([false, true])('keeps new-chat draft and retry ownership while a delayed inbox arrives (lost response: %s)', async (lost) => {
+			let rows = []
+			get.mockImplementation(async (url) => url.endsWith('/conversations') ? { data: structuredClone(rows) } : { data: context })
+			const wrapper = mountMessages('')
+			await flushPromises()
+			await wrapper.find('.direct-messages__new-button').trigger('click')
+			await flushPromises()
+			wrapper.vm.startConversation(carol)
+			await flushPromises()
+			const accepted = {
+				id: '14',
+				visibility: 'direct',
+				content: '<p>Hello</p>',
+				created_at: '2026-09-23T12:15:00Z',
+				account: { acct: 'alice', username: 'alice' },
+			}
+			post.mockResolvedValueOnce({ data: accepted })
+			await send(wrapper, 'Hello')
+			let complete
+			let fail
+			post.mockImplementationOnce(() => new Promise((resolve, reject) => {
+				complete = resolve
+				fail = reject
+			}))
+			await box(wrapper).setValue('Second message')
+			await wrapper.find('.direct-messages__message-form').trigger('submit')
+			const request = post.mock.calls.filter(([url]) => url.endsWith('/statuses')).at(-1)
+			rows = [{ ...conversation, id: '20', accounts: [carol], last_status: accepted, unread: false }]
+			await wrapper.vm.refresh()
+			await flushPromises()
+			// The authoritative row for the first message arrived during the second POST.
+			expect(wrapper.emitted('select')).toBeUndefined()
+			expect(wrapper.vm.messageDraftContext).toBe(`dm.new.${carol.id}`)
+			expect(box(wrapper).element.value).toBe('Second message')
+			const second = { ...accepted, id: '15', content: '<p>Second</p>', created_at: '2026-09-23T12:16:00Z' }
+			rows[0].last_status = second
+			if (lost) {
+				fail(new Error('response lost after server acceptance'))
+				await flushPromises()
+				await wrapper.vm.refresh()
+				await flushPromises()
+				expect(wrapper.emitted('select')).toBeUndefined()
+				expect(box(wrapper).element.value).toBe('Second message')
+				post.mockResolvedValueOnce({ data: second })
+				await wrapper.find('.direct-messages__send-error button').trigger('click')
+				await flushPromises()
+				expect(post.mock.calls.filter(([url]) => url.endsWith('/statuses')).at(-1)).toEqual(request)
+			} else {
+				complete({ data: second })
+				await flushPromises()
+			}
+			await wrapper.vm.refresh()
+			await flushPromises()
+			expect(wrapper.emitted('select')).toEqual([['20']])
+			expect(loadDraft(`dm.new.${carol.id}`)).toBeNull()
+			expect(loadDraft('dm.20')).toBeNull()
+		})
+
+		it('recovers the exact uncertain request when a new chat draft is explicitly restored in its existing row', async () => {
+			let rows = []
+			get.mockImplementation(async (url) => url.endsWith('/conversations') ? { data: structuredClone(rows) } : { data: context })
+			const wrapper = mountMessages('')
+			await flushPromises()
+			await wrapper.find('.direct-messages__new-button').trigger('click')
+			await flushPromises()
+			wrapper.vm.startConversation(carol)
+			await flushPromises()
+			let fail
+			post.mockImplementationOnce(() => new Promise((_resolve, reject) => {
+				fail = reject
+			}))
+			await box(wrapper).setValue('A message with uncertain delivery')
+			await wrapper.find('.direct-messages__message-form').trigger('submit')
+			const request = post.mock.calls.filter(([url]) => url.endsWith('/statuses')).at(-1)
+			rows = [{ ...conversation, id: '20', accounts: [carol], unread: false }]
+			await wrapper.vm.refresh()
+			wrapper.vm.selectConversation('20')
+			await wrapper.setProps({ selectedConversationId: '20' })
+			await flushPromises()
+			expect(wrapper.findAll('button').find((button) => button.text() === 'Continue draft')).toBeUndefined()
+			fail(new Error('response lost'))
+			await flushPromises()
+			const restore = wrapper.findAll('button').find((button) => button.text() === 'Continue draft')
+			expect(restore).toBeDefined()
+			await restore.trigger('click')
+			await flushPromises()
+			expect(box(wrapper).element.value).toBe('A message with uncertain delivery')
+			await wrapper.find('.direct-messages__message-form').trigger('submit')
+			await flushPromises()
+			expect(post.mock.calls.filter(([url]) => url.endsWith('/statuses')).at(-1)).toEqual(request)
+		})
+
+		it('does not drop an intermediate accepted reply when an older context completes', async () => {
+			const wrapper = mountMessages('10')
+			await flushPromises()
+			const accepted = {
+				id: '14',
+				visibility: 'direct',
+				content: '<p>Accepted</p>',
+				created_at: '2026-09-23T12:15:00Z',
+				account: { acct: 'alice', username: 'alice' },
+			}
+			let finishOldContext
+			let finishList
+			get.mockImplementation((url) => {
+				if (url.endsWith('/conversations')) {
+					return new Promise((resolve) => {
+						finishList = resolve
+					})
+				}
+				return new Promise((resolve) => {
+					finishOldContext = resolve
+				})
+			})
+			const oldContext = wrapper.vm.loadThread('10', true)
+			post.mockResolvedValueOnce({ data: accepted })
+			await send(wrapper, 'Accepted')
+			const second = { ...accepted, id: '15', created_at: '2026-09-23T12:16:00Z' }
+			post.mockResolvedValueOnce({ data: second })
+			await send(wrapper, 'Next')
+			expect(wrapper.findAll('.message-stub').map((entry) => entry.attributes('data-id'))).toEqual(['9', '11', '12', '14', '15'])
+			finishOldContext({ data: context })
+			await oldContext
+			await flushPromises()
+			expect(wrapper.findAll('.message-stub').map((entry) => entry.attributes('data-id'))).toEqual(['9', '11', '12', '14', '15'])
+			get.mockImplementation(async (url) => url.endsWith('/conversations')
+				? { data: [{ ...conversation, last_status: second, unread: false }] }
+				: { data: { ...context, ancestors: [...context.ancestors, accepted] } })
+			finishList({ data: [{ ...conversation, last_status: second, unread: false }] })
+			await flushPromises()
+			expect(wrapper.vm.acceptedThreadMessages.size).toBe(0)
+			expect(wrapper.find('.message-stub[data-id="14"]').exists()).toBe(true)
+		})
+
 		it('retries an unchanged uncertain send with the same body and key after another chat', async () => {
 			get.mockImplementation(async (url) => (url.endsWith('/conversations')
 				? { data: [structuredClone(conversation), { ...structuredClone(conversation), id: '20', accounts: [carol] }] }
@@ -778,6 +913,45 @@ describe('DirectMessages', () => {
 		const wrapper = mountMessages('', { recipientId: bob.id })
 		await flushPromises()
 		expect(wrapper.emitted('select')).toEqual([['21']])
+	})
+
+	it.each([false, true])('ignores a pending deep-link lookup after a manual recipient choice (lookup failure: %s)', async (failed) => {
+		let resolveRecipient
+		let rejectRecipient
+		get.mockImplementation(async (url) => {
+			if (url.endsWith('/conversations')) {
+				return { data: [{ ...conversation, accounts: [bob, carol] }] }
+			}
+			if (url.endsWith(`/accounts/${encodeURIComponent(bob.id)}`)) {
+				return new Promise((resolve, reject) => {
+					resolveRecipient = resolve
+					rejectRecipient = reject
+				})
+			}
+			return { data: [] }
+		})
+		showError.mockClear()
+		const wrapper = mountMessages('', { recipientId: bob.id })
+		await flushPromises()
+		await wrapper.find('.direct-messages__new-button').trigger('click')
+		await flushPromises()
+		const choice = wrapper.findAll('.direct-messages__recipient-option').find((option) => option.text().includes('Carol'))
+		expect(choice).toBeDefined()
+		await choice.trigger('click')
+		await flushPromises()
+		expect(wrapper.vm.newRecipient.id).toBe(carol.id)
+		await wrapper.find('.direct-messages__message-form textarea').setValue('Only for Carol')
+		if (failed) {
+			rejectRecipient(new Error('lookup failed'))
+		} else {
+			resolveRecipient({ data: bob })
+		}
+		await flushPromises()
+		expect(wrapper.vm.newRecipient.id).toBe(carol.id)
+		expect(wrapper.vm.messageText).toBe('Only for Carol')
+		expect(showError).not.toHaveBeenCalled()
+		await wrapper.vm.sendMessage()
+		expect(post).toHaveBeenLastCalledWith('/index.php/apps/social/api/v1/statuses', expect.objectContaining({ direct_recipients: [carol.id] }), expect.anything())
 	})
 
 	it('creates a new private chat from the post when there is only a group', async () => {
@@ -1143,6 +1317,101 @@ describe('DirectMessages', () => {
 		)
 	})
 
+	it('selects an older exact group parent instead of a narrower latest reply or incidental mention', async () => {
+		const alice = { id: '1', acct: 'alice', username: 'alice', url: 'https://local.example/users/alice' }
+		const groupBob = { ...bob, url: bob.id }
+		const groupCarol = { ...carol, url: carol.id }
+		useAccountStore().setOwnAccount(alice)
+		const participants = [alice.url, bob.id, carol.id]
+		const narrow = { ...latest, account: groupBob, direct_reply_participants: [alice.url, bob.id], mentions: [{ url: carol.id }] }
+		const compatible = { ...latest, id: '7', account: alice, created_at: '2026-09-23T11:00:00Z', direct_reply_participants: participants }
+		const bccOrUnknown = { ...latest, id: '8', account: alice, created_at: '2026-09-23T11:30:00Z', direct_reply_participants: null, mentions: participants.map((url) => ({ url })) }
+		get.mockImplementation(async (url) => url.endsWith('/conversations')
+			? { data: [{ ...conversation, accounts: [groupBob, groupCarol], last_status: narrow, unread: false }] }
+			: { data: { ancestors: [compatible, bccOrUnknown], descendants: [] } })
+		const wrapper = mountMessages('10')
+		await flushPromises()
+		wrapper.vm.messageText = 'both of you'
+		await wrapper.vm.sendMessage()
+		expect(post).toHaveBeenCalledWith('/index.php/apps/social/api/v1/statuses', expect.objectContaining({
+			direct_recipients: [bob.id, carol.id],
+			in_reply_to_id: '7',
+		}), expect.anything())
+	})
+
+	it.each([false, true])('chooses a fresh compatible parent only after a definite first audience refusal (earlier uncertain send: %s)', async (uncertain) => {
+		const alice = { id: '1', acct: 'alice', username: 'alice', url: 'https://local.example/users/alice' }
+		const groupBob = { ...bob, url: bob.id }
+		const groupCarol = { ...carol, url: carol.id }
+		useAccountStore().setOwnAccount(alice)
+		const narrow = { ...latest, account: groupBob, direct_reply_participants: [alice.url, bob.id] }
+		const compatible = { ...latest, id: '7', account: alice, created_at: '2026-09-23T11:00:00Z', direct_reply_participants: [alice.url, bob.id, carol.id] }
+		let releaseContext
+		get.mockImplementation((url) => url.endsWith('/conversations')
+			? Promise.resolve({ data: [{ ...conversation, accounts: [groupBob, groupCarol], last_status: narrow, unread: false }] })
+			: new Promise((resolve) => {
+					releaseContext = resolve
+				}))
+		const wrapper = mountMessages('10')
+		await flushPromises()
+		await wrapper.find('.direct-messages__message-form textarea').setValue('Both of you')
+		if (uncertain) {
+			post.mockRejectedValueOnce(new Error('lost response'))
+			await wrapper.vm.sendMessage()
+		}
+		post.mockRejectedValueOnce({ response: { status: 422, data: { error: 'The members of this conversation changed; start a new message' } } })
+		await wrapper.vm.sendMessage()
+		const first = post.mock.calls.filter(([url]) => url.endsWith('/statuses')).at(-1)
+		expect(first[1].in_reply_to_id).toBe('11')
+		releaseContext({ data: { ancestors: [compatible], descendants: [] } })
+		await flushPromises()
+		// The old context is now complete. Reuse an ambiguous request, but
+		// a first definitive refusal can safely be retried on the exact group.
+		get.mockResolvedValue({ data: { ancestors: [compatible], descendants: [] } })
+		await wrapper.vm.sendMessage()
+		const next = post.mock.calls.filter(([url]) => url.endsWith('/statuses')).at(-1)
+		if (uncertain) {
+			expect(next).toEqual(first)
+		} else {
+			expect(next[1].in_reply_to_id).toBe('7')
+			expect(next[2].headers['Idempotency-Key']).not.toBe(first[2].headers['Idempotency-Key'])
+		}
+	})
+
+	it('keeps acceptance and uncertain retries attached to the older compatible physical thread', async () => {
+		const alice = { id: '1', acct: 'alice', username: 'alice', url: 'https://local.example/users/alice' }
+		const groupBob = { ...bob, url: bob.id }
+		const groupCarol = { ...carol, url: carol.id }
+		useAccountStore().setOwnAccount(alice)
+		const participants = [alice.url, bob.id, carol.id]
+		const narrow = { ...latest, account: groupBob, direct_reply_participants: [alice.url, bob.id] }
+		const compatible = { ...latest, id: '7', account: alice, created_at: '2026-09-23T11:00:00Z', direct_reply_participants: participants }
+		const rows = [
+			{ ...conversation, accounts: [groupBob, groupCarol], last_status: narrow, unread: false },
+			{ ...conversation, id: '6', accounts: [groupBob, groupCarol], last_status: compatible, unread: false },
+		]
+		get.mockImplementation(async (url) => url.endsWith('/conversations')
+			? { data: structuredClone(rows) }
+			: { data: { ancestors: [], descendants: [] } })
+		const wrapper = mountMessages('10')
+		await flushPromises()
+		post.mockRejectedValueOnce(new Error('uncertain response'))
+		await wrapper.find('.direct-messages__message-form textarea').setValue('both of you')
+		await wrapper.vm.sendMessage()
+		const request = post.mock.calls.filter(([url]) => url.endsWith('/statuses')).at(-1)
+		expect(request[1].in_reply_to_id).toBe('7')
+		const newer = { ...compatible, id: '12', created_at: '2026-09-23T12:05:00Z' }
+		rows[0].last_status = newer
+		await wrapper.vm.refresh()
+		await flushPromises()
+		const accepted = { ...compatible, id: '15', created_at: '2026-09-23T12:10:00Z' }
+		post.mockResolvedValueOnce({ data: accepted })
+		await wrapper.vm.sendMessage()
+		expect(post.mock.calls.filter(([url]) => url.endsWith('/statuses')).at(-1)).toEqual(request)
+		expect(wrapper.vm.conversations.find((row) => row.id === '6').last_status.id).toBe('15')
+		expect(wrapper.vm.conversations.find((row) => row.id === '10').last_status.id).toBe('12')
+	})
+
 	// A handle is not case-sensitive, and the filtering beside this lowercases
 	// one — so the same person could be opened as a second chat.
 	it('opens the conversation that is already there whatever case was typed', async () => {
@@ -1317,6 +1586,24 @@ describe('DirectMessages', () => {
 		expect(remove).toHaveBeenCalledWith('/index.php/apps/social/api/v1/conversations/10')
 		expect(wrapper.find('.direct-messages__conversation').exists()).toBe(false)
 		expect(wrapper.emitted('select').at(-1)).toEqual([''])
+	})
+
+	it('never groups different actor identities that reused the same Bluesky handle', async () => {
+		const formerOwner = { id: '201', acct: 'recycled.bsky.social', url: 'https://bsky.example/profile/did:plc:former', display_name: 'Former owner', bluesky: { native: true, did: 'did:plc:former' } }
+		const currentOwner = { id: '202', acct: formerOwner.acct, url: 'https://bsky.example/profile/did:plc:current', display_name: 'Current owner', bluesky: { native: true, did: 'did:plc:current' } }
+		const older = { ...latest, account: formerOwner }
+		const newer = { ...latest, id: '21', account: currentOwner, created_at: '2026-09-24T12:00:00Z' }
+		get.mockImplementation(async (url) => url.endsWith('/conversations')
+			? { data: [{ ...conversation, id: '20', accounts: [currentOwner], last_status: newer }, { ...conversation, accounts: [formerOwner], last_status: older }] }
+			: { data: { ancestors: [], descendants: [] } })
+		const wrapper = mountMessages('10')
+		await flushPromises()
+		expect(wrapper.findAll('.direct-messages__conversation')).toHaveLength(2)
+		expect(wrapper.vm.recipient.id).toBe('201')
+		expect(wrapper.vm.chatWith({ acct: formerOwner.acct })).toBeUndefined()
+		await wrapper.find('.direct-messages__message-form textarea').setValue('Private to the former owner')
+		await wrapper.vm.sendMessage()
+		expect(post).toHaveBeenCalledWith('/index.php/apps/social/api/v1/statuses', expect.objectContaining({ direct_recipients: ['201'], in_reply_to_id: '11', bluesky_chat: true, status: 'Private to the former owner' }), expect.anything())
 	})
 
 	// Group threads collided the same way, on whichever member happened to be

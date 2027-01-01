@@ -202,7 +202,7 @@ words into the content search; a post that keeps failing is passed over rather
 than holding every post after it back, and this check counts what was passed
 over. See [Posts the index repairs skipped](#posts-the-index-repairs-skipped).
 While a backfill an upgrade queued is still under way (`search_index_ready`,
-`stream_author_hosts_filled` or `thread_roots_filled` is not `1`) it says so,
+`stream_author_hosts_filled` or `thread_roots_direct_filled` is not `1`) it says so,
 as information only: it goes on with every cron run.
 
 **Aloha Social: table growth.** A warning when retention is off and the post
@@ -1846,7 +1846,7 @@ the moderation routes accept.
 | `directory_known` | *(written by the job)* | What `Cron\Cache` last found out about the servers the Discover page may ask: the `fediverse.info` server list and each federated peer's NodeInfo software, as JSON with when each was read. Bookkeeping, not a setting: the page reads this rather than asking those servers while somebody waits. |
 | `polls_swept` | `0` | How far the closed-poll sweep has got, as a timestamp. |
 | `stream_author_hosts_filled` | `0` | Set to `1` by `Cron\StreamAuthorHosts` once every post carries the host of its author in `social_stream.author_host`. Until then the domain-block and silenced-instance filters also match a post by its actor id, which is slower. Bookkeeping, not a setting. |
-| `thread_roots_filled` | *(unset)* | Set to `1` by `Cron\ThreadRoots` once every stored direct message has the root of its thread. Bookkeeping: `Cron\BackfillWatch` queues the job again while it is missing. |
+| `thread_roots_direct_filled` | *(unset)* | Set to `1` by `Cron\ThreadRoots` once the direct-root backfill has examined stored direct messages, repairing missing roots and roots crossing a known non-direct parent. Bookkeeping: `Cron\BackfillWatch` queues the job again while it is missing. |
 | `stream_card_urls_filled` | `0` | Set to `1` by `Cron\BackfillCardUrls` once every link preview carries the hash of its address in `social_stream_card.url_prim`. Until then the timeline of a link also looks at the previews without one, which is slower. Bookkeeping, not a setting. |
 | `story_secret` | *(generated)* | The secret a 24-hour short's fetch capability (the bearcap Pixelfed fetches it with) is derived from, made the first time one is published. Changing it invalidates every outstanding capability at once, which is the only revocation it needs: a 24-hour short lives a day. Never set this by hand. |
 | `cache_cron_start` | `0` | Which of `Cron\Cache`'s steps the next pass begins with. Written by the job when it runs out of its five-minute budget, so the steps at the end of its list are not the ones that never run on a busy instance; a pass that finishes starts from the top again. Bookkeeping, not a setting. |

@@ -99,7 +99,8 @@ class PostDecorationServiceTest extends TestCase {
 		$messages = $this->createMock(AtprotoChatMessageRequest::class);
 		$messages->expects($this->once())->method('sentNoteIds')->with([$queued->getId(), $sent->getId(), $failed->getId()])->willReturn([$sent->getId()]);
 		$cache = $this->createMock(DurableCache::class);
-		$cache->expects($this->exactly(2))->method('getShared')->willReturnCallback(fn (string $space, string $key): bool => $space === ChatStore::FAILED && $key === $failed->getId());
+		$cache->expects($this->never())->method('getShared');
+		$cache->expects($this->once())->method('getSharedMany')->with(ChatStore::FAILED, [$queued->getId(), $failed->getId()])->willReturn([$failed->getId() => true]);
 		$service = new PostDecorationService(
 			new LinkPreviewService($this->cards, $this->createStub(CurlService::class), new NullLogger(), $this->createStub(\OCA\Social\Db\CacheDocumentsRequest::class), $this->createStub(\OCP\IURLGenerator::class)),
 			new PlaceService($this->places, $this->createStub(StreamRequest::class)),

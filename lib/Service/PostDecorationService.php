@@ -76,9 +76,11 @@ class PostDecorationService {
 			return;
 		}
 		$sent = array_fill_keys($this->chatMessages->sentNoteIds(array_keys($own)), true);
+		$pending = array_diff_key($own, $sent);
+		$failed = $pending === [] ? [] : $this->durableCache->getSharedMany(ChatStore::FAILED, array_keys($pending));
 		foreach ($own as $id => $post) {
 			$status = isset($sent[$id]) ? 'sent' : null;
-			if ($status === null && $this->durableCache->getShared(ChatStore::FAILED, $id) === true) {
+			if ($status === null && ($failed[$id] ?? null) === true) {
 				$status = 'failed';
 			}
 			if ($status === null && $post->getPublishedTime() > time() - ChatStore::ATTEMPT_KEPT) {

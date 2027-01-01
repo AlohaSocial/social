@@ -42,13 +42,14 @@ class ConversationsRequestTest extends TestCase {
 	 * @param array<string, string> $replies child id => parent id
 	 * @param string[]|null $direct the ids the account may see, null for all
 	 * @param string[] $rooted the ids already stored under the requested root
+	 * @param string[] $legacyCohort direct posts stored under a former public root
 	 *
 	 * @return ConversationsRequest&MockObject
 	 */
-	private function request(array $replies, ?array $direct = null, bool $rootExists = true, array $rooted = []) {
+	private function request(array $replies, ?array $direct = null, bool $rootExists = true, array $rooted = [], array $legacyCohort = []) {
 		$request = $this->getMockBuilder(ConversationsRequest::class)
 			->disableOriginalConstructor()
-			->onlyMethods(['getThreadLinks', 'getAncestorLinks', 'getRepliesTo', 'getDirectPostsById', 'getRootedAt'])
+			->onlyMethods(['getThreadLinks', 'getAncestorLinks', 'getRepliesTo', 'getDirectPostsById', 'getRootedAt', 'getRootedAtPrim'])
 			->getMock();
 		$request->method('getRootedAt')->willReturnCallback(function () use ($rooted, $replies): array {
 			$links = [];
@@ -71,7 +72,25 @@ class ConversationsRequestTest extends TestCase {
 				return $links;
 			});
 
-		$request->method('getAncestorLinks')->willReturnCallback(fn (array $ids): array => $request->getThreadLinks($ids));
+		$request->method('getAncestorLinks')->willReturnCallback(function (array $ids) use ($request, $legacyCohort): array {
+			$links = $request->getThreadLinks($ids);
+			if ($legacyCohort !== []) {
+				foreach ($links as &$link) {
+					$link['rootPrim'] = md5('https://a/public');
+				}
+				unset($link);
+			}
+
+			return $links;
+		});
+		$request->method('getRootedAtPrim')->willReturnCallback(function () use ($legacyCohort, $replies): array {
+			$links = [];
+			foreach ($legacyCohort as $id) {
+				$links[$id] = $this->link($id, $replies[$id] ?? '');
+			}
+
+			return $links;
+		});
 
 		$request->method('getRepliesTo')
 			->willReturnCallback(function (array $ids, int $limit, bool $directOnly = false, ?string $loadedRootPrim = null) use ($replies, $rooted): array {
@@ -217,6 +236,37 @@ class ConversationsRequestTest extends TestCase {
 		$this->assertCount(3, $this->levels);
 		$this->assertSame(10, $this->levels[0][1]);
 		$this->assertSame(2, $this->levels[1][1]);
+	}
+
+	public function testTheLegacyPublicRootCohortKeepsDeepRepliesButNotOtherConversations(): void {
+		$root = 'https://a/1';
+		$replies = [$root => 'https://a/public', 'https://b/1' => 'https://a/public', 'https://b/2' => 'https://b/1'];
+		$legacy = [$root, 'https://b/1', 'https://b/2'];
+		for ($n = 2; $n <= 60; $n++) {
+			$id = 'https://a/' . $n;
+			$replies[$id] = 'https://a/' . ($n - 1);
+			$legacy[] = $id;
+		}
+		$replies['https://a/61'] = 'https://a/60';
+		$request = $this->request($replies, ['https://a/61', 'https://b/2'], legacyCohort: $legacy);
+
+		$this->assertSame(['https://a/61'], array_keys($request->getThreadFor(self::ACTOR, $root)));
+		$this->assertCount(61, $this->filtered ?? []);
+		$this->assertNotContains('https://b/1', $this->filtered ?? []);
+		$this->assertNotContains('https://b/2', $this->filtered ?? []);
+		$this->assertCount(2, $this->levels, 'the indexed cohort saves sixty levels of walking');
+	}
+
+	public function testAGapInTheLegacyCohortCanBeWalkedWithinTheWidthBound(): void {
+		$root = 'https://a/1';
+		$replies = [$root => 'https://a/public'];
+		for ($n = 2; $n <= 240; $n++) {
+			$replies['https://a/' . $n] = 'https://a/' . ($n - 1);
+		}
+		$request = $this->request($replies, legacyCohort: ['https://a/40']);
+
+		$this->assertCount(ConversationsRequest::MAX_THREAD_WIDTH, $request->getThread($root, true));
+		$this->assertLessThanOrEqual(ConversationsRequest::MAX_THREAD_WIDTH, count($this->levels));
 	}
 
 	public function testAThreadTheAccountIsNoPartOfIsEmpty(): void {

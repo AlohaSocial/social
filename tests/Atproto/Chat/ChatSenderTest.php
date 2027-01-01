@@ -73,11 +73,16 @@ class ChatSenderTest extends TestCase {
 	 * job finds it, against a chat service that keeps what it was sent.
 	 */
 	private bool $activeIdentity = true;
+	private string $senderDid = self::ALICE;
 	private bool $blockedRecipient = false;
 	private bool $blockedByAccount = false;
 	private bool $limitedRecipient = false;
 	private bool $missingAck = false;
+	private bool $omitLastMessage = false;
+	private bool $malformedHistory = false;
+	private array $capturedAttempts = [];
 	private array $nativeMembers = [self::ALICE, self::BOB];
+	private int $memberLookups = 0;
 
 	private function sender(): ChatSender {
 		$store = $this->store();
@@ -86,6 +91,7 @@ class ChatSenderTest extends TestCase {
 			$this->calls[] = [$method, $params, $input];
 			if ($method === 'chat.bsky.convo.sendMessage') {
 				$this->attemptedAtSend[] = $store->attempted(self::NOTE);
+				$this->capturedAttempts[] = $store->attempt(self::NOTE);
 				if ($this->down) {
 					throw new AtprotoException('chat service unreachable', 503);
 				}
@@ -99,14 +105,14 @@ class ChatSenderTest extends TestCase {
 			}
 
 			return match ($method) {
-				'chat.bsky.convo.getConvoForMembers', 'chat.bsky.convo.getConvo' => ['convo' => ['id' => 'convo1', 'status' => $this->status]],
+				'chat.bsky.convo.getConvoForMembers', 'chat.bsky.convo.getConvo' => ['convo' => ['id' => 'convo1', 'status' => $this->status] + ($this->omitLastMessage || $this->convo === [] ? [] : ['lastMessage' => end($this->convo)])],
 				'chat.bsky.convo.acceptConvo' => ['rev' => '3k1'],
-				'chat.bsky.convo.getMessages' => ['messages' => array_slice(array_reverse($this->convo), 0, (int)$params['limit'])],
+				'chat.bsky.convo.getMessages' => $this->malformedHistory ? [] : ['messages' => array_slice(array_reverse($this->convo), 0, (int)$params['limit'])],
 				default => [],
 			};
 		});
 		$identities = $this->createMock(IdentityService::class);
-		$identities->method('forActor')->willReturnCallback(fn (): ?Identity => $this->activeIdentity ? new Identity(1, 'https://social.test/users/alice', self::ALICE, 'alice.social.test', 'sealed', '', '', Identity::STATE_ACTIVE, '', 0) : null);
+		$identities->method('forActor')->willReturnCallback(fn (): ?Identity => $this->activeIdentity ? new Identity(1, 'https://social.test/users/alice', $this->senderDid, 'alice.social.test', 'sealed', '', '', Identity::STATE_ACTIVE, '', 0) : null);
 		$identities->method('signingKey')->willReturn(PrivateKey::generate(Curve::K256));
 		$cacheActors = $this->createMock(CacheActorService::class);
 		$cacheActors->method('getFromId')->willReturn(new Person());
@@ -125,7 +131,10 @@ class ChatSenderTest extends TestCase {
 		$relations->method('exists')->willReturnCallback(fn (string $actor, string $recipient, string $type): bool => $this->blockedByAccount && $type === ActorRelation::TYPE_BLOCKED_BY);
 		$poller = $this->createMock(ChatPoller::class);
 		$poller->method('isOn')->willReturnCallback(fn (): bool => $this->on);
-		$poller->method('allMembers')->willReturnCallback(fn (): array => $this->nativeMembers);
+		$poller->method('allMembers')->willReturnCallback(function (): array {
+			$this->memberLookups++;
+			return $this->nativeMembers;
+		});
 		$poller->method('wake')->willReturnCallback(function (string $did): void {
 			$this->woken[] = $did;
 		});
@@ -196,6 +205,7 @@ class ChatSenderTest extends TestCase {
 		$note = self::message($content);
 		$note->setToArray(['https://bsky.app/profile/' . self::BOB]);
 		$note->setDetailInt(Details::NATIVE_CHAT, 1);
+		$note->setDetail(Details::NATIVE_CHAT_SENDER, hash('sha256', self::ALICE));
 		return $note;
 	}
 
@@ -203,7 +213,217 @@ class ChatSenderTest extends TestCase {
 		$note = self::native('<p>@carol.test was mentioned, not invited</p>');
 		$this->assertTrue($this->sender()->send($note));
 		$this->assertSame(['members' => [self::BOB]], $this->calls[0][1]);
-		$this->assertSame('@carol.test was mentioned, not invited', $this->calls[1][2]['message']['text']);
+		$this->assertSame('@carol.test was mentioned, not invited', $this->calls[2][2]['message']['text']);
+		$this->assertSame(['convoId' => 'convo1', 'limit' => 1], $this->calls[1][1]);
+	}
+
+	public function testNativeTextUsesTheOriginalSourceIncludingWhitespaceAndMarkupCharacters(): void {
+		$raw = "@carol.test keep  two spaces\n\n and <3 & text https://example.com";
+		$note = self::native('<p>Different normalized text</p>');
+		$note->setDetail(Details::NATIVE_CHAT_TEXT, $raw);
+		$this->assertTrue($this->sender()->send($note));
+		$sent = $this->calls[2][2]['message'];
+		$this->assertSame($raw, $sent['text']);
+		$this->assertSame(strpos($raw, 'https://example.com'), $sent['facets'][0]['index']['byteStart']);
+	}
+
+	private function olderIdentical(): array {
+		return ['id' => 'prior', 'text' => 'Hello', 'sender' => ['did' => self::ALICE], 'sentAt' => gmdate('Y-m-d\TH:i:s.000\Z', $this->now - 10)];
+	}
+
+	public function testNativeRetryNeverAdoptsAnIdenticalMessageFromBeforeItsFirstAttempt(): void {
+		$this->convo = [$this->olderIdentical()];
+		$note = self::native('<p>Hello</p>');
+		$this->down = true;
+		try {
+			$this->sender()->send($note);
+			$this->fail('the first send never reached Bluesky');
+		} catch (AtprotoException) {
+		}
+		$first = $this->store()->attempt(self::NOTE);
+		$this->assertSame(['time' => $this->now, 'before' => 'prior'], $first);
+		$this->assertSame(['chat.bsky.convo.getConvoForMembers', 'chat.bsky.convo.sendMessage'], $this->methods());
+		$this->down = false;
+		$this->now += 60;
+		$this->assertTrue($this->sender()->send($note));
+		$this->assertSame([$first, $first], $this->capturedAttempts, 'the boundary is captured once');
+		$this->assertSame('', $this->store()->sentHere(self::ALICE, 'prior'));
+		$this->assertSame(self::NOTE, $this->store()->sentHere(self::ALICE, 'msg2'));
+	}
+
+	public function testNativeRetryAfterLostAnswerFindsTheNewMessageNotTheIdenticalOlderOne(): void {
+		$this->convo = [$this->olderIdentical()];
+		$note = self::native('<p>Hello</p>');
+		$this->answerLost = true;
+		try {
+			$this->sender()->send($note);
+			$this->fail('the first answer was lost');
+		} catch (AtprotoException) {
+		}
+		$this->answerLost = false;
+		$this->now += 60;
+		$this->assertTrue($this->sender()->send($note));
+		$this->assertCount(2, $this->convo);
+		$this->assertCount(1, array_keys($this->methods(), 'chat.bsky.convo.sendMessage', true));
+		$this->assertSame(self::NOTE, $this->store()->sentHere(self::ALICE, 'msg2'));
+	}
+
+	public function testNativeRetryRefusesAnIncompleteHistoryWithoutResendingOrAcknowledging(): void {
+		$this->store()->attempting(self::NOTE, $this->now - 60, 'missing');
+		$this->convo = [$this->olderIdentical()];
+		try {
+			$this->sender()->send(self::native('<p>Hello</p>'));
+			$this->fail('cannot verify the history boundary');
+		} catch (AtprotoException $e) {
+			$this->assertSame(503, $e->getCode());
+			$this->assertNotContains('chat.bsky.convo.sendMessage', $this->methods());
+			$this->assertSame('', $this->store()->convoOf(self::NOTE));
+		}
+	}
+
+	public function testNativeRetryWithSeveralIdenticalCandidatesDoesNotChooseOneOrSendAgain(): void {
+		$this->store()->attempting(self::NOTE, $this->now - 60, '');
+		$this->convo = [$this->olderIdentical(), ['id' => 'another'] + $this->olderIdentical()];
+		try {
+			$this->sender()->send(self::native('<p>Hello</p>'));
+			$this->fail('several equally plausible messages cannot be attributed to this attempt');
+		} catch (AtprotoException $e) {
+			$this->assertSame(503, $e->getCode());
+			$this->assertNotContains('chat.bsky.convo.sendMessage', $this->methods());
+			$this->assertSame('', $this->store()->convoOf(self::NOTE));
+		}
+	}
+
+	public function testNativeRetryWithOlderTimestampOnlyAttemptFailsClosed(): void {
+		$this->store()->attempting(self::NOTE, $this->now - 60);
+		try {
+			$this->sender()->send(self::native('<p>Hello</p>'));
+			$this->fail('no prior boundary recorded');
+		} catch (AtprotoException $e) {
+			$this->assertSame(422, $e->getCode());
+			$this->assertSame([], $this->calls);
+		}
+	}
+
+	public function testNativeFirstSendChecksHistoryIfTheViewDoesNotNameALastMessage(): void {
+		$this->convo = [$this->olderIdentical()];
+		$this->omitLastMessage = true;
+		$this->assertTrue($this->sender()->send(self::native('<p>Hello</p>')));
+		$this->assertSame(['chat.bsky.convo.getConvoForMembers', 'chat.bsky.convo.getMessages', 'chat.bsky.convo.sendMessage'], $this->methods());
+		$this->assertSame('prior', $this->capturedAttempts[0]['before']);
+	}
+
+	public function testNativeFirstSendDoesNotProceedWithMalformedHistory(): void {
+		$this->malformedHistory = true;
+		try {
+			$this->sender()->send(self::native('<p>Hello</p>'));
+			$this->fail('history response is malformed');
+		} catch (AtprotoException $e) {
+			$this->assertSame(502, $e->getCode());
+			$this->assertNotContains('chat.bsky.convo.sendMessage', $this->methods());
+			$this->assertSame(0, $this->store()->attempted(self::NOTE));
+		}
+	}
+
+	public function testNativeRetryAfterLostAnswerInPreviouslyEmptyConversation(): void {
+		$this->answerLost = true;
+		$note = self::native('<p>Hello</p>');
+		try {
+			$this->sender()->send($note);
+			$this->fail('answer lost');
+		} catch (AtprotoException) {
+		}
+		$this->assertSame('', $this->store()->attempt(self::NOTE)['before']);
+		$this->answerLost = false;
+		$this->now += 60;
+		$this->assertTrue($this->sender()->send($note));
+		$this->assertCount(1, $this->convo);
+		$this->assertSame(self::NOTE, $this->store()->sentHere(self::ALICE, 'msg1'));
+	}
+
+	public function testNativeTextRefusesMalformedUtf8(): void {
+		$note = self::native('<p>Private</p>');
+		$note->setDetail(Details::NATIVE_CHAT_TEXT, "bad \xFF");
+		$this->expectException(InvalidActionException::class);
+		$this->sender()->assertAvailable($note, new Person());
+	}
+
+	public function testQueuedGroupRepliesRetainTheVerifiedConversationWithoutAnAck(): void {
+		$carol = 'did:plc:carol2222222222222222222222';
+		$this->nativeMembers[] = $carol;
+		$actor = (new Person())->setId('https://social.test/users/alice');
+		$first = self::native('<p>First</p>');
+		$first->setId(self::NOTE . '-parent');
+		$first->addToArray('https://bsky.app/profile/' . $carol);
+		$first->setInReplyTo('https://bsky.app/profile/' . self::BOB . '/convo/convo1/old');
+		$this->sender()->assertAvailable($first, $actor);
+		$this->assertSame('convo1', $first->getDetailsAll()[Details::NATIVE_CHAT_CONVO]);
+		$this->assertSame('', $this->store()->convoOf($first->getId()), 'intention is not an acknowledgement');
+
+		$second = self::native('<p>Second</p>');
+		$second->addToArray('https://bsky.app/profile/' . $carol);
+		$second->setInReplyTo($first->getId());
+		$this->sender()->assertAvailable($second, $actor, true, $first);
+		$this->assertSame('convo1', $second->getDetailsAll()[Details::NATIVE_CHAT_CONVO]);
+		$this->assertSame(2, $this->memberLookups);
+		$this->assertTrue($this->sender()->send($second));
+		$this->assertSame(['chat.bsky.convo.getConvo', ['convoId' => 'convo1'], null], $this->calls[0]);
+		$this->assertSame(3, $this->memberLookups, 'membership is verified again at send');
+		$this->assertSame('', $this->store()->convoOf($first->getId()));
+	}
+
+	public function testQueuedGroupReplyFailsIfItsParentsMappingChanged(): void {
+		$note = self::native('<p>Reply</p>');
+		$note->setInReplyTo('https://bsky.app/profile/' . self::BOB . '/convo/changed/old');
+		$note->setDetail(Details::NATIVE_CHAT_CONVO, 'convo1');
+		try {
+			$this->sender()->send($note);
+			$this->fail('A different upstream conversation must not receive the reply');
+		} catch (AtprotoException $e) {
+			$this->assertSame(422, $e->getCode());
+			$this->assertSame([], $this->calls);
+		}
+	}
+
+	public function testQueuedNativeMessageCannotBeSentFromARelinkedIdentity(): void {
+		$note = self::native('<p>Private</p>');
+		$this->senderDid = 'did:plc:carol2222222222222222222222';
+		$this->nativeMembers = [$this->senderDid, self::BOB];
+		try {
+			$this->sender()->send($note);
+			$this->fail('A different linked identity must not send the queued message');
+		} catch (AtprotoException $e) {
+			$this->assertSame(422, $e->getCode());
+			$this->assertSame([], $this->calls);
+		}
+	}
+
+	public function testUnpinnedNativeMessageFailsClosedBeforeAnyRemoteCall(): void {
+		$note = self::native('<p>Private</p>');
+		$note->setDetailsAll([Details::NATIVE_CHAT => 1]);
+		try {
+			$this->sender()->send($note);
+			$this->fail('A queue entry without an accepted identity must not be sent');
+		} catch (AtprotoException $e) {
+			$this->assertSame(422, $e->getCode());
+			$this->assertSame([], $this->calls);
+		}
+	}
+
+	public function testNativeReplyToOldLocalIdentityIsRefusedBeforeMembershipLookup(): void {
+		$parent = self::native('<p>Old message</p>');
+		$reply = self::native('<p>Reply</p>');
+		$reply->setInReplyTo($parent->getId());
+		$this->senderDid = 'did:plc:carol2222222222222222222222';
+		$this->nativeMembers = [$this->senderDid, self::BOB];
+		$actor = (new Person())->setId($parent->getAttributedTo());
+		$this->expectException(InvalidActionException::class);
+		try {
+			$this->sender()->assertAvailable($reply, $actor, true, $parent);
+		} finally {
+			$this->assertSame([], $this->calls);
+			$this->assertSame(0, $this->memberLookups);
+		}
 	}
 
 	public function testAChangedNativeConversationNeverReceivesTheMessage(): void {

@@ -82,6 +82,28 @@ class StreamTest extends TestCase {
 		$this->assertSame(ACore::FORMAT_LOCAL, $note->getExportFormat(), 'the copy is left in the format it was read in');
 	}
 
+	public function testDirectReplyParticipantsComeFromAddressingNotTextMentions(): void {
+		$note = new Note();
+		$alice = 'https://social.example/users/alice';
+		$bob = 'https://social.example/users/bob';
+		$carol = 'https://social.example/users/carol';
+		$note->setAttributedTo($alice);
+		$note->setVisibility(Stream::TYPE_DIRECT);
+		$note->setToArray([$bob]);
+		$note->setCcArray([$carol, $bob]);
+		$note->addTag(['type' => 'Mention', 'href' => 'https://remote.example/dave', 'name' => '@dave']);
+		$this->assertSame([$alice, $bob, $carol], $note->exportAsLocal()['direct_reply_participants']);
+
+		$note->setBccArray(['https://remote.example/hidden']);
+		$this->assertNull($note->exportAsLocal()['direct_reply_participants']);
+		$note->setBccArray([]);
+		$note->setVisibility(Stream::TYPE_PUBLIC);
+		$this->assertArrayNotHasKey('direct_reply_participants', $note->exportAsLocal());
+		$note->setVisibility(Stream::TYPE_DIRECT);
+		$note->setToArray([ACore::CONTEXT_PUBLIC]);
+		$this->assertNull($note->exportAsLocal()['direct_reply_participants']);
+	}
+
 	public function testImportReadsTheMastodonNoteFields(): void {
 		$stream = new Stream();
 

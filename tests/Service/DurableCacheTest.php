@@ -142,6 +142,22 @@ class DurableCacheTest extends TestCase {
 		$this->assertSame(1, $cache->inc('social.test', 'bucket', 120));
 	}
 
+	public function testSharedBatchReadsOnlyLiveValuesInTheRequestedNamespace(): void {
+		$cache = $this->cache(true, '\\OC\\Memcache\\Redis');
+		$cache->setShared('social.one', 'false', false, 60);
+		$cache->setShared('social.one', 'short', true, 1);
+		$cache->setShared('social.one', 'zero', 0, 60);
+		$cache->setShared('social.two', 'other', true, 60);
+		$cache->set('social.one', 'cache-only', true, 60);
+		$this->now++;
+
+		$this->assertSame(
+			['false' => false, 'zero' => 0],
+			$cache->getSharedMany('social.one', ['false', 'short', 'zero', 'zero', 'other', 'missing', 'cache-only'])
+		);
+		$this->assertSame([], $cache->getSharedMany('social.one', []));
+	}
+
 	/** Past its cap a counter in the table is answered from the read, not written. */
 	public function testACappedCounterIsNotWrittenPastItsCap(): void {
 		$cache = $this->cache(false);

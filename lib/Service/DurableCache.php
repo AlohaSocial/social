@@ -36,7 +36,8 @@ use OCP\IMemcache;
  *   a ceiling, wrong for an id.
  *
  * APCu is not shared with `occ` or cron, so `getShared()`/`setShared()`
- * always use the table. `getBuffer()`/`setBuffer()`/`removeBuffer()` are for
+ * always use the table; `getSharedMany()` reads live entries together in
+ * bounded batches, also when a memcache is configured. `getBuffer()`/`setBuffer()`/`removeBuffer()` are for
  * state any worker must see soon after another writes it: a shared
  * `memcache.distributed` (Redis, Memcached) or else the table, never APCu or
  * the in-process array cache.
@@ -98,6 +99,31 @@ class DurableCache {
 		$stored = $this->durableCacheRequest->read($this->rowKey($namespace, $key), $this->now());
 
 		return ($stored === null) ? null : json_decode($stored, true);
+	}
+
+	/**
+	 * Batched `getShared()`, keyed by the original keys with misses omitted.
+	 *
+	 * @param string[] $keys
+	 * @return array<string, mixed>
+	 */
+	public function getSharedMany(string $namespace, array $keys): array {
+		$byRowKey = [];
+		foreach ($keys as $key) {
+			$byRowKey[$this->rowKey($namespace, $key)] = $key;
+		}
+		if ($byRowKey === []) {
+			return [];
+		}
+
+		$values = [];
+		foreach ($this->durableCacheRequest->readMany(array_keys($byRowKey), $this->now()) as $rowKey => $stored) {
+			if (isset($byRowKey[$rowKey])) {
+				$values[$byRowKey[$rowKey]] = json_decode($stored, true);
+			}
+		}
+
+		return $values;
 	}
 
 	/**

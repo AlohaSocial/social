@@ -36,6 +36,33 @@ class DurableCacheRequest extends CoreRequestBuilder {
 	}
 
 	/**
+	 * Live values for the requested keys, with misses omitted.
+	 *
+	 * @param string[] $keys
+	 * @return array<string, string>
+	 */
+	public function readMany(array $keys, int $now): array {
+		$values = [];
+		// Keep the number of SQL parameters bounded on every supported database.
+		foreach (array_chunk(array_values(array_unique($keys)), 200) as $chunk) {
+			$qb = $this->getQueryBuilder();
+			$qb->select('cache_key', 'cache_value')
+				->from(self::TABLE_DURABLE_CACHE)
+				->where($qb->expr()->in('cache_key', $qb->createNamedParameter($chunk, IQueryBuilder::PARAM_STR_ARRAY)))
+				->andWhere($qb->expr()->gt('expires', $qb->createNamedParameter($now, IQueryBuilder::PARAM_INT)));
+			$cursor = $qb->executeQuery();
+			while ($data = $cursor->fetch()) {
+				if ($data['cache_value'] !== null) {
+					$values[(string)$data['cache_key']] = (string)$data['cache_value'];
+				}
+			}
+			$cursor->closeCursor();
+		}
+
+		return $values;
+	}
+
+	/**
 	 * Stores a value, replacing whatever the key held: an update, then an insert
 	 * that skips a conflict, since concurrent writes are ordinary and a caught
 	 * unique violation would abort the transaction on PostgreSQL.

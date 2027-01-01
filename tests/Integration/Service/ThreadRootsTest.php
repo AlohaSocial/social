@@ -233,6 +233,100 @@ class ThreadRootsTest extends TestCase {
 		$this->assertSame($roots, $this->roots());
 	}
 
+	public function testTheBackfillRepairsHistoricalPublicRootsWithoutJoiningSiblingExchanges(): void {
+		$this->message('public', '', ACore::CONTEXT_PUBLIC);
+		$this->message('c1', 'public');
+		$this->chat(239, 2);
+		$this->message('other', 'public');
+		$qb = Server::get(IDBConnection::class)->getQueryBuilder();
+		$qb->update(CoreRequestBuilder::TABLE_STREAM)
+			->set('root_prim', $qb->createNamedParameter(md5(self::NOTES . 'public')))
+			->where($qb->expr()->like('id', $qb->createNamedParameter(self::NOTES . '%')))
+			->andWhere($qb->expr()->neq('id', $qb->createNamedParameter(self::NOTES . 'public')));
+		$qb->executeStatement();
+
+		$config = Server::get(ConfigService::class);
+		$config->setAppValue(ThreadRoots::CURSOR, '0');
+		$job = Server::get(ThreadRoots::class);
+		(new \ReflectionMethod($job, 'run'))->invoke($job, null);
+
+		$roots = $this->roots();
+		$this->assertSame('', $roots['public']);
+		$this->assertSame('other', $roots['other']);
+		for ($n = 1; $n <= 240; $n++) {
+			$this->assertSame('c1', $roots['c' . $n]);
+		}
+
+		$service = Server::get(ConversationService::class);
+		$latest = $this->streamRequest->getStreamById(self::NOTES . 'c240')->getNid();
+		$conversation = $service->markRead($this->viewer(), $latest);
+		$this->assertSame(self::NOTES . 'c1', $conversation->getRootId());
+		$this->assertSame((string)$latest, (string)$conversation->getLastStatusNid());
+		$this->assertSame(1, $service->countUnread($this->viewer()), 'the sibling conversation remains unread');
+		$again = QueryCounter::record(fn (): array => $this->conversations->backfillRoots('0', ThreadRoots::CHUNK));
+		$this->assertSame([], $again->matching('/^\s*UPDATE/i'));
+		$this->assertSame($roots, $this->roots());
+	}
+
+	public function testTheBackfillAlsoSplitsAnOldDirectRootAtAKnownPublicIntermediary(): void {
+		$this->message('first');
+		$this->message('public', 'first', ACore::CONTEXT_PUBLIC);
+		$this->message('second', 'public');
+		$this->message('third', 'second');
+
+		$qb = Server::get(IDBConnection::class)->getQueryBuilder();
+		$qb->update(CoreRequestBuilder::TABLE_STREAM)
+			->set('root_prim', $qb->createNamedParameter(md5(self::NOTES . 'first')))
+			->where($qb->expr()->in('id', $qb->createNamedParameter([
+				self::NOTES . 'second', self::NOTES . 'third',
+			], \OCP\DB\QueryBuilder\IQueryBuilder::PARAM_STR_ARRAY)));
+		$qb->executeStatement();
+
+		$this->conversations->backfillRoots('0', ThreadRoots::CHUNK);
+		$this->assertSame(['first' => 'first', 'public' => '', 'second' => 'second', 'third' => 'second'], $this->roots());
+		$this->assertEqualsCanonicalizing([self::NOTES . 'first'], array_keys($this->conversations->getThreadFor(self::READER, self::NOTES . 'first')));
+		$this->assertEqualsCanonicalizing([self::NOTES . 'second', self::NOTES . 'third'], array_keys($this->conversations->getThreadFor(self::READER, self::NOTES . 'second')));
+	}
+
+	public function testTheBackfillDoesNotOverwriteAConcurrentParentArrival(): void {
+		$this->message('c2', 'c1');
+		$this->message('c3', 'c2');
+		// Simulate an old orphan whose parent was present but not yet repaired.
+		$qb = Server::get(IDBConnection::class)->getQueryBuilder();
+		$qb->update(CoreRequestBuilder::TABLE_STREAM)
+			->set('root_prim', $qb->createNamedParameter(md5(self::NOTES . 'c3')))
+			->where($qb->expr()->eq('id', $qb->createNamedParameter(self::NOTES . 'c3')));
+		$qb->executeStatement();
+
+		// Interleave the ordinary parent-arrival and root-write path between
+		// the repair's read and its write, using the real database.
+		$request = new class(Server::get(IDBConnection::class), Server::get(\Psr\Log\LoggerInterface::class), Server::get(\OCP\IURLGenerator::class), Server::get(ConfigService::class), Server::get(\OCA\Social\Service\MiscService::class)) extends ConversationsRequest {
+			public ?\Closure $afterReading = null;
+
+			#[\Override]
+			public function getStoredRoots(array $ids, bool $directOnly = false): array {
+				$result = parent::getStoredRoots($ids, $directOnly);
+				if ($this->afterReading !== null) {
+					$callback = $this->afterReading;
+					$this->afterReading = null;
+					$callback($result);
+				}
+
+				return $result;
+			}
+		};
+		$request->afterReading = function (array $roots): void {
+			$this->assertSame(self::NOTES . 'c2', $roots[self::NOTES . 'c2']['id']);
+			$this->message('c1');
+			$this->conversations->storeRoot(self::NOTES . 'c3', self::NOTES . 'c2');
+			$this->assertSame('c1', $this->roots()['c3']);
+		};
+		$request->backfillRoots('0', ThreadRoots::CHUNK);
+
+		$this->assertNull($request->afterReading, 'the interleaving took place');
+		$this->assertSame(['c1' => 'c1', 'c2' => 'c1', 'c3' => 'c1'], $this->roots());
+	}
+
 	/** Until the job has reached them, a message without a root is walked up as before. */
 	public function testAMessageWithoutARootIsWalked(): void {
 		$this->chat(12);

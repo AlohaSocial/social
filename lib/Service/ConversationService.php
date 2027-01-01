@@ -32,7 +32,8 @@ use Throwable;
  *
  * - Direct messages store their root (`social_stream.root_prim`,
  *   `ConversationsRequest::storeRoot()`); older ones not yet reached by
- *   `Cron\ThreadRoots` are walked up to `MAX_THREAD_DEPTH`.
+ *   `Cron\ThreadRoots` are walked up to `MAX_THREAD_DEPTH`. Legacy stored
+ *   roots that cannot be used admit the bounded `MAX_THREAD_WIDTH` walk.
  * - A thread whose root is not stored here groups under the topmost message
  *   it does store, and its id changes if the parent arrives later.
  * - Paging is by message, so two pages can show the same conversation; a
@@ -426,11 +427,13 @@ class ConversationService {
 	private function withAncestors(array $links): array {
 		$links = $this->withStoredRoots($links, array_keys($links));
 
-		for ($depth = 0; $depth < ConversationsRequest::MAX_THREAD_DEPTH; $depth += ConversationsRequest::ANCESTOR_LEVELS) {
+		$depthLimit = ConversationsRequest::MAX_THREAD_DEPTH;
+		$missing = [];
+		for ($depth = 0; $depth < $depthLimit; $depth += ConversationsRequest::ANCESTOR_LEVELS) {
 			$wanted = [];
 			foreach ($links as $link) {
 				$parent = $link['inReplyTo'];
-				if (!isset($link['root']) && $parent !== '' && !array_key_exists($parent, $links)) {
+				if (!isset($link['root']) && $parent !== '' && !array_key_exists($parent, $links) && !isset($missing[$parent])) {
 					$wanted[$parent] = $parent;
 				}
 			}
@@ -441,13 +444,18 @@ class ConversationService {
 
 			$found = $this->conversationsRequest->getAncestorLinks(
 				array_values($wanted),
-				min(ConversationsRequest::ANCESTOR_LEVELS, ConversationsRequest::MAX_THREAD_DEPTH - $depth),
+				min(ConversationsRequest::ANCESTOR_LEVELS, $depthLimit - $depth),
 				true
 			);
 			if ($found === []) {
 				break;
 			}
 
+			foreach ($wanted as $id) {
+				if (!isset($found[$id])) {
+					$missing[$id] = true;
+				}
+			}
 			$rooted = [];
 			foreach ($found as $id => $link) {
 				$links[$id] ??= ['nid' => $link['nid'], 'inReplyTo' => $link['inReplyTo']];
@@ -456,6 +464,15 @@ class ConversationService {
 				}
 			}
 			$links = $this->withStoredRoots($links, $rooted);
+			foreach ($rooted as $id) {
+				if (!isset($links[$id]['root'])) {
+					// A stored legacy root may name a non-direct post or one
+					// no longer present. Keep the direct walk bounded, but
+					// allow it to resolve a full conversation window.
+					$depthLimit = ConversationsRequest::MAX_THREAD_WIDTH;
+					break;
+				}
+			}
 		}
 
 		return $links;

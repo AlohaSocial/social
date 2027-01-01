@@ -606,6 +606,52 @@ class PostServiceTest extends TestCase {
 		$this->assertCount(1, $note->getInstancePaths());
 		$this->assertCount(1, $note->getTags('Mention'));
 		$this->assertStringContainsString('@carol@remote.example', $note->getContent());
+		$this->assertSame(1, $note->getDetailInt(Details::EXPLICIT_DIRECT));
+	}
+
+	public function testEditingAnExplicitDirectMessageKeepsTheOriginalAudienceAndDelivery(): void {
+		$this->cacheActorService->expects($this->once())->method('resolve')->with(self::BOB_ID, false)->willReturn($this->bob());
+		$this->cacheActorService->expects($this->never())->method('getFromAccount');
+		$this->expectCreateActivity($note);
+		$text = 'Private: @bob@remote.example, what about @carol@third.example?';
+		$post = $this->post($text, Stream::TYPE_DIRECT);
+		$post->setDirectRecipients([self::BOB_ID]);
+		$this->service->createPost($post);
+		$paths = $note->getInstancePaths();
+		$this->streamRequest->method('getStreamByNid')->with(7)->willReturn($note);
+		$this->streamRequest->expects($this->once())->method('update')->with(self::callback(
+			static fn (Stream $edited): bool => $edited->getToArray() === [self::BOB_ID] && $edited->getCcArray() === []
+				&& $edited->getInstancePaths() === $paths
+		), true);
+		$this->activityService->expects($this->once())->method('updateActivity')->with($this->anything(), self::callback(
+			static fn (Stream $edited): bool => $edited->getToArray() === [self::BOB_ID] && $edited->getCcArray() === []
+				&& $edited->getInstancePaths() === $paths
+		))->willReturn('token');
+		$this->service->editPost(7, $this->actor(), $text . ' (edited)');
+		$this->assertStringContainsString('@carol@third.example?', $note->getContent());
+		$this->assertSame(1, $note->getDetailInt(Details::EXPLICIT_DIRECT));
+	}
+
+	public function testChangingAnExplicitDirectMessageReplyTargetIsRefusedBeforeWriting(): void {
+		$note = $this->storedNote(self::ACTOR_ID, Stream::TYPE_DIRECT);
+		$note->setDetailInt(Details::EXPLICIT_DIRECT, 1);
+		$note->setToArray([self::BOB_ID]);
+		$this->streamRequest->method('getStreamByNid')->willReturn($note);
+		$this->streamRequest->expects($this->never())->method('update');
+		$this->activityService->expects($this->never())->method('updateActivity');
+		$this->expectException(InvalidActionException::class);
+		$this->service->editPost(7, $this->actor(), 'Changed', replyTo: 'https://third.example/statuses/1');
+	}
+
+	public function testQuotingAnotherPostInAnExplicitDirectMessageEditIsRefused(): void {
+		$note = $this->storedNote(self::ACTOR_ID, Stream::TYPE_DIRECT);
+		$note->setDetailInt(Details::EXPLICIT_DIRECT, 1);
+		$note->setToArray([self::BOB_ID]);
+		$this->streamRequest->method('getStreamByNid')->willReturn($note);
+		$this->streamRequest->expects($this->never())->method('update');
+		$this->activityService->expects($this->never())->method('updateActivity');
+		$this->expectException(InvalidActionException::class);
+		$this->service->editPost(7, $this->actor(), 'Changed', atprotoEmbedProvided: true, quotedId: 'https://third.example/statuses/1');
 	}
 
 	public function testExplicitNativeChatCannotBeEditedThroughGenericStatusAPI(): void {
@@ -631,13 +677,31 @@ class PostServiceTest extends TestCase {
 			$activity->setObject($item);
 			$activity->setActor($actor);
 		});
-		$post = $this->post('@carol.test is mentioned but not invited', Stream::TYPE_DIRECT);
+		$post = $this->post("@carol.test is  mentioned\n but not invited <3", Stream::TYPE_DIRECT);
 		$post->setDirectRecipients(['42']);
 		$post->setBlueskyChat(true);
 		$this->service->createPost($post);
 		$this->assertSame([$recipientId], $note->getToArray());
 		$this->assertSame([], $note->getInstancePaths());
 		$this->assertSame(1, $note->getDetailInt(Details::NATIVE_CHAT));
+		$this->assertSame($post->getContent(), $note->getDetailsAll()[Details::NATIVE_CHAT_TEXT]);
+		$this->assertSame(hash('sha256', 'did:plc:ewvi7nxzyoun6zhxrhs64oiz'), $note->getDetailsAll()[Details::NATIVE_CHAT_SENDER]);
+	}
+
+	public function testNativeTextIsLimitedByGraphemesRatherThanStatusCodepoints(): void {
+		$recipientId = 'https://bsky.app/profile/did:plc:z72i7hdynmk6r22z27h6tvur';
+		$person = (new Person())->setId($recipientId)->setAccount('bob.test');
+		$this->cacheActorService->method('resolve')->willReturn($person);
+		$this->chatSender->expects($this->once())->method('assertAvailable')->willReturn(new Identity(1, self::ACTOR_ID, 'did:plc:ewvi7nxzyoun6zhxrhs64oiz', 'alice.test', 'sealed', '', '', Identity::STATE_ACTIVE, '', 0));
+		$this->activityService->expects($this->once())->method('storeWithoutDelivery');
+		$this->activityService->expects($this->never())->method('createActivity');
+		$text = str_repeat("a\u{0301}\u{0301}\u{0301}\u{0301}\u{0301}", 900);
+		$this->assertGreaterThan(InstanceService::MAX_CHARACTERS, mb_strlen($text));
+		$this->assertLessThan(ChatSender::MAX_BYTES, strlen($text));
+		$post = $this->post($text, Stream::TYPE_DIRECT);
+		$post->setDirectRecipients([$recipientId]);
+		$post->setBlueskyChat(true);
+		$this->service->createPost($post);
 	}
 
 	public function testNativeBlueskyPreflightRefusalDoesNotStoreAStatus(): void {
@@ -646,6 +710,7 @@ class PostServiceTest extends TestCase {
 		$this->cacheActorService->method('resolve')->willReturn($person);
 		$this->chatSender->expects($this->once())->method('assertAvailable')->willThrowException(new InvalidActionException('Bluesky chat is not available'));
 		$this->activityService->expects($this->never())->method('createActivity');
+		$this->activityService->expects($this->never())->method('storeWithoutDelivery');
 		$post = $this->post('Hello', Stream::TYPE_DIRECT);
 		$post->setDirectRecipients([$recipientId]);
 		$post->setBlueskyChat(true);

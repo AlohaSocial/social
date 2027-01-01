@@ -198,6 +198,41 @@ class ConversationUnreadCountTest extends TestCase {
 		$this->assertSame([], $this->conversations->getThreadFor(self::CAROL, self::NOTES . 'first'));
 	}
 
+	public function testReadAndDismissReachTheLatestMessageOfALongLegacyPublicRootThread(): void {
+		$this->message('public', self::READER, ACore::CONTEXT_PUBLIC);
+		$first = $this->message('l1', self::BOB, self::READER, 'public');
+		for ($n = 2; $n <= 59; $n++) {
+			$this->message('l' . $n, self::BOB, self::READER, 'l' . ($n - 1));
+		}
+		$last = $this->message('l60', self::BOB, self::READER, 'l59');
+		$sibling = $this->message('second', self::CAROL, self::READER, 'public');
+
+		$qb = Server::get(IDBConnection::class)->getQueryBuilder();
+		$qb->update('social_stream')
+			->set('root_prim', $qb->createNamedParameter(md5(self::NOTES . 'public')))
+			->where($qb->expr()->in('id', $qb->createNamedParameter([
+				self::NOTES . 'second', ...array_map(static fn (int $n): string => self::NOTES . 'l' . $n, range(1, 60)),
+			], \OCP\DB\QueryBuilder\IQueryBuilder::PARAM_STR_ARRAY)))
+			->executeStatement();
+
+		$service = Server::get(ConversationService::class);
+		$viewer = $this->viewer();
+		$this->assertSame(2, $service->countUnread($viewer));
+		$conversation = $service->markRead($viewer, $last);
+		$this->assertSame(self::NOTES . 'l1', $conversation->getRootId());
+		$this->assertSame($last, (string)$conversation->getLastStatusNid());
+		$this->assertSame($last, (string)$this->conversations->getMarkers(self::READER, [self::NOTES . 'l1'])[self::NOTES . 'l1']['readNid']);
+		$this->assertSame(1, $service->countUnread($viewer));
+
+		$service->remove($viewer, $first);
+		$this->assertSame($last, (string)$this->conversations->getMarkers(self::READER, [self::NOTES . 'l1'])[self::NOTES . 'l1']['hiddenNid']);
+		$rows = $service->getPage($viewer, ConversationService::MAX_LIMIT, pollChats: false)['conversations'];
+		$this->assertCount(1, $rows);
+		$this->assertSame(self::NOTES . 'second', $rows[0]->getRootId());
+		$this->assertSame($sibling, (string)$rows[0]->getLastStatusNid());
+		$this->assertSame([], $this->conversations->getThreadFor(self::CAROL, self::NOTES . 'l1'));
+	}
+
 	public function testNoMessagesIsNoBadge(): void {
 		$this->assertSame(0, Server::get(ConversationService::class)->countUnread($this->viewer()));
 	}

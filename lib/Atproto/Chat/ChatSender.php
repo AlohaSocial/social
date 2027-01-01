@@ -47,6 +47,7 @@ class ChatSender {
 	public const MAX_BYTES = 10000;
 	/** how many of a conversation's newest messages a retry looks through */
 	public const LOOKBACK = 100;
+	private const RETRY_PAGES = 3;
 	/** how far the chat service's clock may be behind this one, in seconds */
 	private const SKEW = 60;
 
@@ -87,20 +88,31 @@ class ChatSender {
 	 * @return array{text: string, facets: array}
 	 */
 	public function textOf(Stream $post): array {
-		$text = $this->text->fromHtml($post->getContent(), static fn (): ?string => null)['text'];
-		// Explicit native text is exactly what the user typed. Legacy clients
-		// encode routing mentions in the text, and keep their existing behavior.
+		$source = $post->getDetailsAll()[Details::NATIVE_CHAT_TEXT] ?? null;
+		$text = self::isNative($post) && is_string($source)
+			? $source
+			: $this->text->fromHtml($post->getContent(), static fn (): ?string => null)['text'];
+		// Legacy clients encode routing mentions in the text.
 		if (!self::isNative($post)) {
 			$text = trim((string)preg_replace('/^(?:\s*@[^\s@]+(?:@[^\s@]+)?)+\s*/u', '', $text));
 		}
-		if (Lexicon::graphemes($text) > self::MAX_GRAPHEMES || strlen($text) > self::MAX_BYTES) {
-			if (self::isNative($post)) {
-				throw new InvalidActionException('Bluesky messages are limited to 1000 characters and 10000 bytes');
-			}
+		if (self::isNative($post)) {
+			self::assertNativeText($text);
+		} elseif (Lexicon::graphemes($text) > self::MAX_GRAPHEMES || strlen($text) > self::MAX_BYTES) {
 			$text = TextMapper::cut($text, self::MAX_GRAPHEMES - 1, self::MAX_BYTES - strlen('…')) . '…';
 		}
 
 		return ['text' => $text, 'facets' => TextMapper::facetsOf($text)];
+	}
+
+	/** Native chat has its own grapheme and byte limits, not the status limit. */
+	public static function assertNativeText(string $text): void {
+		if (!mb_check_encoding($text, 'UTF-8')) {
+			throw new InvalidActionException('Bluesky messages require valid UTF-8 text');
+		}
+		if (strlen($text) > self::MAX_BYTES || Lexicon::graphemes($text) > self::MAX_GRAPHEMES) {
+			throw new InvalidActionException('Bluesky messages are limited to 1000 characters and 10000 bytes');
+		}
 	}
 
 	private static function isNative(Stream $post): bool {
@@ -108,13 +120,20 @@ class ChatSender {
 	}
 
 	/** Refuse an unavailable native chat before storing a local-only message. */
-	public function assertAvailable(Stream $post, Person $actor, bool $verifyParent = true): Identity {
+	public function assertAvailable(Stream $post, Person $actor, bool $verifyParent = true, ?Stream $parentPost = null): Identity {
 		if (!$this->poller->isOn()) {
 			throw new InvalidActionException('Bluesky chat is not enabled');
 		}
 		$identity = $this->identities->forActor($actor, false);
 		if ($identity === null || !$identity->isActive()) {
 			throw new InvalidActionException('Link an active Bluesky identity before sending a message');
+		}
+		// A locally authored parent belongs to its accepted sender, not
+		// to an identity linked later. Check before querying the chat service.
+		if ($parentPost !== null && $parentPost->isLocal() && $parentPost->getAttributedTo() === $actor->getId()
+			&& self::isNative($parentPost)
+			&& ($parentPost->getDetailsAll()[Details::NATIVE_CHAT_SENDER] ?? '') !== hash('sha256', $identity->did)) {
+			throw new InvalidActionException('This conversation belongs to a different or unverified Bluesky identity; start a new message');
 		}
 		$recipients = self::recipients($post);
 		if ($recipients === [] || in_array($identity->did, $recipients, true) || count($recipients) !== count($post->getToArray())
@@ -134,8 +153,7 @@ class ChatSender {
 		if (trim($this->textOf($post)['text']) === '') {
 			throw new InvalidActionException('Write a message before sending');
 		}
-		$parent = $post->getInReplyTo();
-		$convo = $parent === '' ? '' : $this->store->convoOf($parent);
+		$convo = $this->parentConversation($post, $actor, $parentPost);
 		if (count($recipients) > 1 && $convo === '') {
 			throw new InvalidActionException('Start new Bluesky group conversations in a Bluesky app');
 		}
@@ -148,9 +166,33 @@ class ChatSender {
 			if (!self::sameMembers($identity->did, $recipients, $members)) {
 				throw new InvalidActionException('The Bluesky conversation membership changed; open the intended conversation again');
 			}
+			$post->setDetail(Details::NATIVE_CHAT_CONVO, $convo);
 		}
 
 		return $identity;
+	}
+
+	/**
+	 * A queued reply can retain the verified conversation of its still-unsent
+	 * parent. Unlike an acknowledgement, this intention says nothing about
+	 * whether either message reached the service.
+	 */
+	private function parentConversation(Stream $post, Person $actor, ?Stream $parentPost = null): string {
+		$parent = $post->getInReplyTo();
+		if ($parent === '') {
+			return '';
+		}
+		$intended = $post->getDetailsAll()[Details::NATIVE_CHAT_CONVO] ?? '';
+		if ($intended === '' && $parentPost !== null && $parentPost->getId() === $parent
+			&& $parentPost->isLocal() && $parentPost->getAttributedTo() === $actor->getId() && self::isNative($parentPost)) {
+			$intended = $parentPost->getDetailsAll()[Details::NATIVE_CHAT_CONVO] ?? '';
+		}
+		$mapped = $this->store->convoOf($parent);
+		if (!is_string($intended) || ($intended !== '' && $mapped !== '' && $mapped !== $intended)) {
+			throw new InvalidActionException('The Bluesky conversation changed; open the intended conversation again');
+		}
+
+		return $intended !== '' ? $intended : $mapped;
 	}
 
 	/** @param list<string> $recipients @param list<string> $members */
@@ -187,9 +229,15 @@ class ChatSender {
 			return false;
 		}
 		$actor = $this->cacheActors->getFromId($post->getAttributedTo());
+		$parentConvo = '';
 		if (self::isNative($post)) {
 			try {
 				$identity = $this->assertAvailable($post, $actor, false);
+				$sender = $post->getDetailsAll()[Details::NATIVE_CHAT_SENDER] ?? '';
+				if (!is_string($sender) || !hash_equals(hash('sha256', $identity->did), $sender)) {
+					throw new InvalidActionException('The Bluesky sender identity changed or is not recorded; start a new message');
+				}
+				$parentConvo = $this->parentConversation($post, $actor);
 			} catch (InvalidActionException $e) {
 				throw new AtprotoException($e->getMessage(), 422, $e);
 			}
@@ -200,9 +248,12 @@ class ChatSender {
 		if ($identity === null || !$identity->isActive() || $message['text'] === '') {
 			return false;
 		}
+		$attempt = $this->store->attempt($post->getId());
+		$since = $attempt['time'];
+		if (self::isNative($post) && $since > 0 && $attempt['before'] === null) {
+			throw new AtprotoException('Cannot verify an earlier Bluesky send; check the conversation before sending again', 422);
+		}
 		$key = $this->identities->signingKey($identity);
-		$parent = $post->getInReplyTo();
-		$parentConvo = self::isNative($post) && $parent !== '' ? $this->store->convoOf($parent) : '';
 		$method = $parentConvo === '' ? 'chat.bsky.convo.getConvoForMembers' : 'chat.bsky.convo.getConvo';
 		$params = $parentConvo === '' ? ['members' => $recipients] : ['convoId' => $parentConvo];
 		$view = $this->appView->chatAs($identity->did, $key, $method, $params)['convo'] ?? [];
@@ -224,11 +275,11 @@ class ChatSender {
 		if (($view['status'] ?? '') === ChatState::REQUEST) {
 			$this->appView->chatAs($identity->did, $key, 'chat.bsky.convo.acceptConvo', [], ['convoId' => $convo]);
 		}
-		$since = $this->store->attempted($post->getId());
-		$messageId = $since > 0 ? $this->sentSince($identity->did, $key, $convo, $message['text'], $since, $post->getId()) : null;
+		$messageId = $since > 0 ? $this->sentSince($identity->did, $key, $convo, $message['text'], $since, $post->getId(), $attempt['before']) : null;
 		if ($messageId === null) {
 			if ($since === 0) {
-				$this->store->attempting($post->getId(), $this->time->getTime());
+				$before = self::isNative($post) ? $this->historyBoundary($identity->did, $key, $convo, $view) : null;
+				$this->store->attempting($post->getId(), $this->time->getTime(), $before);
 			}
 			$sent = $this->appView->chatAs($identity->did, $key, 'chat.bsky.convo.sendMessage', [], [
 				'convoId' => $convo,
@@ -285,33 +336,88 @@ class ChatSender {
 		return true;
 	}
 
-	/**
-	 * The id of the account's message of `$text` in a conversation, sent no
-	 * earlier than `$since` and not recorded as another message sent from
-	 * here: an earlier attempt's at `$noteId`, whose answer was lost or not
-	 * recorded. Null when the newest messages hold none.
-	 */
-	private function sentSince(string $did, PrivateKey $key, string $convo, string $text, int $since, string $noteId): ?string {
-		$answer = $this->appView->chatAs($did, $key, 'chat.bsky.convo.getMessages', ['convoId' => $convo, 'limit' => self::LOOKBACK]);
-		foreach (is_array($answer['messages'] ?? null) ? $answer['messages'] : [] as $message) {
-			if (!is_array($message)) {
-				continue;
+	/** The newest message before a native send; ask only when the view omitted it. */
+	private function historyBoundary(string $did, PrivateKey $key, string $convo, array $view): string {
+		$last = $view['lastMessage']['id'] ?? null;
+		if (is_string($last) && $last !== '') {
+			return $last;
+		}
+		$answer = $this->appView->chatAs($did, $key, 'chat.bsky.convo.getMessages', ['convoId' => $convo, 'limit' => 1]);
+		$messages = $answer['messages'] ?? null;
+		if (is_array($messages) && array_is_list($messages)) {
+			if ($messages === [] && ($answer['cursor'] ?? '') === '') {
+				return '';
 			}
-			$sentAt = strtotime((string)($message['sentAt'] ?? ''));
-			if ($sentAt === false) {
-				continue;
-			}
-			// newest first: the rest are older still
-			if ($sentAt < $since - self::SKEW) {
-				break;
-			}
-			$id = (string)($message['id'] ?? '');
-			if ($id !== '' && ($message['sender']['did'] ?? '') === $did && ($message['text'] ?? null) === $text
-				&& in_array($this->store->sentHere($did, $id), ['', $noteId], true)) {
-				return $id;
+			$last = $messages[0]['id'] ?? null;
+			if (is_string($last) && $last !== '') {
+				return $last;
 			}
 		}
 
-		return null;
+		throw new AtprotoException('Could not establish the Bluesky conversation history before sending', 502);
+	}
+
+	/**
+	 * Find a message after the recorded pre-send boundary. A native retry
+	 * cannot infer delivery from an older identical message, or resend blindly
+	 * when the bounded history does not establish that boundary. Legacy attempts
+	 * continue to use their historical timestamp-based reconciliation.
+	 */
+	private function sentSince(string $did, PrivateKey $key, string $convo, string $text, int $since, string $noteId, ?string $before = null): ?string {
+		$match = null;
+		$cursor = '';
+		for ($page = 0; $page < self::RETRY_PAGES; $page++) {
+			$params = ['convoId' => $convo, 'limit' => self::LOOKBACK];
+			if ($cursor !== '') {
+				$params['cursor'] = $cursor;
+			}
+			$answer = $this->appView->chatAs($did, $key, 'chat.bsky.convo.getMessages', $params);
+			$messages = $answer['messages'] ?? null;
+			if ($before !== null && (!is_array($messages) || !array_is_list($messages))) {
+				throw new AtprotoException('Could not verify the earlier Bluesky send', 503);
+			}
+			foreach (is_array($messages) ? $messages : [] as $message) {
+				if (!is_array($message) || ($before !== null && (!is_string($message['id'] ?? null) || $message['id'] === ''))) {
+					if ($before !== null) {
+						throw new AtprotoException('Could not verify the earlier Bluesky send', 503);
+					}
+					continue;
+				}
+				$id = (string)($message['id'] ?? '');
+				if ($before !== null && $before !== '' && $id === $before) {
+					return $match;
+				}
+				$sentAt = strtotime((string)($message['sentAt'] ?? ''));
+				if ($sentAt === false) {
+					continue;
+				}
+				if ($before === null && $sentAt < $since - self::SKEW) {
+					return null;
+				}
+				if ($id !== '' && ($message['sender']['did'] ?? '') === $did && ($message['text'] ?? null) === $text
+					&& in_array($this->store->sentHere($did, $id), ['', $noteId], true)) {
+					if ($before === null) {
+						return $id;
+					}
+					if ($match !== null && $match !== $id) {
+						throw new AtprotoException('Several Bluesky messages match an earlier send; delivery is uncertain', 503);
+					}
+					$match = $id;
+				}
+			}
+			if ($before === null) {
+				return null;
+			}
+			$next = $answer['cursor'] ?? '';
+			if (!is_string($next) || $next === '' || $next === $cursor) {
+				if ($before === '' && $next === '') {
+					return $match;
+				}
+				break;
+			}
+			$cursor = $next;
+		}
+
+		throw new AtprotoException('Could not verify the earlier Bluesky send; conversation history is incomplete', 503);
 	}
 }

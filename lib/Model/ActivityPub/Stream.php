@@ -2672,6 +2672,26 @@ class Stream extends ACore implements IQueryRow, JsonSerializable {
 	}
 
 	/**
+	 * The author and visible addressing targets of a direct message. A blind
+	 * recipient or incomplete audience cannot be used for an explicit reply.
+	 * @return list<string>|null
+	 */
+	public function directReplyParticipants(): ?array {
+		if ($this->getVisibility() !== self::TYPE_DIRECT || $this->getBccArray() !== [] || $this->getAttributedTo() === '') {
+			return null;
+		}
+		$participants = array_values(array_unique(array_filter(array_merge(
+			[$this->getAttributedTo()], $this->getToAll(), $this->getCcArray()
+		), static fn (string $id): bool => $id !== '')));
+		if (count($participants) < 2 || in_array(self::CONTEXT_PUBLIC, $participants, true)) {
+			return null;
+		}
+		sort($participants, SORT_STRING);
+
+		return $participants;
+	}
+
+	/**
 	 * @return array
 	 */
 	#[\Override]
@@ -2803,6 +2823,9 @@ class Stream extends ACore implements IQueryRow, JsonSerializable {
 		// Aloha Social's own: `held` while the post's deliveries wait for its
 		// video to be converted, on the author's copy only. The one exception
 		// to the entity's no-missing-keys rule, because it is transient.
+		if ($this->getVisibility() === self::TYPE_DIRECT) {
+			$result['direct_reply_participants'] = $this->directReplyParticipants();
+		}
 		if ($this->blueskyChatDelivery !== null) {
 			$result['bluesky_chat_delivery'] = $this->blueskyChatDelivery;
 		}

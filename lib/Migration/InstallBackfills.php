@@ -20,7 +20,7 @@ use OCP\Migration\IRepairStep;
  * not raise the flags the fast queries wait for (`dest_nid_filled`,
  * `stream_archived_filled`, `stream_media_kind_filled`) or queue the jobs that
  * raise `search_index_ready`, `stream_author_hosts_filled`,
- * `thread_roots_filled` and `stream_card_urls_filled`. The tables are empty, so the
+ * `thread_roots_direct_filled` and `stream_card_urls_filled`. The tables are empty, so the
  * flags go up at once or on the jobs' first run.
  */
 class InstallBackfills implements IRepairStep {

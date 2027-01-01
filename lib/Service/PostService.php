@@ -128,7 +128,11 @@ class PostService {
 	public function createPost(Post $post, string &$token = ''): ?ACore {
 		$this->moderationService->assertNotSuspended($post->getActor()->getId());
 		$this->moderationService->assertNotMoved($post->getActor());
-		$this->assertWithinLength($post->getContent(), $post->getSpoilerText());
+		if ($post->isBlueskyChat()) {
+			ChatSender::assertNativeText($post->getContent());
+		} else {
+			$this->assertWithinLength($post->getContent(), $post->getSpoilerText());
+		}
 		$this->fixRecipientAndHashtags($post);
 
 		// before the recipients are assigned: the parent decides how wide a
@@ -200,20 +204,18 @@ class PostService {
 		$this->ensureChannelForVideo($post);
 		if ($explicitRecipients !== null) {
 			$this->streamService->addDirectRecipients($note, $explicitRecipients, $actor->getId());
+			$note->setDetailInt(Details::EXPLICIT_DIRECT, 1);
 			if ($parent !== null) {
-				$expected = array_values(array_unique(array_filter(array_merge(
-					[$parent->getAttributedTo()], $parent->getToAll(), $parent->getCcArray()
-				), static fn (string $id): bool => $id !== '' && $id !== $actor->getId())));
-				$actual = $note->getToArray();
-				sort($expected);
-				sort($actual);
-				if ($expected !== $actual || $parent->getBccArray() !== []) {
+				$expected = $parent->directReplyParticipants();
+				$actual = $note->directReplyParticipants();
+				if ($expected === null || $expected !== $actual) {
 					throw new InvalidActionException('The members of this conversation changed; start a new message');
 				}
 			}
 		}
 		if ($post->isBlueskyChat()) {
 			$note->setDetailInt(Details::NATIVE_CHAT, 1);
+			$note->setDetail(Details::NATIVE_CHAT_TEXT, $post->getContent());
 		}
 		$this->streamService->replyTo($note, $post->getReplyTo(), $parent);
 		// who may quote this one, before it is stored: the column is written by
@@ -275,7 +277,8 @@ class PostService {
 				if (!$chat instanceof ChatSender) {
 					throw new InvalidActionException('Bluesky chat is not available');
 				}
-				$chat->assertAvailable($note, $actor);
+				$identity = $chat->assertAvailable($note, $actor, true, $parent);
+				$note->setDetail(Details::NATIVE_CHAT_SENDER, hash('sha256', $identity->did));
 			}
 		}
 
@@ -608,6 +611,11 @@ class PostService {
 		}
 		if (ChatStore::isNativeMessage($stream)) {
 			throw new InvalidActionException('Bluesky chat messages cannot be edited');
+		}
+		if ($stream->getDetailInt(Details::EXPLICIT_DIRECT) === 1
+			&& (($replyTo !== null && $replyTo !== $stream->getInReplyTo())
+				|| ($atprotoEmbedProvided && $quotedId !== $stream->getQuote()))) {
+			throw new InvalidActionException('Changing an explicit direct message audience or reply target is not supported');
 		}
 
 		$this->assertWithinLength(
@@ -1038,8 +1046,8 @@ class PostService {
 	/**
 	 * The hashtags and mentions the edited text names, parsed afresh, so a
 	 * hashtag added or removed in an edit is linked and indexed accordingly.
-	 * Mentions are only added: the post was already delivered to everyone it
-	 * named, so a removed mention keeps its tag but leaves `mentions`.
+	 * Mention-addressed posts keep previous recipients; explicitly addressed
+	 * messages never add delivery targets on edit.
 	 */
 	private function reapplyEntities(Stream $stream, string $content): void {
 		// Local h-cards show only @username. The href retains the remote identity.
@@ -1095,10 +1103,16 @@ class PostService {
 				$restore[] = $named[$key];
 			}
 		}
+		$explicit = $stream->getDetailInt(Details::EXPLICIT_DIRECT) === 1;
 		if ($stream instanceof Note && $restore !== []) {
+			if ($explicit) {
+				$restore = array_values(array_intersect($restore, $stream->getToArray()));
+			}
 			$this->streamService->restoreMentions($stream, $restore);
 		}
-		$this->streamService->addRecipients($stream, $stream->getVisibility(), $new);
+		if (!$explicit) {
+			$this->streamService->addRecipients($stream, $stream->getVisibility(), $new);
+		}
 
 		$gone = array_diff(
 			$linkedBefore,
