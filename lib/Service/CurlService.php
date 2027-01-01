@@ -86,9 +86,12 @@ class CurlService {
 	}
 
 	/**
+	 * @param bool $requireSelf whether the caller needs an actor link
+	 * @param bool $requireSubscribe whether the caller needs a remote-follow template
 	 * @return array the JRD document
 	 *
 	 * @throws InvalidResourceException
+	 * @throws RetrieveAccountFormatException
 	 * @throws RequestContentException
 	 * @throws RequestNetworkException
 	 * @throws RequestResultNotJsonException
@@ -97,7 +100,7 @@ class CurlService {
 	 * @throws SocialAppConfigException
 	 * @throws UnauthorizedFediverseException
 	 */
-	public function webfingerAccount(string &$account): array {
+	public function webfingerAccount(string &$account, bool $requireSelf = false, bool $requireSubscribe = false): array {
 		$this->logger->debug('[CurlService] webfinger', ['account' => $account]);
 		$account = $this->withoutBeginAt($account);
 
@@ -112,21 +115,7 @@ class CurlService {
 			throw new InvalidResourceException();
 		}
 		$account = $username . '@' . $host;
-		// hostMeta() rewrites $host to whatever the host-meta names, so the
-		// host that was asked is kept here
-		$queried = $host;
-
-		$protocols = ['https', 'http'];
-		try {
-			$path = $this->hostMeta($host, $protocols);
-		} catch (HostMetaException $e) {
-			$path = '/.well-known/webfinger';
-		}
-
-		$urls = $this->candidateUrls($protocols, $host, $path, ['resource' => 'acct:' . $account]);
-		$result = $this->retrieveJsonFromFirstReachable($urls, ['json_headers' => false]);
-
-		$this->logger->notice('webfingerAccount, request result', ['urls' => $urls]);
+		$result = $this->webfingerDocument($host, $account, $requireSelf, $requireSubscribe);
 
 		// The JRD subject, when it is an acct: URI, names the handle's canonical
 		// spelling, and may only name a handle on the host that was asked, or
@@ -134,7 +123,7 @@ class CurlService {
 		$subject = $this->get('subject', $result, '');
 		if (strncasecmp($subject, 'acct:', 5) === 0) {
 			$claimed = substr($subject, 5);
-			if ($this->handleHost($claimed) === FediverseService::normalizeHost($queried)) {
+			if ($this->handleHost($claimed) === $host) {
 				$account = $claimed;
 			} else {
 				$this->logger->notice('a webfinger answer claims a handle on another host', [
@@ -144,6 +133,99 @@ class CurlService {
 		}
 
 		return $result;
+	}
+
+	/**
+	 * RFC 7033 §4.1 names the endpoint directly. Older peers may instead
+	 * advertise a different endpoint in host-meta. Only an absent or
+	 * unusable standard endpoint warrants that extra discovery request.
+	 */
+	private function webfingerDocument(string $host, string $account, bool $requireSelf, bool $requireSubscribe): array {
+		$protocols = ['https', 'http'];
+		$params = ['resource' => 'acct:' . $account];
+		$options = ['json_headers' => false];
+		[$https, $http] = $this->candidateUrls($protocols, $host, '/.well-known/webfinger', $params);
+		$attempted = [$https];
+		try {
+			try {
+				$result = $this->retrieveJsonFromFirstReachable([$https], $options);
+			} catch (RequestNetworkException) {
+				// Keep the existing transport-only fallback for HTTP-only peers.
+				// If it fails too, do not multiply connection timeouts on host-meta.
+				$attempted[] = $http;
+				$result = $this->retrieveJsonFromFirstReachable([$http], $options);
+			}
+			if ($requireSelf) {
+				try {
+					$link = $this->activityPubSelfLink($this->getArray('links', $result));
+				} catch (ArrayNotFoundException $e) {
+					throw new RetrieveAccountFormatException();
+				}
+				if ($this->get('href', $link, '') === '') {
+					throw new RetrieveAccountFormatException();
+				}
+			}
+			if ($requireSubscribe) {
+				self::webfingerSubscribeTemplate($result);
+			}
+			return $result;
+		} catch (RequestContentException $e) {
+			if (!$this->missingWebfingerEndpoint($e)) {
+				throw $e;
+			}
+			$failure = $e;
+		} catch (RequestResultNotJsonException|RetrieveAccountFormatException $e) {
+			$failure = $e;
+		}
+
+		try {
+			$path = $this->hostMeta($host, $protocols);
+		} catch (HostMetaException $e) {
+			$cause = $e->getPrevious();
+			if ($cause instanceof UnauthorizedFediverseException
+				|| $cause instanceof RequestServerException
+				|| $cause instanceof RequestResultSizeException
+				|| $cause instanceof SocialAppConfigException
+				|| ($cause instanceof RequestContentException && !$this->missingWebfingerEndpoint($cause))) {
+				throw $cause;
+			}
+			throw $failure;
+		}
+
+		$urls = array_values(array_diff($this->candidateUrls($protocols, $host, $path, $params), $attempted));
+		if ($urls === []) {
+			throw $failure;
+		}
+
+		return $this->retrieveJsonFromFirstReachable($urls, $options);
+	}
+
+	/**
+	 * The remote-follow link must be a web URL. A malformed entry in a peer's
+	 * JRD cannot hide a valid subscription template or cause a type error.
+	 *
+	 * @throws RetrieveAccountFormatException
+	 */
+	public static function webfingerSubscribeTemplate(array $document): string {
+		$links = $document['links'] ?? [];
+		if (is_string($links)) {
+			$links = json_decode($links, true);
+		}
+		foreach (is_array($links) ? $links : [] as $link) {
+			if (!is_array($link) || ($link['rel'] ?? null) !== 'http://ostatus.org/schema/1.0/subscribe') {
+				continue;
+			}
+			$template = $link['template'] ?? null;
+			if (is_string($template) && preg_match('/^https?:\/\//i', $template) === 1) {
+				return $template;
+			}
+		}
+
+		throw new RetrieveAccountFormatException();
+	}
+
+	private function missingWebfingerEndpoint(RequestContentException $e): bool {
+		return $e->getRetryAfter() === 0 && in_array($e->getCode(), [Http::STATUS_NOT_FOUND, Http::STATUS_METHOD_NOT_ALLOWED], true);
 	}
 
 	/** The host half of a `name@host` handle, lowercased, or `''`. */
@@ -176,7 +258,7 @@ class CurlService {
 		} catch (Exception $e) {
 			$this->logger->notice('during hostMeta', ['urls' => $urls, 'exception' => $e]);
 
-			throw new HostMetaException(get_class($e) . ' - ' . $e->getMessage());
+			throw new HostMetaException(get_class($e) . ' - ' . $e->getMessage(), 0, $e);
 		}
 
 		$url = $this->get('Link.@attributes.template', $result, '');
@@ -188,8 +270,12 @@ class CurlService {
 			throw new HostMetaException('Template is not an http(s) URL');
 		}
 
-		// parse_url() answers false or null for the parts it cannot find
-		$host = FediverseService::normalizeHost(parse_url($url, PHP_URL_HOST) ?: '');
+		// A delegated endpoint may be on a non-default port.
+		$authority = FediverseService::normalizeHost(ConfigService::authorityOf($url));
+		if ($authority === '') {
+			throw new HostMetaException('Template has no host');
+		}
+		$host = $authority;
 		$protocols = [$scheme];
 
 		return parse_url($url, PHP_URL_PATH) ?: '';
@@ -212,7 +298,7 @@ class CurlService {
 	 */
 	public function retrieveAccount(string &$account): Person {
 		$this->logger->debug('[CurlService] retrieving an actor', ['account' => $account]);
-		$result = $this->webfingerAccount($account);
+		$result = $this->webfingerAccount($account, true);
 
 		try {
 			$link = $this->activityPubSelfLink($this->getArray('links', $result));
@@ -330,7 +416,7 @@ class CurlService {
 
 		try {
 			$asked = $canonical;
-			$result = $this->webfingerAccount($asked);
+			$result = $this->webfingerAccount($asked, true);
 			$self = $this->get('href', $this->activityPubSelfLink($this->getArray('links', $result)), '');
 			if (strtolower($self) === strtolower($actor->getId())
 				&& strtolower($this->get('subject', $result, '')) === 'acct:' . strtolower($account)) {
