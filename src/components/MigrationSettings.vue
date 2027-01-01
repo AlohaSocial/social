@@ -303,7 +303,7 @@
 						{{ t('social', 'Coming from Instagram? The same button reads its archive — ask Instagram for your information in JSON, not HTML. Your posts and reels arrive with their photos and captions. An Instagram post does not record who could see it, so each one is posted with your own default visibility; what you shared for 24 hours, your archived posts and deleted ones are left where they are.') }}
 					</p>
 					<p>
-						{{ t('social', 'An archive too large for a browser to upload can be imported by an administrator with occ social:account:import-posts.') }}
+						{{ t('social', 'Is the archive larger than 100 MB? Put it into your Nextcloud Files first, for example with the desktop client, and choose it from there.') }}
 					</p>
 				</details>
 				<NcCheckboxRadioSwitch v-model="fetchMedia" type="switch" class="migration__media-switch">
@@ -320,13 +320,18 @@
 					tabindex="-1"
 					aria-hidden="true"
 					@change="importPosts">
-				<NcButton :disabled="postsBusy" @click="pick('posts')">
-					<template #icon>
-						<NcLoadingIcon v-if="postsBusy" :size="20" />
-						<IconPostOutline v-else :size="20" />
-					</template>
-					{{ postsBusy ? t('social', 'Writing your posts …') : t('social', 'Import posts from an export') }}
-				</NcButton>
+				<div class="migration__buttons">
+					<NcButton :disabled="postsBusy" @click="pick('posts')">
+						<template #icon>
+							<NcLoadingIcon v-if="postsBusy" :size="20" />
+							<IconPostOutline v-else :size="20" />
+						</template>
+						{{ postsBusy ? t('social', 'Writing your posts …') : t('social', 'Import posts from an export') }}
+					</NcButton>
+					<NcButton variant="tertiary" :disabled="postsBusy" @click="importPosts(null)">
+						{{ t('social', 'Choose from your Files') }}
+					</NcButton>
+				</div>
 			</section>
 
 			<section class="migration__card migration__card--lists">
@@ -346,7 +351,7 @@
 						{{ t('social', 'Import your follows first and your lists after. A list here can only hold accounts you follow, as on Mastodon, so anybody you have not followed again yet is counted as skipped rather than followed by a button that says lists. A list you already have is filled rather than made twice.') }}
 					</p>
 				</details>
-				<div class="migration__csv-buttons">
+				<div class="migration__buttons">
 					<input
 						ref="blocks"
 						type="file"
@@ -503,7 +508,7 @@
 						{{ t('social', 'The same lists of accounts as single CSV files, each written the way Mastodon writes it — so another server\'s importer reads them without being asked to understand a whole archive. The followers file is a record rather than something an import can re-create: a follower follows again, or their server is told by the move.') }}
 					</p>
 				</details>
-				<div class="migration__csv-buttons">
+				<div class="migration__buttons">
 					<NcButton
 						v-for="kind in csvKinds"
 						:key="kind.name"
@@ -544,13 +549,18 @@
 					tabindex="-1"
 					aria-hidden="true"
 					@change="importArchive">
-				<NcButton :disabled="importing" @click="pick('archive')">
-					<template #icon>
-						<NcLoadingIcon v-if="importing" :size="20" />
-						<IconUpload v-else :size="20" />
-					</template>
-					{{ importing ? t('social', 'Importing …') : t('social', 'Import') }}
-				</NcButton>
+				<div class="migration__buttons">
+					<NcButton :disabled="importing" @click="pick('archive')">
+						<template #icon>
+							<NcLoadingIcon v-if="importing" :size="20" />
+							<IconUpload v-else :size="20" />
+						</template>
+						{{ importing ? t('social', 'Importing …') : t('social', 'Import') }}
+					</NcButton>
+					<NcButton variant="tertiary" :disabled="importing" @click="importArchive(null)">
+						{{ t('social', 'Choose from your Files') }}
+					</NcButton>
+				</div>
 			</section>
 		</div>
 
@@ -1185,13 +1195,13 @@ export default {
 		 * Queues the archive's import, which the server runs in the background;
 		 * the list above shows its progress and, once done, its log.
 		 *
-		 * @param {Event} event the file input's change
+		 * @param {?Event} event the file input's change, or null to choose from Files
 		 * @return {Promise<void>}
 		 */
 		async importArchive(event) {
 			this.importing = true
 			try {
-				await this.queueUpload(event, 'import')
+				await (event ? this.queueUpload(event, 'import') : this.queueFromFiles('import', ['application/zip']))
 			} finally {
 				this.importing = false
 			}
@@ -1201,13 +1211,14 @@ export default {
 		 * Queues the posts import, which the server runs in the background;
 		 * the list above shows its progress.
 		 *
-		 * @param {Event} event the file input's change
+		 * @param {?Event} event the file input's change, or null to choose from Files
 		 * @return {Promise<void>}
 		 */
 		async importPosts(event) {
 			this.postsBusy = true
 			try {
-				await this.queueUpload(event, 'posts', { fetch_media: this.fetchMedia ? '1' : '0' })
+				const fields = { fetch_media: this.fetchMedia ? '1' : '0' }
+				await (event ? this.queueUpload(event, 'posts', fields) : this.queueFromFiles('posts', ['application/zip', 'application/json'], fields))
 			} finally {
 				this.postsBusy = false
 			}
@@ -1279,15 +1290,57 @@ export default {
 			if (!file) {
 				return
 			}
+			const form = new FormData()
+			form.append('file', file)
+			for (const [name, value] of Object.entries(fields)) {
+				form.append(name, value)
+			}
+			await this.queueImport(kind, form)
+			// cleared, or choosing the same file twice fires no change
+			input.value = ''
+		},
+
+		/**
+		 * Queues a file that is in Nextcloud Files already, which may be
+		 * larger than a browser can upload.
+		 *
+		 * @param {string} kind posts, or import for an archive: the route
+		 * @param {string[]} types the types of file to choose from
+		 * @param {Object<string, string>} fields anything to send beside the path
+		 * @return {Promise<void>}
+		 */
+		async queueFromFiles(kind, types, fields = {}) {
+			let path
 			try {
-				const form = new FormData()
-				form.append('file', file)
-				for (const [name, value] of Object.entries(fields)) {
-					form.append(name, value)
-				}
+				// loaded on demand: the picker is most of `@nextcloud/dialogs`
+				const { getFilePickerBuilder } = await import('@nextcloud/dialogs')
+				path = await getFilePickerBuilder(t('social', 'Choose the file to import'))
+					.setMultiSelect(false)
+					.setMimeTypeFilter(types)
+					.allowDirectories(false)
+					.addButton({ label: t('social', 'Import'), variant: 'primary', callback: () => {} })
+					.build()
+					.pick()
+			} catch (error) {
+				// closing the dialog without picking rejects; not an error
+				logger.debug('The file picker was closed', { error })
+				return
+			}
+			if (typeof path === 'string' && path !== '' && path !== '/') {
+				await this.queueImport(kind, { path, ...fields })
+			}
+		},
+
+		/**
+		 * @param {string} kind the route
+		 * @param {FormData|Object<string, string>} body the upload, or the path of a file in Files
+		 * @return {Promise<void>}
+		 */
+		async queueImport(kind, body) {
+			try {
 				const { data } = await axios.post(
 					generateUrl('apps/social/api/v1/migration/{kind}', { kind }),
-					form,
+					body,
 				)
 				if (data?.import) {
 					this.imports = [data.import, ...this.imports.filter((job) => job.id !== data.import.id)]
@@ -1297,11 +1350,6 @@ export default {
 			} catch (error) {
 				logger.error('Queueing an import failed', { error, kind })
 				showError(errorOf(error, t('social', 'Could not start that import')))
-			} finally {
-				// cleared, or choosing the same file twice fires no change
-				if (input) {
-					input.value = ''
-				}
 			}
 		},
 
@@ -1532,7 +1580,7 @@ export default {
 	}
 }
 
-.migration__csv-buttons {
+.migration__buttons {
 	display: flex;
 	flex-wrap: wrap;
 	gap: 8px;

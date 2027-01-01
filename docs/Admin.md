@@ -593,13 +593,13 @@ an instance set up by an earlier version, which took `social_url` from the
 first request that opened the app: an internal hostname, or `http` behind a
 proxy that does not pass the scheme on. If nothing has federated yet,
 `occ config:app:delete social social_url` and it is derived from `cloud_url`
-the next time the app is opened; otherwise `occ social:reset --uri=<address>`
-moves both.
+the next time the app is opened; otherwise start over with that address, under
+**Server → Tools → Start over** or with `occ social:reset --uri=<address>`.
 
 Aloha Social reports the mismatch and will not correct it, because the stored address
 is inside every id already written. Either point `overwrite.cli.url` back at
-the address Aloha Social knows, or accept the rename and run `occ social:reset
---uri=<new address>`, **which deletes everything Aloha Social holds** — every post,
+the address Aloha Social knows, or accept the rename and start over under
+**Server → Tools → Start over** (`occ social:reset --uri=<new address>`), **which deletes everything Aloha Social holds** — every post,
 follow and cached account, local and remote alike.
 
 An address with and without `/index.php` is the same address here. An instance
@@ -706,13 +706,11 @@ error that stopped it, and this check counts them (`index_skipped`,
 
 A skipped post is still in the database and still served where it is read by
 its own id; what it lost is its place in the timelines or in the search. Fix or
-delete the row the log names, then `occ social:check:install --index --force`
-rebuilds the side rows of everything, and `occ config:app:delete social
-search_index_ready` followed by `occ config:app:delete social
-search_index_cursor` has the search backfill start again from the first post
-within a day, when `Cron\BackfillWatch` next runs. Reset the counters with `occ config:app:delete social
-index_skipped` and `occ config:app:delete social search_index_skipped` once
-the posts are dealt with.
+delete the row the log names. Then, under **Server → Tools → Database**,
+**Rebuild the timelines** (`occ social:check:install --index --force`) rebuilds
+the side rows of everything, and **Rebuild the search**
+(`occ social:search:rebuild`) has the background jobs index every post again
+and sets both counters back to zero.
 
 ### The post tables keep growing
 
@@ -1230,11 +1228,11 @@ administrator came to do, and one group is shown at a time:
 | Group | Sections |
 | --- | --- |
 | **Overview** | Needs attention, Health, Activity here |
-| **Moderation** | Reports, Posts waiting for review, Accounts, Verified accounts, Refused photos |
+| **Moderation** | Reports, Posts waiting for review, Accounts, Verified accounts, Refused photos, Blocked addresses |
 | **Sign-ups** | Who may sign up, Waiting and invited, External accounts, Aloha Directory (only when the server sends them, see [External users](#external-users)) |
 | **Discover and features** | Topics on Discover, What may trend, Custom emoji, GIF library, Announcements, Starter packs, Features, For you |
 | **Federation** | Allowed and blocked servers, Block lists, Relays, Bluesky and Bluesky figures (while Bluesky is on, see [Bluesky](#bluesky)), Deliveries |
-| **Server** | About this server, Server settings, Advanced settings, Retention, Storage, Background services, Background jobs |
+| **Server** | About this server, Server settings, Advanced settings, Retention, Storage, Background services, Background jobs, Tools |
 
 On a wide screen the groups are a list beside the page, each with a line saying
 what is in it, and the sections of the open group are listed under it. On a
@@ -1298,6 +1296,10 @@ Federation health widget to `#federation`.
   or an attachment fetched from another server. The list shows the newest 100;
   when there are more it says how many, and **Show more** adds the next 100
   below. **Allow again** works on any row, on whichever page.
+- **Blocked addresses** — IP addresses and ranges this instance answers nothing
+  from, for a while or until they are unblocked, and email domains whose people
+  get no new account. See *IP blocks* under
+  [the commands by task](#commands-by-task).
 - **Topics on Discover** — a few named subjects, each a handful of
   hashtags, shown at the top of the **Discover** page above the trending lists.
   Trending on a small server is four hashtags and a wedding; this is the part
@@ -1380,6 +1382,13 @@ Federation health widget to `#federation`.
   migrations have not run looks like; the page says so rather than showing a
   zero. Read from Nextcloud's own job list, so it cannot drift from what
   actually happened.
+- **Tools** — the maintenance commands of the app as forms: accounts and team
+  accounts, deliveries, media, the database, Bluesky, metrics, and starting over.
+  A short one answers at once. One that walks over every post or file runs with
+  the next background job, and the page shows what it printed once it is done.
+  What deletes something counts first or asks, and deleting everything needs the
+  address of the server typed in. Every run asks for the password and is noted
+  in the Nextcloud log. The page can run these commands and no others.
 - **Allowed and blocked servers** — the block list or the allow list, the same
   one `occ social:fediverse` manages.
 - **Block lists** — import a list of servers to block, with a preview of what it
@@ -1422,7 +1431,7 @@ says what they will cost before they do it.
 
 The page can be **delegated**: hand the Aloha Social section to a group under
 *Administration privileges* and that group can moderate without administering
-the server. Server settings, Advanced settings, Starter packs, Health, Background services and Relays are the exception — none is rendered for a
+the server. Server settings, Advanced settings, Starter packs, Blocked addresses, Tools, Health, Background services and Relays are the exception — none is rendered for a
 delegate and their endpoints refuse them, because what they hold is a decision
 about the server rather than about a report: a relay changes what every
 federated timeline here holds and where every public post written here is
@@ -2233,7 +2242,8 @@ administrator's choice.
 **IP blocks**
 
 An IP block refuses an address or range everything Aloha Social serves. Blocks
-are made through the admin API (`POST /api/v1/admin/ip_blocks`), which refuses
+are made under **Moderation → Blocked addresses**, or through the admin API
+(`POST /api/v1/admin/ip_blocks`). Both refuse
 a range wider than a /16 (IPv4) or a /32 (IPv6) and one holding your own
 address as the server sees it: behind a reverse proxy that Nextcloud does not
 trust (`trusted_proxies`), that address is the proxy's, and blocking it would
@@ -2248,6 +2258,8 @@ occ social:ip-blocks:remove <id-or-range>     # lift one; the range completes in
 
 **Housekeeping**
 
+All of these are also under **Server → Tools**.
+
 ```bash
 occ social:stream:prune             # apply retention, purge finished queue rows and old notifications
 occ social:media:purge              # apply the media cache limits now (see --help for one-off limits)
@@ -2256,6 +2268,8 @@ occ social:domain:purge <instance>  # remove what a now-blocked instance sent
 ```
 
 **Starting over**
+
+Also under **Server → Tools → Start over**.
 
 ```bash
 occ social:reset                    # empties every Social table; asks twice

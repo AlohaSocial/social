@@ -608,8 +608,6 @@ class AdminApiController extends AdminApiControllerBase {
 				),
 				Http::STATUS_OK
 			);
-		} catch (InvalidResourceException $e) {
-			return new DataResponse(['error' => $e->getMessage()], Http::STATUS_UNPROCESSABLE_ENTITY);
 		} catch (Throwable $e) {
 			return $this->error($e);
 		}
@@ -640,8 +638,6 @@ class AdminApiController extends AdminApiControllerBase {
 				),
 				Http::STATUS_OK
 			);
-		} catch (InvalidResourceException $e) {
-			return new DataResponse(['error' => $e->getMessage()], Http::STATUS_UNPROCESSABLE_ENTITY);
 		} catch (Throwable $e) {
 			return $this->error($e);
 		}
@@ -704,8 +700,6 @@ class AdminApiController extends AdminApiControllerBase {
 			return new DataResponse(
 				$this->accessBlockService->blockEmailDomain($domain), Http::STATUS_OK
 			);
-		} catch (InvalidResourceException $e) {
-			return new DataResponse(['error' => $e->getMessage()], Http::STATUS_UNPROCESSABLE_ENTITY);
 		} catch (Throwable $e) {
 			return $this->error($e);
 		}

@@ -12,6 +12,7 @@ namespace OCA\Social\Service;
 use OCA\Social\Db\AccessBlocksRequest;
 use OCA\Social\Exceptions\InvalidResourceException;
 use OCA\Social\Exceptions\ItemNotFoundException;
+use OCA\Social\Exceptions\RefusalException;
 use OCA\Social\Model\AccessBlock;
 use OCP\ICache;
 use OCP\ICacheFactory;
@@ -86,21 +87,23 @@ class AccessBlockService {
 	): AccessBlock {
 		$range = self::normaliseRange($ip);
 		if ($range === '') {
-			throw new InvalidResourceException('not an IP address or range: ' . $ip);
+			throw new RefusalException('not an IP address or range: ' . $ip, 'ip-invalid');
 		}
 
 		[$address, $bits] = explode('/', $range, 2);
 		$widest = str_contains($address, ':') ? self::WIDEST_V6 : self::WIDEST_V4;
 		if ((int)$bits < $widest) {
-			throw new InvalidResourceException(
-				$range . ' is wider than /' . $widest . ': a block that wide shuts out whole networks. Block narrower ranges.'
+			throw new RefusalException(
+				$range . ' is wider than /' . $widest . ': a block that wide shuts out whole networks. Block narrower ranges.',
+				'ip-range-too-wide', null, ['widest' => $widest]
 			);
 		}
 
 		if (trim($callerIp) !== '' && self::inRange(trim($callerIp), $range)) {
-			throw new InvalidResourceException(
+			throw new RefusalException(
 				$range . ' holds your own address, ' . trim($callerIp) . ', as this server sees it: the block would '
-				. 'lock you out, and where that is a reverse proxy, everybody.'
+				. 'lock you out, and where that is a reverse proxy, everybody.',
+				'ip-own-address', null, ['ip' => trim($callerIp)]
 			);
 		}
 
@@ -236,7 +239,7 @@ class AccessBlockService {
 	public function blockEmailDomain(string $domain, string $comment = ''): AccessBlock {
 		$domain = self::normaliseDomain($domain);
 		if ($domain === '') {
-			throw new InvalidResourceException('not a domain');
+			throw new RefusalException('not a domain', 'email-domain-invalid');
 		}
 
 		$block = new AccessBlock(

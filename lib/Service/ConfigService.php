@@ -1085,7 +1085,7 @@ class ConfigService {
 	public function getCloudUrl(bool $noPhp = false) {
 		$address = $this->getAppValue(self::CLOUD_URL);
 		if ($address === '') {
-			throw new SocialAppConfigException();
+			throw new SocialAppConfigException('the address of this server is not set up yet; open Aloha Social as an administrator');
 		}
 
 		if ($noPhp) {
@@ -1144,7 +1144,7 @@ class ConfigService {
 	public function getSocialUrl(): string {
 		$socialUrl = $this->getAppValue(self::SOCIAL_URL);
 		if ($socialUrl === '') {
-			throw new SocialAppConfigException();
+			throw new SocialAppConfigException('the address of this server is not set up yet; open Aloha Social as an administrator');
 		}
 
 		return $socialUrl;

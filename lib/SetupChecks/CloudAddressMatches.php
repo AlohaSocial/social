@@ -64,7 +64,7 @@ class CloudAddressMatches implements ISetupCheck {
 		if ($this->checkService->checkCloudAddress() && !$this->checkService->checkSocialUrl()) {
 			return SetupResult::error(
 				$this->l10n->t(
-					'Aloha Social is set up for %1$s, but its accounts and posts use %2$s. If this server has not federated yet, run "occ config:app:delete social social_url" and open the app again. Otherwise, run "occ social:reset --uri=%1$s". Warning: the reset deletes all Aloha Social data.',
+					'Aloha Social is set up for %1$s, but its accounts and posts use %2$s. Start over with the address %1$s in the Aloha Social administration settings, under Server → Tools. Warning: this deletes all Aloha Social data. The documentation says what to do on a server no other server knows yet.',
 					[$addresses['configured'], $this->checkService->configuredSocialUrl()]
 				),
 				self::DOC
@@ -79,7 +79,7 @@ class CloudAddressMatches implements ISetupCheck {
 
 		return SetupResult::error(
 			$this->l10n->t(
-				'Aloha Social uses the address %1$s, but this server uses %2$s. Other servers cannot find the accounts here. Set overwrite.cli.url back to %1$s, or run "occ social:reset --uri=%2$s" to use the new address. Warning: the reset deletes all Aloha Social data.',
+				'Aloha Social uses the address %1$s, but this server uses %2$s. Other servers cannot find the accounts here. Set overwrite.cli.url back to %1$s, or start over with the address %2$s in the Aloha Social administration settings, under Server → Tools. Warning: starting over deletes all Aloha Social data.',
 				[$addresses['configured'], $addresses['expected']]
 			),
 			self::DOC

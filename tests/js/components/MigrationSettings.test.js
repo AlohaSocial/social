@@ -18,6 +18,15 @@ import { loadState } from '@nextcloud/initial-state'
 vi.mock('@nextcloud/axios', () => ({
 	default: { get: vi.fn(), post: vi.fn(), delete: vi.fn() },
 }))
+const { picked } = vi.hoisted(() => ({ picked: vi.fn() }))
+vi.mock('@nextcloud/dialogs', () => {
+	const builder = { build: () => ({ pick: picked }) }
+	for (const step of ['setMultiSelect', 'setMimeTypeFilter', 'allowDirectories', 'addButton']) {
+		builder[step] = () => builder
+	}
+
+	return { getFilePickerBuilder: () => builder }
+})
 vi.mock('../../../src/services/toast.js', () => ({ showError: vi.fn(), showSuccess: vi.fn() }))
 vi.mock('../../../src/services/externalApi.js', () => ({ confirmPassword: vi.fn().mockResolvedValue(undefined) }))
 vi.mock('@nextcloud/initial-state', () => ({ loadState: vi.fn((app, key, fallback) => fallback) }))
@@ -750,6 +759,30 @@ describe('Migration', () => {
 
 	// the posts themselves, which is what moving has never carried
 
+	it('imports a file that is in Nextcloud Files already, and nothing when none is chosen', async () => {
+		serverQueues('posts', job('posts', 'queued'))
+		const wrapper = mountPage()
+		await flushPromises()
+		const fromFiles = wrapper.findAll('button').filter((button) => button.text() === 'Choose from your Files')
+		expect(fromFiles).toHaveLength(2)
+
+		picked.mockRejectedValueOnce(new Error('closed'))
+		await fromFiles[0].trigger('click')
+		await vi.dynamicImportSettled()
+		await flushPromises()
+		expect(axios.post).not.toHaveBeenCalled()
+
+		picked.mockResolvedValue('/old/archive.zip')
+		await fromFiles[0].trigger('click')
+		await flushPromises()
+		await fromFiles[1].trigger('click')
+		await flushPromises()
+		expect(axios.post.mock.calls).toEqual([
+			[`${API}/migration/posts`, { path: '/old/archive.zip', fetch_media: '1' }],
+			[`${API}/migration/import`, { path: '/old/archive.zip' }],
+		])
+	})
+
 	it('queues an export, says it may fetch the pictures, and shows what the import came to', async () => {
 		serverQueues('posts', job('posts', 'done', { done: 240, skipped: 12, failed: 1 }, { media: 96 }))
 
@@ -993,7 +1026,7 @@ describe('Migration', () => {
 
 		const wrapper = mountPage()
 		await flushPromises()
-		const button = wrapper.findAll('.migration__csv-buttons button')
+		const button = wrapper.findAll('.migration__buttons button')
 			.find((one) => one.text() === 'Blocks')
 		await button.trigger('click')
 		await flushPromises()

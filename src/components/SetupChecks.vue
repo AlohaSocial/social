@@ -75,7 +75,7 @@
 				{{ addressExplanation }}
 			</p>
 			<p>
-				{{ t('social', 'Set the server address back to the one Aloha Social uses, or run "occ social:reset" to use the new address. Warning: the reset deletes all Aloha Social data.') }}
+				{{ t('social', 'Set the server address back to the one Aloha Social uses, or start over with the new address in the Aloha Social administration settings, under Server → Tools. Warning: starting over deletes all Aloha Social data.') }}
 			</p>
 		</template>
 	</div>

@@ -9,6 +9,10 @@ reaches into the server's private `core/`. That base class declares the generic
 `--output plain|json|json_pretty` option, so the option exists on all of them,
 but only `social:debug:timeline` reads it (see below).
 
+None of them is needed to run a server: what an administrator does with them is
+also in the administration settings, most of it under **Server → Tools**. The
+commands for debugging are the exception.
+
 ---
 
 ## Account Management
@@ -1591,6 +1595,21 @@ and a run that stops there leaves every timeline empty.
 
 Rows it cannot parse are reported at the end (the first ten in full, then a count)
 and make the command exit `1`; the rest of the index is still rebuilt.
+
+---
+
+### `social:search:rebuild`
+
+Go through all stored posts again for the word index of the search.
+
+```
+php occ social:search:rebuild
+```
+
+It takes no options. It forgets how far `Cron\SearchIndex` has got and how many
+posts the index repairs skipped, and adds the job again. The background jobs do
+the work; until they are done, the search covers the newer posts only. See
+[Posts the index repairs skipped](Admin.md#posts-the-index-repairs-skipped).
 
 ---
 
