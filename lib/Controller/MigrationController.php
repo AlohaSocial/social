@@ -43,6 +43,7 @@ use OCP\AppFramework\Http\Response;
 use OCP\IRequest;
 use OCP\IURLGenerator;
 use OCP\IUserSession;
+use OCP\Util;
 use Psr\Log\LoggerInterface;
 use Throwable;
 
@@ -500,11 +501,29 @@ class MigrationController extends ClientApiController {
 	#[UserRateLimit(limit: 10, period: 3600)]
 	#[FrontpageRoute(verb: 'POST', url: '/api/v1/migration/people')]
 	public function switchPeople(): DataResponse {
-		return $this->fromUpload(
-			fn (string $userId, string $body): array
-				=> ['handles' => $this->switchService->candidates($body)],
-			'reading the follow list failed'
-		);
+		$signedOut = $this->sessionRefusal();
+		if ($signedOut !== null) {
+			return $signedOut;
+		}
+		try {
+			$path = $this->request->getParam('path', '');
+			if (is_string($path) && $path !== '') {
+				$local = $this->personalFiles->localPath($this->userId, $path);
+			} else {
+				$file = $_FILES['file'] ?? [];
+				if (($error = $this->uploadRefusal($file)) !== null) {
+					return $error;
+				}
+				if (($file['size'] ?? 0) > self::IMPORT_MAX_SIZE) {
+					return self::refusal('this file is larger than 100 MB', 'file-too-large', Http::STATUS_REQUEST_ENTITY_TOO_LARGE);
+				}
+				$local = $file['tmp_name'];
+			}
+
+			return new DataResponse(['handles' => $this->switchService->candidatesFromFile($local)], Http::STATUS_OK);
+		} catch (Throwable $e) {
+			return $this->refused($e, Http::STATUS_BAD_REQUEST, 'reading the follow list failed', ['userId' => $this->userId]);
+		}
 	}
 
 	/**
@@ -680,8 +699,8 @@ class MigrationController extends ClientApiController {
 			$options['files_path'] = $ownPath;
 		} else {
 			$file = $_FILES['file'] ?? [];
-			if ($file === [] || ($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
-				return self::refusal('no file was uploaded', 'no-file', Http::STATUS_BAD_REQUEST);
+			if (($error = $this->uploadRefusal($file)) !== null) {
+				return $error;
 			}
 			$size = $file['size'] ?? 0;
 			$local = $upload = $file['tmp_name'];
@@ -716,35 +735,24 @@ class MigrationController extends ClientApiController {
 		return new DataResponse(['import' => $job], Http::STATUS_ACCEPTED);
 	}
 
-	/**
-	 * Reads an upload inside the request (the Instagram archive the switch
-	 * wizard mines for names) and answers what the service counted. An
-	 * unreadable file is the client's error; anything the service throws is
-	 * logged and answered `server-error`.
-	 *
-	 * @param callable(string, string): array $import
-	 */
-	private function fromUpload(callable $import, string $failure): DataResponse {
-		$signedOut = $this->sessionRefusal();
-		if ($signedOut !== null) {
-			return $signedOut;
+	/** @param array<string, mixed> $file the multipart upload */
+	private function uploadRefusal(array $file): ?DataResponse {
+		// PHP discards the entire multipart body when post_max_size is exceeded.
+		$limit = Util::computerFileSize((string)ini_get('post_max_size'));
+		$sent = (int)$this->request->getHeader('Content-Length');
+		if ($file === [] && $limit !== false && $limit > 0 && $sent > $limit) {
+			return self::refusal('the request exceeds the server upload limit', 'file-too-large', Http::STATUS_REQUEST_ENTITY_TOO_LARGE);
 		}
 
-		$file = $_FILES['file'] ?? [];
-		if ($file === [] || ($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
+		$error = $file['error'] ?? UPLOAD_ERR_NO_FILE;
+		if ($error === UPLOAD_ERR_INI_SIZE || $error === UPLOAD_ERR_FORM_SIZE) {
+			return self::refusal('this file exceeds the server upload limit', 'file-too-large', Http::STATUS_REQUEST_ENTITY_TOO_LARGE);
+		}
+		if ($error !== UPLOAD_ERR_OK) {
 			return self::refusal('no file was uploaded', 'no-file', Http::STATUS_BAD_REQUEST);
 		}
 
-		$csv = file_get_contents($file['tmp_name']);
-		if ($csv === false) {
-			return self::refusal('the uploaded file could not be read', 'file-unreadable', Http::STATUS_BAD_REQUEST);
-		}
-
-		try {
-			return new DataResponse($import($this->userId, $csv), Http::STATUS_OK);
-		} catch (Throwable $e) {
-			return $this->refused($e, Http::STATUS_BAD_REQUEST, $failure, ['userId' => $this->userId]);
-		}
+		return null;
 	}
 
 	/**

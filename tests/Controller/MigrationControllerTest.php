@@ -390,6 +390,37 @@ class MigrationControllerTest extends TestCase {
 		$this->assertSame(Http::STATUS_BAD_REQUEST, $this->controller()->import()->getStatus());
 	}
 
+	public function testPhpUploadLimitIsReportedAsTooLarge(): void {
+		$this->upload(['error' => UPLOAD_ERR_INI_SIZE]);
+		$this->importQueueService->expects($this->never())->method('queue');
+
+		$response = $this->controller()->importPosts();
+		$this->assertSame(Http::STATUS_REQUEST_ENTITY_TOO_LARGE, $response->getStatus());
+		$this->assertSame('file-too-large', $response->getData()['code']);
+	}
+
+	public function testTheSwitchWizardCanReadAListFromTheUsersOwnFiles(): void {
+		$this->params = ['path' => '/instagram.zip'];
+		$this->personalFiles->method('localPath')->willReturnCallback(function (string $userId, string $path): string {
+			$this->assertSame('alice', $userId);
+			$this->assertSame('/instagram.zip', $path);
+
+			return '/tmp/instagram.zip';
+		});
+		$this->switchService->method('candidatesFromFile')->willReturnCallback(function (string $path): array {
+			$this->assertSame('/tmp/instagram.zip', $path);
+
+			return ['alice@threads.net'];
+		});
+		$this->assertSame(['handles' => ['alice@threads.net']], $this->controller()->switchPeople()->getData());
+	}
+
+	public function testTheSwitchWizardDoesNotReadFilesForAToken(): void {
+		$this->asToken(['write'], 'bob');
+		$this->params = ['path' => '/instagram.zip'];
+		$this->assertSame(Http::STATUS_UNAUTHORIZED, $this->controller(null)->switchPeople()->getStatus());
+	}
+
 	/** A refusal that names the limit, rather than a truncated archive. */
 	public function testAnOversizedArchiveIsRefusedBeforeItIsOpened(): void {
 		$this->upload(['size' => 200 * 1024 * 1024]);

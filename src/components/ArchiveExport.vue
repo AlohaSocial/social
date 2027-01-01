@@ -20,9 +20,9 @@
 			{{ t('social', 'It is written into your Files in the background. You can leave this page: a notification tells you when it is ready.') }}
 		</p>
 		<template v-else-if="waited && state.error">
-			<p class="archive-export__note">
+			<NcNoteCard type="error" class="archive-export__note">
 				{{ state.error }}
-			</p>
+			</NcNoteCard>
 			<NcButton
 				variant="tertiary"
 				size="small"
@@ -57,6 +57,7 @@ import { translate as t } from '@nextcloud/l10n'
 import { generateRemoteUrl, generateUrl } from '@nextcloud/router'
 import NcButton from '@nextcloud/vue/components/NcButton'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
+import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import IconDownload from 'vue-material-design-icons/Download.vue'
 import logger from '../services/logger.js'
 import { showError, showSuccess } from '../services/toast.js'
@@ -78,6 +79,7 @@ export default {
 		IconDownload,
 		NcButton,
 		NcLoadingIcon,
+		NcNoteCard,
 	},
 
 	data() {
@@ -188,7 +190,10 @@ export default {
 
 <style scoped lang="scss">
 .archive-export {
-	margin-bottom: 12px;
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 8px;
 }
 
 .archive-export__note {

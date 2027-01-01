@@ -29,6 +29,7 @@ const ON_DARK = [
 	'src/components/ShortComposerDialog.vue',
 	'src/components/DayShortPanel.vue',
 	'src/views/SwitchWizard.vue',
+	'src/components/MigrationSettings.vue',
 ]
 const SHORTS = ON_DARK.slice(0, 3)
 

@@ -936,13 +936,16 @@ img.emoji {
 <style>
 /*
  * The on-dark palette for what draws over video (shorts, the short composer,
- * the day panel) or on a brand tint (the switch wizard's network marks): black
+ * the day panel) or on a brand tint (migration's network marks): black
  * ground and white words whatever the theme. High contrast is served by each
  * component's `forced-colors` rules.
  */
 :root {
 	--social-on-dark-ground: #000;
 	--social-on-dark-text: #fff;
+	--social-on-dark-brand-ground: #111;
+	--social-on-dark-brand-instagram: #b51d76;
+	--social-on-dark-brand-youtube: #c00;
 	--social-on-dark-text-soft: rgba(255, 255, 255, 0.85);
 	--social-on-dark-text-muted: rgba(255, 255, 255, 0.7);
 	--social-on-dark-line: rgba(255, 255, 255, 0.4);

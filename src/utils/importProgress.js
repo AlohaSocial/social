@@ -71,6 +71,16 @@ function countedText({ done, total }) {
 	return t('social', '{done} of {total}', { done: formatCount(done), total: formatCount(total) })
 }
 
+/** @param {object} job a completed posts import */
+export function postSummary(job) {
+	return t('social', '{imported} posts written with {media} media files; {skipped} skipped; {failed} post or media errors recorded', { imported: job.done, media: job.report?.media ?? 0, skipped: job.skipped, failed: job.failed })
+}
+
+/** @param {object} job a completed follows import */
+export function followSummary(job) {
+	return t('social', '{followed} followed, {skipped} skipped, {failed} could not be reached', { followed: job.done, skipped: job.skipped, failed: job.failed })
+}
+
 /**
  * @param {object} part one half of a move here, as the server lists it
  * @return {string}

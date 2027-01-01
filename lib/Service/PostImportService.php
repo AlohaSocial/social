@@ -88,11 +88,12 @@ class PostImportService {
 	];
 
 	/**
-	 * Where Instagram keeps them: `your_instagram_activity/content/` in
-	 * archives since 2023, `content/` before. The export splits by size, so
+	 * Where Instagram keeps them: `your_instagram_activity/media/` or
+	 * `your_instagram_activity/content/` in newer exports, `content/`
+	 * in older exports. The export splits by size, so
 	 * all of `posts_1.json`, `posts_2.json` … are read.
 	 */
-	private const INSTAGRAM_DIRS = ['your_instagram_activity/content/', 'content/'];
+	private const INSTAGRAM_DIRS = ['your_instagram_activity/media/', 'your_instagram_activity/content/', 'content/'];
 
 	/**
 	 * The files in those folders that hold posts, and the key each wraps them
@@ -662,20 +663,24 @@ class PostImportService {
 
 			$contents = $this->readJson($zip, $name);
 			if ($contents === null) {
-				continue;
+				throw new MoveErrorException('an Instagram post list could not be read: ' . basename($name), 'export-unreadable');
 			}
 
 			$decoded = json_decode($contents, true);
 			if (!is_array($decoded)) {
-				continue;
+				throw new MoveErrorException('an Instagram post list contains invalid JSON: ' . basename($name), 'export-unreadable');
 			}
 
-			// `posts_*.json` is a bare array; the others wrap theirs in one key
-			$entries = ($wrapper === null) ? $decoded : ($decoded[$wrapper] ?? []);
-			if (is_array($entries)) {
-				foreach ($entries as $entry) {
-					$items[] = $entry;
-				}
+			// Some single-post exports contain the post itself rather than a list.
+			$entries = ($wrapper === null) ? $decoded : ($decoded[$wrapper] ?? null);
+			if (is_array($entries) && !array_is_list($entries) && is_array($entries['media'] ?? null)) {
+				$entries = [$entries];
+			}
+			if (!is_array($entries) || !array_is_list($entries)) {
+				throw new MoveErrorException('an Instagram post list has an unrecognized structure: ' . basename($name), 'export-unreadable');
+			}
+			foreach ($entries as $entry) {
+				$items[] = $entry;
 			}
 		}
 
@@ -688,6 +693,9 @@ class PostImportService {
 	 * the file is not one of them at all.
 	 */
 	private function instagramWrapper(string $name): string|null|false {
+		if (in_array('__MACOSX', explode('/', $name), true)) {
+			return false;
+		}
 		foreach (self::INSTAGRAM_DIRS as $dir) {
 			// at the root, or under the folder a browser unpacked it into, which
 			// is named for the account and date
@@ -697,7 +705,7 @@ class PostImportService {
 			}
 
 			$file = substr($name, (($at === 0) ? 0 : $at + 1) + strlen($dir));
-			if (str_starts_with($file, 'posts_') && str_ends_with($file, '.json')) {
+			if (preg_match('/^posts_[0-9]+\.json$/D', $file) === 1) {
 				return null;
 			}
 
@@ -717,7 +725,7 @@ class PostImportService {
 	private function whyNotAnExport(ZipArchive $zip): MoveErrorException {
 		for ($i = 0; $i < $zip->numFiles; $i++) {
 			$name = (string)$zip->getNameIndex($i);
-			if (str_contains($name, 'content/posts_') && str_ends_with($name, '.html')) {
+			if (str_ends_with($name, '.html') && $this->instagramWrapper(substr($name, 0, -5) . '.json') !== false) {
 				return new MoveErrorException(
 					'this is Instagram\'s HTML download, which holds the pages and not the posts'
 					. ' — ask Instagram for the same export in JSON and import that',
@@ -726,7 +734,7 @@ class PostImportService {
 			}
 		}
 
-		return new MoveErrorException('this archive has no outbox.json — it is not an export of an account\'s posts', 'export-not-posts');
+		return new MoveErrorException('this archive has neither outbox.json nor Instagram posts_N.json in a supported content or media directory', 'export-not-posts');
 	}
 
 	/**

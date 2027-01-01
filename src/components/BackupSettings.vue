@@ -12,28 +12,30 @@
 			{{ t('social', 'Your server writes the same archive as Export into the folder "{folder}" of your Files, and keeps the newest {keep}.', { folder: backup.folder, keep: backup.keep }) }}
 		</p>
 
-		<NcCheckboxRadioSwitch
-			type="switch"
-			:modelValue="backup.enabled"
-			:disabled="saving"
-			@update:modelValue="save({ enabled: $event })">
-			{{ t('social', 'Back up automatically') }}
-		</NcCheckboxRadioSwitch>
-		<div v-if="backup.enabled" class="migration__backup-frequency">
+		<div class="migration__backup-controls">
 			<NcCheckboxRadioSwitch
-				v-for="option in frequencies"
-				:key="option.value"
-				type="radio"
-				name="backup-frequency"
-				:value="option.value"
-				:modelValue="backup.frequency"
+				type="switch"
+				:modelValue="backup.enabled"
 				:disabled="saving"
-				@update:modelValue="save({ frequency: $event })">
-				{{ option.label }}
+				@update:modelValue="save({ enabled: $event })">
+				{{ t('social', 'Back up automatically') }}
 			</NcCheckboxRadioSwitch>
+			<div v-if="backup.enabled" class="migration__backup-frequency">
+				<NcCheckboxRadioSwitch
+					v-for="option in frequencies"
+					:key="option.value"
+					type="radio"
+					name="backup-frequency"
+					:value="option.value"
+					:modelValue="backup.frequency"
+					:disabled="saving"
+					@update:modelValue="save({ frequency: $event })">
+					{{ option.label }}
+				</NcCheckboxRadioSwitch>
+			</div>
 		</div>
 
-		<p v-if="lastLine || nextLine" class="migration__note">
+		<p v-if="lastLine || nextLine" class="migration__note migration__backup-status" role="status">
 			<span v-if="lastLine">{{ lastLine }}</span>
 			<span v-if="nextLine">{{ nextLine }}</span>
 		</p>
@@ -41,7 +43,7 @@
 			{{ backup.last_error }}
 		</NcNoteCard>
 
-		<NcButton variant="tertiary" :disabled="backup.running || starting" @click="runNow">
+		<NcButton variant="secondary" :disabled="backup.running || starting" @click="runNow">
 			<template #icon>
 				<NcLoadingIcon v-if="backup.running || starting" :size="20" />
 				<IconFolderSync v-else :size="20" />
@@ -198,6 +200,18 @@ export default {
 <style scoped lang="scss">
 .migration__card--backup p {
 	margin-bottom: 12px;
+}
+
+.migration__backup-controls {
+	padding: 8px 12px;
+	margin-block: 0 12px;
+	border: 1px solid var(--color-border);
+	border-radius: var(--border-radius-large, 12px);
+	background: var(--color-background-hover);
+}
+
+.migration__backup-status {
+	gap: 4px;
 }
 
 .migration__backup-frequency {

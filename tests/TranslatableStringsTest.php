@@ -263,6 +263,7 @@ class TranslatableStringsTest extends TestCase {
 	public function testHighTrafficViewsHaveGermanCatalogEntries(): void {
 		$files = [
 			'src/components/Navigation.vue',
+			'src/components/PhoneBar.vue',
 			'src/components/IntroductionSettings.vue',
 			'src/components/DeleteAccount.vue',
 			'src/components/admin/ExternalAccountsSection.vue',
@@ -298,6 +299,7 @@ class TranslatableStringsTest extends TestCase {
 			'src/composables/useComposerSending.js',
 			'src/App.vue',
 			'src/views/SwitchWizard.vue',
+			'src/views/Settings.vue',
 			'src/views/Statistics.vue',
 		];
 		$messages = [];
@@ -332,6 +334,82 @@ class TranslatableStringsTest extends TestCase {
 		}
 
 		$this->assertSame([], $missing, 'navigation, timeline, conversation, statistics, composer, setup, and app labels must exist in both German catalog formats');
+	}
+
+	/**
+	 * All text shown by the account migration settings, switch wizard and
+	 * their import progress panels must be available in both German catalogs.
+	 */
+	public function testMigrationSurfacesHaveGermanCatalogEntries(): void {
+		$files = [
+			'src/components/MigrationSettings.vue',
+			'src/components/BlueskyMoveIn.vue',
+			'src/components/BlueskyMoveInbound.vue',
+			'src/components/BlueskyMoveAway.vue',
+			'src/components/BlueskyMissingBlobs.vue',
+			'src/components/MoveLastStep.vue',
+			'src/components/ArchiveExport.vue',
+			'src/components/BackupSettings.vue',
+			'src/components/ImportResult.vue',
+			'src/components/ImportProgress.vue',
+			'src/components/ImportFailures.vue',
+			'src/utils/importProgress.js',
+			'src/utils/moveChecks.js',
+			'src/views/SwitchWizard.vue',
+		];
+		$root = dirname(__DIR__);
+		$bodies = array_map(static fn (string $file): string => (string)file_get_contents($root . '/' . $file), $files);
+
+		// Settings also has many unrelated sections. Check the migration
+		// section's title and lede, not the other settings' labels.
+		$settings = (string)file_get_contents($root . '/src/views/Settings.vue');
+		$this->assertSame(1, preg_match("/id: 'migration',.*?lede:.*?\n\s*},/s", $settings, $match));
+		$bodies[] = $match[0];
+
+		// The initial block of structured server errors contains the
+		// Bluesky / account migration, archive and video import refusals.
+		$errorSentences = (string)file_get_contents($root . '/src/utils/serverError.js');
+		$this->assertSame(1, preg_match("/'bluesky-off':.*?'video-unsupported':[^\n]+/s", $errorSentences, $match));
+		$bodies[] = $match[0];
+
+		$literal = <<<'REGEX'
+		'((?:[^'\\]|\\.)*)'
+		REGEX;
+		$messages = [];
+		foreach ($bodies as $body) {
+			preg_match_all('/(?<![\w$>])t\(\s*[\'"]social[\'"]\s*,\s*' . $literal . '/', $body, $singulars);
+			foreach ($singulars[1] as $singular) {
+				$messages[stripcslashes($singular)] = false;
+			}
+			preg_match_all('/(?<![\w$>])n\(\s*[\'"]social[\'"]\s*,\s*' . $literal . '\s*,\s*' . $literal . '/', $body, $plurals, PREG_SET_ORDER);
+			foreach ($plurals as [, $one, $many]) {
+				$messages['_' . stripcslashes($one) . '_::_' . stripcslashes($many) . '_'] = true;
+			}
+		}
+
+		$missing = [];
+		foreach (['de', 'de_DE'] as $locale) {
+			$catalog = json_decode((string)file_get_contents($root . '/l10n/' . $locale . '.json'), true, 512, JSON_THROW_ON_ERROR)['translations'];
+			$jsCatalog = (string)file_get_contents($root . '/l10n/' . $locale . '.js');
+
+			foreach ($messages as $message => $plural) {
+				$translation = $catalog[$message] ?? null;
+				$valid = $plural
+					? is_array($translation) && count($translation) === 2 && !in_array('', $translation, true)
+					: is_string($translation) && $translation !== '';
+				if (!$valid) {
+					$missing[] = $locale . ': ' . $message;
+					continue;
+				}
+				$key = json_encode($message, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
+				$value = json_encode($translation, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
+				if (!str_contains($jsCatalog, $key . ' : ' . $value)) {
+					$missing[] = $locale . ': ' . $message . ' (JavaScript catalog)';
+				}
+			}
+		}
+
+		$this->assertSame([], $missing, 'migration views, progress panels and server errors must be translated in both German catalog formats');
 	}
 
 	public function testAccountDeletionFarewellHasGermanCatalogEntries(): void {

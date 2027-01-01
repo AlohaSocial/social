@@ -16,9 +16,13 @@
 				:aria-pressed="choice === option.id ? 'true' : 'false'"
 				:aria-controls="'migration-' + option.id"
 				@click="choose(option.id)">
-				<component :is="option.icon" :size="24" class="migration__choice-icon" />
-				<span class="migration__choice-title">{{ option.title }}</span>
-				<span class="migration__choice-text">{{ option.text }}</span>
+				<span class="migration__choice-icon">
+					<component :is="option.icon" :size="22" />
+				</span>
+				<span class="migration__choice-content">
+					<span class="migration__choice-title">{{ option.title }}</span>
+					<span class="migration__choice-text">{{ option.text }}</span>
+				</span>
 			</button>
 		</div>
 
@@ -27,16 +31,15 @@
 			{{ t('social', 'Looking up your imports …') }}
 		</p>
 
-		<!-- bring an account here -->
-		<div v-show="choice === 'bring'" id="migration-bring" class="migration__section">
-			<section v-if="imports.length > 0" class="migration__card migration__card--imports">
+		<div v-show="choice === 'bring' || choice === 'copy'" class="migration__section migration__history">
+			<section v-if="visibleImports.length > 0" class="migration__card migration__card--imports">
 				<h4>
 					<IconFormatListBulleted :size="20" />
 					{{ t('social', 'Your imports') }}
 				</h4>
 				<ul class="migration__imports" aria-live="polite">
 					<li
-						v-for="job in imports"
+						v-for="job in visibleImports"
 						:key="job.id"
 						class="migration__import"
 						:class="['migration__import--' + job.status, { 'migration__import--wide': isActive(job) || job.kind === 'move_in' }]">
@@ -61,11 +64,14 @@
 							{{ importSummary(job) }}
 							<span v-for="missing in missingOf(job)" :key="missing" class="migration__missing">{{ missing }}</span>
 						</span>
-						<ul v-if="logOf(job).length > 0" class="migration__log">
-							<li v-for="(line, index) in logOf(job)" :key="index">
-								{{ line }}
-							</li>
-						</ul>
+						<details v-if="logOf(job).length > 0" class="migration__import-details">
+							<summary>{{ t('social', 'Details') }}</summary>
+							<ul class="migration__log">
+								<li v-for="(line, index) in logOf(job)" :key="index">
+									{{ line }}
+								</li>
+							</ul>
+						</details>
 						<ImportFailures v-if="job.kind !== 'move_in'" class="migration__import-failures" :job="job" />
 						<ul v-if="failuresOf(job).length > 0" class="migration__failures">
 							<li v-for="[what, why] in failuresOf(job)" :key="what">
@@ -102,7 +108,10 @@
 					</li>
 				</ul>
 			</section>
+		</div>
 
+		<!-- bring an account here -->
+		<div v-show="choice === 'bring'" id="migration-bring" class="migration__section">
 			<!-- what is left of the move above, before the ways to start another -->
 			<section v-if="lastStepShown" class="migration__card migration__card--last-step">
 				<h4>
@@ -144,6 +153,18 @@
 				<p>
 					{{ t('social', 'Coming from X, Instagram, TikTok or YouTube? The step-by-step way in: your posts, the accounts you followed where they can be found again, and a card to post where you used to be.') }}
 				</p>
+				<ul class="migration__networks">
+					<li v-for="network in networks" :key="network.id">
+						<NcButton variant="secondary" :to="{ name: 'switch', query: { network: network.id } }">
+							<template #icon>
+								<span class="migration__brand" :class="'migration__brand--' + network.id">
+									<NetworkBrandIcon :network="network.id" />
+								</span>
+							</template>
+							{{ network.name }}
+						</NcButton>
+					</li>
+				</ul>
 				<NcButton variant="primary" :to="{ name: 'switch' }">
 					<template #icon>
 						<IconAccountArrowRight :size="20" />
@@ -329,7 +350,7 @@
 						{{ t('social', 'Coming from Instagram? The same button reads its archive — ask Instagram for your information in JSON, not HTML. Your posts and reels arrive with their photos and captions. An Instagram post does not record who could see it, so each one is posted with your own default visibility; what you shared for 24 hours, your archived posts and deleted ones are left where they are.') }}
 					</p>
 					<p>
-						{{ t('social', 'Is the archive larger than 100 MB? Put it into your Nextcloud Files first, for example with the desktop client, and choose it from there.') }}
+						{{ t('social', 'For a large archive, upload it to Nextcloud Files first, then choose it from there.') }}
 					</p>
 				</details>
 				<NcCheckboxRadioSwitch v-model="fetchMedia" type="switch" class="migration__media-switch">
@@ -514,17 +535,27 @@
 					{{ t('social', 'Export your data') }}
 				</h4>
 				<p>
-					{{ t('social', 'A zip file holding your profile, the people you follow, your followers, the accounts you block and mute, your bookmarks and favorites, and every post you have written — with the photos and videos on those posts, and your profile banner, as files inside the archive rather than as links back to this server.') }}
+					{{ t('social', 'Download an archive of your account, including posts and media, as a ZIP file.') }}
 				</p>
 				<details class="migration__how">
 					<summary>{{ t('social', 'How this works') }}</summary>
+					<p>
+						{{ t('social', 'A zip file holding your profile, the people you follow, your followers, the accounts you block and mute, your bookmarks and favorites, and every post you have written — with the photos and videos on those posts, and your profile banner, as files inside the archive rather than as links back to this server.') }}
+					</p>
 					<p>
 						{{ t('social', 'Your private key is deliberately not in it. An archive is an ordinary file that can be copied anywhere, and a key that could sign as you cannot be taken back once it has been seen.') }}
 					</p>
 				</details>
 				<ArchiveExport />
+			</section>
 
-				<h5>{{ t('social', 'Or one list at a time') }}</h5>
+			<BackupSettings />
+
+			<section class="migration__card migration__card--csv">
+				<h4>
+					<IconFormatListBulleted :size="20" />
+					{{ t('social', 'Export individual lists') }}
+				</h4>
 				<p>
 					{{ t('social', 'The same lists of accounts as single CSV files, in the format Mastodon and most other servers import.') }}
 				</p>
@@ -534,7 +565,7 @@
 						{{ t('social', 'The same lists of accounts as single CSV files, each written the way Mastodon writes it — so another server\'s importer reads them without being asked to understand a whole archive. The followers file is a record rather than something an import can re-create: a follower follows again, or their server is told by the move.') }}
 					</p>
 				</details>
-				<div class="migration__buttons">
+				<div class="migration__csv-grid">
 					<NcButton
 						v-for="kind in csvKinds"
 						:key="kind.name"
@@ -548,8 +579,6 @@
 					</NcButton>
 				</div>
 			</section>
-
-			<BackupSettings />
 
 			<section class="migration__card migration__card--import">
 				<h4>
@@ -576,14 +605,14 @@
 					aria-hidden="true"
 					@change="importArchive">
 				<div class="migration__buttons">
-					<NcButton :disabled="importing" @click="pick('archive')">
+					<NcButton variant="primary" :disabled="importing" @click="pick('archive')">
 						<template #icon>
 							<NcLoadingIcon v-if="importing" :size="20" />
 							<IconUpload v-else :size="20" />
 						</template>
 						{{ importing ? t('social', 'Importing …') : t('social', 'Import') }}
 					</NcButton>
-					<NcButton variant="tertiary" :disabled="importing" @click="importArchive(null)">
+					<NcButton variant="secondary" :disabled="importing" @click="importArchive(null)">
 						{{ t('social', 'Choose from your Files') }}
 					</NcButton>
 				</div>
@@ -615,7 +644,7 @@
 					<p>
 						{{ t('social', 'Every server that knows you is told to follow your new account instead of this one. Your posts stay here.') }}
 					</p>
-					<ol class="migration__steps">
+					<ol class="migration__steps" role="list">
 						<li>{{ t('social', 'On your new account, add this one as an account it also answers to. On Mastodon that is Preferences → Account → Moving from a different account.') }}</li>
 						<li>{{ t('social', 'Type the new account and your own handle below, and confirm with your password.') }}</li>
 					</ol>
@@ -629,6 +658,9 @@
 						{{ t('social', 'This account moved on {date} and can move again on {next}.', { date: dateOf(moveStatus.moved_at), next: dateOf(moveStatus.can_move_at) }) }}
 					</p>
 					<template v-else>
+						<NcNoteCard type="warning">
+							{{ t('social', 'This cannot be taken back: it reaches every server that knows you. You will be asked for your password.') }}
+						</NcNoteCard>
 						<div class="migration__move-out-form">
 							<NcTextField
 								v-model="moveTarget"
@@ -643,9 +675,6 @@
 								:placeholder="ownHandle || '@you@this.server'"
 								:disabled="moveOutBusy" />
 						</div>
-						<p class="migration__note">
-							{{ t('social', 'This cannot be taken back: it reaches every server that knows you. You will be asked for your password.') }}
-						</p>
 						<NcButton
 							class="migration__move-out-button"
 							variant="error"
@@ -671,7 +700,7 @@ import { generateUrl } from '@nextcloud/router'
 import { showError, showSuccess } from '../services/toast.js'
 import { saveDownload } from '../utils/saveDownload.js'
 import { userLocale } from '../utils/locale.js'
-import { errorOf, failureOf } from '../utils/serverError.js'
+import { errorOf, failureOf, migrationUploadError } from '../utils/serverError.js'
 import { confirmPassword } from '../services/externalApi.js'
 import ArchiveExport from './ArchiveExport.vue'
 import BackupSettings from './BackupSettings.vue'
@@ -682,10 +711,12 @@ import ImportFailures from './ImportFailures.vue'
 import ImportProgress from './ImportProgress.vue'
 import ImportResult from './ImportResult.vue'
 import MoveLastStep from './MoveLastStep.vue'
+import NetworkBrandIcon from './NetworkBrandIcon.vue'
 import ServerError from './ServerError.vue'
 import NcButton from '@nextcloud/vue/components/NcButton'
 import NcCheckboxRadioSwitch from '@nextcloud/vue/components/NcCheckboxRadioSwitch'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
+import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import NcTextField from '@nextcloud/vue/components/NcTextField'
 import IconAccountArrowLeft from 'vue-material-design-icons/AccountArrowLeft.vue'
 import IconAccountArrowRight from 'vue-material-design-icons/AccountArrowRight.vue'
@@ -703,7 +734,7 @@ import IconVolumeOff from 'vue-material-design-icons/VolumeOff.vue'
 import { loadState } from '@nextcloud/initial-state'
 import { n, t } from '@nextcloud/l10n'
 import logger from '../services/logger.js'
-import { aboutHowLong, isWorthRepeating, missingOf } from '../utils/importProgress.js'
+import { aboutHowLong, isWorthRepeating, missingOf, followSummary, postSummary } from '../utils/importProgress.js'
 import { serverChecks } from '../utils/moveChecks.js'
 import { fullDateTime } from '../utils/relativeTime.js'
 
@@ -742,9 +773,11 @@ export default {
 		ImportProgress,
 		ImportResult,
 		MoveLastStep,
+		NetworkBrandIcon,
 		NcButton,
 		NcCheckboxRadioSwitch,
 		NcLoadingIcon,
+		NcNoteCard,
 		NcTextField,
 		ServerError,
 	},
@@ -805,10 +838,31 @@ export default {
 		/** @return {Array<{id: string, title: string, text: string, icon: object}>} the three jobs */
 		choices() {
 			return [
-				{ id: 'bring', title: t('social', 'Bring an account here'), text: t('social', 'Move your follows, posts and followers here from another server or network.'), icon: IconAccountArrowLeft },
+				{ id: 'bring', title: t('social', 'Bring an account here'), text: t('social', 'Bring posts and follows here. Supported federated accounts can move their followers too.'), icon: IconAccountArrowLeft },
 				{ id: 'copy', title: t('social', 'Keep a copy'), text: t('social', 'Download your account as a file, or put a downloaded copy back.'), icon: IconDownload },
 				{ id: 'leave', title: t('social', 'Leave this server'), text: t('social', 'Send your followers to your new account on another server.'), icon: IconAccountArrowRight },
 			]
+		},
+
+		/** @return {Array<{id: string, name: string}>} external networks in the switch wizard */
+		networks() {
+			return [
+				{ id: 'twitter', name: 'X' },
+				{ id: 'instagram', name: 'Instagram' },
+				{ id: 'tiktok', name: 'TikTok' },
+				{ id: 'youtube', name: 'YouTube' },
+			]
+		},
+
+		/** @return {object[]} the import jobs belonging to the selected workflow */
+		visibleImports() {
+			if (this.choice === 'copy') {
+				return this.imports.filter((job) => job.kind === 'archive')
+			}
+			if (this.choice === 'bring') {
+				return this.imports.filter((job) => job.kind !== 'archive')
+			}
+			return this.imports
 		},
 
 		/** @return {boolean} whether this server gives accounts a Bluesky identity */
@@ -900,7 +954,8 @@ export default {
 
 		/**
 		 * The choice whose work is under way: a moved account is about leaving,
-		 * and a running import or a move still to finish is about bringing.
+		 * a running archive restore is about keeping a copy, and a move or
+		 * other running import is about bringing an account here.
 		 *
 		 * @return {string} the choice, or '' when nothing is under way
 		 */
@@ -909,10 +964,12 @@ export default {
 				return 'leave'
 			}
 			const finishing = this.finish.status === 'pending' || this.finish.status === 'failed'
-			const running = this.imports.some((job) => this.isActive(job))
+			const running = this.imports.some((job) => job.kind !== 'archive' && this.isActive(job))
 			const toFinish = Boolean(this.finishedMoveIn) && this.finish.status !== 'done'
-
-			return finishing || running || toFinish ? 'bring' : ''
+			if (finishing || running || toFinish) {
+				return 'bring'
+			}
+			return this.imports.some((job) => job.kind === 'archive' && this.isActive(job)) ? 'copy' : ''
 		},
 
 		/** @param {string} name the ref of the file input behind a button */
@@ -1393,7 +1450,7 @@ export default {
 				this.schedulePoll()
 			} catch (error) {
 				logger.error('Queueing an import failed', { error, kind })
-				showError(errorOf(error, t('social', 'Could not start that import')))
+				showError(migrationUploadError(error, t('social', 'Could not start that import')))
 			}
 		},
 
@@ -1472,7 +1529,7 @@ export default {
 				move_in: t('social', 'Move here'),
 				bookmarks: t('social', 'Bookmarks'),
 				domain_blocks: t('social', 'Blocked domains'),
-				archive: t('social', 'Archive'),
+				archive: t('social', 'Import an archive'),
 			}[kind] ?? kind
 		},
 
@@ -1525,11 +1582,7 @@ export default {
 				return t('social', 'Your archive has been imported')
 			}
 			if (job.kind === 'posts') {
-				return t(
-					'social',
-					'{imported} posts written with {media} of their pictures; {skipped} were already here or not posts to bring over, {failed} could not be written',
-					{ imported: job.done, media: job.report?.media ?? 0, skipped: job.skipped, failed: job.failed },
-				)
+				return postSummary(job)
 			}
 			if (job.kind === 'lists') {
 				return t(
@@ -1539,11 +1592,7 @@ export default {
 				)
 			}
 			if (job.kind === 'follows') {
-				return t(
-					'social',
-					'{followed} followed, {skipped} skipped, {failed} could not be reached',
-					{ followed: job.done, skipped: job.skipped, failed: job.failed },
-				)
+				return followSummary(job)
 			}
 			if (job.kind === 'bookmarks') {
 				return t(
@@ -1571,53 +1620,155 @@ export default {
 </script>
 
 <style scoped lang="scss">
+.migration {
+	min-width: 0;
+	overflow-wrap: anywhere;
+
+	:deep(.button-vue) {
+		max-inline-size: 100%;
+		min-inline-size: 0;
+		block-size: auto;
+		min-block-size: var(--default-clickable-area, 44px);
+	}
+
+	:deep(.button-vue__text) {
+		white-space: normal;
+		overflow-wrap: anywhere;
+		line-height: 1.35;
+	}
+}
+
 .migration__choices {
 	display: grid;
-	grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-	gap: 8px;
-	margin-bottom: 16px;
+	grid-template-columns: repeat(auto-fit, minmax(min(176px, 100%), 1fr));
+	gap: 12px;
+	margin-block-end: 20px;
 }
 
 .migration__choice {
 	display: flex;
 	flex-direction: column;
 	align-items: flex-start;
-	gap: 4px;
+	justify-content: flex-start;
+	gap: 10px;
+	min-width: 0;
 	height: auto;
 	margin: 0;
-	padding: 12px 14px;
-	border: 2px solid var(--color-border);
-	border-radius: var(--border-radius-large);
+	padding: 16px;
+	border: 1px solid var(--color-border, #ccc);
+	border-radius: var(--border-radius-large, 12px);
 	background: var(--color-main-background);
 	color: var(--color-main-text);
 	text-align: start;
 	white-space: normal;
 	cursor: pointer;
 
-	&:hover,
+	&:hover {
+		background: var(--color-background-hover);
+	}
+
 	&:focus-visible {
-		border-color: var(--color-primary-element);
+		outline: 2px solid var(--color-primary-element);
+		outline-offset: 3px;
 	}
 }
 
 .migration__choice--active {
 	border-color: var(--color-primary-element);
 	background: var(--color-primary-element-light);
+	box-shadow: inset 0 0 0 1px var(--color-primary-element);
 }
 
 .migration__choice-icon {
-	align-self: flex-start;
-	color: var(--color-primary-element);
+	display: grid;
+	place-items: center;
+	flex: 0 0 auto;
+	inline-size: 40px;
+	block-size: 40px;
+	border-radius: var(--border-radius-large, 10px);
+	background: var(--color-background-hover);
+	color: var(--color-main-text);
+}
+
+.migration__choice--active .migration__choice-icon {
+	background: var(--color-primary-element);
+	color: var(--color-primary-element-text);
+}
+
+.migration__choice-content {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	min-width: 0;
 }
 
 .migration__choice-title {
-	font-weight: bold;
+	font-size: 15px;
+	font-weight: 700;
+	line-height: 1.4;
 }
 
 .migration__choice-text {
 	color: var(--color-text-maxcontrast);
 	font-size: 13px;
 	font-weight: normal;
+	line-height: 1.5;
+}
+
+@media (max-width: 700px) {
+	.migration__choices {
+		grid-template-columns: minmax(0, 1fr);
+		gap: 8px;
+	}
+
+	.migration__choice {
+		flex-direction: row;
+		align-items: center;
+		padding: 12px;
+	}
+}
+
+.migration__networks {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(min(125px, 100%), 1fr));
+	gap: 8px;
+	list-style: none;
+	padding: 0;
+	margin: 0 0 16px;
+
+	li {
+		min-width: 0;
+	}
+
+	:deep(.button-vue) {
+		inline-size: 100%;
+		min-block-size: 44px;
+		justify-content: center;
+	}
+}
+
+.migration__brand {
+	display: grid;
+	place-items: center;
+	inline-size: 24px;
+	block-size: 24px;
+	flex: 0 0 auto;
+	border-radius: 6px;
+	color: var(--social-on-dark-text);
+	background: var(--social-on-dark-brand-ground);
+
+	:deep(svg) {
+		inline-size: 16px;
+		block-size: 16px;
+	}
+
+	&--instagram {
+		background: var(--social-on-dark-brand-instagram);
+	}
+
+	&--youtube {
+		background: var(--social-on-dark-brand-youtube);
+	}
 }
 
 .migration__how {
@@ -1634,12 +1785,51 @@ export default {
 }
 
 .migration__steps {
-	margin: 0 0 10px;
-	padding-inline-start: 22px;
-	list-style: decimal;
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+	margin: 0 0 16px;
+	padding: 0;
+	list-style: none;
+	counter-reset: move-step;
 
 	li {
-		margin-bottom: 4px;
+		display: grid;
+		grid-template-columns: 28px minmax(0, 1fr);
+		align-items: start;
+		gap: 10px;
+		line-height: 1.5;
+		counter-increment: move-step;
+
+		&::before {
+			content: counter(move-step);
+			display: grid;
+			place-items: center;
+			inline-size: 28px;
+			block-size: 28px;
+			border-radius: 50%;
+			background: var(--color-background-hover);
+			font-weight: 700;
+		}
+	}
+}
+
+.migration__history {
+	margin-block-end: 12px;
+
+	&:empty {
+		display: none;
+	}
+}
+
+.migration__csv-grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(min(198px, 100%), 1fr));
+	gap: 8px;
+
+	:deep(.button-vue) {
+		justify-content: flex-start;
+		inline-size: 100%;
 	}
 }
 
@@ -1649,39 +1839,39 @@ export default {
 	gap: 8px;
 }
 
-/* The cards, one below the other inside the settings section. Some are
-   components of their own, whose headings only :deep() reaches. */
+/* Card spacing also applies to the nested Bluesky and backup components. */
+.migration__section {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+	min-width: 0;
+}
+
 .migration__section :deep(.migration__card) {
-	padding-block: calc(var(--default-grid-baseline) * 5);
-
-	+ .migration__card {
-		border-block-start: 1px solid var(--color-border);
-	}
-
-	&:first-child:not(.migration__card--lead) {
-		padding-block-start: var(--default-grid-baseline);
-	}
-
-	&:last-child {
-		padding-block-end: 0;
-	}
+	min-width: 0;
+	padding: 16px;
+	border: 1px solid var(--color-border, #ccc);
+	border-radius: var(--border-radius-large, 12px);
+	background: var(--color-main-background);
 
 	h4 {
 		display: flex;
 		align-items: center;
-		gap: calc(var(--default-grid-baseline) * 3);
-		margin: 0 0 calc(var(--default-grid-baseline) * 2);
+		gap: 10px;
+		margin: 0 0 10px;
 		font-size: 17px;
 		font-weight: bold;
 		line-height: 1.4;
 	}
 
-	/* the icon, as the sections of Settings have it */
 	h4 > .material-design-icon {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
 		flex: 0 0 auto;
 		inline-size: 36px;
 		block-size: 36px;
-		border-radius: var(--border-radius-large);
+		border-radius: var(--border-radius-large, 10px);
 		background: var(--color-primary-element-light);
 		color: var(--color-primary-element-light-text);
 	}
@@ -1693,25 +1883,19 @@ export default {
 	}
 
 	> p {
-		margin-block-end: 12px;
+		margin: 0 0 12px;
+		line-height: 1.5;
 	}
 }
 
-/* the way in, told apart from the cards below it */
 .migration__section :deep(.migration__card--lead) {
-	margin-block-end: calc(var(--default-grid-baseline) * 2);
-	padding: calc(var(--default-grid-baseline) * 4);
-	border-radius: var(--border-radius-large);
+	border-color: var(--color-primary-element);
 	background: var(--color-primary-element-light);
 	color: var(--color-primary-element-light-text);
 
 	h4 > .material-design-icon {
 		background: var(--color-primary-element);
 		color: var(--color-primary-element-text);
-	}
-
-	+ .migration__card {
-		border-block-start: 0;
 	}
 }
 
@@ -1768,8 +1952,18 @@ export default {
 	}
 }
 
+.migration__import-details {
+	flex-basis: 100%;
+	min-width: 0;
+
+	summary {
+		cursor: pointer;
+		color: var(--color-text-maxcontrast);
+	}
+}
+
 .migration__log {
-	margin-top: 12px;
+	margin-top: 8px;
 	padding: 10px 12px;
 	border-radius: var(--border-radius, 8px);
 	background: var(--color-background-dark);
@@ -1792,7 +1986,7 @@ export default {
 
 .migration__move-in-field {
 	flex: 1;
-	min-width: 220px;
+	min-width: min(220px, 100%);
 }
 
 .migration__move-in-account {
@@ -1857,14 +2051,16 @@ export default {
 }
 
 .migration__move-out-form {
-	display: flex;
-	gap: 8px;
-	flex-wrap: wrap;
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: 14px;
+	margin-block: 16px;
+	max-inline-size: 520px;
 }
 
 .migration__move-out-field {
-	flex: 1;
-	min-width: 220px;
+	min-width: 0;
+	inline-size: 100%;
 }
 
 /* the longest label on the page: allowed to wrap so it stays inside the card */
@@ -1882,7 +2078,7 @@ export default {
 	padding: 0;
 	display: flex;
 	flex-direction: column;
-	gap: 4px;
+	gap: 8px;
 }
 
 .migration__import {

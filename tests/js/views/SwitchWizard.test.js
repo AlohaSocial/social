@@ -7,6 +7,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import axios from '@nextcloud/axios'
 import SwitchWizard from '../../../src/views/SwitchWizard.vue'
+import NetworkBrandIcon from '../../../src/components/NetworkBrandIcon.vue'
 import { showError } from '../../../src/services/toast.js'
 
 vi.mock('@nextcloud/axios', () => ({ default: { get: vi.fn(), post: vi.fn() } }))
@@ -20,17 +21,35 @@ vi.mock('../../../src/services/toast.js', () => ({
 	showInfo: vi.fn(),
 }))
 
+const picker = vi.hoisted(() => ({ pick: vi.fn() }))
+vi.mock('@nextcloud/dialogs', async (importOriginal) => ({
+	...await importOriginal(),
+	getFilePickerBuilder: () => {
+		const builder = {
+			setMultiSelect: () => builder,
+			setMimeTypeFilter: () => builder,
+			allowDirectories: () => builder,
+			addButton: () => builder,
+			build: () => picker,
+		}
+		return builder
+	},
+}))
+
+const job = (kind = 'posts', status = 'queued', extra = {}) => ({ id: kind === 'posts' ? 42 : 43, kind, status, done: 0, skipped: 0, failed: 0, total: 0, report: {}, ...extra })
+
 const ANNOUNCEMENT = {
 	handle: '@alice@cloud.example',
 	url: 'https://cloud.example/apps/social/@alice',
 	text: 'I have moved to the fediverse. You can follow me at @alice@cloud.example',
 }
 
-async function mountWizard() {
+async function mountWizard(query = {}) {
 	axios.get.mockResolvedValue({ data: ANNOUNCEMENT })
 	const wrapper = mount(SwitchWizard, {
 		global: {
 			stubs: { NcLoadingIcon: true, RouterLink: true },
+			mocks: { $route: { query } },
 		},
 	})
 	await flushPromises()
@@ -61,6 +80,41 @@ describe('SwitchWizard', () => {
 
 		const names = wrapper.findAll('.networks__name').map((one) => one.text())
 		expect(names).toEqual(['X', 'Instagram', 'TikTok', 'YouTube'])
+		expect(wrapper.findAll('.networks__mark svg path').map((path) => path.attributes('d'))).toHaveLength(4)
+		expect(new Set(wrapper.findAll('.networks__mark svg path').map((path) => path.attributes('d'))).size).toBe(4)
+	})
+
+	it('preselects a known source from settings and ignores an unknown one', async () => {
+		const direct = await mountWizard({ network: 'instagram' })
+		expect(direct.find('.networks__item--chosen').text()).toContain('Instagram')
+		expect(direct.text()).toContain('Choose your archive')
+		direct.unmount()
+
+		const invalid = await mountWizard({ network: 'unknown' })
+		expect(invalid.find('.networks__item--chosen').exists()).toBe(false)
+	})
+
+	it.each([
+		{ network: null },
+		{ network: ['instagram'] },
+		{ network: ['instagram', 'twitter'] },
+		{ network: ['twitter', null] },
+	])('ignores non-string network query $network', async ({ network }) => {
+		const wrapper = await mountWizard({ network })
+		expect(wrapper.find('.networks__item--chosen').exists()).toBe(false)
+		wrapper.unmount()
+	})
+
+	it('accepts only known string brand identifiers', () => {
+		const validate = NetworkBrandIcon.props.network.validator
+
+		expect(validate('instagram')).toBe(true)
+		expect(validate('twitter')).toBe(true)
+		expect(validate('tiktok')).toBe(true)
+		expect(validate('youtube')).toBe(true)
+		for (const invalid of [null, 2, {}, ['instagram'], 'toString', 'constructor', 'unknown']) {
+			expect(validate(invalid)).toBe(false)
+		}
 	})
 
 	it('says nothing about the steps until a network is picked', async () => {
@@ -94,10 +148,10 @@ describe('SwitchWizard', () => {
 		expect(wrapper.find('input[type="file"]').exists()).toBe(false)
 	})
 
-	it('sends the archive to the post importer and says what came over', async () => {
+	it('shows actual progress and outcome for the queued posts import', async () => {
 		const wrapper = await mountWizard()
 		await pick(wrapper, 'X')
-		axios.post.mockResolvedValue({ data: { imported: 412, capped: false } })
+		axios.post.mockResolvedValue({ data: { import: job() } })
 
 		const input = wrapper.find('input[type="file"]')
 		Object.defineProperty(input.element, 'files', {
@@ -108,7 +162,17 @@ describe('SwitchWizard', () => {
 		await flushPromises()
 
 		expect(axios.post.mock.calls[0][0]).toContain('/migration/posts')
-		expect(wrapper.text()).toContain('Brought over 412 posts.')
+		expect(wrapper.text()).toContain('Waiting to start')
+		expect(wrapper.text()).not.toContain('0 posts written')
+		axios.get.mockResolvedValueOnce({ data: { imports: [job('posts', 'running', { done: 8, total: 412 })] } })
+		await wrapper.vm.loadJobs()
+		expect(wrapper.text()).toContain('8 of 412')
+		axios.get.mockResolvedValueOnce({ data: { imports: [job('posts', 'done', { done: 410, skipped: 1, failed: 1, total: 412, report: { media: 500, failures: { 'post-1': 'media missing' } } })] } })
+		await wrapper.vm.loadJobs()
+		expect(wrapper.text()).toContain('410 posts written with 500 media files')
+		expect(wrapper.text()).toContain('1 post or media errors recorded')
+		expect(wrapper.text()).toContain('media missing')
+		wrapper.unmount()
 	})
 
 	it('says why an archive was refused in plain words, with the server\'s behind the details', async () => {
@@ -144,7 +208,7 @@ describe('SwitchWizard', () => {
 			value: [new File(['zip'], 'instagram.zip')],
 			configurable: true,
 		})
-		axios.post.mockResolvedValue({ data: { imported: 0 } })
+		axios.post.mockResolvedValue({ data: { import: job('posts', 'done') } })
 		await input.trigger('change')
 		await flushPromises()
 
@@ -166,6 +230,7 @@ describe('SwitchWizard', () => {
 		expect(wrapper.text()).toContain('Looked up 2 names so far')
 		expect(wrapper.text()).toContain('1 left')
 		expect(wrapper.find('.people__handle').text()).toBe('@someone@threads.net')
+		expect(wrapper.vm.selected).toEqual([])
 	})
 
 	/**
@@ -190,13 +255,70 @@ describe('SwitchWizard', () => {
 		wrapper.vm.candidates = ['someone@threads.net']
 		wrapper.vm.found = [{ handle: 'someone@threads.net', name: 'Someone' }]
 		wrapper.vm.selected = ['someone@threads.net']
-		axios.post.mockResolvedValue({ data: { followed: 1 } })
+		axios.post.mockResolvedValue({ data: { import: job('follows') } })
 
 		await wrapper.vm.followSelected()
 
 		const [url, body] = axios.post.mock.calls.at(-1)
 		expect(url).toContain('/migration/follows')
 		expect(body.get('file')).toBeInstanceOf(Blob)
+		expect(wrapper.text()).toContain('Waiting to start')
+		axios.get.mockResolvedValueOnce({ data: { imports: [job('follows', 'done', { done: 1, total: 1 })] } })
+		await wrapper.vm.loadJobs()
+		expect(wrapper.text()).toContain('1 followed, 0 skipped, 0 could not be reached')
+		wrapper.unmount()
+	})
+
+	it('uses a file from Nextcloud Files for both imports without re-uploading it', async () => {
+		const wrapper = await mountWizard()
+		await pick(wrapper, 'Instagram')
+		picker.pick.mockResolvedValueOnce('/Instagram/export.zip')
+		axios.post.mockResolvedValueOnce({ data: { import: job() } })
+
+		await wrapper.vm.pickFromFiles()
+		expect(axios.post.mock.calls[0][1]).toEqual({ path: '/Instagram/export.zip' })
+		axios.post.mockResolvedValueOnce({ data: { handles: [] } })
+		await wrapper.vm.readPeople()
+		expect(axios.post.mock.calls[1][1]).toEqual({ path: '/Instagram/export.zip' })
+		wrapper.unmount()
+	})
+
+	it('reports a background failure rather than a successful zero count', async () => {
+		const wrapper = await mountWizard()
+		await pick(wrapper, 'Instagram')
+		axios.post.mockResolvedValueOnce({ data: { import: job() } })
+		await wrapper.vm.queuePosts(new FormData())
+		axios.get.mockResolvedValueOnce({ data: { imports: [job('posts', 'failed', { report: { code: 'export-instagram-html', error: 'wrong format' } })] } })
+		await wrapper.vm.loadJobs()
+		expect(wrapper.text()).toContain('wrong format')
+		expect(wrapper.text()).toContain('Instagram')
+		expect(wrapper.text()).not.toContain('0 posts written')
+		wrapper.unmount()
+	})
+
+	it('does not replace a current job with an older job or claim success after a network error', async () => {
+		const wrapper = await mountWizard()
+		await pick(wrapper, 'Instagram')
+		axios.post.mockResolvedValueOnce({ data: { import: job() } })
+		await wrapper.vm.queuePosts(new FormData())
+		axios.get.mockRejectedValueOnce(new Error('offline'))
+		await wrapper.vm.loadJobs()
+		expect(wrapper.vm.postJob.status).toBe('queued')
+		expect(wrapper.text()).toContain('Trying again shortly')
+		axios.get.mockResolvedValueOnce({ data: { imports: [job('posts', 'done', { id: 41 })] } })
+		await wrapper.vm.loadJobs()
+		expect(wrapper.vm.postJob).toBeNull()
+		expect(wrapper.text()).not.toContain('0 posts written')
+		wrapper.unmount()
+	})
+
+	it('explains a proxy 413 without a JSON error', async () => {
+		const wrapper = await mountWizard()
+		await pick(wrapper, 'Instagram')
+		axios.post.mockRejectedValueOnce({ response: { status: 413, data: '<html>Too Large</html>' } })
+		await wrapper.vm.queuePosts(new FormData())
+		expect(wrapper.text()).toContain('Put a larger archive into your Nextcloud Files')
+		wrapper.unmount()
 	})
 
 	it('shows the words to post on the network being left', async () => {
