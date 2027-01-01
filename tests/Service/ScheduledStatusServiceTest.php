@@ -15,6 +15,7 @@ use OCA\Social\Db\StreamRequest;
 use OCA\Social\Exceptions\InvalidActionException;
 use OCA\Social\Exceptions\ItemNotFoundException;
 use OCA\Social\Exceptions\PostHeldException;
+use OCA\Social\Exceptions\ScheduledIdempotencyConflictException;
 use OCA\Social\Exceptions\StreamNotFoundException;
 use OCA\Social\Model\ActivityPub\ACore;
 use OCA\Social\Model\ActivityPub\Actor\Person;
@@ -237,6 +238,105 @@ class ScheduledStatusServiceTest extends TestCase {
 		$this->expectException(InvalidActionException::class);
 
 		$this->service->requestedTime(['scheduled_at' => ['2030-01-01']]);
+	}
+
+	public function testAKeyedRequestReplaysBeforeCheckingTheLeadTimeOrCapacity(): void {
+		$when = self::NOW + 60;
+		$row = (new ScheduledStatus())->setActorId(self::ALICE)->setId(42)->setScheduledAt($when)->setParams(['text' => 'later']);
+		$this->scheduledRequest->expects($this->once())->method('getByIdempotencyKey')
+			->with(self::ALICE, 'key', $this->isString(), self::NOW)->willReturn($row);
+		$this->scheduledRequest->expects($this->never())->method('countByActor');
+		$this->scheduledRequest->expects($this->never())->method('save');
+		$this->scheduledRequest->expects($this->never())->method('saveIdempotently');
+		$data = ['status' => 'later', 'scheduled_at' => $this->iso($when)];
+		$this->assertSame($row, $this->service->schedule($this->alice(), $this->aStatus($data), $data, 'key'));
+	}
+
+	public function testAKeyedRequestUsesAtomicStorageAndObjectKeyOrderDoesNotChangeTheDigest(): void {
+		$data = ['status' => 'later', 'scheduled_at' => $this->iso(self::NOW + 86400), 'unknown' => ['a' => 1, 'b' => 2]];
+		$reordered = ['unknown' => ['b' => 2, 'a' => 1], 'scheduled_at' => $data['scheduled_at'], 'status' => 'later'];
+		$row = null;
+		$digest = '';
+		$this->scheduledRequest->expects($this->exactly(2))->method('getByIdempotencyKey')
+			->willReturnCallback(function (string $actor, string $key, string $hash, int $now) use (&$row, &$digest): ?ScheduledStatus {
+				$this->assertSame(self::ALICE, $actor);
+				$this->assertSame('key', $key);
+				$this->assertSame(self::NOW, $now);
+				if ($row !== null) {
+					$this->assertSame($digest, $hash);
+				}
+				return $row;
+			});
+		$this->scheduledRequest->expects($this->once())->method('saveIdempotently')
+			->willReturnCallback(function (ScheduledStatus $scheduled, string $key, string $hash, int $now) use (&$row, &$digest): ScheduledStatus {
+				$this->assertSame('key', $key);
+				$this->assertSame(self::NOW, $now);
+				$this->assertMatchesRegularExpression('/^[a-f0-9]{64}$/', $hash);
+				$digest = $hash;
+				$row = $scheduled->setId(42);
+				return $row;
+			});
+		$this->scheduledRequest->expects($this->never())->method('save');
+		$first = $this->service->schedule($this->alice(), $this->aStatus($data), $data, 'key');
+		$this->assertSame($first, $this->service->schedule($this->alice(), $this->aStatus($reordered), $reordered, 'key'));
+	}
+
+	public function testListOrderChangesTheRequestDigest(): void {
+		$when = $this->iso(self::NOW + 60);
+		$hashes = [];
+		$row = (new ScheduledStatus())->setId(42)->setActorId(self::ALICE);
+		$this->scheduledRequest->expects($this->exactly(2))->method('getByIdempotencyKey')
+			->willReturnCallback(static function (string $actor, string $key, string $hash) use (&$hashes, $row): ScheduledStatus {
+				$hashes[] = $hash;
+				return $row;
+			});
+		foreach ([[1, 2], [2, 1]] as $ids) {
+			$data = ['status' => 'later', 'scheduled_at' => $when, 'media_ids' => $ids];
+			$this->service->schedule($this->alice(), $this->aStatus($data), $data, 'key');
+		}
+		$this->assertNotSame($hashes[0], $hashes[1]);
+	}
+
+	public function testAConcurrentReplayThatFilledTheLastSlotReturnsTheWinner(): void {
+		$when = self::NOW + 86400;
+		$row = (new ScheduledStatus())->setId(42)->setActorId(self::ALICE)->setScheduledAt($when);
+		$this->scheduledRequest->expects($this->exactly(2))->method('getByIdempotencyKey')->willReturn(null, $row);
+		$this->scheduledRequest->method('countByActor')->willReturn(ScheduledStatusService::MAX_PENDING);
+		$this->scheduledRequest->expects($this->never())->method('saveIdempotently');
+		$data = ['status' => 'later', 'scheduled_at' => $this->iso($when)];
+		$this->assertSame($row, $this->service->schedule($this->alice(), $this->aStatus($data), $data, 'key'));
+	}
+
+	public function testAConflictingRequestIsNeverStored(): void {
+		$this->scheduledRequest->expects($this->once())->method('getByIdempotencyKey')
+			->willThrowException(new ScheduledIdempotencyConflictException('different request'));
+		$this->scheduledRequest->expects($this->never())->method('save');
+		$this->scheduledRequest->expects($this->never())->method('saveIdempotently');
+		$this->expectException(ScheduledIdempotencyConflictException::class);
+		$data = ['status' => 'later', 'scheduled_at' => $this->iso(self::NOW + 60)];
+		$this->service->schedule($this->alice(), $this->aStatus($data), $data, 'key');
+	}
+
+	public function testAConcurrentConflictingScheduleDoesNotChangeTheUploadsVisibility(): void {
+		$this->scheduledRequest->expects($this->once())->method('getByIdempotencyKey')->willReturn(null);
+		$this->scheduledRequest->expects($this->once())->method('saveIdempotently')
+			->willThrowException(new ScheduledIdempotencyConflictException('different request'));
+		$attachment = (new MediaAttachment())->setId('7');
+		$resolved = [];
+		$this->documentService->method('mediaAttachmentsForEdit')->willReturnCallback(
+			static function (array $ids, string $account, string $visibility, bool $scopeVisibility = true) use (&$resolved, $attachment): array {
+				$resolved = [$ids, $account, $visibility, $scopeVisibility];
+				return [$attachment];
+			}
+		);
+		$data = ['status' => 'later', 'visibility' => 'public', 'media_ids' => ['7'], 'scheduled_at' => $this->iso(self::NOW + 86400)];
+		try {
+			$this->service->schedule($this->alice(), $this->aStatus($data), $data, 'key');
+			$this->fail('The conflicting request was accepted');
+		} catch (ScheduledIdempotencyConflictException $e) {
+			$this->assertSame('different request', $e->getMessage());
+		}
+		$this->assertSame([[7], 'alice', Stream::TYPE_PUBLIC, false], $resolved);
 	}
 
 	// ------------------------------------------------------------ the 5-minute rule
@@ -857,8 +957,8 @@ class ScheduledStatusServiceTest extends TestCase {
 		$attachment = (new MediaAttachment())->setId('7');
 		$asked = [];
 		$this->documentService->method('mediaAttachmentsForEdit')
-			->willReturnCallback(function (array $ids, string $account, string $visibility) use (&$asked, $attachment): array {
-				$asked = [$ids, $account, $visibility];
+			->willReturnCallback(function (array $ids, string $account, string $visibility, bool $scopeVisibility = true) use (&$asked, $attachment): array {
+				$asked = [$ids, $account, $visibility, $scopeVisibility];
 
 				return [$attachment];
 			});
@@ -869,7 +969,7 @@ class ScheduledStatusServiceTest extends TestCase {
 
 		$this->service->publishDue();
 
-		$this->assertSame([[7], 'alice', Stream::TYPE_PUBLIC], $asked);
+		$this->assertSame([[7], 'alice', Stream::TYPE_PUBLIC, true], $asked);
 		$this->assertSame([$attachment], $this->posts[0]->getMedias());
 	}
 

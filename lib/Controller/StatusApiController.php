@@ -15,6 +15,7 @@ use OCA\Social\Atproto\Publisher\Publisher;
 use OCA\Social\Exceptions\InvalidActionException;
 use OCA\Social\Exceptions\InvalidResourceException;
 use OCA\Social\Exceptions\PostHeldException;
+use OCA\Social\Exceptions\ScheduledIdempotencyConflictException;
 use OCA\Social\Exceptions\StreamNotFoundException;
 use OCA\Social\Middleware\AnonymousRateLimit;
 use OCA\Social\Model\ActivityPub\ACore;
@@ -186,20 +187,22 @@ class StatusApiController extends MastodonApiController {
 			}
 
 			// Mastodon answers `scheduled_at` with a ScheduledStatus and publishes
-			// nothing yet; checked before the idempotency lookup, which only remembers
-			// published statuses. Reviewed now, while its author is there to be told.
+			// nothing yet. Its replay record is committed with the scheduled row.
 			if ($this->scheduledStatusService->requestedTime($data) > 0) {
 				try {
 					return new DataResponse(
 						$this->scheduledStatusService->schedule(
 							$this->accountService->getActorFromUserId($this->currentSession()),
 							$status,
-							$data
+							$data,
+							$this->idempotencyKey()
 						),
 						Http::STATUS_OK
 					);
 				} catch (PostHeldException $e) {
 					return self::heldForReview($e);
+				} catch (ScheduledIdempotencyConflictException $e) {
+					return new DataResponse(['error' => $e->getMessage()], Http::STATUS_CONFLICT);
 				}
 			}
 

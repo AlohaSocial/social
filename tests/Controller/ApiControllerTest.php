@@ -23,6 +23,7 @@ use OCA\Social\Exceptions\FederationDeliveryException;
 use OCA\Social\Exceptions\FollowNotFoundException;
 use OCA\Social\Exceptions\InvalidActionException;
 use OCA\Social\Exceptions\InvalidResourceException;
+use OCA\Social\Exceptions\ScheduledIdempotencyConflictException;
 use OCA\Social\Exceptions\StreamNotFoundException;
 use OCA\Social\Exceptions\TranslationUnavailableException;
 use OCA\Social\Interfaces\IActivityPubInterface;
@@ -2446,6 +2447,33 @@ class ApiControllerTest extends TestCase {
 
 		$this->assertSame(Http::STATUS_OK, $response->getStatus());
 		$this->assertSame($entity, $response->getData());
+	}
+
+	public function testScheduledStatusNewPassesTheCredentialScopedIdempotencyKey(): void {
+		$this->route = 'social.StatusApi.statusNew';
+		$this->bearerFor(['write']);
+		$data = ['status' => 'later', 'scheduled_at' => '2030-01-01T12:00:00Z'];
+		$this->request->method('getParams')->willReturn($data);
+		$entity = $this->createStub(ScheduledStatus::class);
+		$this->scheduledStatusService->method('requestedTime')->willReturn(1893499200);
+		$this->scheduledStatusService->expects($this->once())->method('schedule')
+			->with($this->anything(), $this->anything(), $data, hash('sha256', 's3cret|k-1'))->willReturn($entity);
+		$this->postService->expects($this->never())->method('createPost');
+		$response = $this->controllerWithHeaders('Bearer s3cret', ['Idempotency-Key' => 'k-1'])->statusNew();
+		$this->assertSame(Http::STATUS_OK, $response->getStatus());
+		$this->assertSame($entity, $response->getData());
+	}
+
+	public function testScheduledIdempotencyConflictReturns409InsteadOfCreatingAPost(): void {
+		$this->loggedInAs();
+		$this->request->method('getParams')->willReturn(['status' => 'later', 'scheduled_at' => '2030-01-01T12:00:00Z']);
+		$this->scheduledStatusService->method('requestedTime')->willReturn(1893499200);
+		$this->scheduledStatusService->expects($this->once())->method('schedule')
+			->willThrowException(new ScheduledIdempotencyConflictException('different request'));
+		$this->postService->expects($this->never())->method('createPost');
+		$response = $this->controllerWithHeaders('', ['Idempotency-Key' => 'k-1'])->statusNew();
+		$this->assertSame(Http::STATUS_CONFLICT, $response->getStatus());
+		$this->assertSame(['error' => 'different request'], $response->getData());
 	}
 
 	/** @return array<string, array{int, int}> */

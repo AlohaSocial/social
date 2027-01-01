@@ -12,9 +12,12 @@ namespace OCA\Social\Db;
 use DateTime;
 use DateTimeZone;
 use OCA\Social\Exceptions\ItemNotFoundException;
+use OCA\Social\Exceptions\ScheduledIdempotencyConflictException;
 use OCA\Social\Model\Client\ScheduledStatus;
 use OCP\DB\QueryBuilder\ICompositeExpression;
 use OCP\DB\QueryBuilder\IQueryBuilder;
+use RuntimeException;
+use Throwable;
 
 /**
  * The posts an account has asked to have published later.
@@ -48,6 +51,82 @@ class ScheduledStatusesRequest extends ScheduledStatusesRequestBuilder {
 		}
 
 		return $id;
+	}
+
+	/** The client retry window, as for a status posted immediately. */
+	public const IDEMPOTENCY_TTL = 3600;
+
+	/**
+	 * A completed request is a durable record, not a lock or a distributed
+	 * cache entry. Both writes use this request's exact database connection.
+	 */
+	private function idempotencyRecords(): DurableCacheRequest {
+		return new DurableCacheRequest($this->dbConnection, $this->logger, $this->urlGenerator, $this->configService, $this->miscService);
+	}
+
+	private function idempotencyRowKey(string $actorId, string $key): string {
+		return hash('sha256', "social.scheduled-idempotency\n" . $actorId . "\0" . $key);
+	}
+
+	/**
+	 * Replays the original scheduled row, if the credential used this key.
+	 * An ended request must not be interpreted as a fresh intent to schedule.
+	 *
+	 * @throws ScheduledIdempotencyConflictException
+	 */
+	public function getByIdempotencyKey(string $actorId, string $key, string $digest, int $now): ?ScheduledStatus {
+		$row = $this->idempotencyRecords()->read($this->idempotencyRowKey($actorId, $key), $now);
+		if ($row === null) {
+			return null;
+		}
+
+		$record = json_decode($row, true, flags: JSON_THROW_ON_ERROR);
+		if (!is_array($record) || !is_string($record['digest'] ?? null) || !is_int($record['id'] ?? null) || $record['id'] < 1) {
+			throw new RuntimeException('Invalid scheduled idempotency record');
+		}
+		if (!hash_equals($record['digest'], $digest)) {
+			throw new ScheduledIdempotencyConflictException('Idempotency-Key was already used for a different scheduled post');
+		}
+		try {
+			return $this->getById($record['id'], $actorId);
+		} catch (ItemNotFoundException $e) {
+			throw new ScheduledIdempotencyConflictException('This scheduled post no longer exists; use a new Idempotency-Key for a new post', 0, $e);
+		}
+	}
+
+	/**
+	 * The unique record and its scheduled row are committed together. A lost
+	 * response leaves both; a lost transaction leaves neither. The contender
+	 * that loses the unique insert rolls its scheduled row back before reading
+	 * the committed winner, including on PostgreSQL.
+	 */
+	public function saveIdempotently(ScheduledStatus $scheduled, string $key, string $digest, int $now): ScheduledStatus {
+		$records = $this->idempotencyRecords();
+		$rowKey = $this->idempotencyRowKey($scheduled->getActorId(), $key);
+		if ($this->dbConnection->inTransaction()) {
+			throw new RuntimeException('Scheduled idempotency requires an outermost transaction');
+		}
+		// An expired record is already invisible. Purge it before the
+		// transaction so InnoDB cannot retain a gap lock on a missing key.
+		$records->deleteExpired($rowKey, $now);
+		$this->dbConnection->beginTransaction();
+		try {
+			$id = $this->save($scheduled);
+			$inserted = $records->insertIfAbsent($rowKey, json_encode(['digest' => $digest, 'id' => $id], JSON_THROW_ON_ERROR), $now + self::IDEMPOTENCY_TTL);
+			if ($inserted) {
+				$this->dbConnection->commit();
+				return $scheduled;
+			}
+		} catch (Throwable $e) {
+			if ($this->dbConnection->inTransaction()) {
+				$this->dbConnection->rollBack();
+			}
+			throw $e;
+		}
+
+		$this->dbConnection->rollBack();
+		return $this->getByIdempotencyKey($scheduled->getActorId(), $key, $digest, $now)
+			?? throw new ScheduledIdempotencyConflictException('The scheduled request could not be replayed; retry with the same Idempotency-Key');
 	}
 
 	/**

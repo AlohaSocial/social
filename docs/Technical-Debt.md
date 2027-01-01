@@ -41,6 +41,17 @@ CI compatibility matrix.
 
 ## Maintenance items with ongoing cost
 
+### Immediate post creation and idempotency (2026-12-31)
+
+The scheduled-post replay record is committed atomically with its waiting row.
+The immediate `POST /api/v1/statuses` path still looks up a remembered status,
+creates the post, and then records its id in `DurableCache`. That is not an
+atomic operation across workers or a process ending after publication. A wider
+change needs an operation intent and recovery semantics spanning post storage,
+moderation and asynchronous delivery, including a key reused between immediate
+and scheduled requests. The scheduled record does not change that separate
+protocol or the existing held-request handling.
+
 ### Consent wording while translations catch up (2026-12-31)
 
 The web client and ATProto permission describer prefer current translations

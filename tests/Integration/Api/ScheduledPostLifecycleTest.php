@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace OCA\Social\Tests\Integration\Api;
 
 use OCA\Social\Controller\AccountApiController;
+use OCA\Social\Controller\MediaApiController;
 use OCA\Social\Controller\ReviewController;
 use OCA\Social\Controller\ScheduledStatusApiController;
 use OCA\Social\Controller\StatusApiController;
@@ -61,6 +62,76 @@ class ScheduledPostLifecycleTest extends ApiTestCase {
 		$clock->advance(300);
 		$this->runCron();
 		$this->assertSame(1, $this->copiesOf($text, $this->postsOf('bob')), 'the next run');
+	}
+
+	public function testALostScheduledResponseIsReplayedOnceAndNeverRepublished(): void {
+		$clock = $this->freezeClock(new FrozenClock(time() - 30 * 86400));
+		$text = 'retry probe ' . bin2hex(random_bytes(4));
+		$due = $clock->getTime() + self::LEAD;
+		$key = bin2hex(random_bytes(16));
+		$data = ['status' => $text, 'visibility' => 'public', 'scheduled_at' => gmdate('Y-m-d\TH:i:s\Z', $due)];
+		$first = $this->call(StatusApiController::class, 'statusNew', [], $data, 'bob', 'POST', headers: ['Idempotency-Key' => $key]);
+		$this->assertSame(200, $first->status);
+		$clock->set($due - 1);
+		$retry = $this->call(StatusApiController::class, 'statusNew', [], array_reverse($data, true), 'bob', 'POST', headers: ['Idempotency-Key' => $key]);
+		$this->assertSame(200, $retry->status);
+		$this->assertSame($first->body->id, $retry->body->id);
+		$this->assertSame([$first->body->id], $this->waiting('bob'));
+		$changed = $this->call(StatusApiController::class, 'statusNew', [], array_replace($data, ['status' => 'different']), 'bob', 'POST', headers: ['Idempotency-Key' => $key]);
+		$this->assertSame(409, $changed->status);
+		$clock->set($due);
+		$this->runCron();
+		$this->assertSame([], $this->waiting('bob'));
+		$this->assertSame(1, $this->copiesOf($text, $this->postsOf('bob')));
+		$retry = $this->call(StatusApiController::class, 'statusNew', [], $data, 'bob', 'POST', headers: ['Idempotency-Key' => $key]);
+		$this->assertSame(409, $retry->status);
+		$this->runCron();
+		$this->assertSame(1, $this->copiesOf($text, $this->postsOf('bob')));
+	}
+
+	public function testAWaitingPublicPostDoesNotMakeItsUploadSharedCacheableUntilPublication(): void {
+		$clock = $this->freezeClock(new FrozenClock(time() - 30 * 86400));
+		$due = $clock->getTime() + self::LEAD;
+		$key = bin2hex(random_bytes(16));
+		$file = tempnam(sys_get_temp_dir(), 'scheduled-media');
+		$image = imagecreatetruecolor(40, 20);
+		imagefilledrectangle($image, 0, 0, 39, 19, (int)imagecolorallocate($image, 200, 60, 30));
+		imagepng($image, $file);
+
+		try {
+			$upload = $this->call(MediaApiController::class, 'mediaNew', [], [
+				'description' => 'a red square',
+			], 'bob', 'POST', '/apps/social/api/v1/media', [
+				'file' => ['name' => 'square.png', 'type' => 'image/png', 'tmp_name' => $file, 'error' => UPLOAD_ERR_OK, 'size' => filesize($file)],
+			]);
+		} finally {
+			@unlink($file);
+		}
+		$this->assertSame(200, $upload->status, json_encode($upload->body) ?: '');
+		$media = $upload->body;
+		$uuid = basename((string)parse_url($media->url, PHP_URL_PATH));
+		$open = function (string $scope) use ($uuid): void {
+			$response = $this->call(MediaApiController::class, 'mediaOpen', ['uuid' => $uuid], [], 'bob');
+			$this->assertSame(200, $response->status);
+			$this->assertStringStartsWith($scope . ',', $response->headers['Cache-Control']);
+		};
+		$open('private');
+
+		$data = ['status' => 'scheduled image', 'visibility' => 'public', 'media_ids' => [$media->id], 'scheduled_at' => gmdate('Y-m-d\TH:i:s\Z', $due)];
+		$scheduled = $this->call(StatusApiController::class, 'statusNew', [], $data, 'bob', 'POST', headers: ['Idempotency-Key' => $key]);
+		$this->assertSame(200, $scheduled->status, json_encode($scheduled->body) ?: '');
+		$this->assertSame($media->id, $scheduled->body->media_attachments[0]->id);
+		$open('private');
+
+		$retry = $this->call(StatusApiController::class, 'statusNew', [], $data, 'bob', 'POST', headers: ['Idempotency-Key' => $key]);
+		$this->assertSame(200, $retry->status);
+		$this->assertSame($scheduled->body->id, $retry->body->id);
+		$open('private');
+
+		$clock->set($due);
+		$this->runCron();
+		$this->assertSame([], $this->waiting('bob'));
+		$open('public');
 	}
 
 	/**

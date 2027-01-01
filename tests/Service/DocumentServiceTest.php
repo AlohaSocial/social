@@ -1070,6 +1070,29 @@ class DocumentServiceTest extends TestCase {
 		$this->assertTrue($second->isPublic());
 	}
 
+	public function testReadOnlyMediaResolutionNeverChangesTheUploadsVisibility(): void {
+		$this->urlGenerator->method('linkToRouteAbsolute')->willReturn('https://cloud.example/media/x');
+		$first = $this->upload(11, 'First');
+		$second = $this->upload(12, 'Second');
+		$this->cacheDocumentsRequest->expects($this->once())->method('getFromArray')
+			->with([12, 11], 'alice')->willReturn([$first, $second]);
+		$this->cacheDocumentsRequest->expects($this->never())->method('update');
+
+		$result = $this->service->mediaAttachmentsForEdit(['12', '11'], 'alice', Stream::TYPE_PUBLIC, false);
+		$this->assertSame(['12', '11'], array_map(static fn (MediaAttachment $media): string => $media->getId(), $result));
+		$this->assertFalse($first->isPublic());
+		$this->assertFalse($second->isPublic());
+	}
+
+	public function testReadOnlyMediaResolutionStillRejectsUploadsOwnedBySomebodyElse(): void {
+		$upload = $this->upload(11, 'Not yours');
+		$upload->setAccount('mallory');
+		$this->cacheDocumentsRequest->method('getFromArray')->willReturn([$upload]);
+		$this->cacheDocumentsRequest->expects($this->never())->method('update');
+		$this->expectException(InvalidActionException::class);
+		$this->service->mediaAttachmentsForEdit(['11'], 'alice', Stream::TYPE_PUBLIC, false);
+	}
+
 	public function testEditMediaIdsRejectUploadsNotOwnedByTheAuthor(): void {
 		$otherAccountUpload = $this->upload(11, 'Not yours');
 		$otherAccountUpload->setAccount('mallory');

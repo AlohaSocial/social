@@ -105,12 +105,13 @@ class StatusAssemblyService {
 
 	/**
 	 * The same assembly an immediate post gets, reading from stored `params`
-	 * instead of from the live request.
+	 * instead of from the live request. A scheduled review validates media
+	 * ownership without scoping those uploads until publication.
 	 *
 	 * @throws StreamNotFoundException the post it replies to is not one the
 	 *                                 author can see any more
 	 */
-	public function fromParams(Person $actor, StatusParams $params): Post {
+	public function fromParams(Person $actor, StatusParams $params, bool $scopeMediaVisibility = true): Post {
 		$post = new Post($actor);
 		$post->setContent($params->paramText());
 		$post->setPoll($params->paramPoll());
@@ -184,7 +185,7 @@ class StatusAssemblyService {
 		$mediaIds = $params->paramMediaIds();
 		if ($mediaIds !== []) {
 			$post->setMedias($this->documentService->mediaAttachmentsForEdit(
-				$mediaIds, $actor->getPreferredUsername(), $post->getType()
+				$mediaIds, $actor->getPreferredUsername(), $post->getType(), $scopeMediaVisibility
 			));
 		}
 
