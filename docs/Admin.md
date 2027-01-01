@@ -34,7 +34,7 @@ guide**. Each step runs its own test and is done only when the test passed:
 | Address and accounts | see above |
 | Other servers find the accounts | a WebFinger question to the account domain comes back here |
 | Background jobs | cron ran in the last 15 minutes; the guide shows the crontab line for this server |
-| Mastodon apps | `/api/v1/instance` answers at the root of the domain; the guide writes the rules for your web server |
+| Mastodon apps | `/api/v1/instance` answers at the root of the domain; the guide writes the rules for your web server, if your Nextcloud needs any |
 | Fast delivery and live updates | both services run |
 | Contact and rules | both are filled in |
 | Test message | a direct message to your account on another server is accepted there, and a reply or a like comes back |
@@ -259,7 +259,12 @@ it. Not one of them accepts a path, and Aloha Social's routes live under
 fails at its first request with nothing in the log to show for it. The web
 interface and federation with other servers are unaffected.
 
-What to paste depends on your setup:
+Whether you have to do something about it depends on your Nextcloud. If it lets
+the app answer at the root of the domain, no rules are needed: see
+[Without rules in the web server](#without-rules-in-the-web-server). Aloha
+Social finds out by itself, and only shows rules where they are needed.
+
+Otherwise, what to paste depends on your setup:
 
 - **Nextcloud AIO:** see [Mastodon apps on Nextcloud AIO](#mastodon-apps-on-nextcloud-aio).
 - **nginx:** [`nginx-social-root.conf`](../contrib/webserver/nginx-social-root.conf).
@@ -272,8 +277,8 @@ answers; it is the same check as
 in **Administration → Overview**, and it goes quiet within five minutes of the
 rules being in place.
 
-Nextcloud only lets a short list of apps claim URLs at the root of the domain,
-and Aloha Social is not on it, so this has to be done in the web server. Ready-made
+Nextcloud only lets a short list of apps claim URLs at the root of the domain.
+Where Aloha Social is not on it, this has to be done in the web server. Ready-made
 rules are in [`contrib/webserver/`](../contrib/webserver): include
 `apache-social-root.conf` from the `<VirtualHost>` that serves Nextcloud, or
 `nginx-social-root.conf` from its `server` block, and reload. For Apache that
@@ -371,7 +376,8 @@ nothing here sees it fail. So while the rewrite is working, the document
 advertises the root addresses the client used; where it is not, it advertises
 the app's own, which is the only reachable answer. Which of the two it is comes
 from the check below, read from its cache — an internal proxy hands PHP the app
-path either way, so the request itself cannot say.
+path either way, so the request itself cannot say. Only where Nextcloud was
+asked at the root itself, without rules, does the request say so.
 
 **`X-Forwarded-Proto` is not optional.** `mod_proxy` sends `X-Forwarded-For` and
 `X-Forwarded-Host` by itself and stops there, and the rules above proxy to plain
@@ -399,7 +405,45 @@ reads the answer rather than only its status, so a login page or a catch-all
 `index` at the root does not pass for a client API. A success is remembered for
 an hour and a failure for five minutes.
 
+### Without rules in the web server
+
+A Nextcloud with
+[nextcloud/server#68840](https://github.com/nextcloud/server/pull/68840) lets
+Aloha Social answer at the root of the domain. Mastodon apps then connect
+without any rules for `/api/`, `/oauth/`, `/xrpc/` and the documents below
+`/.well-known/`, and Aloha Social no longer shows them. Two things are needed:
+
+- **Addresses without `index.php`** (pretty URLs). On Apache, run this in the
+  folder of Nextcloud, as the user of the web server:
+
+  ```
+  php occ config:system:set htaccess.RewriteBase --value=/
+  php occ maintenance:update:htaccess
+  ```
+
+  Apache has to read Nextcloud's `.htaccess` for that (`AllowOverride All`) and
+  needs `mod_rewrite` and `mod_env`. The nginx configuration in the Nextcloud
+  documentation already does it.
+- **Nextcloud at the root of its domain.** In a folder, such as
+  `https://example.com/nextcloud`, it cannot answer at the root, and the rules
+  are still needed.
+
+If the warning stays although pretty URLs are on, something in front of
+Nextcloud takes `/api/` for itself.
+
+Rules that are already in place keep working. You can remove the ones that lead
+to `/index.php/apps/social`. Keep the ones for the live updates
+(`/api/v1/streaming`) and for Bluesky (`com.atproto.sync.subscribeRepos` and
+the handles): they lead to services beside Nextcloud, or to other host names.
+
+On any other Nextcloud nothing changes: the app stays below
+`/index.php/apps/social`, and the rules lead there.
+
 ### Mastodon apps on Nextcloud AIO
+
+If your Nextcloud
+[answers apps itself](#without-rules-in-the-web-server), you do not need this
+section.
 
 The Aloha Social website, federation and Aloha Social's own apps (Android, Apple,
 desktop and command line) work on every AIO. You do not need to change anything

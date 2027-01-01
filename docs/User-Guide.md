@@ -1587,10 +1587,11 @@ heading to jump to.
 
 ## What the web client does not do yet
 
-Mastodon apps on a phone or desktop can connect only once the web server maps
-`/api` and `/oauth` at the domain root onto the app. The rules are in
-`contrib/webserver/` and [Admin.md](Admin.md#mastodon-apps-cannot-connect); ask
-your administrator whether they are in place. The web app uses Nextcloud's
+Mastodon apps on a phone or desktop can connect only if the app answers `/api`
+and `/oauth` at the domain root. Some versions of Nextcloud allow that by
+themselves; for the others, the web server needs the rules in
+`contrib/webserver/` and [Admin.md](Admin.md#mastodon-apps-cannot-connect). Ask
+your administrator whether apps can connect. The web app uses Nextcloud's
 own update channels and refresh behavior. Mastodon-compatible clients can also
 use the optional streaming daemon when the administrator runs it and proxies
 its WebSocket/SSE routes; see [Mastodon-Compatibility.md](Mastodon-Compatibility.md#streaming).

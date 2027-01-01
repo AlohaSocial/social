@@ -160,6 +160,22 @@ app can match the same url:
   `group()` for the same reason: `/api/v2/notifications/{group_key}` matches
   `/api/v2/notifications/policy`.
 
+**Routes at the root of the domain.** Clients and other servers ask for
+`/api/`, `/oauth/`, `/xrpc/` and some documents below `/.well-known/` at the
+root of the domain. Nextcloud honours the `root` of a route only for the apps in
+`RouteParser::rootUrlApps`; for every other app it ignores it, and the web
+server's rules (`contrib/webserver`) proxy those paths to `/apps/social`.
+`AppInfo\RootRoutes` therefore declares these routes a second time with
+`root: ''`, from `appinfo/routes.php`, which works on both kinds of server. The
+copies are made from the attributes, so a new route needs nothing extra, and
+only for a request that asks for one of those paths, because the router compares
+every route of every app with any address outside `/apps/`. One copy, the
+*marker* (`/api/v2/instance`), is always declared:
+`CheckService::serverRoutesAtRoot()` asks the URL generator for its address and
+so learns, through the public API, whether the server allowed it. Where it did,
+the setup check, the page an administrator opens and the set-up guide ask for
+pretty URLs instead of web-server rules, and only if a probe got a wrong answer.
+
 `tests/AppInfo/RouteOrderTest.php` holds all three rules: it reads the routes in
 the server's order and fails on any route a path of which is caught by one read
 before it — or by one in another controller, whose order is not defined.

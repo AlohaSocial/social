@@ -58,20 +58,23 @@ namespace OCA\Social\AppInfo;
  * Routes that only have to beat routes of their own controller need nothing
  * special: within one class the attributes are read in method-declaration
  * order.
+ *
+ * `RootRoutes` declares what apps and other servers ask for at the root of the
+ * domain a second time, for a Nextcloud that lets this app answer there.
  */
 // the timelines with a route of their own are reached without the retry
 $trailingSlashRoutes = ['v1/favourites', 'v1/instance', 'v1/timelines/(?!bluesky$|interests$|link$)[^/]+'];
 $unmatched = ['path' => '(?!(?:' . implode('|', $trailingSlashRoutes) . ')$).+'];
 
-return [
-	'routes' => [
-		['name' => 'AccountApi#accountGet', 'url' => '/api/v1/accounts/{id}', 'verb' => 'GET', 'requirements' => ['id' => '.+']],
-		['name' => 'ActivityPub#displayPost', 'url' => '/@{username}/{token}', 'verb' => 'GET'],
-		['name' => 'ClientApiPreflight#preflight', 'url' => '/api/{path}', 'verb' => 'OPTIONS', 'requirements' => $unmatched],
-		['name' => 'ClientApiPreflight#notFound', 'url' => '/api/{path}', 'verb' => 'GET', 'requirements' => $unmatched, 'postfix' => 'get'],
-		['name' => 'ClientApiPreflight#notFound', 'url' => '/api/{path}', 'verb' => 'POST', 'requirements' => $unmatched, 'postfix' => 'post'],
-		['name' => 'ClientApiPreflight#notFound', 'url' => '/api/{path}', 'verb' => 'PUT', 'requirements' => $unmatched, 'postfix' => 'put'],
-		['name' => 'ClientApiPreflight#notFound', 'url' => '/api/{path}', 'verb' => 'PATCH', 'requirements' => $unmatched, 'postfix' => 'patch'],
-		['name' => 'ClientApiPreflight#notFound', 'url' => '/api/{path}', 'verb' => 'DELETE', 'requirements' => $unmatched, 'postfix' => 'delete'],
-	]
+$declaredHere = [
+	['name' => 'AccountApi#accountGet', 'url' => '/api/v1/accounts/{id}', 'verb' => 'GET', 'requirements' => ['id' => '.+']],
+	['name' => 'ActivityPub#displayPost', 'url' => '/@{username}/{token}', 'verb' => 'GET'],
+	['name' => 'ClientApiPreflight#preflight', 'url' => '/api/{path}', 'verb' => 'OPTIONS', 'requirements' => $unmatched],
+	['name' => 'ClientApiPreflight#notFound', 'url' => '/api/{path}', 'verb' => 'GET', 'requirements' => $unmatched, 'postfix' => 'get'],
+	['name' => 'ClientApiPreflight#notFound', 'url' => '/api/{path}', 'verb' => 'POST', 'requirements' => $unmatched, 'postfix' => 'post'],
+	['name' => 'ClientApiPreflight#notFound', 'url' => '/api/{path}', 'verb' => 'PUT', 'requirements' => $unmatched, 'postfix' => 'put'],
+	['name' => 'ClientApiPreflight#notFound', 'url' => '/api/{path}', 'verb' => 'PATCH', 'requirements' => $unmatched, 'postfix' => 'patch'],
+	['name' => 'ClientApiPreflight#notFound', 'url' => '/api/{path}', 'verb' => 'DELETE', 'requirements' => $unmatched, 'postfix' => 'delete'],
 ];
+
+return ['routes' => array_merge($declaredHere, RootRoutes::for(RootRoutes::requestedPath(), $declaredHere))];

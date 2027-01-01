@@ -16,6 +16,7 @@ import { useSettingsStore } from '../store/settings.js'
  * @property {{configured: string, expected: string}} addresses - The address ids are built from, and the one the server reports
  * @property {Array<{base: string, status: number, reason: string}>} clientApi - What a failed client-API probe saw; empty where it passed
  * @property {boolean} [aio] - Whether this is Nextcloud AIO
+ * @property {boolean} [rootRoutes] - Whether Nextcloud lets the app answer at the root of the domain
  */
 
 /**

@@ -106,8 +106,8 @@ class ClientApiCorsMiddleware extends Middleware {
 	}
 
 	/**
-	 * Whether this request is for one of the app's `/api/` routes, which
-	 * leaves out the bases' admin page and file routes.
+	 * Whether this request is for one of the app's `/api/` routes, at the root
+	 * of the domain or below the app, which leaves out the bases' admin page and file routes.
 	 */
 	private function isApiPath(): bool {
 		try {
@@ -117,6 +117,10 @@ class ClientApiCorsMiddleware extends Middleware {
 		}
 		if (!is_string($path)) {
 			return false;
+		}
+
+		if (str_starts_with($path, '/api/')) {
+			return true;
 		}
 
 		$app = strpos($path, '/apps/social/');

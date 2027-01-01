@@ -18,7 +18,15 @@
 			</p>
 		</template>
 
-		<template v-if="checks.clientApi === false && aio">
+		<template v-if="checks.clientApi === false && rootRoutes">
+			<h3>{{ t('social', 'Mastodon apps cannot connect to this server') }}</h3>
+			<p v-if="clientApiFinding" class="setup-checks__finding">
+				{{ clientApiFinding }}
+			</p>
+			<PrettyUrlHelp />
+		</template>
+
+		<template v-else-if="checks.clientApi === false && aio">
 			<h3>{{ t('social', 'Mastodon apps cannot connect to this server') }}</h3>
 			<p v-if="clientApiFinding" class="setup-checks__finding">
 				{{ clientApiFinding }}
@@ -75,6 +83,7 @@
 
 <script>
 import { translate as t } from '@nextcloud/l10n'
+import PrettyUrlHelp from './PrettyUrlHelp.vue'
 import WebServerRules from './WebServerRules.vue'
 
 /** The rules for Nextcloud AIO, whose own web server cannot be configured. */
@@ -87,6 +96,7 @@ export default {
 	name: 'SetupChecks',
 
 	components: {
+		PrettyUrlHelp,
 		WebServerRules,
 	},
 
@@ -110,6 +120,9 @@ export default {
 
 		/** Whether this is Nextcloud AIO. */
 		aio: { type: Boolean, default: false },
+
+		/** Whether Nextcloud lets the app answer at the root of the domain. */
+		rootRoutes: { type: Boolean, default: false },
 	},
 
 	data() {

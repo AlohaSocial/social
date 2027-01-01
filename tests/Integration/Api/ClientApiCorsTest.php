@@ -15,11 +15,13 @@ use OC\AppFramework\Http\Request;
 use OC\Route\Router;
 use OC\Security\CSRF\CsrfTokenManager;
 use OCA\Social\AppInfo\Application;
+use OCA\Social\AppInfo\RootRoutes;
 use OCA\Social\Controller\AccountApiController;
 use OCA\Social\Controller\ClientApiPreflightController;
 use OCA\Social\Controller\InstanceApiController;
 use OCA\Social\Controller\LocalController;
 use OCA\Social\Controller\OAuthController;
+use OCA\Social\Service\CheckService;
 use OCP\App\IAppManager;
 use OCP\AppFramework\Bootstrap\IRegistrationContext;
 use OCP\AppFramework\Http;
@@ -229,5 +231,17 @@ class ClientApiCorsTest extends ApiTestCase {
 		$this->assertSame([], $stolen, 'a route the catch-alls took, or a path whose preflight they did not answer');
 		$this->assertSame($catchAll . 'notfoundget', $this->routeOf($router, 'GET', '/apps/social/api/v1/no_such_endpoint'));
 		$this->assertSame($catchAll . 'notfoundpost', $this->routeOf($router, 'POST', '/apps/social/api/v1/no_such_endpoint'));
+	}
+
+	/**
+	 * The route the server is recognised by is at the root exactly where the
+	 * server lets the app answer there, and below the app on every other one.
+	 */
+	public function testTheServerIsRecognisedByWhereItPutsTheRoute(): void {
+		$router = $this->router();
+		$atRoot = $this->routeOf($router, 'GET', RootRoutes::MARKER_URL) === strtolower(RootRoutes::MARKER);
+
+		$this->assertSame($atRoot, Server::get(CheckService::class)->serverRoutesAtRoot());
+		$this->assertSame('social.instanceapi.instancev2', $this->routeOf($router, 'GET', '/apps/social' . RootRoutes::MARKER_URL));
 	}
 }

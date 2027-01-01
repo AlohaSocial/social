@@ -17,11 +17,14 @@ use OCP\SetupCheck\SetupResult;
 /**
  * Whether a Mastodon client can reach this instance at all. Clients build
  * `https://<domain>/api/v1/...` and cannot use the `/index.php/apps/social`
- * prefix, so the web server must map the root paths onto the app; apps
- * cannot claim root URLs in PHP. The check says which rules are missing.
+ * prefix. Nextcloud answers there itself where it lets the app
+ * (`CheckService::serverRoutesAtRoot()`) and its addresses need no
+ * `index.php`; otherwise the web server must map the root paths onto the app.
+ * The check says which of the two is missing.
  */
 class ClientApiAtRoot implements ISetupCheck {
 	public const DOC = Docs::ADMIN_GUIDE . '#mastodon-apps-cannot-connect';
+	public const DOC_PRETTY_URLS = Docs::ADMIN_GUIDE . '#without-rules-in-the-web-server';
 	public const DOC_AIO = Docs::ADMIN_GUIDE . '#mastodon-apps-on-nextcloud-aio';
 
 	public function __construct(
@@ -45,6 +48,17 @@ class ClientApiAtRoot implements ISetupCheck {
 		if ($this->checkService->checkClientApiRoot()) {
 			return SetupResult::success(
 				$this->l10n->t('Mastodon apps can reach this instance.')
+			);
+		}
+
+		if ($this->checkService->serverRoutesAtRoot()) {
+			$unreachable = ($this->checkService->clientApiDiagnosis()[0]['reason'] ?? '') === 'unreachable';
+
+			return SetupResult::warning(
+				$unreachable
+					? $this->whatHappened()
+					: $this->l10n->t('Mastodon apps cannot connect: /api/v1/instance is not working. This Nextcloud answers them without rules in the web server, but only when its addresses work without index.php. Turn on pretty URLs. The web interface and federation still work.'),
+				self::DOC_PRETTY_URLS
 			);
 		}
 

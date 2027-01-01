@@ -47,7 +47,9 @@ Aloha Social needs Nextcloud 34 to 36 and PHP 8.3 to 8.5.
      they were uploaded, set `occ config:app:set social video_transcode --value=0`.
      See [Videos do not play elsewhere](Admin.md#videos-do-not-play-elsewhere).
 5. **Web server rules for Mastodon apps.** Phone and desktop apps expect the
-   client API at the root of the domain (`/api/…`, `/oauth/…`). Include the
+   client API at the root of the domain (`/api/…`, `/oauth/…`). Unless your
+   Nextcloud
+   [answers there itself](Admin.md#without-rules-in-the-web-server), include the
    shipped rules from [`contrib/webserver/`](../contrib/webserver) in your
    Apache or nginx configuration and add `127.0.0.1` to `trusted_proxies`. The
    web interface and federation work without them, so this can also wait until
