@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 
-import { getCanonicalLocale } from '@nextcloud/l10n'
+import { userLocale } from './locale.js'
 
 /**
  * A count in the reader's own digits and grouping, using the locale Nextcloud
@@ -15,7 +15,7 @@ import { getCanonicalLocale } from '@nextcloud/l10n'
 export function formatCount(value) {
 	const number = Number(value)
 
-	return (Number.isFinite(number) ? number : 0).toLocaleString(getCanonicalLocale())
+	return (Number.isFinite(number) ? number : 0).toLocaleString(userLocale())
 }
 
 /**
@@ -30,7 +30,7 @@ export function formatCompactCount(value) {
 	const number = Number(value)
 	const finite = Number.isFinite(number) ? number : 0
 
-	return new Intl.NumberFormat(getCanonicalLocale(), {
+	return new Intl.NumberFormat(userLocale(), {
 		notation: finite >= 1000 ? 'compact' : 'standard',
 		maximumFractionDigits: finite >= 1000 ? 1 : 0,
 	}).format(finite)

@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 
-import { getCanonicalLocale } from '@nextcloud/l10n'
+import { userLocale } from './locale.js'
 
 /** How long a video stays "recently uploaded", in milliseconds. */
 export const RECENT_FOR = 7 * 24 * 3600 * 1000
@@ -45,7 +45,7 @@ export function videoAttachmentOf(post) {
  * @return {string}
  */
 export function compactCount(count) {
-	return new Intl.NumberFormat(getCanonicalLocale(), { notation: 'compact', maximumFractionDigits: 1 }).format(count)
+	return new Intl.NumberFormat(userLocale(), { notation: 'compact', maximumFractionDigits: 1 }).format(count)
 }
 
 /**
