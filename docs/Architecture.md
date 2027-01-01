@@ -3635,7 +3635,10 @@ nothing, celebrates nothing, and says when the post will go out instead.
 `ScheduledPosts.vue` lists what is waiting, in a section of Settings rather
 than a page of its own — the list is short (an account may hold 300), what is
 done with an entry is one thing, and a `post-scheduled` event on the bus keeps
-it in step with the dialog that opens over it. An entry the server gave up on
+it in step with the dialog that opens over it. Pages use the API's 40-entry
+ceiling and a publication-order cursor. A new scheduling event or a successful
+mutation during a list request discards that stale response and requests a fresh
+first page. An entry the server gave up on
 (`failed`) says so in a muted line with a **Try again** beside it
 (`POST /api/v1/scheduled_statuses/{id}/retry`).
 

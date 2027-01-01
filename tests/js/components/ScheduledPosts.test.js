@@ -67,7 +67,7 @@ describe('ScheduledPosts', () => {
 		mountList()
 		await flushPromises()
 
-		expect(axios.get).toHaveBeenCalledWith(LIST, { params: { limit: 50 } })
+		expect(axios.get).toHaveBeenCalledWith(LIST, { params: { limit: 40 } })
 	})
 
 	it('shows each post with its time and what it says', async () => {
@@ -110,17 +110,17 @@ describe('ScheduledPosts', () => {
 	 * A full page of waiting posts, so the list believes there is more behind it.
 	 *
 	 * @param {number} from the first id
-	 * @return {object[]} fifty entries
+	 * @return {object[]} forty entries
 	 */
 	function page(from = 1) {
-		return Array.from({ length: 50 }, (entry, index) => ({
+		return Array.from({ length: 40 }, (entry, index) => ({
 			...scheduled,
 			id: String(from + index),
 		}))
 	}
 
 	// An account may hold 300 waiting posts — 25 a day over as many days as it
-	// likes — and everything past the first fifty used to be invisible here,
+	// likes — and everything past the first forty used to be invisible here,
 	// and so impossible to cancel.
 	it('offers the rest once the first page came back full', async () => {
 		const wrapper = mountList(page())
@@ -142,12 +142,12 @@ describe('ScheduledPosts', () => {
 		const wrapper = mountList(page())
 		await flushPromises()
 
-		axios.get.mockResolvedValue({ data: [{ ...scheduled, id: '51' }] })
+		axios.get.mockResolvedValue({ data: [{ ...scheduled, id: '41' }] })
 		await wrapper.find('.scheduled-posts__more button').trigger('click')
 		await flushPromises()
 
-		expect(axios.get).toHaveBeenLastCalledWith(LIST, { params: { limit: 50, min_id: '50' } })
-		expect(wrapper.findAll('.scheduled-posts__item')).toHaveLength(51)
+		expect(axios.get).toHaveBeenLastCalledWith(LIST, { params: { limit: 40, min_id: '40' } })
+		expect(wrapper.findAll('.scheduled-posts__item')).toHaveLength(41)
 		expect(wrapper.find('.scheduled-posts__more').exists()).toBe(false)
 	})
 
@@ -155,16 +155,16 @@ describe('ScheduledPosts', () => {
 		const wrapper = mountList(page())
 		await flushPromises()
 
-		axios.get.mockResolvedValue({ data: [{ ...scheduled, id: '51' }] })
+		axios.get.mockResolvedValue({ data: [{ ...scheduled, id: '41' }] })
 		await wrapper.find('.scheduled-posts__more button').trigger('click')
 		await flushPromises()
 
 		axios.delete.mockResolvedValue({ data: {} })
-		await wrapper.findAll('.scheduled-posts__cancel')[50].trigger('click')
+		await wrapper.findAll('.scheduled-posts__cancel')[40].trigger('click')
 		await flushPromises()
 
-		expect(axios.delete).toHaveBeenCalledWith(LIST + '/51')
-		expect(wrapper.findAll('.scheduled-posts__item')).toHaveLength(50)
+		expect(axios.delete).toHaveBeenCalledWith(LIST + '/41')
+		expect(wrapper.findAll('.scheduled-posts__item')).toHaveLength(40)
 	})
 
 	// A post moved to another time between the two requests can sit on both
@@ -174,11 +174,11 @@ describe('ScheduledPosts', () => {
 		const wrapper = mountList(page())
 		await flushPromises()
 
-		axios.get.mockResolvedValue({ data: [{ ...scheduled, id: '50' }, { ...scheduled, id: '51' }] })
+		axios.get.mockResolvedValue({ data: [{ ...scheduled, id: '40' }, { ...scheduled, id: '41' }] })
 		await wrapper.find('.scheduled-posts__more button').trigger('click')
 		await flushPromises()
 
-		expect(wrapper.findAll('.scheduled-posts__item')).toHaveLength(51)
+		expect(wrapper.findAll('.scheduled-posts__item')).toHaveLength(41)
 	})
 
 	it('takes a post back and stops showing it', async () => {
@@ -230,6 +230,85 @@ describe('ScheduledPosts', () => {
 		await flushPromises()
 
 		expect(wrapper.find('.scheduled-posts__item').exists()).toBe(true)
+	})
+
+	it('refreshes after a post is scheduled while the first request is still in flight', async () => {
+		const pending = Promise.withResolvers()
+		axios.get.mockReturnValueOnce(pending.promise)
+		const wrapper = mountList([scheduled])
+		eventBus.emit('post-scheduled', scheduled)
+		pending.resolve({ data: [] })
+		await flushPromises()
+
+		expect(axios.get).toHaveBeenCalledTimes(2)
+		expect(wrapper.findAll('.scheduled-posts__item')).toHaveLength(1)
+	})
+
+	it('does not resurrect a cancelled post from an older refresh', async () => {
+		const wrapper = mountList()
+		await flushPromises()
+
+		const pending = Promise.withResolvers()
+		axios.get.mockReturnValueOnce(pending.promise).mockResolvedValue({ data: [] })
+		eventBus.emit('post-scheduled', scheduled)
+		axios.delete.mockResolvedValue({ data: {} })
+		await wrapper.find('.scheduled-posts__cancel').trigger('click')
+		await flushPromises()
+		pending.resolve({ data: [scheduled] })
+		await flushPromises()
+
+		expect(wrapper.findAll('.scheduled-posts__item')).toHaveLength(0)
+		expect(axios.get).toHaveBeenCalledTimes(3)
+	})
+
+	it('does not restore a published post from an older refresh', async () => {
+		const failed = { ...scheduled, failed: true }
+		const wrapper = mountList([failed])
+		await flushPromises()
+
+		const pending = Promise.withResolvers()
+		axios.get.mockReturnValueOnce(pending.promise).mockResolvedValue({ data: [] })
+		eventBus.emit('post-scheduled', failed)
+		axios.post.mockResolvedValue({ data: {} })
+		await wrapper.find('.scheduled-posts__retry').trigger('click')
+		await flushPromises()
+		pending.resolve({ data: [failed] })
+		await flushPromises()
+
+		expect(wrapper.findAll('.scheduled-posts__item')).toHaveLength(0)
+		expect(axios.get).toHaveBeenCalledTimes(3)
+	})
+
+	it('does not continue a queued refresh after unmounting', async () => {
+		const pending = Promise.withResolvers()
+		axios.get.mockReturnValueOnce(pending.promise)
+		const wrapper = mountList([scheduled])
+		eventBus.emit('post-scheduled', scheduled)
+		mounted.pop()
+		wrapper.unmount()
+		pending.resolve({ data: [] })
+		await flushPromises()
+
+		expect(axios.get).toHaveBeenCalledTimes(1)
+	})
+
+	it('refreshes the cursor when every visible post in a partial list is cancelled', async () => {
+		const wrapper = mountList(page())
+		await flushPromises()
+		const later = { ...scheduled, id: '41' }
+		axios.get.mockResolvedValue({ data: [later] })
+		axios.delete.mockResolvedValue({ data: {} })
+
+		for (let index = 0; index < 40; index++) {
+			await wrapper.find('.scheduled-posts__cancel').trigger('click')
+			await flushPromises()
+		}
+
+		expect(axios.get).toHaveBeenLastCalledWith(LIST, { params: { limit: 40 } })
+		expect(wrapper.findAll('.scheduled-posts__item')).toHaveLength(1)
+		await wrapper.find('.scheduled-posts__cancel').trigger('click')
+		await flushPromises()
+		expect(axios.delete).toHaveBeenLastCalledWith(LIST + '/41')
 	})
 
 	it('stops listening once it is gone', async () => {
@@ -360,6 +439,26 @@ describe('ScheduledPosts', () => {
 			expect(wrapper.findAll('time')[1].attributes('datetime')).toBe(when.toISOString())
 		})
 
+		it('keeps the new time when an older list request resolves afterwards', async () => {
+			const entries = three()
+			const wrapper = mountList(entries)
+			await flushPromises()
+			const when = inDays(5)
+			const moved = { ...entries[0], scheduled_at: when.toISOString() }
+			const pending = Promise.withResolvers()
+			axios.get.mockReturnValueOnce(pending.promise).mockResolvedValue({ data: [entries[1], entries[2], moved] })
+			eventBus.emit('post-scheduled', scheduled)
+			axios.put.mockResolvedValue({ data: moved })
+			await pick(wrapper, 0, when)
+			await wrapper.find('.scheduled-posts__save').trigger('click')
+			await flushPromises()
+			pending.resolve({ data: entries })
+			await flushPromises()
+
+			expect(texts(wrapper)).toEqual(['second', 'third', 'first'])
+			expect(wrapper.findAll('time')[2].attributes('datetime')).toBe(when.toISOString())
+		})
+
 		it('does not offer a time the server would refuse', async () => {
 			const wrapper = mountList()
 			await flushPromises()
@@ -427,7 +526,7 @@ describe('ScheduledPosts', () => {
 		 * new one.
 		 */
 		it('lets a post moved past the end of a partial list go to the page it belongs on', async () => {
-			const full = Array.from({ length: 50 }, (entry, index) => ({
+			const full = Array.from({ length: 40 }, (entry, index) => ({
 				...scheduled,
 				id: String(index + 1),
 				scheduled_at: inDays(index + 1).toISOString(),
@@ -440,13 +539,13 @@ describe('ScheduledPosts', () => {
 			await pick(wrapper, 0, when)
 			await wrapper.find('.scheduled-posts__save').trigger('click')
 			await flushPromises()
-			expect(wrapper.findAll('.scheduled-posts__item')).toHaveLength(49)
+			expect(wrapper.findAll('.scheduled-posts__item')).toHaveLength(39)
 
 			axios.get.mockResolvedValue({ data: [] })
 			await wrapper.find('.scheduled-posts__more button').trigger('click')
 			await flushPromises()
 
-			expect(axios.get).toHaveBeenLastCalledWith(LIST, { params: { limit: 50, min_id: '50' } })
+			expect(axios.get).toHaveBeenLastCalledWith(LIST, { params: { limit: 40, min_id: '40' } })
 		})
 	})
 })
