@@ -1347,10 +1347,11 @@ hand, it is picked up as one.
   and **Stop** while it waits — and,
   when an import fails, why, in words you can act on, with the server's own
   sentence behind *Details* — and
-  once it is done, **Copy newer posts** under it runs the copy again for
+  once it is done, **Copy newer posts** below it runs the copy again for
   whatever you wrote on the old account since — only what is new is written.
   Nothing is sent to anybody; your followers stay where they are until the
-  last step, which is done on the old server. The page checks first whether
+  last step, which is done on the old server. **The last step: your followers**
+  appears right under your imports once they are through. The page checks first whether
   it is safe to take — everything has arrived, other servers find this
   account, background jobs run, the old account is still named here — because
   it cannot be taken back and can be repeated only after thirty days. Then it

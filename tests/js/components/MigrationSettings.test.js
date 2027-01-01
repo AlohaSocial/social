@@ -495,6 +495,28 @@ describe('Migration', () => {
 		expect(wrapper.find('.move-last-step__text').text()).toContain('@alice@cloud.example')
 	})
 
+	it('puts the last step right under the imports, above the ways to start another move', async () => {
+		listing(job('move_in', 'done', { done: 5, options: { acct: 'alice@old.example', posts: true } }, { followed: 3, imported: 2 }))
+
+		const wrapper = mountPage()
+		await flushPromises()
+		const cards = wrapper.findAll('#migration-bring > .migration__card').slice(0, 4)
+
+		expect(cards.map((card) => card.find('h4').text())).toEqual(['Your imports', 'The last step: your followers', 'Moving in', 'Move here from another server'])
+		expect(cards[1].find('.move-last-step').exists()).toBe(true)
+		expect(buttonNamed(cards[1], 'Copy newer posts from @alice@old.example')).toBeTruthy()
+	})
+
+	it('has no last step before a move has run, or while one runs', async () => {
+		listing(job('move_in', 'running', { options: { acct: 'alice@old.example', posts: true } }))
+
+		const wrapper = mountPage()
+		await flushPromises()
+
+		expect(wrapper.find('.import-progress').exists()).toBe(true)
+		expect(wrapper.find('.migration__card--last-step').exists()).toBe(false)
+	})
+
 	it('offers to copy the newer posts of a finished move, posts only, from the same account', async () => {
 		axios.get.mockImplementation((url) => {
 			if (url.endsWith('/migration/imports')) {

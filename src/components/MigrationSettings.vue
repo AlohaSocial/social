@@ -103,6 +103,39 @@
 				</ul>
 			</section>
 
+			<!-- what is left of the move above, before the ways to start another -->
+			<section v-if="lastStepShown" class="migration__card migration__card--last-step">
+				<h4>
+					<IconAccountMultipleCheck :size="20" />
+					{{ t('social', 'The last step: your followers') }}
+				</h4>
+				<p v-if="finish.status === 'done'" class="migration__move-in-finish migration__move-in-finish--done">
+					{{ t('social', 'Done: {acct} told every server that knows you to follow this account instead. Your followers are on their way.', { acct: '@' + finish.acct }) }}
+				</p>
+				<MoveLastStep
+					v-else
+					:job="finishedMoveIn"
+					:handle="ownHandle"
+					:finishing="finishing"
+					@finish="finishFromHere">
+					<template v-if="finish.status === 'failed'" #finishError>
+						<ServerError class="migration__finish-error" :error="failureOf(finish, 'move-failed')" />
+					</template>
+				</MoveLastStep>
+				<div v-if="finishedMoveIn && finishedMoveIn.options?.posts" class="migration__move-in-again">
+					<p class="migration__note">
+						{{ t('social', 'Posts written on the old account since the copy are not picked up by anything. Running the copy again brings over only what is new; nothing already here is written twice.') }}
+					</p>
+					<NcButton :disabled="moveStarting || moveInRunning" @click="copyNewerPosts">
+						<template #icon>
+							<NcLoadingIcon v-if="moveStarting" :size="20" />
+							<IconPostOutline v-else :size="20" />
+						</template>
+						{{ t('social', 'Copy newer posts from {acct}', { acct: '@' + finishedMoveIn.options.acct }) }}
+					</NcButton>
+				</div>
+			</section>
+
 			<section class="migration__card migration__card--lead">
 				<h4>
 					<IconAccountArrowRight :size="20" />
@@ -204,31 +237,6 @@
 						{{ t('social', 'This takes about {duration}. It runs in the background: you can close this page, and it goes on by itself.', { duration: aboutHowLong(moveAccount.minutes) }) }}
 					</p>
 				</template>
-				<p v-if="finish.status === 'done'" class="migration__move-in-finish migration__move-in-finish--done">
-					{{ t('social', 'Done: {acct} told every server that knows you to follow this account instead. Your followers are on their way.', { acct: '@' + finish.acct }) }}
-				</p>
-				<MoveLastStep
-					v-else-if="finishedMoveIn && !moveInRunning"
-					:job="finishedMoveIn"
-					:handle="ownHandle"
-					:finishing="finishing"
-					@finish="finishFromHere">
-					<template v-if="finish.status === 'failed'" #finishError>
-						<ServerError class="migration__finish-error" :error="failureOf(finish, 'move-failed')" />
-					</template>
-				</MoveLastStep>
-				<div v-if="finishedMoveIn && finishedMoveIn.options?.posts" class="migration__move-in-again">
-					<p class="migration__note">
-						{{ t('social', 'Posts written on the old account since the copy are not picked up by anything. Running the copy again brings over only what is new; nothing already here is written twice.') }}
-					</p>
-					<NcButton :disabled="moveStarting || moveInRunning" @click="copyNewerPosts">
-						<template #icon>
-							<NcLoadingIcon v-if="moveStarting" :size="20" />
-							<IconPostOutline v-else :size="20" />
-						</template>
-						{{ t('social', 'Copy newer posts from {acct}', { acct: '@' + finishedMoveIn.options.acct }) }}
-					</NcButton>
-				</div>
 			</section>
 
 			<template v-if="blueskyEnabled">
@@ -681,6 +689,7 @@ import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcTextField from '@nextcloud/vue/components/NcTextField'
 import IconAccountArrowLeft from 'vue-material-design-icons/AccountArrowLeft.vue'
 import IconAccountArrowRight from 'vue-material-design-icons/AccountArrowRight.vue'
+import IconAccountMultipleCheck from 'vue-material-design-icons/AccountMultipleCheck.vue'
 import IconAccountMultiplePlus from 'vue-material-design-icons/AccountMultiplePlus.vue'
 import IconCancel from 'vue-material-design-icons/Cancel.vue'
 import IconClose from 'vue-material-design-icons/Close.vue'
@@ -718,6 +727,7 @@ export default {
 		BlueskyMoveInbound,
 		IconAccountArrowLeft,
 		IconAccountArrowRight,
+		IconAccountMultipleCheck,
 		IconAccountMultiplePlus,
 		IconCancel,
 		IconClose,
@@ -816,6 +826,11 @@ export default {
 		/** @return {boolean} whether a move here is queued or running, which the server allows one of at a time */
 		moveInRunning() {
 			return this.imports.some((job) => job.kind === 'move_in' && this.isActive(job))
+		},
+
+		/** @return {boolean} whether a move here has come as far as its last step, or past it */
+		lastStepShown() {
+			return this.finish.status === 'done' || (Boolean(this.finishedMoveIn) && !this.moveInRunning)
 		},
 
 		/**
@@ -1807,6 +1822,11 @@ export default {
 
 	.migration__note {
 		margin-bottom: 8px;
+	}
+
+	// a long handle is cut off rather than running out of a narrow page
+	:deep(.button-vue) {
+		max-width: 100%;
 	}
 }
 
