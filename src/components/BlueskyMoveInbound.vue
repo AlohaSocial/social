@@ -389,19 +389,8 @@ export default {
 </script>
 
 <style scoped lang="scss">
-.migration__card--bluesky-inbound {
-	h4 {
-		display: flex;
-		gap: 8px;
-		align-items: center;
-		margin-bottom: 8px;
-		font-size: 17px;
-		font-weight: bold;
-	}
-
-	p {
-		margin-bottom: 12px;
-	}
+.migration__card--bluesky-inbound p {
+	margin-bottom: 12px;
 }
 
 .migration__bluesky-inbound-field {

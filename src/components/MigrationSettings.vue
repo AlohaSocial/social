@@ -1545,6 +1545,7 @@ export default {
 }
 
 .migration__choice-icon {
+	align-self: flex-start;
 	color: var(--color-primary-element);
 }
 
@@ -1555,6 +1556,7 @@ export default {
 .migration__choice-text {
 	color: var(--color-text-maxcontrast);
 	font-size: 13px;
+	font-weight: normal;
 }
 
 .migration__how {
@@ -1586,9 +1588,70 @@ export default {
 	gap: 8px;
 }
 
+/* The cards, one below the other inside the settings section. Some are
+   components of their own, whose headings only :deep() reaches. */
+.migration__section :deep(.migration__card) {
+	padding-block: calc(var(--default-grid-baseline) * 5);
+
+	+ .migration__card {
+		border-block-start: 1px solid var(--color-border);
+	}
+
+	&:first-child:not(.migration__card--lead) {
+		padding-block-start: var(--default-grid-baseline);
+	}
+
+	&:last-child {
+		padding-block-end: 0;
+	}
+
+	h4 {
+		display: flex;
+		align-items: center;
+		gap: calc(var(--default-grid-baseline) * 3);
+		margin: 0 0 calc(var(--default-grid-baseline) * 2);
+		font-size: 17px;
+		font-weight: bold;
+		line-height: 1.4;
+	}
+
+	/* the icon, as the sections of Settings have it */
+	h4 > .material-design-icon {
+		flex: 0 0 auto;
+		inline-size: 36px;
+		block-size: 36px;
+		border-radius: var(--border-radius-large);
+		background: var(--color-primary-element-light);
+		color: var(--color-primary-element-light-text);
+	}
+
+	h5 {
+		margin: 20px 0 6px;
+		font-size: inherit;
+		font-weight: bold;
+	}
+
+	> p {
+		margin-block-end: 12px;
+	}
+}
+
 /* the way in, told apart from the cards below it */
-.migration__card--lead {
-	border-inline-start: 4px solid var(--color-primary-element);
+.migration__section :deep(.migration__card--lead) {
+	margin-block-end: calc(var(--default-grid-baseline) * 2);
+	padding: calc(var(--default-grid-baseline) * 4);
+	border-radius: var(--border-radius-large);
+	background: var(--color-primary-element-light);
+	color: var(--color-primary-element-light-text);
+
+	h4 > .material-design-icon {
+		background: var(--color-primary-element);
+		color: var(--color-primary-element-text);
+	}
+
+	+ .migration__card {
+		border-block-start: 0;
+	}
 }
 
 .migration__note {
