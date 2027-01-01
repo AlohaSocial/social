@@ -57,8 +57,11 @@ class RouteOrderTest extends TestCase {
 		$file = include __DIR__ . '/../../appinfo/routes.php';
 		foreach ($file['routes'] ?? [] as $route) {
 			[$controller, $method] = explode('#', $route['name']);
+			// one declared at the root of the domain (`RootRoutes`) is matched apart
+			// from those below the app; a server that ignores `root` has the same
+			// method answer both
 			$routes[] = self::route(
-				Route::TYPE_FRONTPAGE . '  ' . $route['verb'], $route['url'],
+				Route::TYPE_FRONTPAGE . ' ' . (isset($route['root']) ? 'at the root' : '') . ' ' . $route['verb'], $route['url'],
 				$route['requirements'] ?? [], $controller . 'Controller', $method, true
 			);
 		}

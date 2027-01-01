@@ -69,7 +69,8 @@
 								<NcNoteCard v-if="details.attempts?.length" type="warning">
 									{{ appsFinding }}
 								</NcNoteCard>
-								<WebServerRules />
+								<PrettyUrlHelp v-if="details.rootRoutes" />
+								<WebServerRules v-else />
 							</template>
 
 							<p v-else-if="step.id === 'bluesky'">
@@ -160,6 +161,7 @@ import IconDone from 'vue-material-design-icons/CheckCircle.vue'
 import IconOpen from 'vue-material-design-icons/CircleOutline.vue'
 import IconSkipped from 'vue-material-design-icons/SkipNextCircleOutline.vue'
 import CopyBlock from '../CopyBlock.vue'
+import PrettyUrlHelp from '../PrettyUrlHelp.vue'
 import WebServerRules from '../WebServerRules.vue'
 import AboutSection from './AboutSection.vue'
 import ServicesSection from './ServicesSection.vue'
@@ -192,6 +194,7 @@ export default {
 		NcLoadingIcon,
 		NcNoteCard,
 		NcTextField,
+		PrettyUrlHelp,
 		ServicesSection,
 		WebServerRules,
 	},
@@ -261,7 +264,7 @@ export default {
 
 				apps: {
 					name: t('social', 'Mastodon apps'),
-					lede: t('social', 'Apps such as Aloha, Ivory or Tusky look for the server at the start of its domain, where Nextcloud does not answer by itself.'),
+					lede: t('social', 'Apps such as Aloha, Ivory or Tusky look for the server at the start of its domain.'),
 					passed: t('social', 'Mastodon apps can connect.'),
 				},
 
@@ -325,7 +328,7 @@ export default {
 
 		appsFinding() {
 			const { base, status, reason } = this.details.attempts[0]
-			const results = { status: 'status', 'not-social': 'other' }
+			const results = { status: 'status', 'not-social': 'other', certificate: 'certificate' }
 
 			return explainResult({ result: results[reason] ?? 'unreachable', status }, base + '/api/v1/instance')
 		},

@@ -146,7 +146,7 @@ class SetupGuideService {
 				$this->checkService->forgetResults();
 				$passed = $this->checkService->checkClientApiRoot();
 
-				return ['passed' => $passed, 'attempts' => $passed ? [] : $this->checkService->clientApiDiagnosis()];
+				return ['passed' => $passed, 'attempts' => $passed ? [] : $this->checkService->clientApiDiagnosis(), 'rootRoutes' => $this->checkService->serverRoutesAtRoot()];
 			case self::SERVICES:
 				$waiting = array_filter($this->services->status(), static fn (array $service): bool => !$service['running'] || $service['reachable'] === false);
 

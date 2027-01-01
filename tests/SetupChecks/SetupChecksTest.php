@@ -131,6 +131,43 @@ class SetupChecksTest extends TestCase {
 		$this->assertSame(ClientApiAtRoot::DOC, $result->getLinkToDoc());
 	}
 
+	/** AIO included: no rules are needed there either. */
+	public function testANextcloudThatAnswersAppsItselfAsksForNoRules(): void {
+		$reason = 'status';
+		$checkService = $this->checkService();
+		$checkService->method('checkClientApiRoot')->willReturn(false);
+		$checkService->method('serverRoutesAtRoot')->willReturn(true);
+		$checkService->method('isAllInOne')->willReturn(true);
+		$checkService->method('clientApiDiagnosis')->willReturnCallback(static function () use (&$reason): array {
+			return [['base' => 'https://cloud.example', 'status' => 404, 'reason' => $reason]];
+		});
+		$check = new ClientApiAtRoot($this->l10n, $checkService);
+
+		$result = $check->run();
+		$this->assertSame(SetupResult::WARNING, $result->getSeverity());
+		$this->assertStringContainsString('pretty URLs', (string)$result->getDescription());
+		$this->assertSame(ClientApiAtRoot::DOC_PRETTY_URLS, $result->getLinkToDoc());
+
+		foreach (['unreachable', 'certificate'] as $reason) {
+			$this->assertStringContainsString('could not connect to https://cloud.example', (string)$check->run()->getDescription());
+		}
+	}
+
+	/** Pretty URLs are on already, so turning them on is no advice. */
+	public function testSomethingInFrontOfANextcloudThatNeedsNoRulesIsNamed(): void {
+		$checkService = $this->checkService();
+		$checkService->method('checkClientApiRoot')->willReturn(false);
+		$checkService->method('serverRoutesAtRoot')->willReturn(true);
+		$checkService->method('serverAnswersAtRoot')->willReturn(true);
+		$checkService->method('clientApiDiagnosis')->willReturn([['base' => 'https://cloud.example', 'status' => 404, 'reason' => 'status']]);
+
+		$description = (string)(new ClientApiAtRoot($this->l10n, $checkService))->run()->getDescription();
+
+		$this->assertStringContainsString('https://cloud.example/api/v1/instance answered 404', $description);
+		$this->assertStringContainsString('in front of Nextcloud', $description);
+		$this->assertStringNotContainsString('pretty URLs', $description);
+	}
+
 	public function testNextcloudAioIsSentToItsOwnRules(): void {
 		$checkService = $this->checkService();
 		$checkService->method('checkClientApiRoot')->willReturn(false);
@@ -618,6 +655,7 @@ class SetupChecksTest extends TestCase {
 		foreach ([
 			WebFingerReachable::DOC,
 			ClientApiAtRoot::DOC_AIO,
+			ClientApiAtRoot::DOC_PRETTY_URLS,
 			CloudAddressMatches::DOC,
 			CronRanRecently::DOC,
 			OutboundQueueNotStuck::DOC,

@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace OCA\Social\Tests\Service;
 
 use Exception;
+use OCA\Social\AppInfo\RootRoutes;
 use OCA\Social\Db\ActorsRequest;
 use OCA\Social\Db\CacheActorsRequest;
 use OCA\Social\Db\FollowsRequest;
@@ -34,6 +35,7 @@ use OCP\IURLGenerator;
 use OCP\IUser;
 use OCP\IUserManager;
 use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\MockObject\Stub;
 use PHPUnit\Framework\TestCase;
@@ -395,6 +397,7 @@ class CheckServiceTest extends TestCase {
 				// nothing to explain while the check passes
 				'clientApi' => [],
 				'aio' => false,
+				'rootRoutes' => false,
 			],
 			$this->service->checkDefault()
 		);
@@ -596,6 +599,17 @@ class CheckServiceTest extends TestCase {
 		$this->assertSame(0, $seen[0]['status']);
 	}
 
+	public function testACertificateIsNotMistakenForAServerThatCannotOpenItself(): void {
+		$this->cache->method('get')->willReturn(null);
+		$this->configService->method('getSocialAddress')->willReturn('https://social.example.com');
+		// Nextcloud answers at the root itself, and clients refuse the certificate all the same
+		$this->urlGenerator->method('linkToRoute')->willReturn(RootRoutes::MARKER_URL);
+		$this->client->method('get')->willThrowException(new \Exception('cURL error 60: SSL certificate problem: certificate has expired'));
+
+		$this->assertFalse($this->service->checkClientApiRoot());
+		$this->assertSame('certificate', $this->service->clientApiDiagnosis()[0]['reason']);
+	}
+
 	/** The diagnosis is kept with the failure, so a later page load can show it. */
 	public function testWhatTheProbeSawIsRememberedAlongsideTheFailure(): void {
 		$held = [];
@@ -692,6 +706,69 @@ class CheckServiceTest extends TestCase {
 		$this->service->checkClientApiRoot();
 
 		$this->assertSame('0', $written[ConfigService::CLIENT_API_ROOT]);
+	}
+
+	// a Nextcloud that lets the app answer at the root of the domain
+
+	/** @return array<string, array{string, bool}> */
+	public static function markerAddresses(): array {
+		return [
+			'allowed, pretty URLs' => ['/api/v2/instance', true],
+			'allowed, index.php' => ['/index.php/api/v2/instance', true],
+			'not allowed' => ['/apps/social/api/v2/instance', false],
+			'not allowed, index.php' => ['/index.php/apps/social/api/v2/instance', false],
+			'allowed, but Nextcloud is in a folder' => ['/nextcloud/api/v2/instance', false],
+			'no such route' => ['', false],
+		];
+	}
+
+	#[DataProvider('markerAddresses')]
+	public function testTheServerIsRecognisedByTheAddressItGivesTheRoute(string $address, bool $allowed): void {
+		$this->urlGenerator->method('linkToRoute')->willReturnMap([[RootRoutes::MARKER, [], $address]]);
+
+		$this->assertSame($allowed, $this->service->serverRoutesAtRoot());
+	}
+
+	/** @return array<string, array{string, ?int, bool}> */
+	public static function failedProbes(): array {
+		return [
+			'Nextcloud answers there, and cannot open its own address' => ['/api/v2/instance', null, true],
+			'Nextcloud answers there, and something else is in the way' => ['/api/v2/instance', 404, false],
+			'the address needs index.php, which no client sends' => ['/index.php/api/v2/instance', null, false],
+			'the web server needs rules' => ['/apps/social/api/v2/instance', null, false],
+		];
+	}
+
+	#[DataProvider('failedProbes')]
+	public function testNothingIsReportedWhereNextcloudAnswersAndNothingSaysOtherwise(string $address, ?int $status, bool $passes): void {
+		$this->cache->method('get')->willReturn(null);
+		$this->configService->method('getSocialAddress')->willReturn('https://social.example.com');
+		$this->urlGenerator->method('linkToRoute')->willReturn($address);
+		if ($status === null) {
+			$this->client->method('get')->willThrowException(new \Exception('refused'));
+		} else {
+			$this->client->method('get')->willReturn($this->response($status));
+		}
+
+		$this->assertSame($passes, $this->service->checkClientApiRoot());
+	}
+
+	/** @return array<string, array{string, string, bool}> */
+	public static function requests(): array {
+		return [
+			'Nextcloud was asked at the root' => ['/.well-known/oauth-authorization-server', '/api/v2/instance', true],
+			'the app was asked at its own path' => ['/apps/social/.well-known/oauth-authorization-server', '/api/v2/instance', false],
+			'only this one address works without index.php' => ['/.well-known/oauth-authorization-server', '/index.php/api/v2/instance', false],
+		];
+	}
+
+	#[DataProvider('requests')]
+	public function testARequestAtTheRootProvesThatTheRootWorks(string $path, string $address, bool $good): void {
+		$this->request->method('getPathInfo')->willReturn($path);
+		$this->urlGenerator->method('linkToRoute')->willReturn($address);
+		$this->client->expects($this->never())->method('get');
+
+		$this->assertSame($good, $this->service->clientApiRootIsKnownGood());
 	}
 
 	// the address the app builds ids from vs. the one the server says it has

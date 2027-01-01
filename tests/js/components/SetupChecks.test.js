@@ -14,8 +14,8 @@ vi.mocked(axios.get).mockResolvedValue({
 	data: { server: 'apache', front: 'apache', aio: false, cloud: 'https://cloud.example', host: 'cloud.example', webroot: '', backend: 'http://127.0.0.1:8080', trustsBackend: true, nextTrustedProxy: 0, path: '/var/www' },
 })
 
-function mountChecks(checks, addresses = { configured: '', expected: '' }, clientApi = [], aio = false) {
-	return mount(SetupChecks, { props: { checks, addresses, clientApi, aio } })
+function mountChecks(checks, addresses = { configured: '', expected: '' }, clientApi = [], aio = false, rootRoutes = false) {
+	return mount(SetupChecks, { props: { checks, addresses, clientApi, aio, rootRoutes } })
 }
 
 describe('SetupChecks', () => {
@@ -81,6 +81,17 @@ describe('SetupChecks', () => {
 		// AIO's own Apache cannot take these
 		expect(wrapper.find('pre').exists()).toBe(false)
 		expect(wrapper.find('a').attributes('href')).toContain('Admin.md#mastodon-apps-on-nextcloud-aio')
+	})
+
+	it.each([false, true])('asks for no rules where Nextcloud answers apps itself (AIO: %s)', async (aio) => {
+		const wrapper = mountChecks({ wellknown: true, cloudAddress: true, clientApi: false }, undefined, [{ base: 'https://cloud.example', status: 404, reason: 'status' }], aio, true)
+		await flushPromises()
+
+		expect(wrapper.findAll('h3')).toHaveLength(1)
+		expect(wrapper.text()).toContain('https://cloud.example/api/v1/instance answered 404')
+		expect(wrapper.findAll('pre')).toHaveLength(1)
+		expect(wrapper.find('pre').text()).toContain('maintenance:update:htaccess')
+		expect(wrapper.find('a').attributes('href')).toContain('Admin.md#without-rules-in-the-web-server')
 	})
 
 	it('says nothing when the client API answers', () => {

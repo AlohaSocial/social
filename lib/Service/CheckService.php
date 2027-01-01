@@ -11,6 +11,7 @@ namespace OCA\Social\Service;
 
 use Exception;
 use OCA\Social\AppInfo\Application;
+use OCA\Social\AppInfo\RootRoutes;
 use OCA\Social\Db\ActorsRequest;
 use OCA\Social\Db\CacheActorsRequest;
 use OCA\Social\Db\FollowsRequest;
@@ -113,6 +114,7 @@ class CheckService {
 			// rather than only that. Empty where it succeeded.
 			'clientApi' => ($checks['clientApi'] === false) ? $this->clientApiDiagnosis() : [],
 			'aio' => $this->isAllInOne(),
+			'rootRoutes' => $this->serverRoutesAtRoot(),
 		];
 	}
 
@@ -506,10 +508,29 @@ class CheckService {
 	}
 
 	/**
+	 * Whether this Nextcloud lets the app answer at the root of the domain, so
+	 * that the web server needs no rules for it. A Nextcloud that does not
+	 * keeps the route below `/apps/social`; one in a folder can only offer the
+	 * root of that folder, where no client asks.
+	 */
+	public function serverRoutesAtRoot(): bool {
+		return in_array(
+			$this->urlGenerator->linkToRoute(RootRoutes::MARKER),
+			[RootRoutes::MARKER_URL, '/index.php' . RootRoutes::MARKER_URL], true
+		);
+	}
+
+	/** The same, and the addresses there need no `index.php`, as far as Nextcloud knows. */
+	public function serverAnswersAtRoot(): bool {
+		return $this->urlGenerator->linkToRoute(RootRoutes::MARKER) === RootRoutes::MARKER_URL;
+	}
+
+	/**
 	 * Whether the Mastodon client API answers at the root of this instance.
 	 * Clients build `https://<domain>/api/v1/...` and cannot be told the
-	 * `/index.php/apps/social` prefix, so without a web-server rewrite no
-	 * account can be added. `/api/v1/instance` is probed as the first, token-free
+	 * `/index.php/apps/social` prefix, so where Nextcloud does not let the app
+	 * answer there (`serverRoutesAtRoot()`), no account can be added without a
+	 * web-server rewrite. `/api/v1/instance` is probed as the first, token-free
 	 * request a client makes.
 	 */
 	public function checkClientApiRoot(): bool {
@@ -532,6 +553,15 @@ class CheckService {
 		}
 
 		if ($this->requestClientApi($this->urlGenerator->getBaseUrl())) {
+			return true;
+		}
+
+		// a server that cannot open its own address has found nothing wrong,
+		// and no rule is missing where Nextcloud answers there itself
+		if ($this->serverAnswersAtRoot() && array_diff(array_column($this->attempts, 'reason'), ['unreachable']) === []) {
+			$this->cache->set(self::CACHE_PREFIX . 'clientapi', 'true', 3600);
+			$this->configService->setAppValue(ConfigService::CLIENT_API_ROOT, '1');
+
 			return true;
 		}
 
@@ -592,10 +622,11 @@ class CheckService {
 
 			return true;
 		} catch (Exception $e) {
-			// nothing was reachable there at all -- a refused connection, a
-			// name that does not resolve, a certificate this server will not
-			// accept
-			$this->noted($base, 0, 'unreachable');
+			// nothing was reachable there at all -- a refused connection or a
+			// name that does not resolve -- or the certificate is one that
+			// clients will not accept either
+			$why = str_replace($base, '', $e->getMessage());
+			$this->noted($base, 0, preg_match('/certificate|SSL|TLS/i', $why) === 1 ? 'certificate' : 'unreachable');
 		}
 
 		return false;
@@ -664,13 +695,16 @@ class CheckService {
 	}
 
 	/**
-	 * Whether the root rewrite is known to work, without probing: the probe
-	 * makes outbound requests, which an unauthenticated route must not trigger.
+	 * Whether the root is known to work, without probing: the probe makes
+	 * outbound requests, which an unauthenticated route must not trigger.
 	 * The conclusion is stored as an app value, since a local APCu fallback
-	 * cache is not shared between the web server and `occ`.
+	 * cache is not shared between the web server and `occ`. A request Nextcloud
+	 * itself was asked at the root needs no probe to say so; one that came
+	 * through the web server's rules carries the app's own path.
 	 */
 	public function clientApiRootIsKnownGood(): bool {
-		return $this->configService->getAppValue(ConfigService::CLIENT_API_ROOT) === '1';
+		return $this->configService->getAppValue(ConfigService::CLIENT_API_ROOT) === '1'
+			|| (RootRoutes::covers(RootRoutes::requestedPath($this->request)) && $this->serverAnswersAtRoot());
 	}
 
 	/**

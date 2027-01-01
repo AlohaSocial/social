@@ -87,6 +87,15 @@ describe('the set-up guide', () => {
 		expect(wrapper.find('pre').text()).toContain('location ^~ /api/')
 	})
 
+	it('shows no rules for apps where Nextcloud answers them itself', async () => {
+		findings.apps = { attempts: [{ base: 'https://cloud.example', status: 404, reason: 'status' }], rootRoutes: true }
+		const wrapper = await open()
+
+		expect(wrapper.text()).toContain('https://cloud.example/api/v1/instance answered with error 404.')
+		expect(wrapper.find('pre').text()).toContain('maintenance:update:htaccess')
+		expect(wrapper.text()).not.toContain('location ^~ /api/')
+	})
+
 	it('warns before it goes on without a step that is needed, and skips the others freely', async () => {
 		findings.webfinger = { cloud: 'https://cloud.example', domain: 'example.org', separate: true, result: 'dns', status: 0 }
 		findings.bluesky = { enabled: false }

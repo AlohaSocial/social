@@ -21,6 +21,7 @@ use OCA\Social\Exceptions\CacheActorDoesNotExistException;
 use OCA\Social\Exceptions\ClientNotFoundException;
 use OCA\Social\Exceptions\FederationDeliveryException;
 use OCA\Social\Exceptions\FollowNotFoundException;
+use OCA\Social\Exceptions\InsufficientScopeException;
 use OCA\Social\Exceptions\InvalidActionException;
 use OCA\Social\Exceptions\InvalidResourceException;
 use OCA\Social\Exceptions\ScheduledIdempotencyConflictException;
@@ -1173,6 +1174,35 @@ class ApiControllerTest extends TestCase {
 		);
 	}
 
+	/** @return array<string, array{string, string[], bool}> */
+	public static function routesAsTheServerNamesThem(): array {
+		$routes = [
+			'one word' => ['social.timelineapi.timelines', ['read:statuses'], true],
+			'several words' => ['social.accountapi.verifycredentials', ['read:accounts'], true],
+			'the scope of another route' => ['social.accountapi.verifycredentials', ['read:statuses'], false],
+		];
+		foreach ($routes as $name => [$route, $scopes, $allowed]) {
+			$routes[$name . ', at the root'] = [$route . '_root', $scopes, $allowed];
+		}
+
+		return $routes;
+	}
+
+	/** In lower case, and with the postfix of `RootRoutes` at the root of the domain. */
+	#[DataProvider('routesAsTheServerNamesThem')]
+	public function testAGranularScopeIsEnoughAtEitherAddress(string $route, array $scopes, bool $allowed): void {
+		$this->route = $route;
+		$this->request->urlParams['timeline'] = 'home';
+		$this->bearerFor($scopes);
+		$controller = $this->controller('Bearer s3cret')->controller(ApiController::class);
+		$session = new ReflectionMethod(MastodonApiController::class, 'currentSession');
+
+		if (!$allowed) {
+			$this->expectException(InsufficientScopeException::class);
+		}
+		$this->assertSame('alice', $session->invoke($controller));
+	}
+
 	public function testOneGranularReadScopeIsNotPermissionToReadSomethingElse(): void {
 		$this->route = 'social.TimelineApi.notifications';
 		$this->bearerFor(['read:lists']);
@@ -1195,6 +1225,7 @@ class ApiControllerTest extends TestCase {
 		$this->assertSame(['write:mutes'], $this->scopesFor('statusAction', 'POST', 'mute'));
 		$this->assertSame(['write:statuses'], $this->scopesFor('statusAction', 'POST', 'reblog'));
 		$this->assertSame(['write'], $this->scopesFor('statusAction', 'POST', 'nonsense'));
+		$this->assertSame(['write:favourites'], $this->scopesFor('statusaction', 'POST', 'favourite'), 'as the server names it');
 	}
 
 	/** A route nobody listed resolves by its verb, and only a GET reads. */

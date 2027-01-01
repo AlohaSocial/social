@@ -180,7 +180,7 @@ says what is supported and where the limits are.
 | Network or app | What you can do |
 |---|---|
 | **Mastodon** | Follow, reply, favorite, boost and send direct messages, in both directions. |
-| **Mastodon apps** | Sign in from phone and desktop apps, once the web server forwards the API ([rules included](contrib/webserver/)). |
+| **Mastodon apps** | Sign in from phone and desktop apps, once the app answers at the root of the domain: [by itself](docs/Admin.md#without-rules-in-the-web-server) where Nextcloud allows it, otherwise through the web server ([rules included](contrib/webserver/)). |
 | **Pixelfed** | Share photo posts both ways; your 24-hour shorts appear in Pixelfed's stories bar. |
 | **PeerTube** | Follow channels and watch their videos in your Videos feed. |
 | **Loops** | Follow each other and share short videos both ways, with favorites and comments. |

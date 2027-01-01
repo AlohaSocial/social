@@ -58,6 +58,7 @@ class ClientApiCorsMiddlewareTest extends TestCase {
 	public static function openRoutes(): array {
 		return [
 			'a Mastodon route' => [TimelineApiController::class, 'timelines', '/apps/social/api/v1/timelines/home'],
+			'a Mastodon route at the root of the domain' => [TimelineApiController::class, 'timelines', '/api/v1/timelines/home'],
 			'an account route' => [AccountApiController::class, 'verifyCredentials', '/apps/social/api/v1/accounts/verify_credentials'],
 			'a client-API route' => [ListController::class, 'lists', '/apps/social/api/v1/lists'],
 			'an admin API route' => [AdminApiController::class, 'accounts', '/apps/social/api/v1/admin/accounts'],

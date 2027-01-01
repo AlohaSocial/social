@@ -48,6 +48,8 @@ None of these are OCS routes: `#[ApiRoute]` would put them under `/ocsapp`, whic
 
 `GET /api/v1/accounts/{id}` is the one route still declared in `appinfo/routes.php`. Its `{id}` accepts slashes, so it also matches `/api/v1/accounts/{account}/lists` and `/api/v1/accounts/{account}/featured_tags`, and it has to be offered to the matcher after them; those two belong to other controllers, and attribute routes are contributed one controller at a time in filesystem order. The array file is loaded after every attribute route of the app, which is the guarantee that route needs.
 
+Every route below `/api/`, `/oauth/`, `/xrpc/` and `/.well-known/` is also declared at the root of the domain (`AppInfo\RootRoutes`), where a Nextcloud that allows it answers the same way without rules in the web server; see [Admin.md](Admin.md#without-rules-in-the-web-server).
+
 ### Removed: the superseded half of the Custom Local API
 
 The Custom Local API predates the Mastodon-compatible one, and the frontend
