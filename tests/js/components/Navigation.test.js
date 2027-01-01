@@ -508,19 +508,25 @@ describe('Navigation', () => {
 			 * children start, and the pitch from one row to the next. jsdom
 			 * reports zero for all of it, so it is given here.
 			 */
-			const layOut = (wrapper, { railHeight, childrenTop, pitch, shownRows = 2 }) => {
+			const layOut = (wrapper, { railHeight, childrenTop, pitch, shownRows = 2, collapsed = false }) => {
 				const item = wrapper.findAll('.nav-item.navigation__explore')[0].element
 				const list = item.parentElement
+
+				item.querySelector('.app-navigation-entry')?.remove()
+				const header = document.createElement('div')
+				header.className = 'app-navigation-entry'
+				header.getBoundingClientRect = () => ({ top: childrenTop - pitch, bottom: childrenTop, height: pitch })
+				item.appendChild(header)
 
 				item.querySelector('.app-navigation-entry__children')?.remove()
 				const children = document.createElement('ul')
 				children.className = 'app-navigation-entry__children'
-				for (let i = 0; i < Math.max(2, shownRows); i++) {
+				for (let i = 0; i < shownRows; i++) {
 					const row = document.createElement('li')
-					row.getBoundingClientRect = () => ({ top: childrenTop + i * pitch, height: pitch })
+					row.getBoundingClientRect = () => collapsed ? ({ top: 0, height: 0 }) : ({ top: childrenTop + i * pitch, height: pitch })
 					children.appendChild(row)
 				}
-				children.getBoundingClientRect = () => ({ top: childrenTop, height: shownRows * pitch })
+				children.getBoundingClientRect = () => collapsed ? ({ top: 0, height: 0 }) : ({ top: childrenTop, height: shownRows * pitch })
 				item.appendChild(children)
 
 				list.getBoundingClientRect = () => ({ top: 0, height: railHeight })
@@ -634,6 +640,60 @@ describe('Navigation', () => {
 				expect(wrapper.findAll('.nav-item.navigation__explore')).toHaveLength(1)
 			})
 
+			it('preserves the measured capacity across collapse and reopen on a short viewport', async () => {
+				withExplore({ tags: Array.from({ length: 10 }, (_, i) => tag(`t${i}`)) })
+				window.innerHeight = 540
+				const wrapper = mountNavigation()
+				await flushPromises()
+
+				layOut(wrapper, { railHeight: 450, childrenTop: 340, pitch: 40 })
+				wrapper.vm.measureRail()
+				await nextTick()
+				expect(tagItems(wrapper)).toHaveLength(2)
+
+				layOut(wrapper, { railHeight: 450, childrenTop: 340, pitch: 40, collapsed: true })
+				wrapper.vm.onExploreToggle(false)
+				await nextTick()
+				expect(wrapper.vm.exploreCap).toBe(2)
+
+				// The child list may no longer contain any rendered rows when it
+				// opens again. The header still provides measurable geometry.
+				layOut(wrapper, { railHeight: 450, childrenTop: 340, pitch: 40, shownRows: 0 })
+				wrapper.vm.onExploreToggle(true)
+				await nextTick()
+				await nextTick()
+				expect(tagItems(wrapper)).toHaveLength(2)
+				wrapper.unmount()
+				window.localStorage.removeItem('social.navigation.exploreOpen')
+			})
+
+			it('recovers from zero visible children and remeasures while collapsed after resizing', async () => {
+				withExplore({ tags: Array.from({ length: 10 }, (_, i) => tag(`t${i}`)) })
+				window.innerHeight = 540
+				window.localStorage.setItem('social.navigation.exploreOpen', '0')
+				const wrapper = mountNavigation()
+				await flushPromises()
+				expect(wrapper.vm.exploreCap).toBe(0)
+
+				layOut(wrapper, { railHeight: 450, childrenTop: 340, pitch: 40, shownRows: 0, collapsed: true })
+				wrapper.vm.measureRail()
+				await nextTick()
+				expect(wrapper.vm.exploreCap).toBe(2)
+
+				layOut(wrapper, { railHeight: 540, childrenTop: 340, pitch: 40, shownRows: 0, collapsed: true })
+				wrapper.vm.measureRail()
+				await nextTick()
+				expect(wrapper.vm.exploreCap).toBe(5)
+
+				layOut(wrapper, { railHeight: 540, childrenTop: 340, pitch: 40, shownRows: 0 })
+				wrapper.vm.onExploreToggle(true)
+				await nextTick()
+				await nextTick()
+				expect(tagItems(wrapper)).toHaveLength(5)
+				wrapper.unmount()
+				window.localStorage.removeItem('social.navigation.exploreOpen')
+			})
+
 			it('falls back to the window when there is nothing laid out', async () => {
 				withExplore({ tags: Array.from({ length: 40 }, (_, i) => tag(`t${i}`)) })
 				const wrapper = mountNavigation()
@@ -654,6 +714,11 @@ describe('Navigation', () => {
 			expect(wrapper.findAllComponents(stubs.NcAppNavigationItem).find((row) => row.props('name') === 'Discover').props('allowCollapse')).toBe(false)
 			await explore(wrapper).trigger('click')
 			expect(router.push).toHaveBeenCalledWith({ name: 'discover' })
+			const manage = explore(wrapper).findAll('.nav-caption__action').find((button) => button.text() === 'Manage lists')
+			expect(manage).toBeDefined()
+			await manage.trigger('click')
+			await flushPromises()
+			expect(wrapper.findComponent({ name: 'SettingsDialog' }).props('title')).toBe('Lists')
 		})
 	})
 

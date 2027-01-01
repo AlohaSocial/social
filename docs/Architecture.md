@@ -1251,7 +1251,10 @@ zoom, a denser theme and an error entry appearing. `entriesThatFit()` is the
 answer for the first paint and for jsdom, before there is anything to measure.
 The open/closed state is a `localStorage` key. Clicking the main compass link
 navigates to Discover without toggling its children; the chevron changes only
-the saved expansion state. Without children the link is still available.
+the saved expansion state. Without children the link and Manage lists action
+are still available. When the child list is hidden or has no rows, capacity is
+measured from the Discover header (including margins and the child-row gap)
+so a collapsed or previously empty list can recover after a resize.
 
 Bluesky suggestions on Discover are marked as native Bluesky accounts before
 rendering the shared `PersonCard`, so a domain-shaped Bluesky handle is not

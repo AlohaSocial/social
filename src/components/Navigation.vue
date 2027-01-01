@@ -127,7 +127,7 @@
 					</template>
 				</template>
 
-				<template v-if="exploreTotal > 0" #actions>
+				<template #actions>
 					<NcActionButton closeAfterClick @click="managingLists = true">
 						<template #icon>
 							<IconCog :size="20" />
@@ -1322,23 +1322,37 @@ export default {
 			const children = item?.querySelector('.app-navigation-entry__children')
 			const rows = children ? children.children : []
 
-			if (!this.exploreOpen || !list || !list.clientHeight || rows.length === 0) {
-				// nothing laid out yet, or collapsed, or jsdom: the window
-				// figure stands in
-				this.measuredCap = null
+			if (!list || !list.clientHeight) {
+				// An unlaid-out or hidden rail gives no new measurement.
 				return
 			}
 
-			// where the children begin, in the rail's content coordinates
-			const listTop = list.getBoundingClientRect().top
-			const childrenTop = children.getBoundingClientRect().top - listTop + list.scrollTop
+			const first = rows[0]?.getBoundingClientRect()
+			let top
+			let pitch
+			if (this.exploreOpen && first?.height > 0) {
+				top = children.getBoundingClientRect().top
+				// Row to row, which includes the margins `offsetHeight` leaves out.
+				pitch = rows.length > 1 ? rows[1].getBoundingClientRect().top - first.top : first.height
+			} else {
+				// While collapsed or without rendered children, measure the
+				// Discover header itself. Its row has the same sizing as the
+				// child rows and remains measurable when their list is hidden.
+				const header = item.querySelector(':scope > .app-navigation-entry')
+				const box = header?.getBoundingClientRect()
+				if (!box?.height) {
+					return
+				}
+				const style = window.getComputedStyle(header)
+				const marginBefore = parseFloat(style.marginTop) || 0
+				const marginAfter = parseFloat(style.marginBottom) || 0
+				const gap = children ? parseFloat(window.getComputedStyle(children).rowGap) || 0 : 0
+				top = box.bottom + marginAfter
+				pitch = box.height + marginBefore + marginAfter + gap
+			}
 
-			// row to row, which includes the margins `offsetHeight` leaves out
-			const first = rows[0].getBoundingClientRect()
-			const pitch = rows.length > 1
-				? rows[1].getBoundingClientRect().top - first.top
-				: first.height
-
+			// Where the children begin, in the rail's content coordinates.
+			const childrenTop = top - list.getBoundingClientRect().top + list.scrollTop
 			this.measuredCap = capacityFrom({
 				free: list.clientHeight - childrenTop,
 				rowHeight: pitch,

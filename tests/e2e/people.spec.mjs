@@ -277,9 +277,11 @@ test.describe('other people, in a browser', () => {
 		const renamed = `${name} (renamed)`
 		const lists = async () => (await me.get(`${APP}/api/v1/lists`)).json()
 
-		// the action shows on the sidebar's Explore entry while it is hovered
+		// The action belongs to the single Discover entry, even without saved lists.
 		await openApp(page)
-		await page.locator('.app-navigation-entry', { hasText: 'Explore' }).first().hover()
+		const discover = page.locator('.navigation__explore > .app-navigation-entry')
+		await expect(discover.getByRole('link', { name: 'Discover', exact: true })).toBeVisible()
+		await discover.hover()
 		await page.getByRole('button', { name: 'Manage lists', exact: true }).click()
 		const section = page.getByRole('dialog').locator('.lists-settings')
 		await expect(section).toBeVisible()
