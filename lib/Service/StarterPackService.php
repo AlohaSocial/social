@@ -452,7 +452,7 @@ class StarterPackService {
 
 		$handles = [];
 		foreach ((array)($definition['handles'] ?? []) as $handle) {
-			$handle = $this->handle((string)$handle);
+			$handle = self::handle((string)$handle);
 			if ($handle !== '' && !in_array($handle, $handles, true)) {
 				$handles[] = $handle;
 			}
@@ -475,6 +475,21 @@ class StarterPackService {
 		))->setOrigin('', '', '', (string)($definition['language'] ?? ''));
 	}
 
+	/**
+	 * The packs that ship with the app, as an administrator can change them.
+	 *
+	 * @return list<array{slug: string, name: string, description: string, language: string, handles: list<string>}>
+	 */
+	public static function shipped(): array {
+		return array_map(static fn (array $pack): array => [
+			'slug' => $pack['slug'],
+			'name' => $pack['name'],
+			'description' => $pack['description'],
+			'language' => $pack['language'],
+			'handles' => $pack['handles'],
+		], self::BUILTIN);
+	}
+
 	/** A slug is a path segment, so it is held to what one may contain. */
 	private function slug(string $slug): string {
 		$slug = strtolower(trim($slug));
@@ -486,7 +501,7 @@ class StarterPackService {
 	 * `user@host`, with any leading `@` taken off. Shaped rather than trusted,
 	 * as these strings reach a WebFinger lookup.
 	 */
-	private function handle(string $handle): string {
+	public static function handle(string $handle): string {
 		$handle = ltrim(trim($handle), '@');
 		if (BlueskyIds::isHandle($handle)) {
 			return strtolower($handle);

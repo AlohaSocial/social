@@ -453,7 +453,7 @@ class SetupChecksTest extends TestCase {
 		$this->assertSame(SetupResult::WARNING, $result->getSeverity());
 		$this->assertStringContainsString('1 delivery has been waiting for more than a day', $description);
 		$this->assertStringContainsString('3 deliveries failed after all retries', $description);
-		$this->assertStringContainsString('occ social:queue:status', $description);
+		$this->assertStringContainsString('Open "Deliveries" in the Aloha Social settings', $description);
 	}
 
 	public function testOnlyWhatIsActuallyStuckIsMentioned(): void {

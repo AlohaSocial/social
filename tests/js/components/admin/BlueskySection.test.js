@@ -283,7 +283,7 @@ describe('the Bluesky card', () => {
 
 		expect(mountCard(admin({ status: { reading } })).text()).not.toContain('Jetstream listener')
 		expect(mountCard(admin({ settings: { jetstream: 'wss://jetstream.example' }, status: { reading, listener: null } })).text())
-			.toContain('Not running: start occ social:atproto:listen')
+			.toContain('Not running. Let Nextcloud run the Bluesky service, or start occ social:atproto:listen yourself.')
 		expect(mountCard(admin({ settings: { jetstream: 'wss://jetstream.example' }, status: { reading, listener: { running: true, connected: true, started: now - 600, seen: now, last_event: now - 120, cursor: 1, accounts: 7 } } })).text())
 			.toContain('Connected for 7 accounts, last heard 2 minutes ago')
 	})

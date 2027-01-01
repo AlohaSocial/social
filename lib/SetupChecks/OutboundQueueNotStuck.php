@@ -67,7 +67,7 @@ class OutboundQueueNotStuck implements ISetupCheck {
 
 		return SetupResult::warning(
 			implode('; ', $parts) . '. '
-			. $this->l10n->t('See "Federation health" in the Aloha Social settings for the affected servers, or run "occ social:queue:status". To retry failed deliveries, run "occ social:queue:retry".'),
+			. $this->l10n->t('Open "Deliveries" in the Aloha Social settings to see the affected servers and to try again.'),
 			self::DOC
 		);
 	}

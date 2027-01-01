@@ -133,3 +133,21 @@ export function verifierUrl() {
 export function hostingUrl(path = '') {
 	return generateUrl('/apps/social/admin/hosting' + path)
 }
+
+/**
+ * The Advanced settings card's one endpoint.
+ *
+ * @return {string} the whole URL
+ */
+export function advancedUrl() {
+	return generateUrl('/apps/social/admin/advanced')
+}
+
+/**
+ * The Starter packs card's one endpoint.
+ *
+ * @return {string} the whole URL
+ */
+export function starterPacksUrl() {
+	return generateUrl('/apps/social/admin/starter-packs')
+}

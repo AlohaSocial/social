@@ -134,7 +134,7 @@
 				class="bluesky__field"
 				:label="t('social', 'Jetstream')"
 				placeholder="wss://jetstream2.us-east.bsky.network"
-				:helperText="t('social', 'Optional. A Jetstream endpoint brings posts from followed Bluesky accounts within seconds instead of on the next poll. It needs a second service: Nextcloud runs it if it also runs the Bluesky service, otherwise start occ social:atproto:listen.')" />
+				:helperText="t('social', 'Optional. A Jetstream endpoint brings posts from followed Bluesky accounts within seconds instead of on the next poll. It needs a second service, which Nextcloud runs when it also runs the Bluesky service.')" />
 			<NcTextField
 				v-model="form.chat"
 				class="bluesky__field"
@@ -586,7 +586,7 @@ export default {
 			if (!listener?.running) {
 				return this.service.managed
 					? t('social', 'Not running yet. Nextcloud starts it within a few minutes.')
-					: t('social', 'Not running: start occ social:atproto:listen')
+					: t('social', 'Not running. Let Nextcloud run the Bluesky service, or start occ social:atproto:listen yourself.')
 			}
 			if (!listener.connected) {
 				return t('social', 'Running, not connected to Jetstream')

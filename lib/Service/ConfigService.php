@@ -755,6 +755,11 @@ class ConfigService {
 		return $this->appConfig->getValueString(Application::APP_ID, $key, (string)$defaultValue);
 	}
 
+	/** What a setting is while nobody has changed it, '' for one without a default. */
+	public function getAppDefault(string $key): string {
+		return (string)($this->defaults[$key] ?? '');
+	}
+
 	/**
 	 * Get a value by key
 	 *
@@ -777,7 +782,12 @@ class ConfigService {
 	 * `off`, and `auto` for anything else, the default included.
 	 */
 	public function videoObjectMode(): string {
-		$value = strtolower(trim((string)$this->getAppValue(self::SOCIAL_PUBLISH_VIDEO)));
+		return self::videoObjects((string)$this->getAppValue(self::SOCIAL_PUBLISH_VIDEO));
+	}
+
+	/** The mode a stored value of `SOCIAL_PUBLISH_VIDEO` stands for. */
+	public static function videoObjects(string $stored): string {
+		$value = strtolower(trim($stored));
 
 		return match (true) {
 			in_array($value, ['1', 'true', 'yes', 'on'], true) => self::VIDEO_OBJECTS_ON,
