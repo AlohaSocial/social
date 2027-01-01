@@ -37,6 +37,7 @@ use OCP\IURLGenerator;
 use OCP\Lock\ILockingProvider;
 use OCP\Lock\LockedException;
 use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\MockObject\Stub;
 use PHPUnit\Framework\TestCase;
@@ -250,6 +251,51 @@ class PollServiceTest extends TestCase {
 		$this->expectException(InvalidActionException::class);
 
 		$this->service->vote($this->viewer(), 42, [7]);
+	}
+
+	/** @return array<string, array{array}> */
+	public static function invalidChoiceInputs(): array {
+		return [
+			'not numeric' => [['not an index']],
+			'numeric prefix' => [['1dog']],
+			'fraction' => [[1.9]],
+			'fraction string' => [['1.9']],
+			'boolean' => [[true]],
+			'null' => [[null]],
+			'nested array' => [[[1]]],
+			'empty string' => [['']],
+			'overflow' => [['18446744073709551616']],
+			'mixed valid and invalid' => [[1, 'not an index']],
+		];
+	}
+
+	#[DataProvider('invalidChoiceInputs')]
+	public function testMalformedChoicesNeverCastVotes(array $choices): void {
+		$poll = $this->poll(['anyOf' => [
+			['name' => 'Cats', 'replies' => ['totalItems' => 1]],
+			['name' => 'Dogs', 'replies' => ['totalItems' => 2]],
+		], 'oneOf' => null], true);
+		$this->streamRequest->expects($this->never())->method('update');
+		$this->streamActionService->expects($this->never())->method('setAction');
+		$this->activityService->expects($this->never())->method('request');
+		try {
+			$this->service->vote($this->viewer(), 42, $choices);
+			$this->fail('an invalid choice was accepted');
+		} catch (InvalidActionException $e) {
+			$this->assertSame('invalid poll option', $e->getMessage());
+		}
+		$this->assertSame(1, $poll->getOptions()[0]['votes_count']);
+		$this->assertSame(2, $poll->getOptions()[1]['votes_count']);
+	}
+
+	public function testFormEncodedChoiceIndicesAreAccepted(): void {
+		$this->poll();
+		$this->author();
+		$this->streamActionService->expects($this->once())
+			->method('setAction')
+			->with(self::VIEWER, self::POLL_ID, StreamAction::POLL_VOTES, '[1]');
+		$result = $this->service->vote($this->viewer(), 42, ['1']);
+		$this->assertSame([1], $result->exportAsLocal()['poll']['own_votes']);
 	}
 
 	public function testAnExpiredPollRefusesVotes(): void {

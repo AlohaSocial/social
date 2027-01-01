@@ -103,7 +103,7 @@ class PollService {
 	}
 
 	/**
-	 * @param int[] $choices option indices
+	 * @param mixed[] $choices option indices from JSON or form data
 	 *
 	 * @throws StreamNotFoundException
 	 * @throws InvalidActionException
@@ -121,7 +121,7 @@ class PollService {
 	}
 
 	/**
-	 * @param int[] $choices option indices
+	 * @param mixed[] $choices option indices from JSON or form data
 	 *
 	 * @throws InvalidActionException
 	 */
@@ -131,13 +131,21 @@ class PollService {
 			throw new InvalidActionException('this poll has ended');
 		}
 
-		$choices = array_values(array_unique(array_map('intval', $choices)));
 		$options = $poll->getOptions();
+		$indices = [];
 		foreach ($choices as $choice) {
-			if ($choice < 0 || $choice >= count($options)) {
+			// Form submissions carry strings. Reject any other representation before
+			// conversion, since a malformed choice could otherwise become option 0.
+			if (!is_int($choice) && !(is_string($choice) && ctype_digit($choice))) {
 				throw new InvalidActionException('invalid poll option');
 			}
+			$index = (int)$choice;
+			if ($index < 0 || $index >= count($options)) {
+				throw new InvalidActionException('invalid poll option');
+			}
+			$indices[] = $index;
 		}
+		$choices = array_values(array_unique($indices));
 		if ($choices === [] || (!$poll->isMultiple() && count($choices) > 1)) {
 			throw new InvalidActionException('this poll accepts a single choice');
 		}
