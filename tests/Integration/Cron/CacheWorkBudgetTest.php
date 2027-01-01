@@ -510,8 +510,15 @@ class CacheWorkBudgetTest extends TestCase {
 			$this->seeded[CoreRequestBuilder::TABLE_HASHTAGS][] = $row['hashtag'];
 		}
 
+		$hour = StreamRequest::trendHourOf(time());
 		$first = $this->step('manageHashtags');
 		$second = $this->step('manageHashtags');
+		if (StreamRequest::trendHourOf(time()) !== $hour) {
+			// the clock went into the next hour on the way, and the first pass
+			// to see that drops the oldest hour: let one do so, then measure
+			$this->step('manageHashtags');
+			$second = $this->step('manageHashtags');
+		}
 
 		$written = count($first->matching('/^(UPDATE|INSERT).*social_hashtag/'));
 		$this->assertGreaterThanOrEqual(1000, $written, 'every new hashtag is written: ' . self::kinds($first));

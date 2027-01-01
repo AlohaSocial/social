@@ -266,6 +266,17 @@ jobs:
           assert n == 1, 'the s3 disk was not where it was expected'
           open(path, 'w').write(src)
           PY
+          # Loops queues the delivery of a Follow inside the transaction that
+          # stores it. A worker faster than the commit finds no such row, and
+          # the job is then dropped without a word: wait for the commit
+          python3 - <<'PY'
+          path = 'config/queue.php'
+          src = open(path).read()
+          start = src.index("'driver' => 'redis'")
+          head, tail = src[:start], src[start:]
+          assert "'after_commit' => false" in tail, 'the redis queue was not where it was expected'
+          open(path, 'w').write(head + tail.replace("'after_commit' => false", "'after_commit' => true", 1))
+          PY
           php artisan migrate --force
           php artisan db:seed --class=AdminSettingsSeeder --force
           php artisan passport:keys --force
