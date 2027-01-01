@@ -242,6 +242,7 @@ class ClientApiCorsTest extends ApiTestCase {
 		$atRoot = $this->routeOf($router, 'GET', RootRoutes::MARKER_URL) === strtolower(RootRoutes::MARKER);
 
 		$this->assertSame($atRoot, Server::get(CheckService::class)->serverRoutesAtRoot());
-		$this->assertSame('social.instanceapi.instancev2', $this->routeOf($router, 'GET', '/apps/social' . RootRoutes::MARKER_URL));
+		// a router of its own, as the server builds one for each request
+		$this->assertSame('social.instanceapi.instancev2', $this->routeOf($this->router(), 'GET', '/apps/social' . RootRoutes::MARKER_URL));
 	}
 }

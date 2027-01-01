@@ -328,7 +328,7 @@ export default {
 
 		appsFinding() {
 			const { base, status, reason } = this.details.attempts[0]
-			const results = { status: 'status', 'not-social': 'other' }
+			const results = { status: 'status', 'not-social': 'other', certificate: 'certificate' }
 
 			return explainResult({ result: results[reason] ?? 'unreachable', status }, base + '/api/v1/instance')
 		},

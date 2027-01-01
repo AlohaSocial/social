@@ -162,7 +162,7 @@ export default {
 				)
 			}
 
-			if (last.reason === 'unreachable') {
+			if (last.reason === 'unreachable' || last.reason === 'certificate') {
 				return t(
 					'social',
 					'This server could not connect to {base}. Check DNS, the certificate and the firewall.',

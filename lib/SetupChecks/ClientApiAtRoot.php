@@ -52,14 +52,7 @@ class ClientApiAtRoot implements ISetupCheck {
 		}
 
 		if ($this->checkService->serverRoutesAtRoot()) {
-			$unreachable = ($this->checkService->clientApiDiagnosis()[0]['reason'] ?? '') === 'unreachable';
-
-			return SetupResult::warning(
-				$unreachable
-					? $this->whatHappened()
-					: $this->l10n->t('Mastodon apps cannot connect: /api/v1/instance is not working. This Nextcloud answers them without rules in the web server, but only when its addresses work without index.php. Turn on pretty URLs. The web interface and federation still work.'),
-				self::DOC_PRETTY_URLS
-			);
+			return SetupResult::warning($this->whyNotWithoutRules(), self::DOC_PRETTY_URLS);
 		}
 
 		if ($this->checkService->isAllInOne()) {
@@ -76,6 +69,23 @@ class ClientApiAtRoot implements ISetupCheck {
 			),
 			self::DOC
 		);
+	}
+
+	/** What is wrong where Nextcloud lets the app answer at the root, and no rule is missing. */
+	private function whyNotWithoutRules(): string {
+		$first = $this->checkService->clientApiDiagnosis()[0] ?? null;
+		if (in_array($first['reason'] ?? '', ['unreachable', 'certificate'], true)) {
+			return $this->whatHappened();
+		}
+
+		if ($first !== null && $this->checkService->serverAnswersAtRoot()) {
+			return $this->l10n->t(
+				'Mastodon apps cannot connect: %1$s/api/v1/instance answered %2$d, but not with the answer of Aloha Social. This Nextcloud needs no rules for it, so something in front of Nextcloud takes /api/ for itself. Check the web server and the proxy. The web interface and federation still work.',
+				[(string)$first['base'], (int)$first['status']]
+			);
+		}
+
+		return $this->l10n->t('Mastodon apps cannot connect: /api/v1/instance is not working. This Nextcloud answers them without rules in the web server, but only when its addresses work without index.php. Turn on pretty URLs. The web interface and federation still work.');
 	}
 
 	/**
@@ -102,7 +112,7 @@ class ClientApiAtRoot implements ISetupCheck {
 				'%1$s/api/v1/instance gave an incorrect response, a login page or catch-all index perhaps. Check that the proxy rules point to /index.php/apps/social.',
 				[$base]
 			),
-			'unreachable' => $this->l10n->t(
+			'unreachable', 'certificate' => $this->l10n->t(
 				'This server could not connect to %1$s. The connection was refused, the name did not resolve, or the certificate was not accepted. Check DNS, the certificate and the firewall.',
 				[$base]
 			),

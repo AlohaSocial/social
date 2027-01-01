@@ -521,7 +521,7 @@ class CheckService {
 	}
 
 	/** The same, and the addresses there need no `index.php`, as far as Nextcloud knows. */
-	private function serverAnswersAtRoot(): bool {
+	public function serverAnswersAtRoot(): bool {
 		return $this->urlGenerator->linkToRoute(RootRoutes::MARKER) === RootRoutes::MARKER_URL;
 	}
 
@@ -622,10 +622,11 @@ class CheckService {
 
 			return true;
 		} catch (Exception $e) {
-			// nothing was reachable there at all -- a refused connection, a
-			// name that does not resolve, a certificate this server will not
-			// accept
-			$this->noted($base, 0, 'unreachable');
+			// nothing was reachable there at all -- a refused connection or a
+			// name that does not resolve -- or the certificate is one that
+			// clients will not accept either
+			$why = str_replace($base, '', $e->getMessage());
+			$this->noted($base, 0, preg_match('/certificate|SSL|TLS/i', $why) === 1 ? 'certificate' : 'unreachable');
 		}
 
 		return false;

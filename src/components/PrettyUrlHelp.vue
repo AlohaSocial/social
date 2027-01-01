@@ -11,6 +11,9 @@
 			{{ t('social', 'On Apache, run these commands in the folder of Nextcloud, as the user of the web server. The configuration for nginx in the Nextcloud documentation already does this.') }}
 		</p>
 		<CopyBlock :text="commands" />
+		<p>
+			{{ t('social', 'If the addresses already work without index.php, something in front of Nextcloud takes /api/ for itself. Check the web server and the proxy.') }}
+		</p>
 		<a
 			class="external_link"
 			:href="docs"

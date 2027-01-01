@@ -599,6 +599,17 @@ class CheckServiceTest extends TestCase {
 		$this->assertSame(0, $seen[0]['status']);
 	}
 
+	public function testACertificateIsNotMistakenForAServerThatCannotOpenItself(): void {
+		$this->cache->method('get')->willReturn(null);
+		$this->configService->method('getSocialAddress')->willReturn('https://social.example.com');
+		// Nextcloud answers at the root itself, and clients refuse the certificate all the same
+		$this->urlGenerator->method('linkToRoute')->willReturn(RootRoutes::MARKER_URL);
+		$this->client->method('get')->willThrowException(new \Exception('cURL error 60: SSL certificate problem: certificate has expired'));
+
+		$this->assertFalse($this->service->checkClientApiRoot());
+		$this->assertSame('certificate', $this->service->clientApiDiagnosis()[0]['reason']);
+	}
+
 	/** The diagnosis is kept with the failure, so a later page load can show it. */
 	public function testWhatTheProbeSawIsRememberedAlongsideTheFailure(): void {
 		$held = [];
