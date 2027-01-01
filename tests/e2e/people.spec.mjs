@@ -180,14 +180,17 @@ test.describe('other people, in a browser', () => {
 		}
 	})
 
-
 	test('choosing a recipient supersedes a delayed profile deep link', async ({ page }) => {
 		test.skip(!await ensureUser(BYSTANDER, BYSTANDER_PASSWORD) && !process.env.CI, 'needs a second recipient')
 		const bystander = await apiAs(BYSTANDER, BYSTANDER_PASSWORD)
 		let releaseLookup
 		let lookupStarted
-		const release = new Promise((resolve) => { releaseLookup = resolve })
-		const started = new Promise((resolve) => { lookupStarted = resolve })
+		const release = new Promise((resolve) => {
+			releaseLookup = resolve
+		})
+		const started = new Promise((resolve) => {
+			lookupStarted = resolve
+		})
 		const lookup = `**/api/v1/accounts/${otherAccount.id}`
 		let held = false
 		try {
