@@ -491,14 +491,16 @@ export default {
 }
 
 .migration__bluesky-form {
-	display: flex;
-	flex-wrap: wrap;
-	gap: 8px;
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: 14px;
+	max-inline-size: 520px;
+	margin-block: 16px;
 }
 
 .migration__bluesky-field {
-	flex: 1 1 45%;
-	min-width: 220px;
+	min-width: 0;
+	inline-size: 100%;
 }
 
 .migration__bluesky-actions {

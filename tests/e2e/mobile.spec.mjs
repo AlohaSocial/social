@@ -84,6 +84,46 @@ test.describe('on a phone', () => {
 		}
 	})
 
+	test('migration source shortcuts open a readable wizard on a phone', async ({ page }) => {
+		await openApp(page, '/settings#bring')
+		const migration = page.locator('.migration')
+		await expect(migration).toBeVisible()
+		await expect(migration.locator('.migration__networks svg')).toHaveCount(4)
+		expect(await migration.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1)
+
+		await migration.locator('.migration__networks').getByRole('link', { name: 'Instagram', exact: true }).click()
+		await expect(page).toHaveURL(/\/switch\?network=instagram/)
+		await expect(page.locator('.networks__item--chosen')).toHaveText('Instagram')
+		await expect(page.getByRole('button', { name: 'Choose your archive', exact: true })).toBeVisible()
+		const wizard = page.locator('.switch')
+		expect(await wizard.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1)
+		const toggle = await page.getByRole('button', { name: /^Open navigation/ }).boundingBox()
+		const title = await wizard.getByRole('heading', { level: 1 }).boundingBox()
+		expect(title.y).toBeGreaterThanOrEqual(toggle.y + toggle.height)
+	})
+
+	test('copy and leave migration panels fit a phone and keep destructive actions guarded', async ({ page }) => {
+		await openApp(page, '/settings#copy')
+		const migration = page.locator('.migration')
+		const copy = migration.locator('#migration-copy')
+		await expect(copy).toBeVisible()
+		await expect(copy.getByRole('heading', { name: 'Export your data' })).toBeVisible()
+		await expect(copy.getByRole('heading', { name: 'Export individual lists' })).toBeVisible()
+		await expect(copy.getByRole('heading', { name: 'Import an archive' })).toBeVisible()
+		expect(await migration.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1)
+
+		await page.locator('.migration__choice--leave').click()
+		const leave = migration.locator('#migration-leave')
+		await expect(leave).toBeVisible()
+		await expect(copy).not.toBeVisible()
+		const move = leave.getByRole('button', { name: 'Move my followers to the new account' })
+		await expect(move).toBeDisabled()
+		const fields = leave.locator('.migration__move-out-form input')
+		await fields.first().fill('@another@example.invalid')
+		await expect(move).toBeDisabled()
+		expect(await migration.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1)
+	})
+
 	test('a post can be written from the phone', async ({ page }) => {
 		await openApp(page)
 		const text = `Hello from a phone ${Date.now()}`

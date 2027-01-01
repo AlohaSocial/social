@@ -181,6 +181,26 @@ describe('Migration', () => {
 			expect(section(wrapper, 'bring').isVisible()).toBe(true)
 		})
 
+		it('shows a running restoration in Keep a copy and other imports in Bring', async () => {
+			axios.get.mockImplementation((url) => Promise.resolve({
+				data: url.endsWith('/migration/imports')
+					? { imports: [{ ...job('archive', 'running'), id: 11 }, { ...job('posts', 'done'), id: 12 }] }
+					: { aliases: [] },
+			}))
+			const wrapper = mountPage()
+			await flushPromises()
+
+			expect(section(wrapper, 'copy').isVisible()).toBe(true)
+			expect(wrapper.find('.migration__history').isVisible()).toBe(true)
+			expect(wrapper.findAll('.migration__import')).toHaveLength(1)
+			expect(wrapper.find('.migration__import').text()).toContain('Import an archive')
+			await choiceButtons(wrapper).at(0).trigger('click')
+			expect(wrapper.findAll('.migration__import')).toHaveLength(1)
+			expect(wrapper.find('.migration__import').text()).toContain('Posts')
+			await choiceButtons(wrapper).at(2).trigger('click')
+			expect(wrapper.find('.migration__history').isVisible()).toBe(false)
+		})
+
 		it('opens on bringing an account when the old server sent the person back with a failed finish', async () => {
 			axios.get.mockImplementation((url) => Promise.resolve({
 				data: url.endsWith('/migration/move-in/finish')
@@ -319,8 +339,9 @@ describe('Migration', () => {
 		expect(axios.post).toHaveBeenCalledWith(`${API}/migration/import`, expect.any(FormData))
 		expect(showSuccess).toHaveBeenCalled()
 		const item = wrapper.find('.migration__import--done')
-		expect(item.text()).toContain('Archive')
+		expect(item.text()).toContain('Import an archive')
 		expect(item.text()).toContain('Your archive has been imported')
+		expect(item.find('details.migration__import-details').attributes('open')).toBeUndefined()
 		expect(item.find('.migration__log').text()).toContain('Importing the Social profile…')
 	})
 
@@ -500,7 +521,7 @@ describe('Migration', () => {
 
 		const wrapper = mountPage()
 		await flushPromises()
-		const cards = wrapper.findAll('#migration-bring > .migration__card').slice(0, 4)
+		const cards = wrapper.findAll('.migration__history .migration__card, #migration-bring > .migration__card').slice(0, 4)
 
 		expect(cards.map((card) => card.find('h4').text())).toEqual(['Your imports', 'The last step: your followers', 'Moving in', 'Move here from another server'])
 		expect(cards[1].find('.move-last-step').exists()).toBe(true)
@@ -1107,7 +1128,7 @@ describe('Migration', () => {
 
 		const wrapper = mountPage()
 		await flushPromises()
-		const button = wrapper.findAll('.migration__buttons button')
+		const button = wrapper.findAll('.migration__csv-grid button')
 			.find((one) => one.text() === 'Blocks')
 		await button.trigger('click')
 		await flushPromises()

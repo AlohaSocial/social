@@ -10,11 +10,13 @@ declare(strict_types=1);
 namespace OCA\Social\Tests\Service;
 
 use Exception;
+use OCA\Social\Exceptions\MoveErrorException;
 use OCA\Social\Model\ActivityPub\Actor\Person;
 use OCA\Social\Service\CacheActorService;
 use OCA\Social\Service\SwitchService;
 use PHPUnit\Framework\MockObject\Stub;
 use PHPUnit\Framework\TestCase;
+use ZipArchive;
 
 class SwitchServiceTest extends TestCase {
 	private CacheActorService|Stub $cacheActorService;
@@ -42,35 +44,112 @@ class SwitchServiceTest extends TestCase {
 
 		$this->assertSame(
 			['alice@threads.net', 'bob@threads.net'],
-			$this->service->candidates((string)$archive)
+			$this->readList((string)$archive)
 		);
 	}
 
 	public function testTheSameNameTwiceIsOneHandle(): void {
 		$archive = json_encode([
-			'a' => [['string_list_data' => [['value' => 'alice']]]],
-			'b' => [['string_list_data' => [['value' => 'Alice']]]],
+			['string_list_data' => [['value' => 'alice']]],
+			['string_list_data' => [['value' => 'Alice']]],
 		]);
 
-		$this->assertSame(['alice@threads.net'], $this->service->candidates((string)$archive));
+		$this->assertSame(['alice@threads.net'], $this->readList((string)$archive));
 	}
 
 	/** A display name or a URL is not a handle and is not looked up. */
 	public function testOnlyWhatCouldBeAHandleIsTaken(): void {
 		$archive = json_encode([
-			'x' => [['string_list_data' => [
+			'relationships_following' => [['string_list_data' => [
 				['value' => 'a real name'],
 				['value' => 'https://example.org/somebody'],
 				['value' => 'goodname'],
 			]]],
 		]);
 
-		$this->assertSame(['goodname@threads.net'], $this->service->candidates((string)$archive));
+		$this->assertSame(['goodname@threads.net'], $this->readList((string)$archive));
 	}
 
-	public function testSomethingThatIsNotAnArchiveNamesNobody(): void {
-		$this->assertSame([], $this->service->candidates('not json'));
-		$this->assertSame([], $this->service->candidates('{}'));
+	public function testSomethingThatIsNotAnArchiveIsRefused(): void {
+		$this->expectException(MoveErrorException::class);
+		$this->readList('not json');
+	}
+
+	/** @return string[] */
+	private function readList(string $json): array {
+		$path = tempnam(sys_get_temp_dir(), 'social-people');
+		try {
+			file_put_contents($path, $json);
+			return $this->service->candidatesFromFile($path);
+		} finally {
+			unlink($path);
+		}
+	}
+
+	public function testOnlyFollowingJsonIsReadFromZipAndTitleFallbackWorks(): void {
+		$path = tempnam(sys_get_temp_dir(), 'social-people');
+		try {
+			$zip = new ZipArchive();
+			$this->assertTrue($zip->open($path, ZipArchive::OVERWRITE));
+			$zip->addFromString('connections/followers_and_following/following.json', (string)json_encode([
+				'relationships_following' => [
+					['title' => 'Alice', 'string_list_data' => [['href' => 'https://instagram.com/alice']]],
+					['string_list_data' => [['value' => 'bob']]],
+				],
+			]));
+			$zip->addFromString('connections/followers_and_following/following_2.json', (string)json_encode([
+				['string_list_data' => [['value' => 'Bob'], ['value' => 'charlie']]],
+			]));
+			$zip->addFromString('connections/followers_and_following/followers_1.json', '{"string_list_data":[{"value":"not-followed"}]}');
+			$zip->addFromString('connections/followers_and_following/blocked_accounts.json', '{"string_list_data":[{"value":"blocked"}]}');
+			$zip->addFromString('media/irrelevant.jpg', 'not a follow list');
+			$zip->close();
+
+			$this->assertSame(['alice@threads.net', 'bob@threads.net', 'charlie@threads.net'], $this->service->candidatesFromFile($path));
+		} finally {
+			unlink($path);
+		}
+	}
+
+	public function testAnOversizedCompressedFollowListIsRefusedBeforeDecoding(): void {
+		$path = tempnam(sys_get_temp_dir(), 'social-people');
+		try {
+			$zip = new ZipArchive();
+			$this->assertTrue($zip->open($path, ZipArchive::OVERWRITE));
+			$zip->addFromString('connections/followers_and_following/following.json', str_repeat(' ', 10 * 1024 * 1024 + 1));
+			$zip->close();
+
+			$this->expectException(MoveErrorException::class);
+			$this->expectExceptionMessage('larger than');
+			$this->service->candidatesFromFile($path);
+		} finally {
+			unlink($path);
+		}
+	}
+
+	public function testStandaloneJsonIsStillAccepted(): void {
+		$path = tempnam(sys_get_temp_dir(), 'social-people');
+		try {
+			file_put_contents($path, '{"relationships_following":[{"title":"alice","string_list_data":[{}]}]}');
+			$this->assertSame(['alice@threads.net'], $this->service->candidatesFromFile($path));
+		} finally {
+			unlink($path);
+		}
+	}
+
+	public function testMalformedFollowingJsonIsAnErrorRatherThanAnEmptyList(): void {
+		$path = tempnam(sys_get_temp_dir(), 'social-people');
+		try {
+			$zip = new ZipArchive();
+			$this->assertTrue($zip->open($path, ZipArchive::OVERWRITE));
+			$zip->addFromString('following.json', '{');
+			$zip->close();
+
+			$this->expectException(MoveErrorException::class);
+			$this->service->candidatesFromFile($path);
+		} finally {
+			unlink($path);
+		}
 	}
 
 	/**

@@ -101,6 +101,19 @@ jobs:
           print(f'\n{len(rows)} languages present in `l10n/`.')
           PY
 
+      - name: Report migration translation coverage
+        run: |
+          python3 .github/scripts/l10n-migration-coverage.py \
+            translationfiles/templates/social.pot \
+            --strict-extraction --csv translationfiles/migration-coverage.csv >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload migration translation coverage
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: migration-translation-coverage
+          path: translationfiles/migration-coverage.csv
+          if-no-files-found: error
+
       - name: Upload the extracted template
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

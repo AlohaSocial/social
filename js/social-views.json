@@ -205,7 +205,7 @@
 		"social-vendors-node_modules_nextcloud_vue_dist_components_NcActionLink_index_mjs-node_modules_nextcl-7d0bab.js?v=b3bbdde952de4614b7e9"
 	],
 	"Settings": [
-		"social-settings.js?v=0c8eccda243d9d591f0e",
+		"social-settings.js?v=6ffa910822c8d7d31bde",
 		"social-src_components_ActorAvatar_vue.js?v=f37a277cf947ef809d9d",
 		"social-src_components_EmptyContent_vue.js?v=dc18957045023027ca7a",
 		"social-vendors-node_modules_nextcloud_vue_dist_chunks_NcSelect_mjs.js?v=f3b5ec116f4264d3dced",
@@ -230,7 +230,9 @@
 		"social-vendors-node_modules_nextcloud_vue_dist_components_NcTextField_index_mjs-node_modules_vue-mat-91271e.js?v=b0c9e3dbda49e341d443"
 	],
 	"SwitchWizard": [
-		"social-switch.js?v=e0b1a81b634e0e8730b8"
+		"social-src_components_ImportFailures_vue-src_components_ImportProgress_vue-src_components_NetworkBra-22d44f.js?v=b7c9f5ecc7c9dabadd4e",
+		"social-switch.js?v=449f75d787760f78c8be",
+		"social-vendors-node_modules_nextcloud_vue_dist_components_NcLoadingIcon_index_mjs-node_modules_nextc-9fbff0.js?v=5c40e2e2c647d672310a"
 	],
 	"Timeline": [
 		"social-node_modules_babel-loader_lib_index_js_node_modules_vue-loader_dist_templateLoader_js_ruleSet-5c1057.js?v=255d32e494eda9341d74",

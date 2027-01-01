@@ -217,6 +217,19 @@ export function errorOf(error, fallback, labels = {}) {
 }
 
 /**
+ * A reverse proxy may refuse an oversized migration upload without JSON.
+ *
+ * @param {object} error the upload failure
+ * @param {string} fallback the message when no server error is known
+ */
+export function migrationUploadError(error, fallback) {
+	if (error?.response?.status === 413 && !error.response.data?.code) {
+		return failureOf({ code: 'file-too-large' }, 'import-failed')
+	}
+	return errorOf(error, fallback)
+}
+
+/**
  * Why a background job failed, from the code and sentence it kept: an import
  * in Settings → Migration, or a move finished from here. A job without a code
  * is explained in general terms.

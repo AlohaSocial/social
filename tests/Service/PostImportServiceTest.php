@@ -951,6 +951,86 @@ class PostImportServiceTest extends TestCase {
 		$this->assertSame(2, $this->service->import($this->alice(), $path)['imported']);
 	}
 
+	public function testACorruptInstagramPostShardDoesNotSilentlyImportAPartialArchive(): void {
+		$path = $this->archive([
+			'your_instagram_activity/content/posts_1.json' => json_encode([
+				$this->instagramPost([['uri' => 'media/a.jpg']], ['title' => 'first']),
+			]),
+			'your_instagram_activity/content/posts_2.json' => '{',
+			'media/a.jpg' => 'a',
+		]);
+
+		try {
+			$this->service->import($this->alice(), $path);
+			$this->fail('A corrupt shard was accepted');
+		} catch (MoveErrorException $e) {
+			$this->assertSame('export-unreadable', $e->errorCode);
+			$this->assertStringContainsString('posts_2.json', $e->getMessage());
+			$this->assertSame([], $this->written);
+		}
+	}
+
+	public function testTheNewMediaDirectoryDoesNotNeedAContentDirectory(): void {
+		$path = $this->archive([
+			'instagram-export/your_instagram_activity/media/posts_1.json' => json_encode([
+				$this->instagramPost([['uri' => 'media/a.jpg']], ['title' => 'first']),
+			]),
+			'instagram-export/your_instagram_activity/media/posts_2.json' => json_encode([
+				$this->instagramPost([['uri' => 'media/b.jpg']], ['title' => 'second']),
+			]),
+			'instagram-export/your_instagram_activity/media/reels.json' => json_encode([
+				'ig_reels_media' => [$this->instagramPost([['uri' => 'media/c.mp4']], ['title' => 'third'])],
+			]),
+			'instagram-export/your_instagram_activity/media/archived_posts.json' => json_encode([
+				'ig_archived_post_media' => [$this->instagramPost([['uri' => 'media/hidden.jpg']])],
+			]),
+			'__MACOSX/instagram-export/your_instagram_activity/media/posts_1.json' => 'Finder metadata',
+			'instagram-export/media/a.jpg' => 'a',
+			'instagram-export/media/b.jpg' => 'b',
+			'instagram-export/media/c.mp4' => 'c',
+			'instagram-export/media/hidden.jpg' => 'private',
+		]);
+
+		$tally = $this->service->import($this->alice(), $path);
+		$this->assertSame(3, $tally['imported']);
+		$this->assertSame(3, $tally['media']);
+		$this->assertSame(0, $tally['failed']);
+	}
+
+	public function testAnInstagramSinglePostObjectDoesNotBecomeAnEmptyImport(): void {
+		$path = $this->archive([
+			'your_instagram_activity/media/posts_1.json' => json_encode(
+				$this->instagramPost([['uri' => 'media/a.jpg']], ['title' => 'single object'])
+			),
+			'media/a.jpg' => 'a',
+		]);
+
+		$tally = $this->service->import($this->alice(), $path);
+		$this->assertSame(1, $tally['imported']);
+		$this->assertSame(1, $tally['media']);
+	}
+
+	public function testAnUnrecognizedInstagramJsonStructureNamesTheFile(): void {
+		$path = $this->archive(['your_instagram_activity/media/posts_1.json' => '{"unknown":"structure"}']);
+		try {
+			$this->service->import($this->alice(), $path);
+			$this->fail('Unknown post structure should be refused');
+		} catch (MoveErrorException $e) {
+			$this->assertSame('export-unreadable', $e->errorCode);
+			$this->assertStringContainsString('posts_1.json', $e->getMessage());
+		}
+	}
+
+	public function testHtmlInTheNewMediaDirectoryIsReportedAsHtml(): void {
+		$path = $this->archive(['your_instagram_activity/media/posts_1.html' => '<html></html>']);
+		try {
+			$this->service->import($this->alice(), $path);
+			$this->fail('The HTML archive should be refused');
+		} catch (MoveErrorException $e) {
+			$this->assertSame('export-instagram-html', $e->errorCode);
+		}
+	}
+
 	/** An archive taken before Instagram moved the folder still imports. */
 	public function testTheOlderLayoutIsReadToo(): void {
 		$path = $this->archive([

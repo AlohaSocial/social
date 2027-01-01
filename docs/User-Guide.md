@@ -1291,9 +1291,11 @@ hand, it is picked up as one.
   this server**. The longer explanations of each step are behind **How this
   works**. A link can open one choice directly: `…/apps/social/migration#bring`,
   `#copy` or `#leave`. Without one, the page opens on the choice whose work is
-  under way — an import that is running or a move still to finish under
-  Bring, a moved account under Leave — and otherwise on the three choices
-  alone. Anything about Bluesky is only on the page when this server has
+  under way — a running archive restore under Keep a copy, another import
+  or a move still to finish under Bring, a moved account under Leave — and
+  otherwise on the three choices
+  alone. Choose the X, Instagram, TikTok or YouTube logo shortcut in **Moving in**
+  to open the corresponding wizard directly. Anything about Bluesky is only on the page when this server has
   Bluesky switched on.
   Under **Keep a copy**, **Export** downloads a zip of your profile, follows, followers, blocks,
   mutes, lists, blocked domains, bookmarks, favorites and every post you wrote, the direct
@@ -1304,7 +1306,7 @@ hand, it is picked up as one.
   tells you when it is ready. **Import an archive** reads such
   an archive (or a Nextcloud account export) back in without deleting anything; posts in it
   are listed, not published again. It runs in the background like the other imports, and
-  **Your imports** shows how far it got and, once done, what it restored. Filters, notes about accounts and hashtags come back;
+  **Your imports** in **Keep a copy** shows how far it got and, once done, what it restored. Filters, notes about accounts and hashtags come back;
   the messages you received, scheduled posts, reactions, albums and For You feedback stay in
   the archive as your copy, since they were other people's posts or name posts on the old
   server.
@@ -1404,18 +1406,26 @@ hand, it is picked up as one.
   the file holds both. A picture the export names only by its address is
   fetched from the old server, which has to still be running; the switch above
   the button turns that off. The import runs in the background, the whole
-  archive in one run, and an archive too large for a browser can be imported by
-  an administrator with `occ social:account:import-posts`.
+  archive in one run. If it is larger than the web/PHP upload limit, put the
+  archive in your Nextcloud Files and use **Choose from your Files** in the
+  migration settings or switch wizard. The wizard shows the queued/running
+  progress and the actual final count, skips and failures. An administrator
+  can also use `occ social:account:import-posts`.
 - **Coming from Instagram.** The same button reads an Instagram archive. Ask
   Instagram to download your information and **choose JSON**: the HTML download
   is a set of web pages with the posts taken out, and this says so rather than
-  failing quietly. Your posts and reels arrive with their pictures, their
+  failing quietly. JSON exports with `your_instagram_activity/media/`,
+  `your_instagram_activity/content/` or the older `content/` layout are supported.
+  Your posts and reels arrive with their pictures, their
   captions and the hashtags you wrote in them. Two things are worth knowing
   before you press it. An Instagram post does not record who could see it, so
   every one of them is posted here with **your own default visibility** — set
   that first, with **Who sees new posts** in **Settings → Account and privacy →
   Who can find you**, if you would rather they were not public. And **what Instagram showed for only a day, your archived posts and
   anything you deleted are not imported**: you put those away on purpose.
+  The wizard can also read the following list from that zip, including one
+  chosen from Files. Threads matches are suggestions by handle, not proof of
+  identity; review and select each account before following it.
 - **Leaving.** **Settings → Account and privacy → Delete your Aloha Social account** deletes your fediverse
   account and keeps your Nextcloud one. Everything you posted goes, your
   followers and the people you follow are let go, and every server that knew

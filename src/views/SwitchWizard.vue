@@ -4,14 +4,11 @@
 -->
 <template>
 	<div class="switch social__wrapper">
-		<header class="switch__header">
-			<h2 class="switch__title">
-				{{ t('social', 'Move in from somewhere else') }}
-			</h2>
-			<p class="switch__lead">
-				{{ t('social', 'Your posts, the people you follow and a way to tell everyone where you went. Nothing here is posted for you, and nothing leaves this server except the lookups you ask for.') }}
-			</p>
-		</header>
+		<PageHeader
+			class="switch__header"
+			:title="t('social', 'Move in from somewhere else')"
+			:description="t('social', 'Your posts, the people you follow and a way to tell everyone where you went. Nothing here is posted for you, and nothing leaves this server except the lookups you ask for.')"
+			clearNavigation />
 
 		<!-- 1. which network -->
 		<section class="switch__step" :aria-label="t('social', 'Where are you coming from?')">
@@ -25,9 +22,10 @@
 						class="networks__item"
 						:class="{ 'networks__item--chosen': network === one.id }"
 						:aria-pressed="network === one.id"
+						:disabled="busy !== ''"
 						@click="choose(one.id)">
-						<span class="networks__mark" :style="{ background: one.tint }" aria-hidden="true">
-							{{ one.mark }}
+						<span class="networks__mark" :class="'networks__mark--' + one.id">
+							<NetworkBrandIcon :network="one.id" />
 						</span>
 						<span class="networks__name">{{ one.name }}</span>
 					</button>
@@ -50,19 +48,35 @@
 						class="switch__file"
 						accept=".zip,application/zip"
 						@change="onArchive">
-					<NcButton variant="primary" :disabled="busy !== ''" @click="pickArchive">
-						<template #icon>
-							<NcLoadingIcon v-if="busy === 'posts'" :size="20" />
-							<IconUpload v-else :size="20" />
-						</template>
-						{{ busy === 'posts' ? t('social', 'Reading your archive …') : t('social', 'Choose your archive') }}
-					</NcButton>
+					<div class="switch__buttons">
+						<NcButton variant="primary" :disabled="busy !== '' || isActive(postJob)" @click="pickArchive">
+							<template #icon>
+								<NcLoadingIcon v-if="busy === 'posts'" :size="20" />
+								<IconUpload v-else :size="20" />
+							</template>
+							{{ busy === 'posts' ? t('social', 'Reading your archive …') : t('social', 'Choose your archive') }}
+						</NcButton>
+						<NcButton variant="secondary" :disabled="busy !== '' || isActive(postJob)" @click="pickFromFiles">
+							{{ t('social', 'Choose from your Files') }}
+						</NcButton>
+					</div>
+					<p class="switch__note">
+						{{ t('social', 'For a large archive, upload it to Nextcloud Files first, then choose it from there.') }}
+					</p>
 					<p class="switch__note">
 						{{ t('social', 'Your posts are imported with their original dates. They are not sent to anyone, so they do not fill other people\'s timelines.') }}
 					</p>
-					<p v-if="postsResult" class="switch__done" role="status">
-						{{ postsResult }}
+					<ImportProgress v-if="isActive(postJob)" :job="postJob" :label="t('social', 'Bring your posts')" />
+					<ServerError v-else-if="postJob?.status === 'failed'" :error="failureOf(postJob.report, 'import-failed')" />
+					<p v-else-if="postJob?.status === 'done'" class="switch__done" role="status">
+						{{ postSummary(postJob) }}
 					</p>
+					<ul v-if="postJob?.status === 'done' && Object.keys(postJob.report?.failures ?? {}).length">
+						<li v-for="(why, what) in postJob.report.failures" :key="what">
+							{{ what }}: {{ why }}
+						</li>
+					</ul>
+					<ServerError v-if="postError" :error="postError" />
 				</template>
 				<NcNoteCard v-else type="warning">
 					{{ chosen.noPosts }}
@@ -75,18 +89,18 @@
 					{{ t('social', 'Find the people you followed') }}
 				</h3>
 				<p>
-					{{ t('social', 'Instagram names are Threads names, and Threads is part of the fediverse — so the accounts you already followed can be looked up here, one at a time, from the same archive. Everyone who answers is shown; nobody is followed until you say so.') }}
+					{{ t('social', 'Instagram accounts may use the same name on Threads. Review the suggested profiles before selecting them; matching names do not prove an identity. Nobody is followed until you say so.') }}
 				</p>
 
 				<NcButton
 					v-if="candidates.length === 0"
-					:disabled="busy !== '' || !archiveFile"
+					:disabled="busy !== '' || (!archiveFile && !archivePath)"
 					@click="readPeople">
 					<template #icon>
 						<NcLoadingIcon v-if="busy === 'people'" :size="20" />
 						<IconAccountSearch v-else :size="20" />
 					</template>
-					{{ archiveFile ? t('social', 'Read the list from my archive') : t('social', 'Choose your archive above first') }}
+					{{ (archiveFile || archivePath) ? t('social', 'Read the list from my archive') : t('social', 'Choose your archive above first') }}
 				</NcButton>
 
 				<template v-else>
@@ -122,7 +136,7 @@
 						</NcButton>
 						<NcButton
 							variant="primary"
-							:disabled="busy !== '' || selected.length === 0"
+							:disabled="busy !== '' || selected.length === 0 || isActive(followJob)"
 							@click="followSelected">
 							<template #icon>
 								<NcLoadingIcon v-if="busy === 'follow'" :size="20" />
@@ -132,6 +146,13 @@
 						</NcButton>
 					</div>
 				</template>
+				<ImportProgress v-if="isActive(followJob)" :job="followJob" :label="t('social', 'Find the people you followed')" />
+				<ServerError v-else-if="followJob?.status === 'failed'" :error="failureOf(followJob.report, 'import-failed')" />
+				<p v-else-if="followJob?.status === 'done'" class="switch__done" role="status">
+					{{ followSummary(followJob) }}
+				</p>
+				<ImportFailures v-if="followJob?.status === 'done'" :job="followJob" />
+				<ServerError v-if="followError" :error="followError" />
 			</section>
 
 			<!-- 4. fill the feed -->
@@ -227,8 +248,14 @@ import IconDownload from 'vue-material-design-icons/Download.vue'
 import IconPound from 'vue-material-design-icons/Pound.vue'
 import IconUpload from 'vue-material-design-icons/Upload.vue'
 import logger from '../services/logger.js'
-import { showError, showSuccess } from '../services/toast.js'
-import { errorOf } from '../utils/serverError.js'
+import { showError } from '../services/toast.js'
+import { errorOf, failureOf, migrationUploadError } from '../utils/serverError.js'
+import ImportProgress from '../components/ImportProgress.vue'
+import ImportFailures from '../components/ImportFailures.vue'
+import ServerError from '../components/ServerError.vue'
+import NetworkBrandIcon from '../components/NetworkBrandIcon.vue'
+import PageHeader from '../components/PageHeader.vue'
+import { followSummary, postSummary } from '../utils/importProgress.js'
 
 export default {
 	name: 'SwitchWizard',
@@ -245,6 +272,11 @@ export default {
 		NcCheckboxRadioSwitch,
 		NcLoadingIcon,
 		NcNoteCard,
+		ImportProgress,
+		ImportFailures,
+		ServerError,
+		NetworkBrandIcon,
+		PageHeader,
 	},
 
 	data() {
@@ -252,7 +284,14 @@ export default {
 			network: '',
 			/** the archive the person picked, kept so both steps can read it */
 			archiveFile: null,
-			postsResult: '',
+			archivePath: '',
+			postJob: null,
+			followJob: null,
+			postError: null,
+			followError: null,
+			pollTimer: null,
+			polling: false,
+			left: false,
 			/** every handle worth looking up, and how far down the list we are */
 			candidates: [],
 			probed: 0,
@@ -279,8 +318,7 @@ export default {
 				{
 					id: 'twitter',
 					name: 'X',
-					mark: '𝕏',
-					tint: '#222',
+
 					readsPosts: true,
 					readsPeople: false,
 					how: t('social', 'Settings → Your account → Download an archive of your data, and wait for the mail. Your posts and their photos are in it. The accounts you followed are in it only as numbers, so there is nobody in that file to look up — and nothing on X federates, so no follower can come with you.'),
@@ -288,8 +326,7 @@ export default {
 				{
 					id: 'instagram',
 					name: 'Instagram',
-					mark: '◎',
-					tint: '#c13584',
+
 					readsPosts: true,
 					readsPeople: true,
 					how: t('social', 'Settings → Accounts Centre → Your information and permissions → Download your information, and choose JSON. The HTML download holds the pages and not the posts. Your posts, your reels and the list of accounts you follow are all in that one file.'),
@@ -297,8 +334,7 @@ export default {
 				{
 					id: 'tiktok',
 					name: 'TikTok',
-					mark: '♪',
-					tint: '#010101',
+
 					readsPosts: false,
 					readsPeople: false,
 					how: t('social', 'Settings → Account → Download your data. The archive holds your videos as files rather than as posts, so there is nothing here that can read it as a timeline yet.'),
@@ -307,8 +343,7 @@ export default {
 				{
 					id: 'youtube',
 					name: 'YouTube',
-					mark: '▶',
-					tint: '#c00',
+
 					readsPosts: false,
 					readsPeople: false,
 					how: t('social', 'Google Takeout → YouTube and YouTube Music. The archive holds your videos as files rather than as posts, so there is nothing here that can read it as a timeline yet.'),
@@ -342,10 +377,16 @@ export default {
 
 	mounted() {
 		this.loadAnnouncement()
+		const source = this.$route?.query?.network
+		if (this.networks.some((one) => one.id === source)) {
+			this.choose(source)
+		}
 	},
 
 	beforeUnmount() {
 		window.clearTimeout(this.copiedTimer)
+		window.clearTimeout(this.pollTimer)
+		this.left = true
 	},
 
 	methods: {
@@ -372,9 +413,17 @@ export default {
 		 * @param {string} id the network picked; switching clears what was found for the previous one
 		 */
 		choose(id) {
+			if (this.busy !== '') {
+				return
+			}
 			if (id !== this.network) {
 				this.archiveFile = null
-				this.postsResult = ''
+				this.archivePath = ''
+				this.postJob = null
+				this.followJob = null
+				this.postError = null
+				this.followError = null
+				window.clearTimeout(this.pollTimer)
 				this.candidates = []
 				this.probed = 0
 				this.found = []
@@ -386,48 +435,145 @@ export default {
 
 		async onArchive(event) {
 			const file = event.target.files?.[0]
-			if (!file) {
+			if (!file || this.busy !== '' || this.isActive(this.postJob)) {
 				return
 			}
 
 			this.archiveFile = file
-			this.busy = 'posts'
-			this.postsResult = ''
+			this.archivePath = ''
+			const body = new FormData()
+			body.append('file', file)
 			try {
-				const body = new FormData()
-				body.append('file', file)
-				const { data } = await axios.post(
-					generateUrl('apps/social/api/v1/migration/posts'),
-					body,
-				)
-				this.postsResult = n(
-					'social',
-					'Brought over %n post.',
-					'Brought over %n posts.',
-					data.imported ?? 0,
-				)
-				if (data.capped) {
-					this.postsResult += ' ' + t('social', 'There are more: run it again to carry on.')
-				}
-			} catch (error) {
-				logger.warn('Could not import posts', { error })
-				showError(errorOf(error, t('social', 'That archive could not be read')))
+				await this.queuePosts(body)
 			} finally {
-				this.busy = ''
-				// so picking the same file again still fires a change
 				event.target.value = ''
 			}
 		},
 
+		async pickFromFiles() {
+			this.busy = 'posts'
+			let path
+			try {
+				const { getFilePickerBuilder } = await import('@nextcloud/dialogs')
+				path = await getFilePickerBuilder(t('social', 'Choose the file to import'))
+					.setMultiSelect(false)
+					.setMimeTypeFilter(['application/zip'])
+					.allowDirectories(false)
+					.addButton({ label: t('social', 'Import'), variant: 'primary', callback: () => {} })
+					.build()
+					.pick()
+			} catch (error) {
+				logger.debug('The file picker was closed', { error })
+			} finally {
+				this.busy = ''
+			}
+			if (!this.left && typeof path === 'string' && path !== '' && path !== '/') {
+				this.archivePath = path
+				this.archiveFile = null
+				await this.queuePosts({ path })
+			}
+		},
+
+		/** @param {FormData|{path: string}} body the selected archive */
+		async queuePosts(body) {
+			this.busy = 'posts'
+			this.postJob = null
+			this.postError = null
+			this.candidates = []
+			this.probed = 0
+			this.found = []
+			this.selected = []
+			try {
+				const { data } = await axios.post(generateUrl('apps/social/api/v1/migration/posts'), body)
+				this.acceptJob('postJob', data?.import, 'posts')
+			} catch (error) {
+				logger.warn('Could not import posts', { error })
+				this.postError = migrationUploadError(error, t('social', 'That archive could not be read'))
+				showError(this.postError)
+			} finally {
+				this.busy = ''
+			}
+		},
+
+		isActive(job) {
+			return job?.status === 'queued' || job?.status === 'running'
+		},
+
+		postSummary,
+		followSummary,
+		failureOf,
+
+		/**
+		 * A queue receipt is not a result. Only the matching job can report completion.
+		 *
+		 * @param {'postJob'|'followJob'} key the job slot
+		 * @param {object} job the queue receipt
+		 * @param {string} kind the expected job kind
+		 */
+		acceptJob(key, job, kind) {
+			if (!job || !Number.isInteger(job.id) || job.kind !== kind || !['queued', 'running', 'done', 'failed'].includes(job.status)) {
+				throw new Error('Invalid import receipt')
+			}
+			this[key] = job
+			this.schedulePoll()
+		},
+
+		schedulePoll() {
+			window.clearTimeout(this.pollTimer)
+			if (!this.left && !this.polling && (this.isActive(this.postJob) || this.isActive(this.followJob))) {
+				this.pollTimer = window.setTimeout(() => this.loadJobs(), 3000)
+			}
+		},
+
+		async loadJobs() {
+			if (this.polling || this.left) {
+				return
+			}
+			this.polling = true
+			const jobs = { postJob: this.postJob, followJob: this.followJob }
+			try {
+				const { data } = await axios.get(generateUrl('apps/social/api/v1/migration/imports'))
+				if (!Array.isArray(data?.imports)) {
+					throw new Error('Invalid import status response')
+				}
+				for (const key of ['postJob', 'followJob']) {
+					if (this.left || this[key] !== jobs[key] || !this.isActive(jobs[key])) {
+						continue
+					}
+					const errorKey = key === 'postJob' ? 'postError' : 'followError'
+					const current = data.imports.find((job) => job.id === jobs[key].id && job.kind === jobs[key].kind)
+					if (current && ['queued', 'running', 'done', 'failed'].includes(current.status)) {
+						this[key] = current
+						this[errorKey] = null
+					} else {
+						this[key] = null
+						this[errorKey] = failureOf({ code: 'import-not-found' }, 'import-failed')
+					}
+				}
+			} catch (error) {
+				logger.warn('Could not load import status', { error })
+				for (const key of ['postJob', 'followJob']) {
+					if (!this.left && this[key] === jobs[key] && this.isActive(jobs[key])) {
+						this[key === 'postJob' ? 'postError' : 'followError'] = errorOf(error, t('social', 'Could not read the import status. Trying again shortly.'))
+					}
+				}
+			} finally {
+				this.polling = false
+				this.schedulePoll()
+			}
+		},
+
 		async readPeople() {
-			if (!this.archiveFile) {
+			if (!this.archiveFile && !this.archivePath) {
 				return
 			}
 
 			this.busy = 'people'
 			try {
-				const body = new FormData()
-				body.append('file', this.archiveFile)
+				const body = this.archivePath ? { path: this.archivePath } : new FormData()
+				if (body instanceof FormData) {
+					body.append('file', this.archiveFile)
+				}
 				const { data } = await axios.post(
 					generateUrl('apps/social/api/v1/migration/people'),
 					body,
@@ -441,7 +587,7 @@ export default {
 				}
 			} catch (error) {
 				logger.warn('Could not read the follow list', { error })
-				showError(errorOf(error, t('social', 'That archive could not be read')))
+				showError(migrationUploadError(error, t('social', 'That archive could not be read')))
 			} finally {
 				this.busy = ''
 			}
@@ -466,7 +612,6 @@ export default {
 				this.probed += (checked > 0) ? checked : this.candidates.length
 				for (const person of data.found ?? []) {
 					this.found.push(person)
-					this.selected.push(person.handle)
 				}
 			} catch (error) {
 				logger.warn('Could not look up names', { error })
@@ -488,6 +633,8 @@ export default {
 		 */
 		async followSelected() {
 			this.busy = 'follow'
+			this.followJob = null
+			this.followError = null
 			try {
 				const csv = 'Account address\n' + this.selected.join('\n') + '\n'
 				const body = new FormData()
@@ -496,15 +643,11 @@ export default {
 					generateUrl('apps/social/api/v1/migration/follows'),
 					body,
 				)
-				showSuccess(n(
-					'social',
-					'Followed %n account',
-					'Followed %n accounts',
-					data.followed ?? 0,
-				))
+				this.acceptJob('followJob', data?.import, 'follows')
 			} catch (error) {
 				logger.warn('Could not follow the chosen accounts', { error })
-				showError(errorOf(error, t('social', 'Could not follow those accounts')))
+				this.followError = errorOf(error, t('social', 'Could not follow those accounts'))
+				showError(this.followError)
 			} finally {
 				this.busy = ''
 			}
@@ -614,24 +757,18 @@ export default {
 	max-width: 720px;
 	margin-inline: auto;
 
-	&__title {
-		margin: 0 0 4px;
-		font-size: 22px;
-		font-weight: 700;
+	&__header {
+		margin-block-end: 0;
 	}
 
-	&__lead,
 	&__note,
 	&__announce {
 		line-height: 1.5;
 	}
 
-	&__lead {
-		margin: 0;
-		color: var(--color-text-maxcontrast);
-	}
-
 	&__step {
+		min-width: 0;
+		overflow-wrap: anywhere;
 		display: flex;
 		flex-direction: column;
 		gap: 12px;
@@ -681,6 +818,8 @@ export default {
 	}
 
 	&__announce {
+		min-width: 0;
+		overflow-wrap: anywhere;
 		margin: 0;
 		padding: 12px;
 		border-radius: var(--border-radius-large, 12px);
@@ -691,7 +830,7 @@ export default {
 
 .networks {
 	display: grid;
-	grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+	grid-template-columns: repeat(auto-fit, minmax(min(126px, 100%), 1fr));
 	gap: 8px;
 	margin: 0;
 	padding: 0;
@@ -699,10 +838,13 @@ export default {
 
 	&__item {
 		display: flex;
+		flex-direction: column;
 		align-items: center;
-		gap: 10px;
+		justify-content: center;
+		gap: 8px;
 		inline-size: 100%;
-		padding: 12px;
+		min-block-size: 100px;
+		padding: 14px 8px;
 		border: 2px solid var(--color-border);
 		border-radius: var(--border-radius-large, 12px);
 		background: var(--color-main-background);
@@ -711,6 +853,11 @@ export default {
 
 		&:hover {
 			background: var(--color-background-hover);
+		}
+
+		&:focus-visible {
+			outline: 2px solid var(--color-primary-element);
+			outline-offset: 2px;
 		}
 
 		&--chosen {
@@ -726,9 +873,17 @@ export default {
 		inline-size: 36px;
 		block-size: 36px;
 		flex: 0 0 auto;
-		border-radius: 50%;
-		color: var(--social-on-dark-text);
-		font-size: 18px;
+		border-radius: 10px;
+		color: #fff;
+		background: #111;
+
+		&--instagram {
+			background: #b51d76;
+		}
+
+		&--youtube {
+			background: #c00;
+		}
 	}
 
 	&__name {
