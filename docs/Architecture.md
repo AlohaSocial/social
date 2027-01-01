@@ -2019,7 +2019,11 @@ request, `GET /api/v1/social/badges` (`BadgeController`), whose `ETag` is the
 hash of the three tags above — `NotificationInboxService::badgeTag()`, which
 reads the parts of `unreadTag()` and `pendingTag()` once, and
 `ConversationService::unreadTag()` — so an unchanged poll or push is a single
-`304`; a change to any of the three recomputes all three. The three routes
+`304`; a change to any of the three recomputes all three. The notifications store
+tracks independent request generations for each count and the policy notice.
+A delayed poll cannot overwrite a newer per-field response or an optimistic
+read/dismissal; responses started during the corresponding write are ignored
+for that field, leaving the other counts usable. The three routes
 stay for Mastodon clients and pages built before it. Without notify_push a
 visible tab therefore asks about four times a minute: the timeline twice, the
 badges once, and at most once each every two minutes the counts of the posts
