@@ -150,6 +150,7 @@ Aloha Social implements ActivityPub, a large part of the Mastodon client API and
 		<command>OCA\Social\Command\StreamPrune</command>
 		<command>OCA\Social\Command\Timeline</command>
 		<command>OCA\Social\Command\QueueStatus</command>
+		<command>OCA\Social\Command\Metrics</command>
 		<command>OCA\Social\Command\QueueProcess</command>
 		<command>OCA\Social\Command\QueueRetry</command>
 		<command>OCA\Social\Command\DomainPurge</command>

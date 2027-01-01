@@ -1766,6 +1766,17 @@ zebra` is a lookup of `zebra` — and a query made of nothing else (`to be or no
 to be`) is answered by the same bounded `ILIKE` scan, so it still finds what it
 did. An edit takes the function words out of a post indexed before the list.
 
+## External operational metrics
+
+`occ social:metrics` calls `OperationalMetricsService` for a read-only
+Prometheus text snapshot. `RequestQueueRequest::operationalSnapshot()` reads
+only aggregate counts and creation timestamps, not the capped, per-peer
+diagnostics, and uses the public Nextcloud job-list interface for a fixed set
+of scheduler timestamps. No HTTP route or per-account data is introduced.
+The command assembles the whole snapshot before writing stdout, returning a
+nonzero exit code when any read fails. See [external monitoring](Admin.md#external-monitoring)
+for collection independently of Nextcloud cron.
+
 ## Delivering at scale
 
 `Cron\Queue` used to read 200 rows every twelve minutes and deliver them one
