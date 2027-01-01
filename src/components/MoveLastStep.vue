@@ -11,9 +11,6 @@
 			</template>
 		</p>
 		<template v-else>
-			<h5 class="move-last-step__title">
-				{{ t('social', 'The last step: your followers') }}
-			</h5>
 			<p v-if="Number.isInteger(readiness?.old_followers)" class="move-last-step__text">
 				{{ t('social', '{there} people follow your old account, and {here} follow this one. Your followers only come here with this step.', { there: formatCount(readiness.old_followers), here: formatCount(readiness.followers) }) }}
 			</p>
@@ -300,13 +297,6 @@ export default {
 
 <style scoped lang="scss">
 .move-last-step {
-	margin-top: 16px;
-
-	&__title {
-		margin: 0 0 8px;
-		font-weight: bold;
-	}
-
 	&__checks {
 		list-style: none;
 		margin: 0 0 8px;
