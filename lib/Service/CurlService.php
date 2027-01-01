@@ -87,6 +87,7 @@ class CurlService {
 
 	/**
 	 * @param bool $requireSelf whether the caller needs an actor link
+	 * @param bool $requireSubscribe whether the caller needs a remote-follow template
 	 * @return array the JRD document
 	 *
 	 * @throws InvalidResourceException
@@ -99,7 +100,7 @@ class CurlService {
 	 * @throws SocialAppConfigException
 	 * @throws UnauthorizedFediverseException
 	 */
-	public function webfingerAccount(string &$account, bool $requireSelf = false): array {
+	public function webfingerAccount(string &$account, bool $requireSelf = false, bool $requireSubscribe = false): array {
 		$this->logger->debug('[CurlService] webfinger', ['account' => $account]);
 		$account = $this->withoutBeginAt($account);
 
@@ -114,7 +115,7 @@ class CurlService {
 			throw new InvalidResourceException();
 		}
 		$account = $username . '@' . $host;
-		$result = $this->webfingerDocument($host, $account, $requireSelf);
+		$result = $this->webfingerDocument($host, $account, $requireSelf, $requireSubscribe);
 
 		// The JRD subject, when it is an acct: URI, names the handle's canonical
 		// spelling, and may only name a handle on the host that was asked, or
@@ -139,7 +140,7 @@ class CurlService {
 	 * advertise a different endpoint in host-meta. Only an absent or
 	 * unusable standard endpoint warrants that extra discovery request.
 	 */
-	private function webfingerDocument(string $host, string $account, bool $requireSelf): array {
+	private function webfingerDocument(string $host, string $account, bool $requireSelf, bool $requireSubscribe): array {
 		$protocols = ['https', 'http'];
 		$params = ['resource' => 'acct:' . $account];
 		$options = ['json_headers' => false];
@@ -163,6 +164,9 @@ class CurlService {
 				if ($this->get('href', $link, '') === '') {
 					throw new RetrieveAccountFormatException();
 				}
+			}
+			if ($requireSubscribe) {
+				self::webfingerSubscribeTemplate($result);
 			}
 			return $result;
 		} catch (RequestContentException $e) {
@@ -194,6 +198,30 @@ class CurlService {
 		}
 
 		return $this->retrieveJsonFromFirstReachable($urls, $options);
+	}
+
+	/**
+	 * The remote-follow link must be a web URL. A malformed entry in a peer's
+	 * JRD cannot hide a valid subscription template or cause a type error.
+	 *
+	 * @throws RetrieveAccountFormatException
+	 */
+	public static function webfingerSubscribeTemplate(array $document): string {
+		$links = $document['links'] ?? [];
+		if (is_string($links)) {
+			$links = json_decode($links, true);
+		}
+		foreach (is_array($links) ? $links : [] as $link) {
+			if (!is_array($link) || ($link['rel'] ?? null) !== 'http://ostatus.org/schema/1.0/subscribe') {
+				continue;
+			}
+			$template = $link['template'] ?? null;
+			if (is_string($template) && preg_match('/^https?:\/\//i', $template) === 1) {
+				return $template;
+			}
+		}
+
+		throw new RetrieveAccountFormatException();
 	}
 
 	private function missingWebfingerEndpoint(RequestContentException $e): bool {

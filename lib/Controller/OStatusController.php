@@ -17,8 +17,6 @@ use OCA\Social\Service\AccountService;
 use OCA\Social\Service\CacheActorService;
 use OCA\Social\Service\CurlService;
 use OCA\Social\Service\MiscService;
-use OCA\Social\Tools\Exceptions\ArrayNotFoundException;
-use OCA\Social\Tools\Traits\TArrayTools;
 use OCA\Social\Tools\Traits\TNCDataResponse;
 use OCP\AppFramework\Controller;
 use OCP\AppFramework\Http\Attribute\FrontpageRoute;
@@ -35,7 +33,6 @@ use OCP\IUserSession;
 
 class OStatusController extends Controller {
 	use TNCDataResponse;
-	use TArrayTools;
 
 	private CacheActorService $cacheActorService;
 	private AccountService $accountService;
@@ -161,18 +158,8 @@ class OStatusController extends Controller {
 	public function getLink(string $local, string $account): Response {
 		try {
 			$following = $this->accountService->getActor($local);
-			$result = $this->curlService->webfingerAccount($account);
-
-			try {
-				$link = $this->extractArray(
-					'rel', 'http://ostatus.org/schema/1.0/subscribe',
-					$this->getArray('links', $result)
-				);
-			} catch (ArrayNotFoundException $e) {
-				throw new RetrieveAccountFormatException();
-			}
-
-			$template = $this->get('template', $link, '');
+			$result = $this->curlService->webfingerAccount($account, requireSubscribe: true);
+			$template = CurlService::webfingerSubscribeTemplate($result);
 			$url = str_replace('{uri}', $following->getAccount(), $template);
 
 			// The template is the remote server's: only redirect to a web address.

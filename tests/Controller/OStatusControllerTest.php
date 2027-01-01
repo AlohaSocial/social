@@ -14,21 +14,31 @@ use OCA\Social\Exceptions\AccountDoesNotExistException;
 use OCA\Social\Exceptions\CacheActorDoesNotExistException;
 use OCA\Social\Exceptions\RetrieveAccountFormatException;
 use OCA\Social\Model\ActivityPub\Actor\Person;
+use OCA\Social\Security\AsyncRequestSigner;
+use OCA\Social\Security\RemoteAddress;
 use OCA\Social\Service\AccountService;
 use OCA\Social\Service\CacheActorService;
+use OCA\Social\Service\ConfigService;
 use OCA\Social\Service\CurlService;
+use OCA\Social\Service\FediverseService;
+use OCA\Social\Service\HttpSignatureService;
 use OCA\Social\Service\MiscService;
 use OCP\AppFramework\Http;
 use OCP\AppFramework\Http\DataResponse;
 use OCP\AppFramework\Http\TemplateResponse;
 use OCP\AppFramework\Services\IInitialState;
+use OCP\Http\Client\IClient;
+use OCP\Http\Client\IClientService;
+use OCP\Http\Client\IResponse;
 use OCP\IRequest;
 use OCP\IUser;
 use OCP\IUserSession;
 use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\MockObject\Stub;
 use PHPUnit\Framework\TestCase;
+use Psr\Log\NullLogger;
 
 #[AllowMockObjectsWithoutExpectations]
 class OStatusControllerTest extends TestCase {
@@ -237,6 +247,67 @@ class OStatusControllerTest extends TestCase {
 			['result' => ['url' => 'https://remote.example/authorize_interaction?uri=alice@cloud.example'], 'status' => 1],
 			$response->getData()
 		);
+	}
+
+	/** @return iterable<string, array{array, int}> */
+	public static function standardWebfingerSubscribeLinks(): iterable {
+		yield 'modern' => [[['rel' => 'http://ostatus.org/schema/1.0/subscribe', 'template' => 'https://remote.example/subscribe?uri={uri}']], 1];
+		yield 'malformed unrelated entry with a valid template' => [['not a link', ['rel' => 'http://ostatus.org/schema/1.0/subscribe', 'template' => 'https://remote.example/subscribe?uri={uri}']], 1];
+		yield 'missing subscribe relation' => [[['rel' => 'self', 'href' => 'https://remote.example/users/bob']], 3];
+		yield 'malformed links' => [['not a link', ['rel' => 'self', 'href' => 'https://remote.example/users/bob']], 3];
+		yield 'non-web subscribe template' => [[['rel' => 'http://ostatus.org/schema/1.0/subscribe', 'template' => 'javascript:alert(1)']], 3];
+	}
+
+	/** Exercise the controller and guarded HTTP implementation, not a WebFinger stub. */
+	#[DataProvider('standardWebfingerSubscribeLinks')]
+	public function testGetLinkUsesLegacyDelegationOnlyWhenStandardCannotSubscribe(array $links, int $count): void {
+		$this->accountService->method('getActor')->willReturn($this->actorWithAccount('alice@cloud.example'));
+		$config = $this->createStub(ConfigService::class);
+		$config->method('getAppValue')->willReturn('10');
+		$config->method('requestOptions')->willReturn(['timeout' => 10, 'nextcloud' => ['allow_local_address' => false]]);
+		$fediverse = $this->createStub(FediverseService::class);
+		$fediverse->method('authorized')->willReturn(true);
+		$client = $this->createStub(IClient::class);
+		$asked = [];
+		$client->method('request')->willReturnCallback(function (string $method, string $url, array $options) use (&$asked, $links): IResponse {
+			$asked[] = $url;
+			$this->assertSame('get', $method);
+			$this->assertFalse($options['allow_redirects']);
+			$this->assertArrayHasKey(CURLOPT_RESOLVE, $options['curl']);
+			$body = match (parse_url($url, PHP_URL_PATH)) {
+				'/.well-known/webfinger' => ['subject' => 'acct:bob@remote.example', 'links' => $links],
+				'/.well-known/host-meta' => ['Link' => ['@attributes' => ['rel' => 'lrdd', 'template' => 'https://remote.example/legacy-webfinger?resource={uri}']]],
+				'/legacy-webfinger' => ['subject' => 'acct:bob@remote.example', 'links' => [['rel' => 'http://ostatus.org/schema/1.0/subscribe', 'template' => 'https://remote.example/subscribe?uri={uri}']]],
+				default => [],
+			};
+			$response = $this->createStub(IResponse::class);
+			$response->method('getStatusCode')->willReturn(200);
+			$response->method('getHeader')->willReturnCallback(static fn (string $name): string => strtolower($name) === 'content-type' ? 'application/json' : '');
+			$response->method('getBody')->willReturn((string)json_encode($body));
+
+			return $response;
+		});
+		$clientService = $this->createStub(IClientService::class);
+		$clientService->method('newClient')->willReturn($client);
+		$curl = new CurlService($config, $fediverse, $clientService, $this->createStub(HttpSignatureService::class), new NullLogger(), $this->createStub(AsyncRequestSigner::class));
+		$controller = new OStatusController(
+			$this->createStub(IRequest::class), $this->initialState, $this->cacheActorService,
+			$this->accountService, $curl, $this->createStub(MiscService::class), $this->userSession
+		);
+		RemoteAddress::resolveWith(static fn (): array => ['93.184.216.34']);
+		try {
+			$result = $controller->getLink('alice', 'bob@remote.example');
+		} finally {
+			RemoteAddress::resolveWith(null);
+		}
+		$this->assertSame(Http::STATUS_OK, $result->getStatus());
+		$this->assertSame('https://remote.example/subscribe?uri=alice@cloud.example', $result->getData()['result']['url']);
+		$expected = ['https://remote.example/.well-known/webfinger?resource=acct%3Abob%40remote.example'];
+		if ($count > 1) {
+			$expected[] = 'https://remote.example/.well-known/host-meta';
+			$expected[] = 'https://remote.example/legacy-webfinger?resource=acct%3Abob%40remote.example';
+		}
+		$this->assertSame($expected, $asked);
 	}
 
 	public function testGetLinkFailsWhenRemoteHasNoSubscribeTemplate(): void {
