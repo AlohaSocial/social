@@ -974,7 +974,7 @@ export default {
 				resolve(true)
 				return
 			}
-			// ConfirmDialog closes before emitting confirm in the same tick.
+			// ConfirmDialog confirms and closes in the same tick: the yes counts.
 			this.$nextTick(() => {
 				if (this.resolveComposerDiscard === resolve) {
 					this.resolveComposerDiscard = null

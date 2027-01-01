@@ -10,6 +10,7 @@ import { showError } from '../../../src/services/toast.js'
 import { confirmPassword } from '../../../src/services/externalApi.js'
 
 import BlueskyMoveIn from '../../../src/components/BlueskyMoveIn.vue'
+import { pressConfirm } from '../confirmDialog.js'
 
 vi.mock('@nextcloud/axios', () => ({
 	default: { get: vi.fn(), post: vi.fn(), delete: vi.fn() },
@@ -233,7 +234,7 @@ describe('BlueskyMoveIn', () => {
 		await buttonNamed(wrapper, 'Go on without them').trigger('click')
 		await flushPromises()
 		expect(axios.post).not.toHaveBeenCalled()
-		wrapper.findComponent({ name: 'ConfirmDialog' }).vm.$emit('confirm')
+		pressConfirm(wrapper)
 		await flushPromises()
 
 		expect(axios.post).toHaveBeenCalledWith(`${API}/move-in/continue`, { without_missing: true })

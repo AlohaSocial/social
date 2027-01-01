@@ -10,6 +10,7 @@ import { showError } from '../../../src/services/toast.js'
 import { confirmPassword } from '../../../src/services/externalApi.js'
 
 import BlueskyMoveAway from '../../../src/components/BlueskyMoveAway.vue'
+import { pressConfirm } from '../confirmDialog.js'
 
 vi.mock('@nextcloud/axios', () => ({
 	default: { get: vi.fn(), post: vi.fn(), delete: vi.fn() },
@@ -222,7 +223,7 @@ describe('BlueskyMoveAway', () => {
 		expect(confirmDialog(wrapper).props('message')).toBe('3 photos or videos did not arrive on https://pds.example. Your account is pointed at https://pds.example without them: the posts that show them lose them there, and they are not copied later.')
 		expect(confirmDialog(wrapper).findComponent({ name: 'BlueskyMissingRecords' }).props('records')).toEqual(lost)
 
-		confirmDialog(wrapper).vm.$emit('confirm')
+		pressConfirm(wrapper)
 		await flushPromises()
 		expect(axios.post).toHaveBeenCalledWith(`${API}/move/continue`, { without_missing: true })
 		expect(wrapper.find('.migration__bluesky-progress').exists()).toBe(true)

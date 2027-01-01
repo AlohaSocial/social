@@ -89,11 +89,17 @@ describe('the confirmation dialog', () => {
 		expect(wrapper.emitted('confirm')).toBeUndefined()
 	})
 
-	it('closes and goes ahead when confirmed', () => {
-		const wrapper = mountDialog()
+	/** A page forgets what it asked about when the dialog closes. */
+	it('goes ahead when confirmed, and only then closes', () => {
+		const order = []
+		const wrapper = mountDialog({
+			onConfirm: () => order.push('confirm'),
+			'onUpdate:open': () => order.push('close'),
+		})
 
 		buttons(wrapper)[1].callback()
 
+		expect(order).toEqual(['confirm', 'close'])
 		expect(wrapper.emitted('update:open')).toEqual([[false]])
 		expect(wrapper.emitted('confirm')).toHaveLength(1)
 	})

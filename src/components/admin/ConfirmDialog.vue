@@ -71,8 +71,9 @@ export default {
 					label: this.confirmLabel,
 					variant: 'error',
 					callback: () => {
-						this.$emit('update:open', false)
+						// before the closing, on which a page forgets what it asked about
 						this.$emit('confirm')
+						this.$emit('update:open', false)
 					},
 				},
 			]

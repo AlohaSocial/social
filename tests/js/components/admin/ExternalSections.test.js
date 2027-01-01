@@ -10,6 +10,7 @@ import axios from '@nextcloud/axios'
 import ExternalAccountsSection from '../../../../src/components/admin/ExternalAccountsSection.vue'
 import ExternalRequestsSection from '../../../../src/components/admin/ExternalRequestsSection.vue'
 import ExternalUsersSection from '../../../../src/components/admin/ExternalUsersSection.vue'
+import { pressConfirm } from '../../confirmDialog.js'
 
 vi.mock('@nextcloud/axios', () => ({
 	default: { get: vi.fn(), post: vi.fn(), delete: vi.fn() },
@@ -176,7 +177,7 @@ describe('the External users cards', () => {
 		expect(axios.post).not.toHaveBeenCalled()
 		expect(wrapper.vm.asking).toEqual({ user: external().users[0], action: 'promote' })
 
-		await wrapper.vm.confirmed()
+		pressConfirm(wrapper)
 		await flushPromises()
 
 		expect(confirmPassword).toHaveBeenCalled()
@@ -188,8 +189,11 @@ describe('the External users cards', () => {
 		confirmPassword.mockRejectedValue(new Error('dismissed'))
 		const wrapper = mount(ExternalAccountsSection, { props: { external: external() } })
 		wrapper.vm.ask(external().users[0], 'delete')
-		await wrapper.vm.confirmed()
+		await flushPromises()
+		pressConfirm(wrapper)
+		await flushPromises()
 
+		expect(confirmPassword).toHaveBeenCalled()
 		expect(axios.delete).not.toHaveBeenCalled()
 	})
 })

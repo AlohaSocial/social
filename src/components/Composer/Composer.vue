@@ -1700,9 +1700,9 @@ export default {
 		},
 
 		/**
-		 * The answer to the question confirmLeave() asked. Leave closes the
-		 * dialog and confirms in the same tick, so a no is held until the tick
-		 * is over.
+		 * The answer to the question confirmLeave() asked. Leave confirms
+		 * and closes the dialog in the same tick, so a no is held until the
+		 * tick is over.
 		 *
 		 * @param {boolean} leave whether to go
 		 */

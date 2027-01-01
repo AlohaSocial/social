@@ -8,6 +8,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import axios from '@nextcloud/axios'
 
 import ReviewSection from '../../../../src/components/admin/ReviewSection.vue'
+import { pressConfirm } from '../../confirmDialog.js'
 
 vi.mock('@nextcloud/axios', () => ({
 	default: { get: vi.fn(), post: vi.fn(), delete: vi.fn() },
@@ -102,7 +103,7 @@ describe('the review section', () => {
 
 		expect(axios.post).not.toHaveBeenCalled()
 
-		await wrapper.vm.reject()
+		pressConfirm(wrapper)
 		await flushPromises()
 
 		expect(axios.post).toHaveBeenCalledWith(`${REVIEW}/7/reject`)

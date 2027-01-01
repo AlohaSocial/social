@@ -10,6 +10,7 @@ import axios from '@nextcloud/axios'
 import BlueskySettings from '../../../src/components/BlueskySettings.vue'
 import { confirmPassword } from '../../../src/services/externalApi.js'
 import { showError, showSuccess } from '../../../src/services/toast.js'
+import { pressConfirm } from '../confirmDialog.js'
 
 vi.mock('@nextcloud/axios', () => ({
 	default: { delete: vi.fn(), get: vi.fn(), post: vi.fn() },
@@ -195,7 +196,9 @@ describe('BlueskySettings', () => {
 
 			await presenceSwitch(wrapper).setValue(false)
 			await flushPromises()
-			offDialog(wrapper).vm.$emit('confirm')
+			pressConfirm(wrapper)
+			// off already while the server is asked
+			expect(wrapper.vm.blueskyActive).toBe(false)
 			await flushPromises()
 
 			expect(axios.post).toHaveBeenCalledWith(STATE, { active: false })
@@ -282,7 +285,7 @@ describe('BlueskySettings', () => {
 
 			await presenceSwitch(wrapper).setValue(false)
 			await flushPromises()
-			offDialog(wrapper).vm.$emit('confirm')
+			pressConfirm(wrapper)
 			await flushPromises()
 
 			expect(showError).toHaveBeenCalledWith('Could not switch your presence on Bluesky')

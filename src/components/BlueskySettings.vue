@@ -1156,7 +1156,9 @@ export default {
 		/** The question is gone: the switch shows the server's state again until a confirmed change moves it. */
 		closeBlueskyOff() {
 			this.confirmingBlueskyOff = false
-			this.blueskyActive = this.bluesky?.active !== false
+			if (!this.switchingBluesky) {
+				this.blueskyActive = this.bluesky?.active !== false
+			}
 		},
 
 		/**
