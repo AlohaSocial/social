@@ -229,11 +229,12 @@ class NavigationController extends Controller {
 			$serverData['setup'] = true;
 
 			if ($serverData['isAdmin']) {
-				$derived = $this->checkService->derivedCloudAddress();
-				$proposed = ($derived !== '') ? $derived : $serverData['cliUrl'];
-				$serverData['proposedCloudAddress'] = $proposed;
-				$serverData['proposedFrom'] = ($derived !== '') ? 'overwrite.cli.url' : 'request';
-				$serverData['proposedProblems'] = CloudAddressRules::problems($proposed);
+				$proposed = $this->checkService->proposedCloudAddress();
+				$serverData['proposedCloudAddress'] = $proposed['address'];
+				$serverData['proposedFrom'] = $proposed['from'];
+				$serverData['proposedProblems'] = CloudAddressRules::problems($proposed['address']);
+				// set before the setup, for example with occ, and shown in it
+				$serverData['proposedHandleDomain'] = $this->configService->getAppValue(ConfigService::SOCIAL_ADDRESS);
 				// nothing is probed before there is an address to probe
 				// from, but the page reads the same shape either way
 				$serverData['checks'] = [

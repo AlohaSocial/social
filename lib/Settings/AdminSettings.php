@@ -31,6 +31,7 @@ use OCA\Social\Service\ReportService;
 use OCA\Social\Service\SectionsService;
 use OCA\Social\Service\SensitiveMediaService;
 use OCA\Social\Service\ServerSettingsService;
+use OCA\Social\Service\SetupGuideService;
 use OCA\Social\Service\VideoQuotaService;
 use OCP\AppFramework\Http\TemplateResponse;
 use OCP\AppFramework\Services\IInitialState;
@@ -83,6 +84,7 @@ class AdminSettings implements IDelegatedSettings {
 		private RecommendationPreferenceService $recommendationPreferences,
 		private AboutService $aboutService,
 		private AdminApiService $adminApiService,
+		private SetupGuideService $setupGuide,
 	) {
 	}
 
@@ -172,6 +174,8 @@ class AdminSettings implements IDelegatedSettings {
 			// what the "ready to be public" setup check would ask for, for
 			// the administrator proper who can set it
 			'publicBasics' => $this->isAdministrator() ? $this->publicBasics() : null,
+			// whether the set-up guide still has something to ask
+			'setup' => $this->isAdministrator() ? ['finished' => $this->setupGuide->current()['finished']] : null,
 			// what the About this server card shows from Theming, which it
 			// links to rather than edits
 			'about' => array_intersect_key(

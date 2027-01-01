@@ -61,6 +61,8 @@ class NavigationControllerTest extends TestCase {
 	private $configService;
 	/** @var CheckService&MockObject */
 	private $checkService;
+	/** @var array{address: string, from: string} */
+	private array $proposed = ['address' => 'https://cloud.example/index.php', 'from' => 'overwrite.cli.url'];
 	private $sensitiveMediaService;
 	private \OCA\Social\Service\CountsService $countsService;
 	private $sectionsService;
@@ -85,6 +87,7 @@ class NavigationControllerTest extends TestCase {
 		$this->documentService = $this->createMock(DocumentService::class);
 		$this->configService = $this->createMock(ConfigService::class);
 		$this->checkService = $this->createMock(CheckService::class);
+		$this->checkService->method('proposedCloudAddress')->willReturnCallback(fn (): array => $this->proposed);
 		$this->streamService = $this->createMock(\OCA\Social\Service\StreamService::class);
 		$this->feedDisplayService = $this->createStub(\OCA\Social\Service\FeedDisplayService::class);
 		$this->filterService = $this->createStub(\OCA\Social\Service\FilterService::class);
@@ -550,7 +553,6 @@ class NavigationControllerTest extends TestCase {
 	 */
 	public function testTheDerivedAddressIsProposedNotStored(): void {
 		$this->systemValues(['overwrite.cli.url' => 'https://cloud.example/']);
-		$this->checkService->method('derivedCloudAddress')->willReturn('https://cloud.example/index.php');
 		$this->configService->method('getCloudUrl')->willThrowException(new SocialAppConfigException());
 		$this->groupManager->method('isAdmin')->willReturn(true);
 		$this->configService->expects($this->never())->method('setCloudUrl');
@@ -565,7 +567,7 @@ class NavigationControllerTest extends TestCase {
 
 	public function testWithoutOverwriteCliUrlTheAddressOfTheRequestIsProposed(): void {
 		$this->systemValues(['htaccess.IgnoreFrontController' => true]);
-		$this->checkService->method('derivedCloudAddress')->willReturn('');
+		$this->proposed = ['address' => 'https://cloud.example', 'from' => 'request'];
 		$this->configService->method('getCloudUrl')->willThrowException(new SocialAppConfigException());
 		$this->groupManager->method('isAdmin')->willReturn(true);
 

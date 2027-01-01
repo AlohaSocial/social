@@ -11,11 +11,20 @@ namespace OCA\Social\Controller;
 
 use InvalidArgumentException;
 use OCA\Social\AppInfo\Application;
+use OCA\Social\Exceptions\InvalidActionException;
 use OCA\Social\Service\AccountKeyBackup;
+use OCA\Social\Service\AddressProbe;
 use OCA\Social\Service\BackgroundServices;
+use OCA\Social\Service\CheckService;
+use OCA\Social\Service\CloudAddressRules;
+use OCA\Social\Service\ConfigService;
 use OCA\Social\Service\DoctorService;
+use OCA\Social\Service\FediverseService;
 use OCA\Social\Service\HealthAlertService;
+use OCA\Social\Service\SetupGuideService;
 use OCA\Social\Service\SupportReportService;
+use OCA\Social\Service\TestMessage;
+use OCA\Social\Service\WebServerInfo;
 use OCP\AppFramework\Controller;
 use OCP\AppFramework\Http;
 use OCP\AppFramework\Http\Attribute\FrontpageRoute;
@@ -36,7 +45,14 @@ class HostingController extends Controller {
 		private SupportReportService $report,
 		private HealthAlertService $alerts,
 		private AccountKeyBackup $keyBackup,
+		private SetupGuideService $guide,
+		private WebServerInfo $webServer,
+		private AddressProbe $probe,
+		private TestMessage $testMessage,
+		private ConfigService $configService,
+		private CheckService $checkService,
 		private IL10N $l10n,
+		private ?string $userId,
 	) {
 		parent::__construct(Application::APP_ID, $request);
 	}
@@ -82,6 +98,8 @@ class HostingController extends Controller {
 
 	/** @return array{checks: list<array<string, ?string>>, mail: bool, backup: bool} */
 	private function state(): array {
+		$this->checkService->forgetResults();
+
 		return [
 			'checks' => $this->doctor->checks(),
 			'mail' => $this->alerts->sendsMail(),
@@ -109,5 +127,101 @@ class HostingController extends Controller {
 		$this->keyBackup->confirm();
 
 		return new DataResponse(['backup' => $this->keyBackup->isConfirmed()]);
+	}
+
+	/** `GET /admin/hosting/setup`: how far the set-up guide is, and before the address is confirmed what to propose. */
+	#[FrontpageRoute(verb: 'GET', url: '/admin/hosting/setup')]
+	public function setup(): DataResponse {
+		$proposed = $this->checkService->proposedCloudAddress();
+
+		return new DataResponse($this->guide->current() + [
+			'proposed' => $proposed['address'],
+			'proposedFrom' => $proposed['from'],
+			'handleDomain' => $this->configService->getAppValue(ConfigService::SOCIAL_ADDRESS),
+		]);
+	}
+
+	/** `POST /admin/hosting/setup/check`: tests one step of the guide now. */
+	#[FrontpageRoute(verb: 'POST', url: '/admin/hosting/setup/check')]
+	public function checkStep(string $step): DataResponse {
+		try {
+			return new DataResponse($this->guide->check($step) + $this->guide->current());
+		} catch (InvalidArgumentException $e) {
+			return new DataResponse(['error' => $e->getMessage()], Http::STATUS_UNPROCESSABLE_ENTITY);
+		}
+	}
+
+	/** `POST /admin/hosting/setup/skip`: goes on without one step of the guide. */
+	#[FrontpageRoute(verb: 'POST', url: '/admin/hosting/setup/skip')]
+	public function skipStep(string $step): DataResponse {
+		try {
+			$this->guide->skip($step);
+		} catch (InvalidArgumentException $e) {
+			return new DataResponse(['error' => $e->getMessage()], Http::STATUS_UNPROCESSABLE_ENTITY);
+		}
+
+		return new DataResponse($this->guide->current());
+	}
+
+	/** `POST /admin/hosting/setup/finish`: puts the guide away, or takes it out again. */
+	#[FrontpageRoute(verb: 'POST', url: '/admin/hosting/setup/finish')]
+	public function finishSetup(bool $finished = true): DataResponse {
+		$this->guide->finish($finished);
+
+		return new DataResponse($this->guide->current());
+	}
+
+	/**
+	 * `POST /admin/hosting/address`: tests an address and the domain the
+	 * accounts are named after. Nothing is stored. An address that is refused
+	 * anyway is not asked for.
+	 */
+	#[FrontpageRoute(verb: 'POST', url: '/admin/hosting/address')]
+	public function testAddress(string $cloudAddress, string $handleDomain = ''): DataResponse {
+		$address = CloudAddressRules::normalize($cloudAddress);
+		$problems = CloudAddressRules::problems($address);
+		$host = (string)parse_url($address, PHP_URL_HOST);
+		$domain = trim($handleDomain) === '' ? FediverseService::normalizeHost($host) : CloudAddressRules::handleDomain($handleDomain);
+		$invalid = in_array(CloudAddressRules::INVALID, $problems, true);
+		if ($domain === '' && !$invalid) {
+			$problems[] = 'handle_domain';
+		}
+		if ($invalid || $domain === '') {
+			return new DataResponse(['problems' => $problems, 'domain' => $domain, 'cloud' => null, 'accounts' => null]);
+		}
+
+		$origin = CloudAddressRules::origin($address);
+		if ($domain !== FediverseService::normalizeHost($host)) {
+			$origin = (string)parse_url($origin, PHP_URL_SCHEME) . '://' . $domain;
+		}
+
+		return new DataResponse([
+			'problems' => $problems,
+			'domain' => $domain,
+			'cloud' => $this->probe->cloud($address),
+			'accounts' => $this->probe->webFinger($origin, $domain),
+		]);
+	}
+
+	/** `GET /admin/hosting/webserver`: what the rules for the web server are written from. */
+	#[FrontpageRoute(verb: 'GET', url: '/admin/hosting/webserver')]
+	public function webServer(): DataResponse {
+		return new DataResponse($this->webServer->describe());
+	}
+
+	/** `GET /admin/hosting/message`: how the test message to another server is doing. */
+	#[FrontpageRoute(verb: 'GET', url: '/admin/hosting/message')]
+	public function message(): DataResponse {
+		return new DataResponse($this->testMessage->status());
+	}
+
+	/** `POST /admin/hosting/message`: sends a direct message from the administrator to an account on another server. */
+	#[FrontpageRoute(verb: 'POST', url: '/admin/hosting/message', postfix: 'send')]
+	public function sendMessage(string $to): DataResponse {
+		try {
+			return new DataResponse($this->testMessage->send((string)$this->userId, $to));
+		} catch (InvalidActionException $e) {
+			return new DataResponse(['error' => $e->getMessage()], Http::STATUS_UNPROCESSABLE_ENTITY);
+		}
 	}
 }

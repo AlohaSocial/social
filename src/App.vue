@@ -73,6 +73,7 @@
 			<CloudAddressSetup
 				:proposed="serverData.proposedCloudAddress || serverData.cliUrl || ''"
 				:proposedFrom="serverData.proposedFrom || 'request'"
+				:proposedHandleDomain="serverData.proposedHandleDomain || ''"
 				@saved="onCloudAddressSaved">
 				<SetupChecks
 					v-if="checksFailed"
@@ -403,11 +404,11 @@ export default {
 		},
 
 		/**
-		 * The address is stored. The page reloads, so the server hands it
-		 * everything that is built from the address.
+		 * The address is stored. The set-up guide goes on from there, among
+		 * the administration settings.
 		 */
 		onCloudAddressSaved() {
-			this.reloadTo(generateUrl('/apps/social/'))
+			this.reloadTo(generateUrl('/settings/admin/social') + '#setup')
 		},
 
 		/**

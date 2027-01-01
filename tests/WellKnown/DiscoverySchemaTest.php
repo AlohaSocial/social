@@ -15,6 +15,7 @@ use OCA\Social\Db\InstancesRequest;
 use OCA\Social\Db\InstanceStatsRequest;
 use OCA\Social\Model\ActivityPub\Actor\Person;
 use OCA\Social\Model\Instance;
+use OCA\Social\Service\AddressProbe;
 use OCA\Social\Service\CacheActorService;
 use OCA\Social\Service\ConfigService;
 use OCA\Social\Service\InstanceActorService;
@@ -83,7 +84,7 @@ class DiscoverySchemaTest extends TestCase {
 
 		$handler = new WebfingerHandler(
 			$this->createStub(CacheActorsRequest::class), $cacheActors,
-			$this->createStub(\OCA\Social\Service\FediverseService::class), $this->config(), $instanceActor
+			$this->createStub(\OCA\Social\Service\FediverseService::class), $this->config(), $instanceActor, $this->createStub(AddressProbe::class)
 		);
 		$http = $handler->handle('webfinger', $context, null)?->toHttpResponse();
 		$this->assertInstanceOf(JSONResponse::class, $http);
@@ -138,7 +139,7 @@ class DiscoverySchemaTest extends TestCase {
 		$handler = new WebfingerHandler(
 			$this->createStub(CacheActorsRequest::class), $this->createStub(CacheActorService::class),
 			$this->createStub(\OCA\Social\Service\FediverseService::class), $this->config(),
-			$this->createStub(InstanceActorService::class)
+			$this->createStub(InstanceActorService::class), $this->createStub(AddressProbe::class)
 		);
 
 		$this->assertStringContainsString(

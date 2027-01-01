@@ -46,20 +46,11 @@
 				{{ clientApiFinding }}
 			</p>
 			<p>
-				{{ t('social', 'The web server has to pass /api, /oauth and two /.well-known addresses on to Aloha Social. Use proxy rules, not redirects. For Apache, add this to the virtual host that serves Nextcloud:') }}
+				{{ t('social', 'The web server has to pass some addresses on to Aloha Social. These rules are written for your server:') }}
 			</p>
-			<pre class="setup-checks__config"><code>{{ apacheRules }}</code></pre>
-			<NcButton class="setup-checks__copy" @click="copyRules">
-				<template #icon>
-					<IconContentCopy :size="20" />
-				</template>
-				{{ t('social', 'Copy') }}
-			</NcButton>
+			<WebServerRules />
 			<p>
-				{{ t('social', 'If you still get a 404, check that the address in the rules (here http://127.0.0.1) serves this Nextcloud.') }}
-			</p>
-			<p>
-				{{ t('social', 'See the documentation for nginx and more details. The web interface and federation work without these rules.') }}
+				{{ t('social', 'The documentation explains the rules. The web interface and federation work without these rules.') }}
 				<a
 					class="external_link"
 					:href="clientApiDocs"
@@ -84,9 +75,7 @@
 
 <script>
 import { translate as t } from '@nextcloud/l10n'
-import NcButton from '@nextcloud/vue/components/NcButton'
-import IconContentCopy from 'vue-material-design-icons/ContentCopy.vue'
-import { showError, showSuccess } from '../services/toast.js'
+import WebServerRules from './WebServerRules.vue'
 
 /** The rules for Nextcloud AIO, whose own web server cannot be configured. */
 const AIO_DOCS = 'https://github.com/alohasocial/social/blob/main/docs/Admin.md#mastodon-apps-on-nextcloud-aio'
@@ -98,8 +87,7 @@ export default {
 	name: 'SetupChecks',
 
 	components: {
-		IconContentCopy,
-		NcButton,
+		WebServerRules,
 	},
 
 	props: {
@@ -132,22 +120,6 @@ export default {
 	},
 
 	computed: {
-		/**
-		 * The Apache rules, verbatim from contrib/webserver/apache-social-root.conf.
-		 * Kept short; the link underneath has the whole file and nginx.
-		 */
-		apacheRules() {
-			return [
-				'ProxyPreserveHost On',
-				'RequestHeader set X-Forwarded-Proto "https"',
-				'RewriteEngine On',
-				'RewriteRule ^/?api/(.*)$   http://127.0.0.1/index.php/apps/social/api/$1   [P,QSA,L]',
-				'RewriteRule ^/?oauth/(.*)$ http://127.0.0.1/index.php/apps/social/oauth/$1 [P,QSA,L]',
-				'RewriteRule ^/?\\.well-known/host-meta$ http://127.0.0.1/index.php/.well-known/host-meta [P,QSA,L]',
-				'RewriteRule ^/?\\.well-known/oauth-authorization-server$ http://127.0.0.1/index.php/apps/social/.well-known/oauth-authorization-server [P,QSA,L]',
-			].join('\n')
-		},
-
 		/**
 		 * The last thing the probe saw, said plainly.
 		 *
@@ -205,18 +177,7 @@ export default {
 		},
 	},
 
-	methods: {
-		t,
-
-		async copyRules() {
-			try {
-				await navigator.clipboard.writeText(this.apacheRules)
-				await showSuccess(t('social', 'Copied'))
-			} catch {
-				await showError(t('social', 'Could not copy. Select the text and copy it yourself.'))
-			}
-		},
-	},
+	methods: { t },
 }
 </script>
 
@@ -238,24 +199,6 @@ export default {
 		background-color: var(--color-background-hover);
 		border-radius: var(--border-radius);
 		overflow-wrap: anywhere;
-	}
-
-	// the rules wrap rather than scroll out of sight; a soft wrap is not
-	// copied, so the paste is still one line
-	&__config {
-		margin-bottom: 8px;
-		padding: 8px 12px;
-		white-space: pre-wrap;
-		overflow-wrap: anywhere;
-		border-radius: var(--border-radius);
-		background-color: var(--color-background-dark);
-		font-family: var(--font-face-monospace, monospace);
-		font-size: 90%;
-		user-select: text;
-	}
-
-	&__copy {
-		margin-bottom: 8px;
 	}
 }
 </style>

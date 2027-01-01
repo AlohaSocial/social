@@ -58,6 +58,7 @@ import { useSettingsStore } from '../store/settings.js'
  * @property {Sections} [sections] - The sections this instance offers (not on a public page)
  * @property {boolean} setup - Whether the instance still needs its address confirmed
  * @property {string} [proposedCloudAddress] - The address the setup screen offers to an administrator (only with setup)
+ * @property {string} [proposedHandleDomain] - The domain set apart for the accounts so far, or '' (only with setup)
  * @property {'overwrite.cli.url'|'request'} [proposedFrom] - Where that address came from (only with setup)
  * @property {string[]} [proposedProblems] - What the server objects to in it, as CloudAddressRules codes (only with setup)
  * @property {string} [socialAddress] - The host addresses here end in, which the administrator may have set apart from the cloud address (not on a public page)

@@ -11,8 +11,10 @@ namespace OCA\Social\Tests\Controller;
 
 use OCA\Social\Controller\ConfigController;
 use OCA\Social\Exceptions\SocialAppConfigException;
+use OCA\Social\Service\AddressProbe;
 use OCA\Social\Service\ConfigService;
 use OCA\Social\Service\MiscService;
+use OCA\Social\Service\SetupGuideService;
 use OCA\Social\Service\SetupNotificationService;
 use OCA\Social\Service\TestService;
 use OCA\Social\Tools\Model\SimpleDataStore;
@@ -30,12 +32,19 @@ class ConfigControllerTest extends TestCase {
 	private $configService;
 	/** @var SetupNotificationService&MockObject */
 	private $setupNotifications;
+	/** @var AddressProbe&MockObject */
+	private $probe;
+	/** @var SetupGuideService&MockObject */
+	private $guide;
 	private ConfigController $controller;
 
 	protected function setUp(): void {
 		$this->testService = $this->createMock(TestService::class);
 		$this->configService = $this->createMock(ConfigService::class);
 		$this->setupNotifications = $this->createMock(SetupNotificationService::class);
+
+		$this->probe = $this->createMock(AddressProbe::class);
+		$this->guide = $this->createMock(SetupGuideService::class);
 
 		$this->controller = new ConfigController(
 			'social',
@@ -44,6 +53,8 @@ class ConfigControllerTest extends TestCase {
 			$this->configService,
 			$this->createStub(MiscService::class),
 			$this->setupNotifications,
+			$this->probe,
+			$this->guide,
 		);
 	}
 
@@ -74,6 +85,37 @@ class ConfigControllerTest extends TestCase {
 
 		$this->assertSame(Http::STATUS_OK, $response->getStatus());
 		$this->assertSame(['cloudAddress' => 'https://cloud.example'], $response->getData());
+	}
+
+	/** Accounts may be named after another domain, and what the administrator saw replaces an older setting. */
+	public function testTheHandleDomainIsStoredWithTheAddress(): void {
+		$this->notSetUp();
+		$stored = [];
+		$this->configService->method('setSocialAddress')->willReturnCallback(static function (string $domain) use (&$stored): void {
+			$stored[] = $domain;
+		});
+		$this->guide->expects($this->once())->method('start');
+
+		$this->assertSame(Http::STATUS_OK, $this->controller->setCloudAddress('https://cloud.example', false, '@Example.ORG')->getStatus());
+
+		$this->assertSame(['example.org'], $stored);
+	}
+
+	public function testTheAddressesOwnHostNeedsNoHandleDomain(): void {
+		$this->notSetUp();
+		$this->configService->expects($this->once())->method('setSocialAddress')->with('');
+
+		$this->controller->setCloudAddress('https://cloud.example', false, 'cloud.example');
+	}
+
+	public function testAHandleDomainThatIsNoneStoresNothing(): void {
+		$this->notSetUp();
+		$this->configService->expects($this->never())->method('setCloudUrl');
+
+		$response = $this->controller->setCloudAddress('https://cloud.example', true, 'https://example.org/social');
+
+		$this->assertSame(Http::STATUS_UNPROCESSABLE_ENTITY, $response->getStatus());
+		$this->assertSame(['handle_domain'], $response->getData()['problems']);
 	}
 
 	/**

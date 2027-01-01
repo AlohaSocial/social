@@ -63,6 +63,22 @@ trait StreamStatistics {
 		];
 	}
 
+	/** Whether one account has replied to one post. */
+	public function hasReplyFrom(string $postId, string $actorId): bool {
+		$qb = $this->getQueryBuilder();
+		$expr = $qb->expr();
+		$qb->select('s.nid')
+			->from(self::TABLE_STREAM, 's')
+			->where($expr->eq('s.in_reply_to_prim', $qb->createNamedParameter($qb->prim($postId))))
+			->andWhere($expr->eq('s.attributed_to_prim', $qb->createNamedParameter($qb->prim($actorId))))
+			->setMaxResults(1);
+		$cursor = $qb->executeQuery();
+		$found = $cursor->fetch();
+		$cursor->closeCursor();
+
+		return $found !== false;
+	}
+
 	/**
 	 * When each of an author's public posts was published, since a point in
 	 * time, for the profile's activity chart. Only timestamps, and only public

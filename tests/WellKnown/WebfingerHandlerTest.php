@@ -16,8 +16,10 @@ use OCA\Social\Exceptions\CacheActorDoesNotExistException;
 use OCA\Social\Exceptions\SocialAppConfigException;
 use OCA\Social\Exceptions\UnauthorizedFediverseException;
 use OCA\Social\Model\ActivityPub\Actor\Person;
+use OCA\Social\Service\AddressProbe;
 use OCA\Social\Service\CacheActorService;
 use OCA\Social\Service\ConfigService;
+use OCA\Social\Service\CurlService;
 use OCA\Social\Service\FediverseService;
 use OCA\Social\Service\InstanceActorService;
 use OCA\Social\WellKnown\JrdResponse;
@@ -28,7 +30,10 @@ use OCP\AppFramework\Http\DataResponse;
 use OCP\AppFramework\Http\JSONResponse;
 use OCP\Http\WellKnown\IRequestContext;
 use OCP\Http\WellKnown\IResponse;
+use OCP\IConfig;
 use OCP\IRequest;
+use OCP\Security\ICrypto;
+use OCP\Security\ITrustedDomainHelper;
 use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
@@ -83,8 +88,27 @@ class WebfingerHandlerTest extends TestCase {
 			$this->cacheActorService,
 			$this->fediverseService,
 			$this->configService,
-			$this->instanceActorService
+			$this->instanceActorService,
+			$this->probe(),
 		);
+	}
+
+	private function probe(): AddressProbe {
+		$crypto = $this->createStub(ICrypto::class);
+		$crypto->method('calculateHMAC')->willReturnCallback(static fn (string $message): string => hash_hmac('sha256', $message, 'secret', true));
+
+		return new AddressProbe($this->createStub(CurlService::class), $crypto, $this->createStub(ITrustedDomainHelper::class), $this->createStub(IConfig::class));
+	}
+
+	/** The setup asks whether a domain leads here before any account exists. */
+	public function testAnswersTheSetupsQuestionWithAProof(): void {
+		$token = str_repeat('0a', 16);
+		$this->request->method('getParam')->willReturnCallback(static fn (string $key): string => $key === 'resource' ? 'acct:aloha-probe-' . $token . '@example.org' : '');
+		$this->cacheActorService->expects($this->never())->method('getFromLocalAccount');
+
+		$response = $this->handler->handleWebfinger($this->context, null);
+
+		$this->assertStringContainsString($this->probe()->proof($token), (string)$response?->toHttpResponse()->render());
 	}
 
 	protected function tearDown(): void {
@@ -181,7 +205,7 @@ class WebfingerHandlerTest extends TestCase {
 	public function testHostMetaIsSkippedWhenTheCloudUrlIsNotConfigured(): void {
 		$configService = $this->createStub(ConfigService::class);
 		$configService->method('getCloudUrl')->willThrowException(new SocialAppConfigException());
-		$handler = new WebfingerHandler($this->cacheActorsRequest, $this->cacheActorService, $this->fediverseService, $configService, $this->instanceActorService);
+		$handler = new WebfingerHandler($this->cacheActorsRequest, $this->cacheActorService, $this->fediverseService, $configService, $this->instanceActorService, $this->probe());
 		$previous = $this->createStub(IResponse::class);
 
 		$this->assertSame($previous, $handler->handle('host-meta', $this->context, $previous));

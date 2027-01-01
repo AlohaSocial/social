@@ -123,6 +123,7 @@
 </template>
 
 <script>
+import { defineAsyncComponent } from 'vue'
 import { loadState } from '@nextcloud/initial-state'
 import { translate as t, translatePlural as n } from '@nextcloud/l10n'
 import NcTextField from '@nextcloud/vue/components/NcTextField'
@@ -159,6 +160,7 @@ import IconSearch from 'vue-material-design-icons/Magnify.vue'
 import IconServer from 'vue-material-design-icons/ServerOutline.vue'
 import IconServices from 'vue-material-design-icons/CogPlayOutline.vue'
 import IconServerSettings from 'vue-material-design-icons/CogOutline.vue'
+import IconSetup from 'vue-material-design-icons/RocketLaunchOutline.vue'
 import IconStorage from 'vue-material-design-icons/Harddisk.vue'
 import IconTrends from 'vue-material-design-icons/TrendingUp.vue'
 import IconVerified from 'vue-material-design-icons/CheckDecagramOutline.vue'
@@ -196,6 +198,9 @@ import ServicesSection from './ServicesSection.vue'
 import StorageSection from './StorageSection.vue'
 import TrendsSection from './TrendsSection.vue'
 import VerificationSection from './VerificationSection.vue'
+
+// opened a few times in the life of a server
+const SetupSection = defineAsyncComponent(() => import(/* webpackChunkName: "setup-guide" */'./SetupSection.vue'))
 
 /** What `AdminSettings::getForm()` provides when it provides nothing. */
 const NOTHING = {
@@ -238,6 +243,8 @@ const NOTHING = {
 	bluesky: null,
 	/** @type {?{missing: string[], signUp: boolean}} what the "ready to be public" check asks for, null when it asks nothing; administrators only */
 	publicBasics: null,
+	/** @type {?{finished: boolean}} the set-up guide; administrators only */
+	setup: null,
 	/** @type {{name: string, privacy_policy_url: string, legal_notice_url: string}} what the About card shows from Theming */
 	about: { name: '', privacy_policy_url: '', legal_notice_url: '' },
 	federation: {
@@ -320,6 +327,7 @@ export default {
 		IconServer,
 		IconServerSettings,
 		IconServices,
+		IconSetup,
 		IconStorage,
 		IconTrends,
 		IconVerified,
@@ -334,6 +342,7 @@ export default {
 		SectionsSection,
 		ServerSection,
 		ServicesSection,
+		SetupSection,
 		StorageSection,
 		TrendsSection,
 		VerificationSection,
@@ -434,8 +443,21 @@ export default {
 			const state = this.state
 			// a delegate moderates; they are not sent what administers the server
 			const administrator = state.server !== null
+			// first while there is something left to set up, then out of the way
+			const setup = {
+				id: 'setup',
+				group: 'overview',
+				icon: 'IconSetup',
+				component: 'SetupSection',
+				props: { settings: state.server, about: state.about },
+				on: { finished: this.onSetupFinished },
+				title: t('social', 'Set-up guide'),
+				lede: t('social', 'What this server needs, one step after the other. Each step tests itself.'),
+				keywords: t('social', 'setup install wizard address webfinger cron nginx apache caddy proxy test message'),
+			}
 
 			return [
+				...(state.setup?.finished === false ? [setup] : []),
 				{
 					id: 'attention',
 					group: 'overview',
@@ -466,6 +488,7 @@ export default {
 					title: t('social', 'Activity here'),
 					lede: t('social', 'Posts written on this server in the last day and week. Posts from other servers are not counted.'),
 				},
+				...(state.setup?.finished === true ? [setup] : []),
 				{
 					id: 'reports',
 					group: 'moderation',
@@ -955,6 +978,11 @@ export default {
 		 */
 		remember(id) {
 			window.history.replaceState?.(window.history.state, '', `#${id}`)
+		},
+
+		/** @param {boolean} finished whether the set-up guide was put away */
+		onSetupFinished(finished) {
+			this.state = { ...this.state, setup: { finished } }
 		},
 
 		/**

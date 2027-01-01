@@ -158,7 +158,15 @@ class AdminSettingsTest extends TestCase {
 			$this->createStub(\OCA\Social\Service\RecommendationPreferenceService::class),
 			$this->aboutService,
 			$this->adminApiService,
+			$this->setupGuide(),
 		);
+	}
+
+	private function setupGuide(): \OCA\Social\Service\SetupGuideService {
+		$guide = $this->createStub(\OCA\Social\Service\SetupGuideService::class);
+		$guide->method('current')->willReturn(['finished' => false, 'steps' => []]);
+
+		return $guide;
 	}
 
 	/** What the Server card reads, with nothing an administrator has set. */
@@ -428,6 +436,11 @@ class AdminSettingsTest extends TestCase {
 		$state = $this->state($this->summary());
 
 		$this->assertNull($state['publicBasics']);
+	}
+
+	public function testOnlyAnAdministratorIsToldAboutTheSetUpGuide(): void {
+		$this->assertSame(['finished' => false], $this->state($this->summary())['setup']);
+		$this->assertNull($this->state($this->summary(), [], [], 0, $this->settingsFor(false))['setup']);
 	}
 
 	/** The contact is set on the Server card and the links in Theming: neither is a delegate's. */

@@ -512,4 +512,12 @@ describe('the escaping of what a peer sent', () => {
 		const without = await mountPage({ ...STATE, interests: null }, '#sections')
 		expect(without.find('#interests').exists()).toBe(false)
 	})
+
+	it('puts the set-up guide first until it is finished, and then last', async () => {
+		vi.mocked(axios.get).mockResolvedValue({ data: { finished: true, steps: [] } })
+		vi.mocked(axios.post).mockResolvedValue({ data: {} })
+		expect(sectionHeadings(await mountPage({ ...STATE, setup: { finished: false } }))[0]).toBe('Set-up guide')
+		expect(sectionHeadings(await mountPage({ ...STATE, setup: { finished: true } })).at(-1)).toBe('Set-up guide')
+		expect(sectionHeadings(await mountPage({ ...STATE, setup: null }))).not.toContain('Set-up guide')
+	})
 })
