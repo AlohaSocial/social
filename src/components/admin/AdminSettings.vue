@@ -160,6 +160,8 @@ import IconSearch from 'vue-material-design-icons/Magnify.vue'
 import IconServer from 'vue-material-design-icons/ServerOutline.vue'
 import IconAdvanced from 'vue-material-design-icons/Tune.vue'
 import IconServices from 'vue-material-design-icons/CogPlayOutline.vue'
+import IconKeptOut from 'vue-material-design-icons/IpNetworkOutline.vue'
+import IconTools from 'vue-material-design-icons/ToolboxOutline.vue'
 import IconServerSettings from 'vue-material-design-icons/CogOutline.vue'
 import IconSetup from 'vue-material-design-icons/RocketLaunchOutline.vue'
 import IconStorage from 'vue-material-design-icons/Harddisk.vue'
@@ -205,7 +207,9 @@ const SetupSection = defineAsyncComponent(() => import(/* webpackChunkName: "set
 /** Changed once in a while, so they are loaded when they are opened. */
 const AdvancedSection = defineAsyncComponent(() => import(/* webpackChunkName: "admin-advanced" */'./AdvancedSection.vue'))
 const AlohaDirectorySection = defineAsyncComponent(() => import(/* webpackChunkName: "admin-directory" */'./AlohaDirectorySection.vue'))
+const KeptOutSection = defineAsyncComponent(() => import(/* webpackChunkName: "admin-advanced" */'./KeptOutSection.vue'))
 const StarterPacksSection = defineAsyncComponent(() => import(/* webpackChunkName: "admin-advanced" */'./StarterPacksSection.vue'))
+const ToolsSection = defineAsyncComponent(() => import(/* webpackChunkName: "admin-advanced" */'./ToolsSection.vue'))
 
 /** What `AdminSettings::getForm()` provides when it provides nothing. */
 const NOTHING = {
@@ -333,6 +337,8 @@ export default {
 		IconServerSettings,
 		IconAdvanced,
 		IconServices,
+		IconKeptOut,
+		IconTools,
 		IconSetup,
 		IconStorage,
 		IconTrends,
@@ -341,6 +347,7 @@ export default {
 		HealthSection,
 		StarterPacksSection,
 		InterestsSection,
+		KeptOutSection,
 		MediaBlocksSection,
 		NcTextField,
 		RelaysSection,
@@ -352,6 +359,7 @@ export default {
 		ServicesSection,
 		SetupSection,
 		StorageSection,
+		ToolsSection,
 		TrendsSection,
 		VerificationSection,
 	},
@@ -400,7 +408,7 @@ export default {
 					section: 'background',
 					type: 'error',
 					count: unregistered,
-					text: n('social', 'background job is not registered: run occ upgrade', 'background jobs are not registered: run occ upgrade', unregistered),
+					text: n('social', 'background job is missing', 'background jobs are missing', unregistered),
 				},
 				{
 					section: 'federation',
@@ -545,6 +553,17 @@ export default {
 					lede: t('social', 'Files this server will not store, wherever they come from, so a removed photo cannot simply be posted again.'),
 					keywords: t('social', 'image file checksum hash block'),
 				},
+				...(administrator
+					? [{
+							id: 'kept-out',
+							group: 'moderation',
+							icon: 'IconKeptOut',
+							component: 'KeptOutSection',
+							title: t('social', 'Blocked addresses'),
+							lede: t('social', 'IP addresses this server does not answer, and email domains that get no account.'),
+							keywords: t('social', 'ip range network email domain spam ban'),
+						}]
+					: []),
 				...(state.external
 					? [
 							{
@@ -807,6 +826,17 @@ export default {
 					lede: t('social', 'When each scheduled job last ran. If cron stops, posts stop going out.'),
 					keywords: t('social', 'cron jobs schedule'),
 				},
+				...(administrator
+					? [{
+							id: 'tools',
+							group: 'server',
+							icon: 'IconTools',
+							component: 'ToolsSection',
+							title: t('social', 'Tools'),
+							lede: t('social', 'Repairs, clean-ups and lookups for when something is wrong, and starting over.'),
+							keywords: t('social', 'occ command account create delete move alias team queue retry purge media video search index key metrics reset uninstall'),
+						}]
+					: []),
 			]
 		},
 

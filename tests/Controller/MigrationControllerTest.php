@@ -23,6 +23,7 @@ use OCA\Social\Service\MigrationService;
 use OCA\Social\Service\MoveFinishService;
 use OCA\Social\Service\MoveInService;
 use OCA\Social\Service\MoveReadinessService;
+use OCA\Social\Service\PersonalFiles;
 use OCA\Social\Service\PostImportService;
 use OCA\Social\Service\SwitchService;
 use OCP\AppFramework\Http;
@@ -63,6 +64,7 @@ class MigrationControllerTest extends TestCase {
 	private SwitchService|Stub $switchService;
 	private BackupService|MockObject $backupService;
 	private MoveReadinessService|MockObject $moveReadinessService;
+	private PersonalFiles|Stub $personalFiles;
 
 	protected function setUp(): void {
 		parent::setUp();
@@ -80,6 +82,7 @@ class MigrationControllerTest extends TestCase {
 		$this->switchService = $this->createStub(SwitchService::class);
 		$this->backupService = $this->createMock(BackupService::class);
 		$this->moveReadinessService = $this->createMock(MoveReadinessService::class);
+		$this->personalFiles = $this->createStub(PersonalFiles::class);
 	}
 
 	/** @var string[] the temporary uploads to clean up */
@@ -124,6 +127,7 @@ class MigrationControllerTest extends TestCase {
 			$this->switchService,
 			$this->backupService,
 			$this->moveReadinessService,
+			$this->personalFiles,
 		);
 	}
 
@@ -326,6 +330,50 @@ class MigrationControllerTest extends TestCase {
 
 		$this->assertSame(Http::STATUS_ACCEPTED, $response->getStatus());
 		$this->assertSame(ImportJob::KIND_ARCHIVE, $response->getData()['import']->getKind());
+	}
+
+	/** The size that counts is what a browser can upload; this file is on the server already. */
+	public function testAnArchiveInThePersonsFilesIsQueuedWhereItIs(): void {
+		$this->params = ['path' => '/old.zip'];
+		$this->personalFiles->method('localPath')->willReturnMap([['alice', '/old.zip', '/data/alice/files/old.zip']]);
+		$this->archiveService->expects($this->once())->method('assertArchive')->with('/data/alice/files/old.zip');
+		$this->importQueueService->expects($this->once())->method('queue')
+			->with('alice', ImportJob::KIND_ARCHIVE, null, ['files_path' => '/old.zip'])
+			->willReturn($this->queued(ImportJob::KIND_ARCHIVE));
+
+		$this->assertSame(Http::STATUS_ACCEPTED, $this->controller()->import()->getStatus());
+	}
+
+	public function testAListInThePersonsFilesKeepsItsLimit(): void {
+		$path = tempnam(sys_get_temp_dir(), 'social-list-test');
+		$this->uploaded[] = $path;
+		$file = fopen($path, 'wb');
+		ftruncate($file, 11 * 1024 * 1024);
+		fclose($file);
+		$this->params = ['path' => '/follows.csv'];
+		$this->personalFiles->method('localPath')->willReturn($path);
+		$this->importQueueService->expects($this->never())->method('queue');
+
+		$this->assertSame('file-too-large', $this->controller()->importFollows()->getData()['code']);
+	}
+
+	public function testAFileThatIsNotThereIsSaid(): void {
+		$this->params = ['path' => '/gone.zip'];
+		$this->personalFiles->method('localPath')->willThrowException(new MoveErrorException('there is no such file', 'no-file'));
+
+		$response = $this->controller()->import();
+
+		$this->assertSame(Http::STATUS_BAD_REQUEST, $response->getStatus());
+		$this->assertSame('no-file', $response->getData()['code']);
+	}
+
+	/** What an app may do to the account does not open the person's Files to it. */
+	public function testATokenCannotReadThePersonsFiles(): void {
+		$this->asToken(['write'], 'bob');
+		$this->params = ['path' => '/old.zip'];
+		$this->importQueueService->expects($this->never())->method('queue');
+
+		$this->assertSame('not-signed-in', $this->controller(null)->import()->getData()['code']);
 	}
 
 	public function testImportWithNoFileSaysSo(): void {
@@ -947,7 +995,7 @@ class MigrationControllerTest extends TestCase {
 			$this->request, $this->userSession, new NullLogger(), $this->accountService, $this->clientService,
 			'alice', $this->archiveService, $this->migrationService, $this->postImportService,
 			$this->importQueueService, $this->moveInService, $this->moveFinishService, $this->urlGenerator,
-			$this->switchService, $this->backupService, $this->moveReadinessService,
+			$this->switchService, $this->backupService, $this->moveReadinessService, $this->personalFiles,
 		));
 
 		$this->assertSame(Http::STATUS_UNAUTHORIZED, $response->getStatus());

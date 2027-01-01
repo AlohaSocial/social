@@ -23,6 +23,7 @@ use OCA\Social\Service\ImportRun;
 use OCA\Social\Service\MigrationArchiveService;
 use OCA\Social\Service\MigrationService;
 use OCA\Social\Service\MoveInService;
+use OCA\Social\Service\PersonalFiles;
 use OCA\Social\Service\PostImportService;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\BackgroundJob\IJobList;
@@ -54,6 +55,7 @@ class ImportQueueServiceTest extends TestCase {
 	private FollowFrom|MockObject $followFrom;
 	private MigrationArchiveService|MockObject $archiveService;
 	private ITimeFactory|MockObject $time;
+	private PersonalFiles|MockObject $personalFiles;
 	private ImportQueueService $service;
 
 	/** @var array<string, string> the kept uploads, by name */
@@ -80,6 +82,7 @@ class ImportQueueServiceTest extends TestCase {
 		$this->followFrom = $this->createMock(FollowFrom::class);
 		$this->archiveService = $this->createMock(MigrationArchiveService::class);
 		$this->time = $this->createMock(ITimeFactory::class);
+		$this->personalFiles = $this->createMock(PersonalFiles::class);
 		$this->time->method('getTime')->willReturnCallback(static fn (): int => time());
 
 		$this->appData->method('getFolder')->willReturn($this->folder);
@@ -125,6 +128,7 @@ class ImportQueueServiceTest extends TestCase {
 			$this->followFrom,
 			$this->archiveService,
 			$this->time,
+			$this->personalFiles,
 		);
 	}
 
@@ -159,6 +163,49 @@ class ImportQueueServiceTest extends TestCase {
 		$this->importsRequest->method('getById')->with(42)->willReturn($job);
 
 		return $job;
+	}
+
+	// a file in the person's own Files
+
+	public function testAnImportFromFilesReadsTheFileWhereItIsAndKeepsIt(): void {
+		$this->importsRequest->method('hasActive')->willReturn(false);
+		$this->folder->expects($this->never())->method('newFile');
+		$job = $this->service->queue('alice', ImportJob::KIND_ARCHIVE, null, ['files_path' => '/old.zip']);
+		$this->assertSame('', $job->getFile());
+
+		$own = $this->upload('zip', 'zip');
+		$this->importsRequest->method('getById')->willReturn($job);
+		$this->personalFiles->expects($this->once())->method('localPath')->with('alice', '/old.zip')->willReturn($own);
+		$this->tempManager->expects($this->never())->method('getTemporaryFile');
+		$this->archiveService->expects($this->once())->method('import')->with('alice', $own)->willReturn(['done']);
+
+		$this->service->run(42);
+
+		$this->assertSame(ImportJob::STATUS_DONE, $job->getStatus());
+		$this->assertFileExists($own);
+		unlink($own);
+	}
+
+	public function testAListFromFilesIsReadWhole(): void {
+		$own = $this->upload("Account address\nbob@remote.example\n");
+		$this->queuedRow(ImportJob::KIND_FOLLOWS, '', ['files_path' => '/follows.csv']);
+		$this->personalFiles->method('localPath')->willReturn($own);
+		$this->migrationService->expects($this->once())->method('importFollows')
+			->with('alice', "Account address\nbob@remote.example\n")
+			->willReturn(['followed' => 1, 'skipped' => 0, 'failed' => [], 'failed_count' => 0]);
+
+		$this->service->run(42);
+		unlink($own);
+	}
+
+	public function testAFileThatIsGoneWhenItsTurnComesIsSaid(): void {
+		$job = $this->queuedRow(ImportJob::KIND_POSTS, '', ['files_path' => '/gone.zip']);
+		$this->personalFiles->method('localPath')->willThrowException(new MoveErrorException('there is no such file', 'no-file'));
+
+		$this->service->run(42);
+
+		$this->assertSame(ImportJob::STATUS_FAILED, $job->getStatus());
+		$this->assertSame('no-file', $job->getReport()['code']);
 	}
 
 	// queue()

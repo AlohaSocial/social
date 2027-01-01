@@ -48,7 +48,7 @@ describe('SetupChecks', () => {
 	it('says the address cannot simply be changed, and what it would cost', () => {
 		const wrapper = mountChecks({ wellknown: true, cloudAddress: false })
 
-		expect(wrapper.text()).toContain('occ social:reset')
+		expect(wrapper.text()).toContain('start over with the new address')
 	})
 
 	it('tells an administrator that Mastodon apps cannot connect, and what to paste', async () => {

@@ -151,3 +151,24 @@ export function advancedUrl() {
 export function starterPacksUrl() {
 	return generateUrl('/apps/social/admin/starter-packs')
 }
+
+/**
+ * The tools an administrator may run.
+ *
+ * @param {string} [tool] the one to run
+ * @return {string} the whole URL
+ */
+export function toolsUrl(tool = '') {
+	return generateUrl('/apps/social/admin/tools' + (tool === '' ? '' : '/' + tool))
+}
+
+/**
+ * The addresses or the email domains that are kept out.
+ *
+ * @param {'ip_blocks'|'email_domain_blocks'} list which of the two
+ * @param {number} [id] one entry of it
+ * @return {string} the whole URL
+ */
+export function accessBlocksUrl(list, id = 0) {
+	return generateUrl('/apps/social/api/v1/admin/' + list + (id > 0 ? '/' + id : ''))
+}

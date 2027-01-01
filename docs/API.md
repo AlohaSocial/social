@@ -1133,6 +1133,8 @@ Every error answer of these routes is `{"error": "…", "code": "<slug>"}`: the 
 | POST | `/api/v1/migration/aliases` | user | `alias` (required: a `@user@host` handle, resolved through WebFinger, or an actor id) | Adds one. **This federates nothing**: it is a statement this server makes about an account it owns, and it is what the *old* server demands before it will accept a `Move` pointing here — so it is the person's own to make rather than an administrator's. Idempotent. An address that is not an actor id (a hostname, a handle nobody answers to, this account's own id) is a **422** naming the reason, with the codes of inspect or `alias-self`. 30 an hour. |
 | DELETE | `/api/v1/migration/aliases` | user | `alias` (required) | Stops answering to it. Idempotent, and answers with the list as it now stands. 30 an hour. |
 
+Every import route above that takes a `file` takes `path` instead from a signed-in browser session: a file in the person's own Nextcloud Files, named as the file picker names it. It is read where it is when the import runs, and stays. An archive of any size can be imported this way; lists keep their 10 MB. An access token cannot use it (**401** `not-signed-in`).
+
 #### Migration error codes
 
 The codes of the routes above, beside the English sentence. A move away that asks for `bluesky: move` too early answers the codes of the ATProto move error codes (`bluesky-move-first`, `bluesky-choice-invalid`).
@@ -1141,14 +1143,14 @@ The codes of the routes above, beside the English sentence. A move away that ask
 |---|---|---|
 | `not-signed-in` | A session route without a signed-in user (**401**) | Sign in again |
 | `no-file` | An upload route without a file, or with an upload that did not arrive whole (**400**) | Pick the file again |
-| `file-too-large` | The upload is over its limit (**413**: 100 MB for a posts archive, 10 MB for a list), or a list of posts inside an archive is larger than the server's memory can decode; the sentence names the limit | Ask the administrator; `occ social:account:import-posts` takes a larger posts archive |
+| `file-too-large` | The upload is over its limit (**413**: 100 MB for a posts archive, 10 MB for a list), or a list of posts inside an archive is larger than the server's memory can decode; the sentence names the limit | Ask the administrator; or choose the archive from Nextcloud Files (`path`), where there is no limit for it |
 | `file-unreadable` | The uploaded file could not be read (**400**) | Pick the file again |
 | `archive-unreadable` | The archive import was given something that is not a zip (**400**) | Pick the archive the export made |
 | `archive-not-social` | The zip holds no `social/actor.json` (**400**) | Pick the archive the export made |
 | `import-running` | An import of the kind, or a move here, is running already (**409**) | Wait for it on the imports list |
 | `import-not-found` | Dismissing an import that is running, or not the caller's (**404**) | Reload the list |
 | `import-failed` | Kept on a failed import (`report.code`) whose cause is not one the person can act on; the exception is logged, and no sentence is kept | Try again; ask the administrator if it repeats |
-| `import-file-missing` | Kept on a failed import whose upload could not be read back from appdata | Upload the file again |
+| `import-file-missing` | Kept on a failed import whose upload could not be read back from appdata; one that reads from Files keeps `no-file` or `file-unreadable` | Upload the file again |
 | `export-unreadable` | Kept on a failed posts import: the file is not JSON, or names no posts | Pick the archive or JSON file the old server made |
 | `export-not-posts` | Kept on a failed posts import: the zip has no `outbox.json` and no Instagram posts | Pick the export of the posts |
 | `export-instagram-html` | Kept on a failed posts import: the zip is Instagram's HTML download | Ask Instagram for the JSON download |
@@ -1217,6 +1219,14 @@ Routes elsewhere whose refusal is advice — a limit, the field to change — ca
 | `setting-not-did` | `POST /admin/advanced` (**422**) | The value is not a DID | `field` |
 | `setting-not-directory` | `POST /admin/advanced` (**422**) | A line names no server, or a kind this app cannot ask | `field`, `line` |
 | `setting-too-many` | `POST /admin/advanced`, `POST /admin/starter-packs` (**422**) | The list has too many entries | `field`, `max` |
+| `tool-unknown` | `POST /admin/tools/{tool}` (**422**) | There is no such tool | — |
+| `tool-running` | `POST /admin/tools/{tool}` (**422**) | The last run in the background has not finished | — |
+| `tool-not-confirmed` | `POST /admin/tools/{tool}` (**422**) | `confirm` is not the address of this server | `host` |
+| `tool-field-missing` | `POST /admin/tools/{tool}` (**422**) | A required field is empty | `field` |
+| `ip-invalid` | `POST /api/v1/admin/ip_blocks` (**422**) | Not an address or a range | — |
+| `ip-range-too-wide` | `POST`/`PUT /api/v1/admin/ip_blocks` (**422**) | The range is wider than a /16 (IPv4) or a /32 (IPv6) | `widest` |
+| `ip-own-address` | `POST`/`PUT /api/v1/admin/ip_blocks` (**422**) | The range holds the address the request came from | `ip` |
+| `email-domain-invalid` | `POST /api/v1/admin/email_domain_blocks` (**422**) | Not a domain | — |
 | `starter-pack-name` | `POST /admin/starter-packs` (**422**) | A pack has no name, or one that is too long | `field`, `max` |
 | `starter-pack-handle` | `POST /admin/starter-packs` (**422**) | An entry of a pack is not an account address | `field`, `handle` |
 | `starter-pack-size` | `POST /admin/starter-packs` (**422**) | A pack has no account, or too many | `field`, `pack`, `max` |
@@ -1394,6 +1404,8 @@ Backing routes of the Aloha Social section in the administration settings. All o
 | POST | `/admin/advanced` | **administrator**, csrf | `settings` (an object by key, only what changes) | Writes them all or none, and answers like the `GET`. `null` puts a setting back to its default. 422 naming the setting that was refused |
 | GET | `/admin/starter-packs` | **administrator**, csrf | — | The Starter packs card: `offered`, `packs` (this server's own, each with `slug`, `name`, `description`, `language`, `handles`), `shipped` (the ones that come with the app), `sources` (`null` while the shipped ones are read) and `defaultSources` |
 | POST | `/admin/starter-packs` | **administrator**, csrf | `offered` (true), `packs` (`[]`), `sources` (`null`) | Writes all of it or none, and answers like the `GET`. A pack with the `slug` of a shipped one replaces it; one without a `slug` gets one |
+| GET | `/admin/tools` | **administrator**, csrf | — | The Tools card: `tools`, an object by id. Each has its `fields` (by name, with `type` — `text`, `number`, `switch`, `choice`, `secret` — and, where they apply, `required`, `default`, `min`, `choices`), `background`, `destroys` (`true`, or the name of the switch it depends on, with a `!` when it does so while the switch is off), `confirm` (the address to type in, or empty) and `run`, the last run in the background |
+| POST | `/admin/tools/{tool}` | **administrator**, csrf, **password confirmation** | `values` (an object by field), `confirm` (this server's host, for `reset` and `uninstall`) | Runs one tool: a command of this app with the options the page may set, and no other. **200** with `run`: `state` (`done` or `failed`), `output`, `asked` and `finished`. One that runs in the background is queued instead, **202** with the `state` `waiting`; the `GET` shows how it goes. 422 naming what was refused |
 | GET | `/admin/notification-policy` | **administrator**, csrf | — | What the notification policy of an account **created from now on** starts as: the five keys of `/api/v1/notifications/policy`, each `accept` or `filter`. Until an administrator chooses it is the calm policy (`for_not_following`, `for_new_accounts`, `for_private_mentions`, `for_limited_accounts` `filter`; `for_not_followers` `accept`). Stored as the app value `notification_policy_defaults` (JSON). Not delegated, like `/admin/server`. |
 | POST | `/admin/notification-policy` | **administrator**, csrf | any of the five keys | Changes it and answers all five. A key with any value but `accept` or `filter` refuses the whole change with **422** `{"error": "…"}` and nothing is written: an administrator decides whether something waits for review, never that it is discarded for somebody who has not chosen that. **Existing accounts are never touched**; each keeps the policy it has. |
 | POST | `/admin/sections` | **administrator**, csrf | `stories` (true), `photos` (true), `videos` (true), `groupLists` (`[]`), `gifPack` (left as it is when not sent) | The Features section of the administration page: what this instance offers the people using it. `gifPack` switches the animated emoji pack in the GIF picker (`gif_pack`); the answer also carries `gif_pack_source`, the host the pictures are fetched from, and `has_internet_connection`, Nextcloud's setting that keeps the pack from being offered or fetched when `false`. The three switches decide whether stories (the web client's 24-hour shorts) are taken at all and whether the Photos and Videos timelines appear in the sidebar; all three are **on** by default, and turning one off hides the section without touching a single post. `groupLists` is the Nextcloud groups whose members each get a list for the group — **empty by default**, because a group list tells everybody in the group who else is in it. Writes all of it or none, and answers with what stands afterwards. A refusal is a **400** naming what it would not take: a group id that names no group, or more than 100 groups. Not delegated, for the same reason `/admin/server` is not: it is a decision about the instance rather than about a report. |

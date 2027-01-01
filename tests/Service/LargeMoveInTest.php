@@ -25,6 +25,7 @@ use OCA\Social\Service\MigrationArchiveService;
 use OCA\Social\Service\MigrationService;
 use OCA\Social\Service\MoveFinishService;
 use OCA\Social\Service\MoveInService;
+use OCA\Social\Service\PersonalFiles;
 use OCA\Social\Service\PostImportService;
 use OCA\Social\Tools\Exceptions\RequestContentException;
 use OCA\Social\Tools\Exceptions\RequestNetworkException;
@@ -89,6 +90,7 @@ class LargeMoveInTest extends TestCase {
 			$this->importsRequest(), $appData, $this->jobList(), $this->createStub(ITempManager::class),
 			$this->createStub(MigrationService::class), $postImport, $moveIn, $accounts, new NullLogger(),
 			$this->createStub(FollowFrom::class), $this->createStub(MigrationArchiveService::class), $this->time(),
+			$this->createStub(PersonalFiles::class),
 		);
 	}
 

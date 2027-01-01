@@ -26,6 +26,7 @@ use OCA\Social\Service\MigrationService;
 use OCA\Social\Service\MoveFinishService;
 use OCA\Social\Service\MoveInService;
 use OCA\Social\Service\MoveReadinessService;
+use OCA\Social\Service\PersonalFiles;
 use OCA\Social\Service\PostImportService;
 use OCA\Social\Service\SwitchService;
 use OCP\AppFramework\Http;
@@ -86,6 +87,7 @@ class MigrationController extends ClientApiController {
 		private SwitchService $switchService,
 		private BackupService $backupService,
 		private MoveReadinessService $moveReadinessService,
+		private PersonalFiles $personalFiles,
 	) {
 		parent::__construct($request, $userSession, $logger, $accountService, $clientService);
 	}
@@ -647,7 +649,8 @@ class MigrationController extends ClientApiController {
 	/**
 	 * Keeps the uploaded file and queues its import, answering **202**. One
 	 * import of a kind at a time per account: a second while the first runs
-	 * is a **409**.
+	 * is a **409**. With `path`, the import reads that file of the person's own
+	 * Nextcloud Files where it is, and an archive may be of any size.
 	 *
 	 * @param array<string, mixed> $options what the run should know
 	 * @param (callable(string): void)|null $check refuses an upload that cannot be imported, before it is kept
@@ -659,12 +662,31 @@ class MigrationController extends ClientApiController {
 			return $this->error($e);
 		}
 
-		$file = $_FILES['file'] ?? [];
-		if ($file === [] || ($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
-			return self::refusal('no file was uploaded', 'no-file', Http::STATUS_BAD_REQUEST);
+		$whole = !in_array($kind, [ImportJob::KIND_POSTS, ImportJob::KIND_ARCHIVE], true);
+		$maxSize = $whole ? self::LIST_MAX_SIZE : self::IMPORT_MAX_SIZE;
+		$ownPath = $this->request->getParam('path', '');
+		if (is_string($ownPath) && $ownPath !== '') {
+			// an app's token opens the Aloha Social account, not the person's Files
+			if ($this->userId !== $userId) {
+				return self::refusal('not logged in', 'not-signed-in', Http::STATUS_UNAUTHORIZED);
+			}
+			try {
+				$local = $this->personalFiles->localPath($userId, $ownPath);
+			} catch (MoveErrorException $e) {
+				return new DataResponse($e->toArray(), Http::STATUS_BAD_REQUEST);
+			}
+			$size = $whole ? (int)filesize($local) : 0;
+			$upload = null;
+			$options['files_path'] = $ownPath;
+		} else {
+			$file = $_FILES['file'] ?? [];
+			if ($file === [] || ($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
+				return self::refusal('no file was uploaded', 'no-file', Http::STATUS_BAD_REQUEST);
+			}
+			$size = $file['size'] ?? 0;
+			$local = $upload = $file['tmp_name'];
 		}
-		$maxSize = in_array($kind, [ImportJob::KIND_POSTS, ImportJob::KIND_ARCHIVE], true) ? self::IMPORT_MAX_SIZE : self::LIST_MAX_SIZE;
-		if (($file['size'] ?? 0) > $maxSize) {
+		if ($size > $maxSize) {
 			return self::refusal(
 				'this file is larger than ' . ($maxSize / 1024 / 1024) . ' MB',
 				'file-too-large',
@@ -679,14 +701,14 @@ class MigrationController extends ClientApiController {
 
 		if ($check !== null) {
 			try {
-				$check($file['tmp_name']);
+				$check($local);
 			} catch (Throwable $e) {
 				return $this->refused($e, Http::STATUS_BAD_REQUEST, 'reading an upload failed', ['userId' => $userId, 'kind' => $kind]);
 			}
 		}
 
 		try {
-			$job = $this->importQueueService->queue($userId, $kind, $file['tmp_name'], $options);
+			$job = $this->importQueueService->queue($userId, $kind, $upload, $options);
 		} catch (Throwable $e) {
 			return $this->refused($e, Http::STATUS_CONFLICT, 'queueing an import failed', ['userId' => $userId, 'kind' => $kind]);
 		}

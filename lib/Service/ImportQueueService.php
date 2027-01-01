@@ -87,6 +87,7 @@ class ImportQueueService {
 		private FollowFrom $followFrom,
 		private MigrationArchiveService $archiveService,
 		private ITimeFactory $time,
+		private PersonalFiles $personalFiles,
 	) {
 	}
 
@@ -95,7 +96,8 @@ class ImportQueueService {
 	 * run has read it, and the job that runs it is added for the next cron.
 	 *
 	 * @param string|null $uploadPath the uploaded file as PHP left it, or null for an import with no file
-	 * @param array<string, mixed> $options what the run should know: `fetch_media`, a source account
+	 * @param array<string, mixed> $options what the run should know: `fetch_media`, a source account,
+	 *                                      or `files_path`, a file of the person's own Files read instead of an upload
 	 *
 	 * @throws InvalidResourceException for a kind this does not run; MoveErrorException import-running for one already under way
 	 */
@@ -310,7 +312,7 @@ class ImportQueueService {
 
 			case ImportJob::KIND_POSTS:
 				$actor = $this->accountService->getActorFromUserId($userId);
-				$path = $this->temporaryCopy($job);
+				$path = $this->onDisk($job);
 				// no cap: the cap kept a request within its time limit, and a
 				// job has none; the whole archive is one run
 				$tally = $this->postImportService->import(
@@ -332,11 +334,14 @@ class ImportQueueService {
 				break;
 
 			case ImportJob::KIND_ARCHIVE:
-				$path = $this->temporaryCopy($job);
+				$path = $this->onDisk($job);
 				try {
 					$log = $this->archiveService->import($userId, $path, $progress);
 				} finally {
-					unlink($path);
+					// only a copy made for this run: the person's own file stays
+					if (!isset($job->getOptions()['files_path'])) {
+						unlink($path);
+					}
 				}
 				$job->setReport(['log' => array_slice($log, 0, self::REPORT_LOG_LINES)]);
 				break;
@@ -391,6 +396,10 @@ class ImportQueueService {
 
 	/** The kept upload, read whole: the CSV and JSON lists are small. */
 	private function contents(ImportJob $job): string {
+		$own = $this->ownFile($job);
+		if ($own !== null) {
+			return (string)file_get_contents($own);
+		}
 		if ($job->getFile() === '') {
 			throw new MoveErrorException('this import has no file to read', self::FILE_MISSING);
 		}
@@ -399,10 +408,14 @@ class ImportQueueService {
 	}
 
 	/**
-	 * The kept upload as a file on disk, for the importer that opens archives
+	 * The kept upload, or the person's own file, as a file on disk, for the importer that opens archives
 	 * with `ZipArchive`: appdata may be object storage, which has no path.
 	 */
-	private function temporaryCopy(ImportJob $job): string {
+	private function onDisk(ImportJob $job): string {
+		$own = $this->ownFile($job);
+		if ($own !== null) {
+			return $own;
+		}
 		if ($job->getFile() === '') {
 			throw new MoveErrorException('this import has no file to read', self::FILE_MISSING);
 		}
@@ -426,6 +439,13 @@ class ImportQueueService {
 		}
 
 		return $path;
+	}
+
+	/** The file in the person's own Files the import reads where it is, or null for an upload. */
+	private function ownFile(ImportJob $job): ?string {
+		$path = $job->getOptions()['files_path'] ?? '';
+
+		return is_string($path) && $path !== '' ? $this->personalFiles->localPath($job->getUserId(), $path) : null;
 	}
 
 	/** Deletes what a run kept, the upload and its lists, once it is over. */

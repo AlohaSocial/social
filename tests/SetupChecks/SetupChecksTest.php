@@ -288,8 +288,7 @@ class SetupChecksTest extends TestCase {
 
 		$this->assertSame(SetupResult::ERROR, $result->getSeverity());
 		$this->assertStringContainsString('http://internal:8080/index.php/apps/social/', $description);
-		$this->assertStringContainsString('occ config:app:delete social social_url', $description);
-		$this->assertStringContainsString('occ social:reset --uri=https://cloud.example/index.php', $description);
+		$this->assertStringContainsString('Start over with the address https://cloud.example/index.php', $description);
 	}
 
 	/**
@@ -309,7 +308,7 @@ class SetupChecksTest extends TestCase {
 		$this->assertSame(SetupResult::ERROR, $result->getSeverity());
 		$this->assertStringContainsString('https://old.example', $description);
 		$this->assertStringContainsString('https://new.example', $description);
-		$this->assertStringContainsString('occ social:reset --uri=https://new.example', $description);
+		$this->assertStringContainsString('start over with the address https://new.example', $description);
 	}
 
 	public function testAnAppThatHasNeverBeenOpenedIsNotADisagreement(): void {

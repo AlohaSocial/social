@@ -125,7 +125,7 @@ describe('SwitchWizard', () => {
 		await flushPromises()
 
 		expect(showError).toHaveBeenCalledWith({
-			text: 'That file is larger than this server takes. The details say how large it may be; ask your administrator about a larger one.',
+			text: 'That file is too large to upload here. The details say how large it may be. Put a larger archive into your Nextcloud Files, then choose it from there under Settings → Migration.',
 			details: 'this file is larger than 100 MB',
 		})
 	})
