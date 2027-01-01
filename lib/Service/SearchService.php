@@ -95,7 +95,7 @@ class SearchService {
 	 * for the search route, so only posts the reader may see are returned;
 	 * `RelayService` passes `false`, asking on nobody's behalf.
 	 */
-	public function resolveStatus(string $uri, bool $asViewer = false): ?Stream {
+	public function resolveStatus(string $uri, bool $asViewer = false, ?SearchUrlDocument $searchDocument = null): ?Stream {
 		// `getTypeFromSearch()` is no use here: it answers SEARCH_ALL for plain
 		// text, and SEARCH_ALL has the URI bit set, so every search term would
 		// look like an address worth fetching
@@ -109,7 +109,9 @@ class SearchService {
 		}
 
 		try {
-			$data = CurlService::servedAsActivityPub($this->curlService->retrieveObject($uri), $uri);
+			$data = CurlService::servedAsActivityPub(
+				$searchDocument?->retrieve($this->curlService, $uri) ?? $this->curlService->retrieveObject($uri), $uri
+			);
 			$object = AP::instance()->getItemFromData($data);
 
 			if ($object->getId() !== $uri) {
@@ -209,7 +211,7 @@ class SearchService {
 	 *
 	 * @return Person[]
 	 */
-	public function searchUri(string $search, bool $retrieve = true, bool $queue = true): array {
+	public function searchUri(string $search, bool $retrieve = true, bool $queue = true, ?SearchUrlDocument $searchDocument = null): array {
 		$type = $this->getTypeFromSearch($search);
 
 		if ($search === '' || !($type & self::SEARCH_URI)) {
@@ -233,7 +235,9 @@ class SearchService {
 		}
 
 		try {
-			return [$this->cacheActorService->getFromId($search)];
+			return [$searchDocument === null
+				? $this->cacheActorService->getFromId($search)
+				: $this->cacheActorService->getFromIdForSearch($search, $searchDocument)];
 		} catch (Exception $e) {
 		}
 

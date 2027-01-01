@@ -25,6 +25,7 @@ use OCA\Social\Service\HashtagService;
 use OCA\Social\Service\RemoteFetchQueue;
 use OCA\Social\Service\ReportService;
 use OCA\Social\Service\SearchService;
+use OCA\Social\Service\SearchUrlDocument;
 use OCA\Social\Service\StreamService;
 use OCA\Social\Service\VapidService;
 use OCA\Social\Tools\Nid;
@@ -223,9 +224,14 @@ class ApiController extends MastodonApiController {
 			$q = trim($q);
 			$limit = min(max($limit, 1), 40);
 
+			// An untyped URL search may ask about an actor and a post.
+			// Both inspect the same raw answer, but validate it independently.
+			$searchDocument = ($resolve && $type === '' && (str_starts_with($q, 'https://') || str_starts_with($q, 'http://')))
+				? new SearchUrlDocument($q) : null;
+
 			$accounts = [];
 			if ($type === '' || $type === 'accounts') {
-				$byUri = $this->searchService->searchUri($q, $resolve);
+				$byUri = $this->searchService->searchUri($q, $resolve, searchDocument: $searchDocument);
 				if ($following) {
 					$byUri = array_filter(
 						$byUri,
@@ -266,7 +272,7 @@ class ApiController extends MastodonApiController {
 				if ($resolve && $statuses === [] && $account_id === '' && $firstPage) {
 					// fetched as the reader, so a post they may not see is not
 					// handed over here either
-					$resolved = $this->searchService->resolveStatus($q, true);
+					$resolved = $this->searchService->resolveStatus($q, true, $searchDocument);
 					if ($resolved !== null) {
 						$resolved->setExportFormat(ACore::FORMAT_LOCAL);
 						$statuses = [$resolved];
