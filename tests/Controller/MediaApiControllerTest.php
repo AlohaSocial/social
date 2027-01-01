@@ -10,9 +10,11 @@ declare(strict_types=1);
 namespace OCA\Social\Tests\Controller;
 
 use OCA\Social\Controller\MediaApiController;
+use OCA\Social\Exceptions\MediaNotArrivedException;
 use OCA\Social\Middleware\AnonymousRateLimit;
 use OCA\Social\Model\ActivityPub\Object\Document;
 use OCA\Social\Service\AccountService;
+use OCA\Social\Service\ArrivingPictureService;
 use OCA\Social\Service\CacheActorService;
 use OCA\Social\Service\CacheDocumentService;
 use OCA\Social\Service\ClientService;
@@ -27,8 +29,10 @@ use OCP\AppFramework\Http;
 use OCP\AppFramework\Http\Attribute\FrontpageRoute;
 use OCP\AppFramework\Http\Attribute\UserRateLimit;
 use OCP\AppFramework\Http\DataDisplayResponse;
+use OCP\AppFramework\Http\RedirectResponse;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\Files\IRootFolder;
+use OCP\Files\NotFoundException;
 use OCP\Files\SimpleFS\ISimpleFile;
 use OCP\IRequest;
 use OCP\ITempManager;
@@ -184,7 +188,7 @@ class MediaApiControllerTest extends TestCase {
 	}
 
 	/** The controller over a mocked `DocumentService`, with every other collaborator a stub. */
-	private function controller(DocumentService $documentService): MediaApiController {
+	private function controller(DocumentService $documentService, ?ArrivingPictureService $arrivingPictures = null): MediaApiController {
 		// Response::getHeaders() reads both from the container
 		\OC::$server->register(IRequest::class, $this->createStub(IRequest::class));
 		$clock = $this->createStub(ITimeFactory::class);
@@ -214,7 +218,42 @@ class MediaApiControllerTest extends TestCase {
 			$this->createStub(GifService::class),
 			$this->createStub(FileCommentsService::class),
 			$this->createStub(\OCA\Social\Service\MediaPurgeService::class),
+			$arrivingPictures ?? $this->createStub(ArrivingPictureService::class),
 		);
+	}
+
+	private function arrivingPictures(Document|\Exception $outcome): ArrivingPictureService {
+		$pictures = $this->createStub(ArrivingPictureService::class);
+		if ($outcome instanceof Document) {
+			$pictures->method('open')->willReturn($outcome);
+		} else {
+			$pictures->method('open')->willThrowException($outcome);
+		}
+
+		return $pictures;
+	}
+
+	/** Once fetched, the reader is sent on to the copy of the size that was asked for. */
+	public function testAPictureFetchedForItsReaderIsServedFromItsCopy(): void {
+		$document = (new Document())->setMediaType('image/jpeg')->setLocalCopy('full')->setResizedCopy('small');
+		$controller = $this->controller($this->createStub(DocumentService::class), $this->arrivingPictures($document));
+
+		foreach (['original' => 'full', 'small' => 'small'] as $size => $copy) {
+			$response = $controller->mediaArriving('7', 'key', $size);
+			$this->assertInstanceOf(RedirectResponse::class, $response);
+			$this->assertSame('https://cloud.example/social.MediaApi.mediaOpen?uuid=' . $copy . '.jpeg', $response->getRedirectURL());
+		}
+	}
+
+	public function testAPictureStillOnItsWayIsWorthAskingForAgain(): void {
+		$documents = $this->createStub(DocumentService::class);
+
+		$later = $this->controller($documents, $this->arrivingPictures(new MediaNotArrivedException()))->mediaArriving('7', 'key', 'small');
+		$this->assertSame(Http::STATUS_SERVICE_UNAVAILABLE, $later->getStatus());
+		$this->assertSame('5', $later->getHeaders()['Retry-After'] ?? null);
+
+		$never = $this->controller($documents, $this->arrivingPictures(new NotFoundException()))->mediaArriving('7', 'key', 'small');
+		$this->assertSame(Http::STATUS_NOT_FOUND, $never->getStatus());
 	}
 
 	/**

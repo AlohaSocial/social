@@ -69,6 +69,7 @@
    @property {string} preview_url - Ex: "https://files.mastodon.social/media_attachments/files/022/345/792/small/57859aede991da25.jpeg"
    @property {string} [remote_url] -
    @property {number|null} [cache_error] - Social's finite remote-cache rejection code (1=size, 2=type, 3=access, 4=decode)
+   @property {boolean} [pending] - Social's own: the file is still to be fetched from its server
    @property {string} [media_type] - the stored file's MIME type
    @property {?string} [hls_url] - the adaptive stream's master playlist, null when the video has no ladder
    @property {object} meta -

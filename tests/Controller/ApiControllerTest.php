@@ -477,6 +477,7 @@ class ApiControllerTest extends TestCase {
 			'userSession' => $this->userSession,
 			'logger' => $logger ?? new NullLogger(),
 			'instanceService' => $this->instanceService,
+			'arrivingPictures' => $this->createStub(\OCA\Social\Service\ArrivingPictureService::class),
 			'externalSignupService' => $this->externalSignupService,
 			'atprotoIdentities' => (function () {
 				$identities = $this->createStub(\OCA\Social\Atproto\Identity\IdentityService::class);

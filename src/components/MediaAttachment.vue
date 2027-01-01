@@ -65,10 +65,10 @@
 			<!-- fetched as it comes into view and decoded off the main thread, with the
 			     blurhash holding the frame; a dense screen picks the original -->
 			<img
-				v-if="hasPreview && !previewFailed"
+				v-if="hasPreview && !previewFailed && !retrying"
 				class="attachment__preview attachment__preview--fading"
 				:class="{ 'attachment__preview--shown': previewLoaded }"
-				:src="attachment.preview_url"
+				:src="previewSource"
 				:srcset="srcset"
 				:sizes="srcsetSizes"
 				:alt="attachment.description || ''"
@@ -76,6 +76,14 @@
 				decoding="async"
 				@load="previewLoaded = true"
 				@error="onPreviewError">
+			<!-- a file of another server that is not here yet: not a broken one -->
+			<span
+				v-if="showsWaiting"
+				class="attachment__waiting"
+				:title="waitingLabel">
+				<NcLoadingIcon :size="32" />
+				<span class="attachment__waiting-text">{{ waitingLabel }}</span>
+			</span>
 			<!-- for media that has gone away, and media with no preview -->
 			<span
 				v-if="showsPlaceholder"
@@ -86,7 +94,7 @@
 				<ImageOff :size="32" />
 			</span>
 		</template>
-		<NcLoadingIcon v-if="attachment === null || (!previewLoaded && !showsPlaceholder && !isAv && !isFile)" :size="40" />
+		<NcLoadingIcon v-if="attachment === null || (!previewLoaded && !showsPlaceholder && !showsWaiting && !isAv && !isFile)" :size="40" />
 	</div>
 </template>
 
@@ -128,6 +136,29 @@ const SRCSET_MAX_WIDTH = 2560
  * frame do so; the rest is the widest a timeline column gets.
  */
 const SRCSET_SIZES = 'auto, (max-width: 700px) 100vw, 700px'
+
+/**
+ * How long to wait before asking again for a picture the server is still
+ * fetching, in milliseconds, one entry a try. The server leaves an origin that
+ * did not answer alone for five minutes, so the last one comes after that.
+ */
+const RETRY_AFTER = [4000, 15000, 60000, 330000]
+
+/**
+ * Whether the server says that a picture will never come. An `<img>` that
+ * failed does not tell, so the address is asked once more for its status.
+ *
+ * @param {string} url the address the picture was asked for by
+ * @return {Promise<boolean>}
+ */
+async function isGone(url) {
+	try {
+		return (await fetch(url, { redirect: 'manual' })).status === 404
+	} catch {
+		// no connection, which says nothing about the picture
+		return false
+	}
+}
 
 /** How many pixels the long side of a blurhash placeholder is drawn at. */
 const BLURHASH_PX = 32
@@ -203,6 +234,14 @@ export default {
 		return {
 			previewLoaded: false,
 			previewFailed: false,
+			/** how often a picture still on its way was asked for again */
+			retries: 0,
+			/** whether the next of those is being waited for */
+			retrying: false,
+			/** @type {ReturnType<typeof setTimeout>|null} the wait for it */
+			retryTimer: null,
+			/** @type {symbol|null} which failure is being waited out */
+			currentWait: null,
 			/** the hls.js player, where one was needed; not reactive */
 			hls: null,
 		}
@@ -398,6 +437,34 @@ export default {
 				&& this.attachment.preview_url !== ''
 		},
 
+		/** @return {boolean} whether the server has yet to fetch the file */
+		isPending() {
+			return this.attachment?.pending === true
+		},
+
+		/**
+		 * The address of the preview. The one of a picture still on its way
+		 * changes with every try, or the browser would answer with the failure
+		 * it remembers.
+		 *
+		 * @return {string}
+		 */
+		previewSource() {
+			const url = this.attachment.preview_url
+
+			return this.retries === 0 ? url : `${url}${url.includes('?') ? '&' : '?'}try=${this.retries}`
+		},
+
+		/** @return {boolean} whether to say that the file is still on its way */
+		showsWaiting() {
+			return this.isPending && !this.previewFailed && (this.retrying || !this.hasSource)
+		},
+
+		/** @return {string} */
+		waitingLabel() {
+			return t('social', 'Still on its way from the other server')
+		},
+
 		/**
 		 * The preview and the original as width candidates, where both are
 		 * known and the original is wider and not too large. An animated GIF
@@ -407,7 +474,7 @@ export default {
 		 */
 		srcset() {
 			const attachment = this.attachment
-			if (attachment?.type !== 'image' || !this.hasPreview || !this.hasSource
+			if (attachment?.type !== 'image' || this.isPending || !this.hasPreview || !this.hasSource
 				|| attachment.url === attachment.preview_url
 				|| String(attachment.media_type ?? '').toLowerCase() === 'image/gif') {
 				return undefined
@@ -429,7 +496,7 @@ export default {
 
 		/** @return {boolean} whether the still-image placeholder is on screen */
 		showsPlaceholder() {
-			if (this.attachment === null) {
+			if (this.attachment === null || this.showsWaiting) {
 				return false
 			}
 
@@ -485,6 +552,7 @@ export default {
 
 			this.previewLoaded = false
 			this.previewFailed = false
+			this.forgetRetries()
 			this.drawBlurhash()
 			this.attachPlaylist()
 		},
@@ -496,6 +564,7 @@ export default {
 	},
 
 	beforeUnmount() {
+		this.forgetRetries()
 		this.detachPlaylist()
 	},
 
@@ -547,9 +616,39 @@ export default {
 			}
 		},
 
-		onPreviewError() {
-			this.previewFailed = true
+		async onPreviewError() {
 			this.previewLoaded = false
+			if (!this.isPending || this.retries >= RETRY_AFTER.length) {
+				this.previewFailed = true
+				return
+			}
+
+			this.retrying = true
+			const wait = Symbol('wait')
+			this.currentWait = wait
+			const gone = await isGone(this.previewSource)
+			if (this.currentWait !== wait) {
+				// another attachment by now, or off the page
+				return
+			}
+			if (gone) {
+				this.retrying = false
+				this.previewFailed = true
+				return
+			}
+			this.retryTimer = setTimeout(() => {
+				this.retries++
+				this.retrying = false
+			}, RETRY_AFTER[this.retries])
+		},
+
+		/** Starts over with the tries for a picture that is still on its way. */
+		forgetRetries() {
+			clearTimeout(this.retryTimer ?? undefined)
+			this.retryTimer = null
+			this.currentWait = null
+			this.retries = 0
+			this.retrying = false
 		},
 
 		/**
@@ -700,7 +799,33 @@ export default {
 		color: var(--color-text-maxcontrast);
 	}
 
-	.loading-icon {
+	&__waiting {
+		position: absolute;
+		inset: 0;
+		z-index: 3;
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		justify-content: center;
+		gap: 8px;
+		padding: 8px;
+		box-sizing: border-box;
+		overflow: hidden;
+		text-align: center;
+	}
+
+	&__waiting-text {
+		max-width: 100%;
+		padding: 2px 10px;
+		box-sizing: border-box;
+		border-radius: var(--border-radius-pill);
+		background: var(--color-main-background);
+		color: var(--color-main-text);
+		font-size: 13px;
+		font-weight: normal;
+	}
+
+	> .loading-icon {
 		position: absolute;
 		top: calc(50% - 20px);
 		inset-inline-start: calc(50% - 20px);
