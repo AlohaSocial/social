@@ -1829,7 +1829,7 @@ This command uses its own `--json` flag; the inherited `--output` option is igno
 Seeds a plausible amount of content and times the queries behind the timelines, because a query's cost cannot be judged on the couple of dozen rows a development instance holds. **For development instances only** — it writes thousands of rows.
 
 ```
-php occ social:debug:benchmark [--actors=200] [--notes=5000] [--follows=150] [--followers=0] [--viewer=USER]
+php occ social:debug:benchmark [--workload=public|mixed] [--epoch=UNIX] [--actors=200] [--notes=5000] [--follows=150] [--followers=0] [--viewer=USER]
                          [--seed-only] [--time-only] [--runs=3] [--output=json|json_pretty]
                          [--fail-over=MS] [--threshold=PROBE[@LIMIT]=MS ...]
                          [--baseline=FILE] [--baseline-factor=3] [--clean] [-f|--force]
@@ -1837,22 +1837,24 @@ php occ social:debug:benchmark [--actors=200] [--notes=5000] [--follows=150] [--
 
 | Option | Value | Description |
 |--------|-------|-------------|
+| `--workload` | public or mixed (public) | Legacy uniform public posts, or versioned mixed-v1 feed and direct threads |
+| `--epoch` | Unix timestamp (now) | Mixed fixture newest time; recorded for reproducibility |
 | `--actors` | int (200) | Remote actors to seed |
-| `--notes` | int (5000) | Public notes to seed, five seconds apart going back from now |
+| `--notes` | int (5000) | Notes to seed (maximum 1,000,000), spanning five-second intervals |
 | `--follows` | int (150) | How many of those actors the viewer follows, which is what the home timeline joins through |
 | `--followers` | int (0) | How many of those actors follow the viewer **back**, which is what delivery reads: one queue row per distinct inbox when the viewer posts. An instance seeded without it measures reads and says nothing about writes |
 | `--viewer` | username | The local account the timelines are read as; the first local actor by default. It needs a Social account (`social:account:create`) |
 | `--seed-only` | none | Write the rows without timing anything |
-| `--time-only` | none | Time what is already seeded |
-| `--runs` | int (3) | Timed runs of each probe after one warm-up run; the median is reported |
+| `--time-only` | none | Time what is already seeded; for mixed fixtures recheck the existing counts and direct-message ordering/privacy first |
+| `--runs` | int (3) | Timed runs after one warm-up; p50 and nearest-rank p95 (1–1,000 samples) |
 | `--fail-over` | ms | A ceiling for every probe that has no `--threshold` of its own |
 | `--threshold` | `PROBE=MS` or `PROBE@LIMIT=MS` | A ceiling for one probe, at every page size or at one (`home=150`, `home@20=120`). Repeatable |
-| `--baseline` | file | A JSON file of earlier timings, keyed by database (`pgsql`, `mysql`, `sqlite`) and then by `probe@limit`; other top-level keys are ignored, so the file can say how it was measured |
+| `--baseline` | file | A JSON file of earlier timings, keyed by database (`pgsql`, `mysql`, `sqlite`) and then by `probe@limit`; mixed runs require the top-level `workload` to equal `mixed-v1`; compare the same stage and conditions |
 | `--baseline-factor` | number (3) | How many times its baseline entry a probe may take |
 | `--clean` | none | Delete everything the command wrote and nothing else |
 | `-f`, `--force` | none | Seed without asking (required with `--no-interaction`) |
 
-**What is seeded.** Every note is public, by one of the seeded actors in turn,
+**Legacy public workload.** Every note is public, by one of the seeded actors in turn,
 and says one of thirteen topic words. One note in ten carries a picture and one
 in twenty-five a video — the share of media a real timeline has, so that the
 Photos and Videos probes measure a page narrowed out of mostly text rather than
@@ -1861,7 +1863,7 @@ viewer and comes with the notification the inbox would have written; one in four
 carries one of twenty hashtags. The notes' recipient rows (public collection,
 author, the author's followers, and the viewer when mentioned) carry the note's
 nid, as the home timeline's page query reads it, and the hashtag rows and the
-words of the search index are written with them. The tables are then analysed
+words of the search index are written with them. The mixed workload additionally uses fixed times and IDs, skewed authors, followers-only and unlisted posts, and private direct threads; see [Performance.md](Performance.md) for the versioned distribution and stage parameters. The tables are then analysed
 (`ANALYZE`), so that the plans timed are the ones a live instance gets rather
 than ones made from the statistics of the tables before the seed.
 
@@ -1875,12 +1877,14 @@ planner sees the way it sees real data. The cost is that a column added to
 `social_stream` later is one this command forgets to write; that is the right
 trade for a development-only command and would be the wrong one anywhere else.
 
-**What is timed.** Nine probes, each at a page of 20 and of 50 (the largest
+**What is timed.** Ten probes, each at a page of 20 and of 50 (the largest
 page a client may ask for): `home`, `public`, `direct`, `notifications`,
 `photos` and `videos` (the home timeline narrowed as the web client's Photos
 and Videos pages narrow it), `hashtag` (the probed tag, `benchtag0`), `account`
-(the first seeded actor's profile) and `search` (the word `harbour`). Each is
-read once to warm the caches and then `--runs` times; the median is the number.
+(the first seeded actor's profile), `search` (the word `harbour`) and
+`direct-thread` (messages between the viewer and actor0). Each is read once
+to warm caches and then `--runs` times; median and p95 are reported. Empty
+probes fail in the mixed workload.
 
 **Limits.** A probe's ceiling is its `--threshold`, else `--fail-over`; its
 baseline allowance is `--baseline-factor` times its `--baseline` entry. It is
@@ -1895,14 +1899,18 @@ probe's median, rows, limit and verdict, the database, what was seeded, and the
 two switches that decide which query answers (`search_index_ready`,
 `dest_nid_filled`) — and sends the progress lines to stderr, so the output can
 be redirected into a file. `.github/workflows/perf-nightly.yml` runs it that way
-every night on MySQL and PostgreSQL with 100,000 notes, against the baseline in
-`tests/perf/benchmark-baseline.json`, and keeps each night's report as an
-artifact.
+every night on MySQL and PostgreSQL with 100,000 mixed notes, and keeps each
+night's report as an artifact. Legacy baseline files are not comparable to the
+mixed fixture.
 
-Seeding says how many rows it is about to write and asks before writing any of
-them; under `--no-interaction` it refuses unless `--force` is given, rather than
-seeding a production database because nobody was there to say no. `--clean` and
-`--time-only` write nothing and do not ask.
+Every invocation requires a separately provisioned database named
+`social_benchmark_*` and environment variable `SOCIAL_BENCHMARK_ISOLATED=1`.
+Never point it at production. Seeding also requires confirmation, or `--force`
+for unattended runs. `--clean` deletes fixture rows; `--time-only` reads without
+seeding. Mixed seeding refuses even a partial existing fixture and verifies
+actual actor, note, follow and visibility totals, and direct-message ordering
+and privacy. Mixed time-only runs perform the same direct verification and
+report observed totals, not a new seed manifest.
 
 Every row it writes carries `benchmark.invalid` in its id, which is what `--clean` matches on.
 

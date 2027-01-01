@@ -57,6 +57,9 @@ class PublicPagePlanAtScaleTest extends TestCase {
 		}
 
 		$connection = Server::get(IDBConnection::class);
+		if (!Benchmark::isIsolatedDatabase(Server::get(ConfigService::class)->getSystemValue('dbname'), getenv('SOCIAL_BENCHMARK_ISOLATED'))) {
+			return;
+		}
 		self::$platform = match ($connection->getDatabaseProvider()) {
 			IDBConnection::PLATFORM_MYSQL, IDBConnection::PLATFORM_MARIADB => 'mysql',
 			IDBConnection::PLATFORM_POSTGRES => 'pgsql',
@@ -104,7 +107,7 @@ class PublicPagePlanAtScaleTest extends TestCase {
 			$this->markTestSkipped('slow: seeds ' . self::NOTES . ' posts; run with SOCIAL_BENCHMARK=1');
 		}
 		if (self::$platform === '' || self::$viewer === null) {
-			$this->markTestSkipped('asserted on MySQL/MariaDB and PostgreSQL, with a local account to read as');
+			$this->markTestSkipped('requires a disposable social_benchmark_* database, SOCIAL_BENCHMARK_ISOLATED=1, MySQL/MariaDB or PostgreSQL, and a local account');
 		}
 		$request = Server::get(StreamRequest::class);
 		(new ReflectionProperty(StreamRequest::class, 'recipientNidsFilled'))->setValue($request, null);

@@ -1,14 +1,9 @@
 # SPDX-FileCopyrightText: 2026 Nextcloud GmbH and Nextcloud contributors
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
-# A query's cost cannot be judged on the dozen rows a test seeds. Every night
-# this seeds an instance the size of a small community — 100,000 notes by
-# 2,000 accounts, 300 of them followed — with `occ social:debug:benchmark` on MySQL
-# and on PostgreSQL, times the timelines, the search and the notifications,
-# and fails when a probe is over its limit: the larger of a fixed ceiling and
-# three times its entry in tests/perf/benchmark-baseline.json. The JSON report
-# is kept as an artifact, so the numbers can be followed from night to night.
-# See docs/OCC-Commands.md, `social:debug:benchmark`.
+# The mixed fixture measures populated local timeline, direct-message,
+# media metadata and search reads on a disposable database.
+# See docs/Performance.md for fixture versions and interpretation.
 
 name: Nightly performance
 
@@ -16,11 +11,19 @@ on:
   workflow_dispatch:
     inputs:
       notes:
-        description: 'Notes to seed'
+        description: 'Fresh fixture size (5k smoke, 100k nightly, larger manual stages)'
+        type: choice
+        options:
+          - '5000'
+          - '100000'
+          - '500000'
+          - '1000000'
         default: '100000'
-      baseline-factor:
-        description: 'How many times its baseline a probe may take'
-        default: '3'
+  pull_request:
+    paths:
+      - 'lib/Command/Benchmark.php'
+      - 'tests/Command/BenchmarkTest.php'
+      - '.github/workflows/perf-nightly.yml'
   schedule:
     - cron: '19 21 * * *'
   # the `full-ci` label (labelled-ci.yml), with the defaults above
@@ -34,13 +37,13 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  NOTES: ${{ github.event.inputs.notes || '100000' }}
-  BASELINE_FACTOR: ${{ github.event.inputs.baseline-factor || '3' }}
+  NOTES: ${{ github.event_name == 'pull_request' && '5000' || github.event.inputs.notes || '100000' }}
+  SOCIAL_BENCHMARK_ISOLATED: '1'
 
 jobs:
   benchmark:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 180
 
     strategy:
       fail-fast: false
@@ -68,7 +71,7 @@ jobs:
           MYSQL_ROOT_PASSWORD: rootpassword
           POSTGRES_USER: root
           POSTGRES_PASSWORD: rootpassword
-          POSTGRES_DB: nextcloud
+          POSTGRES_DB: social_benchmark_ci
         options: ${{ matrix.health }}
 
     steps:
@@ -104,7 +107,7 @@ jobs:
       - name: Set up Nextcloud
         run: |
           mkdir data
-          ./occ maintenance:install --verbose --database=${{ matrix.database }} --database-name=nextcloud --database-host=127.0.0.1 --database-port=4444 --database-user=root --database-pass=rootpassword --admin-user admin --admin-pass admin
+          ./occ maintenance:install --verbose --database=${{ matrix.database }} --database-name=social_benchmark_ci --database-host=127.0.0.1 --database-port=4444 --database-user=root --database-pass=rootpassword --admin-user admin --admin-pass admin
           ./occ app:enable --force ${{ env.APP_NAME }}
           # the app's own idea of where it lives; actor creation throws without it
           ./occ config:app:set social cloud_url --value http://localhost:8080
@@ -116,35 +119,40 @@ jobs:
           # recipient rows' nids itself, and there is nothing else to backfill.
           ./occ config:app:set social search_index_ready --value 1
           ./occ config:app:set social dest_nid_filled --value 1
+          ./occ config:app:set social stream_media_kind_filled --value 1
 
-      - name: Seed
+      - name: Seed and measure isolated mixed fixture
+        # A fresh install per matrix job keeps fixture sizes independent.
+        # Old public-only medians are not a mixed-workload baseline.
         run: |
+          case "$NOTES" in
+            5000) actors=200; follows=100 ;;
+            100000) actors=2000; follows=300 ;;
+            500000) actors=10000; follows=500 ;;
+            1000000) actors=20000; follows=700 ;;
+            *) echo "::error::Unsupported fixture size"; exit 1 ;;
+          esac
           php -d memory_limit=1G ./occ social:debug:benchmark --viewer=admin \
-            --actors=2000 --notes=$NOTES --follows=300 \
-            --seed-only --force --no-interaction
-
-      - name: Time
-        # a probe over its limit fails this step only after the report is
-        # written; the steps below still run, so the numbers of a failing
-        # night are kept too
-        run: |
-          php -d memory_limit=1G ./occ social:debug:benchmark --viewer=admin --time-only --runs=5 \
-            --output=json_pretty \
-            --baseline=apps/${{ env.APP_NAME }}/tests/perf/benchmark-baseline.json \
-            --baseline-factor=$BASELINE_FACTOR \
-            --fail-over=250 --threshold=home@20=150 \
+            --workload=mixed --actors="$actors" --notes="$NOTES" --follows="$follows" \
+            --followers="$follows" --force --no-interaction --runs=20 --output=json_pretty --fail-over=2000 \
             > benchmark-${{ matrix.database }}.json
+        # The command emits JSON even when a latency guardrail fails.
 
-      - name: Every probe read something
-        # a probe answering nothing is fast and measures nothing: the seed or
-        # the probe is broken. `direct` is the one the seed leaves empty.
+      - name: Record checkout provenance
         if: always()
         run: |
-          empty=$(jq -r '.probes | to_entries[] | select(.value.probe != "direct" and .value.rows == 0) | .key' benchmark-${{ matrix.database }}.json)
-          if [ -n "$empty" ]; then
-            echo "::error::these probes found no rows: $empty"
-            exit 1
-          fi
+          report=benchmark-${{ matrix.database }}.json
+          jq --arg app "$(git -C "apps/$APP_NAME" rev-parse HEAD)" \
+            --arg server "$(git rev-parse HEAD)" \
+            --arg runner "$RUNNER_OS/$RUNNER_ARCH" \
+            '. + {app_commit: $app, server_commit: $server, runner: $runner}' "$report" > "$report.tmp"
+          mv "$report.tmp" "$report"
+
+      - name: Verify all probes were populated
+        if: always()
+        run: |
+          jq -e '.seeded.fixture_version == "mixed-v1" and .seeded.notes == ($notes | tonumber) and (.seeded.direct_verification | .timeline_rows > 0 and .thread_rows > 0 and .outsider_rows == 0) and (.empty | length == 0) and (.probes | length == 20) and (.probes | all(.rows_min > 0))' \
+            --arg notes "$NOTES" benchmark-${{ matrix.database }}.json
 
       - name: Summary
         if: always()
@@ -152,9 +160,9 @@ jobs:
           {
             echo "### social:debug:benchmark on ${{ matrix.database }}, $NOTES notes"
             echo
-            echo '| probe | ms | rows | limit ms | |'
-            echo '|---|---:|---:|---:|---|'
-            jq -r '.probes | to_entries[] | "| \(.key) | \(.value.ms) | \(.value.rows) | \(.value.limit_ms // "–") | \(if .value.over then "**over**" else "" end) |"' benchmark-${{ matrix.database }}.json
+            echo '| probe | p50 ms | p95 ms | min rows | limit ms | |'
+            echo '|---|---:|---:|---:|---:|---|'
+            jq -r '.probes | to_entries[] | "| \(.key) | \(.value.p50_ms) | \(.value.p95_ms) | \(.value.rows_min) | \(.value.limit_ms // "–") | \(if .value.over then "**over**" else "" end) |"' benchmark-${{ matrix.database }}.json
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload the report

@@ -53,6 +53,19 @@ class BenchmarkTest extends TestCase {
 	/** @var list<string> the statements run outside the multi-row inserts */
 	private array $statements = [];
 
+	private string|false $previousOptIn;
+
+	protected function setUp(): void {
+		parent::setUp();
+		$this->previousOptIn = getenv('SOCIAL_BENCHMARK_ISOLATED');
+		putenv('SOCIAL_BENCHMARK_ISOLATED=1');
+	}
+
+	protected function tearDown(): void {
+		putenv($this->previousOptIn === false ? 'SOCIAL_BENCHMARK_ISOLATED' : 'SOCIAL_BENCHMARK_ISOLATED=' . $this->previousOptIn);
+		parent::tearDown();
+	}
+
 	private function viewer(): Person {
 		$viewer = new Person();
 		$viewer->setId(self::VIEWER);
@@ -66,15 +79,31 @@ class BenchmarkTest extends TestCase {
 	 * The command, with its writes recorded and, when `$ms` is given, every
 	 * probe taking that many milliseconds.
 	 */
-	private function tester(?float $ms = null, string $database = 'sqlite'): CommandTester {
+	private function tester(?float $ms = null, string $database = 'sqlite', string $databaseName = 'social_benchmark_unit', bool $emptyDirect = false, bool $leakDirect = false): CommandTester {
 		$accountService = $this->createStub(AccountService::class);
 		$accountService->method('getActor')->willReturn($this->viewer());
 
 		$streamRequest = $this->createStub(StreamRequest::class);
-		$streamRequest->method('getTimeline')->willReturnCallback(function (ProbeOptions $options): array {
+		$firstDirectRead = true;
+		$streamRequest->method('getTimeline')->willReturnCallback(function (ProbeOptions $options) use ($emptyDirect, &$firstDirectRead): array {
 			$this->asked[] = clone $options;
+			if ($options->getProbe() === ProbeOptions::DIRECT) {
+				if ($emptyDirect && !$firstDirectRead) {
+					return [];
+				}
+				$firstDirectRead = false;
+				if ($this->written !== []) {
+					return $this->directFixtureNotes(self::VIEWER, null, $options->getLimit());
+				}
+			}
 
 			return array_fill(0, $options->getLimit(), new Note());
+		});
+		$streamRequest->method('directBetween')->willReturnCallback(function (Person $viewer, string $otherId, int $limit) use ($leakDirect): array {
+			if ($this->written === []) {
+				return array_fill(0, $limit, new Note());
+			}
+			return $this->directFixtureNotes($leakDirect ? self::VIEWER : $viewer->getId(), $otherId, $limit);
 		});
 		$streamRequest->method('searchContent')->willReturnCallback(function (string $term, int $limit): array {
 			$this->searched[] = [$term, $limit];
@@ -89,8 +118,10 @@ class BenchmarkTest extends TestCase {
 			return $this->createStub(IResult::class);
 		});
 
+		$config = $this->createStub(ConfigService::class);
+		$config->method('getSystemValue')->willReturn($databaseName);
 		$written = &$this->written;
-		$command = new class($streamRequest, $this->createStub(StreamDestRequest::class), $this->createStub(CacheActorsRequest::class), $this->createStub(FollowsRequest::class), $accountService, $this->createStub(ActorsRequest::class), $connection, $this->createStub(IRequest::class), $this->createStub(ConfigService::class), $written, $ms, $database) extends Benchmark {
+		$command = new class($streamRequest, $this->createStub(StreamDestRequest::class), $this->createStub(CacheActorsRequest::class), $this->createStub(FollowsRequest::class), $accountService, $this->createStub(ActorsRequest::class), $connection, $this->createStub(IRequest::class), $config, $written, $ms, $database) extends Benchmark {
 			/** @var array<string, list<array<string, mixed>>> */
 			private array $sink;
 
@@ -118,6 +149,21 @@ class BenchmarkTest extends TestCase {
 				}
 			}
 
+			protected function fixtureCount(string $table): int {
+				return count($this->sink[$table] ?? []);
+			}
+
+			protected function seededVisibilityCounts(): array {
+				$counts = Benchmark::visibilityCounts(0);
+				foreach ($this->sink[CoreRequestBuilder::TABLE_STREAM] ?? [] as $row) {
+					if ($row['type'] === Note::TYPE) {
+						$counts[$row['visibility']]++;
+					}
+				}
+
+				return $counts;
+			}
+
 			protected function databaseName(): string {
 				return $this->database;
 			}
@@ -127,7 +173,9 @@ class BenchmarkTest extends TestCase {
 					return parent::measure($read, $limit, $runs);
 				}
 
-				return [$this->ms, $read($limit)];
+				$rows = $read($limit);
+
+				return [$this->ms, $rows, $this->ms, $rows];
 			}
 		};
 
@@ -144,16 +192,37 @@ class BenchmarkTest extends TestCase {
 		return $report;
 	}
 
+	/** @return list<Note> Independently select the direct destination rows from the seed. */
+	private function directFixtureNotes(string $viewer, ?string $peer, int $limit): array {
+		$recipients = [];
+		foreach ($this->rows(CoreRequestBuilder::TABLE_STREAM_DEST) as $row) {
+			if ($row['type'] === 'dm') {
+				$recipients[$row['stream_id']][] = $row['actor_id'];
+			}
+		}
+		$posts = [];
+		foreach ($this->notes() as $row) {
+			$dest = $recipients[$row['id_prim']] ?? [];
+			if (!in_array(md5($viewer), $dest, true) || ($peer !== null && !in_array(md5($peer), $dest, true))) {
+				continue;
+			}
+			$note = new Note();
+			$note->setId($row['id']);
+			$posts[] = $note;
+		}
+		return array_slice($posts, 0, $limit);
+	}
+
 	/** @return list<array<string, mixed>> */
 	private function rows(string $table): array {
 		return $this->written[$table] ?? [];
 	}
 
-	private function seed(int $notes = 1000, int $actors = 50): void {
+	private function seed(int $notes = 1000, int $actors = 50, string $workload = 'public'): void {
 		$tester = $this->tester();
 		$this->assertSame(0, $tester->execute([
 			'--viewer' => 'viewer', '--notes' => (string)$notes, '--actors' => (string)$actors,
-			'--follows' => '40', '--seed-only' => true, '--force' => true,
+			'--workload' => $workload, '--epoch' => '1780000000', '--follows' => '40', '--seed-only' => true, '--force' => true,
 		]), $tester->getDisplay());
 	}
 
@@ -327,6 +396,163 @@ class BenchmarkTest extends TestCase {
 		$this->assertSame(20, $report['probes']['search@20']['rows']);
 	}
 
+	public function testMixedSeedHasPrivateThreadsAndDeterministicDistribution(): void {
+		$this->seed(1000, 50, 'mixed');
+		$first = $this->written;
+		$notes = $this->notes();
+		$byVisibility = array_count_values(array_column($notes, 'visibility'));
+		$this->assertSame(Benchmark::visibilityCounts(1000), $byVisibility);
+		$byPrim = array_column($notes, null, 'id_prim');
+		$destinations = [];
+		foreach ($this->rows(CoreRequestBuilder::TABLE_STREAM_DEST) as $row) {
+			$destinations[$row['stream_id']][] = $row;
+		}
+		$viewerConversations = 0;
+		foreach ($notes as $note) {
+			$dest = $destinations[$note['id_prim']];
+			if ($note['visibility'] === Stream::TYPE_DIRECT) {
+				$this->assertCount(2, $dest);
+				$this->assertSame(['dm', 'dm'], array_column($dest, 'type'));
+				$this->assertEqualsCanonicalizing([md5($note['attributed_to']), md5($note['to'])], array_column($dest, 'actor_id'));
+				$this->assertArrayHasKey($note['root_prim'], $byPrim);
+				$root = $byPrim[$note['root_prim']];
+				$this->assertSame('', $root['in_reply_to']);
+				if ($note['in_reply_to'] !== '') {
+					$this->assertSame($note['root_prim'], $byPrim[$note['in_reply_to_prim']]['root_prim']);
+				}
+				if (in_array(md5(self::VIEWER), array_column($dest, 'actor_id'), true)) {
+					$viewerConversations++;
+				}
+			} else {
+				$this->assertNotContains('dm', array_column($dest, 'type'));
+			}
+			if (in_array($note['visibility'], [Stream::TYPE_DIRECT, Stream::TYPE_FOLLOWERS], true)) {
+				$this->assertNotContains(md5(Stream::CONTEXT_PUBLIC), array_column($dest, 'actor_id'));
+			}
+		}
+		$this->assertGreaterThan(50, $viewerConversations);
+		$this->assertLessThan(100, $viewerConversations);
+		$this->written = [];
+		$this->seed(1000, 50, 'mixed');
+		$this->assertSame($first, $this->written, 'fixture is reproducible with the same viewer and seed parameters');
+	}
+
+	public function testIsolatedDatabaseGuardRejectsProductionEvenWithForce(): void {
+		$this->assertFalse(Benchmark::isIsolatedDatabase('nextcloud', '1'));
+		$this->assertFalse(Benchmark::isIsolatedDatabase('social_benchmark_ci', false));
+		$this->assertFalse(Benchmark::isIsolatedDatabase('social_benchmark_ci', 'yes'));
+		$this->assertTrue(Benchmark::isIsolatedDatabase('social_benchmark_ci', '1'));
+		$tester = $this->tester(null, 'mysql', 'nextcloud');
+		foreach ([['--force' => true], ['--clean' => true], ['--time-only' => true]] as $options) {
+			$this->assertSame(1, $tester->execute(['--viewer' => 'viewer'] + $options));
+			$this->assertSame([], $this->written);
+			$this->assertSame([], $this->asked);
+		}
+	}
+
+	public function testReportIncludesPercentilesAndMixedManifest(): void {
+		$tester = $this->tester(1.0);
+		$this->assertSame(0, $tester->execute([
+			'--viewer' => 'viewer', '--actors' => '50', '--notes' => '1000',
+			'--workload' => 'mixed', '--force' => true, '--output' => 'json',
+		]));
+		$report = json_decode($tester->getDisplay(), true);
+		$this->assertSame(Benchmark::FIXTURE_VERSION, $report['seeded']['fixture_version']);
+		$this->assertSame(Benchmark::visibilityCounts(1000), $report['seeded']['visibility_counts']);
+		$this->assertSame([], $report['empty']);
+		$this->assertGreaterThan(0, $report['seeded']['direct_verification']['timeline_rows']);
+		$this->assertGreaterThan(0, $report['seeded']['direct_verification']['thread_rows']);
+		$this->assertSame(0, $report['seeded']['direct_verification']['outsider_rows']);
+		foreach ($report['probes'] as $probe) {
+			$this->assertSame($probe['ms'], $probe['p50_ms']);
+			$this->assertGreaterThanOrEqual($probe['p50_ms'], $probe['p95_ms']);
+			$this->assertGreaterThan(0, $probe['rows_min']);
+		}
+	}
+
+	public function testMixedEmptyProbeFailsAndIsNamedInReport(): void {
+		$this->seed(1000, 50, 'mixed');
+		$tester = $this->tester(1.0, 'sqlite', 'social_benchmark_unit', true);
+		$report = $this->report($tester, ['--workload' => 'mixed'], 1);
+		$this->assertSame(['direct@20', 'direct@50'], $report['empty']);
+	}
+
+	public function testMixedSeedRefusesToTimeAnUnauthorizedThreadLeak(): void {
+		$tester = $this->tester(1.0, 'sqlite', 'social_benchmark_unit', false, true);
+		$this->assertSame(1, $tester->execute([
+			'--viewer' => 'viewer', '--actors' => '50', '--notes' => '1000',
+			'--workload' => 'mixed', '--force' => true,
+		]));
+		$this->assertStringContainsString('privacy check failed', $tester->getDisplay());
+	}
+
+	public function testMixedSeedRefusesActorsAndFollowsLeftByInterruptedSeed(): void {
+		$this->seed(1000, 50, 'mixed');
+		$this->written = array_intersect_key($this->written, array_flip([
+			CoreRequestBuilder::TABLE_CACHE_ACTORS,
+			CoreRequestBuilder::TABLE_FOLLOWS,
+		]));
+		$before = $this->written;
+		$tester = $this->tester(1.0);
+
+		$this->assertSame(1, $tester->execute([
+			'--viewer' => 'viewer', '--actors' => '20', '--notes' => '500',
+			'--workload' => 'mixed', '--force' => true,
+		]));
+		$this->assertStringContainsString('requires an empty seed', $tester->getDisplay());
+		$this->assertSame($before, $this->written);
+	}
+
+	public function testMixedTimeOnlyRefusesUnauthorizedThreadLeak(): void {
+		$this->seed(1000, 50, 'mixed');
+		$before = $this->written;
+		$tester = $this->tester(1.0, 'sqlite', 'social_benchmark_unit', false, true);
+
+		$this->assertSame(1, $tester->execute([
+			'--viewer' => 'viewer', '--workload' => 'mixed', '--time-only' => true,
+		]));
+		$this->assertStringContainsString('privacy check failed', $tester->getDisplay());
+		$this->assertSame($before, $this->written);
+	}
+
+	public function testMixedTimeOnlyRefusesWrongVisibilityCounts(): void {
+		$this->seed(1000, 50, 'mixed');
+		foreach ($this->written[CoreRequestBuilder::TABLE_STREAM] as &$row) {
+			if ($row['visibility'] === Stream::TYPE_PUBLIC) {
+				$row['visibility'] = Stream::TYPE_UNLISTED;
+				break;
+			}
+		}
+		unset($row);
+		$tester = $this->tester(1.0);
+
+		$this->assertSame(1, $tester->execute([
+			'--viewer' => 'viewer', '--workload' => 'mixed', '--time-only' => true,
+		]));
+		$this->assertStringContainsString('visibility counts differ', $tester->getDisplay());
+	}
+
+	public function testMixedTimeOnlyReportsNewVerificationOfExistingFixture(): void {
+		$this->seed(1000, 50, 'mixed');
+		$before = $this->written;
+		$report = $this->report($this->tester(1.0), ['--workload' => 'mixed']);
+		$this->assertNull($report['seeded']);
+		$verified = $report['existing_fixture_verification'];
+		$this->assertSame(50, $verified['actors']);
+		$this->assertSame(1000, $verified['notes']);
+		$this->assertSame(40, $verified['follows']);
+		$this->assertSame(Benchmark::visibilityCounts(1000), $verified['visibility_counts']);
+		$this->assertSame(0, $verified['direct_verification']['outsider_rows']);
+		$this->assertGreaterThan(0, $verified['direct_verification']['thread_rows']);
+		$this->assertSame($before, $this->written);
+	}
+
+	public function testNearestRankTailLatency(): void {
+		$this->assertSame(0.0, Benchmark::p95([]));
+		$this->assertSame(19.0, Benchmark::p95(array_reverse(array_map('floatval', range(1, 20)))));
+		$this->assertSame(100.0, Benchmark::p95([3.0, 100.0, 1.0]));
+	}
+
 	public function testTheMedianIsReportedSoOneSlowRunDoesNotDecide(): void {
 		$this->assertSame(3.0, Benchmark::median([9.0, 1.0, 3.0]));
 		$this->assertSame(2.5, Benchmark::median([4.0, 1.0, 2.0, 3.0]));
@@ -406,6 +632,10 @@ class BenchmarkTest extends TestCase {
 			'a threshold without a value' => [['--threshold' => ['home']]],
 			'a zero ceiling' => [['--fail-over' => '0']],
 			'no runs' => [['--runs' => '0']],
+			'an invalid epoch' => [['--epoch' => 'recent']],
+			'an unknown workload' => [['--workload' => 'unknown']],
+			'a malformed count' => [['--notes' => '999abc']],
+			'an excessive count' => [['--notes' => '1000001']],
 			'a negative factor' => [['--baseline-factor' => '-1']],
 			'a baseline that is not there' => [['--baseline' => '/nonexistent/baseline.json']],
 		];
@@ -415,7 +645,7 @@ class BenchmarkTest extends TestCase {
 	#[DataProvider('badOptions')]
 	public function testAMistakenOptionIsRefusedBeforeAnythingIsSeeded(array $options): void {
 		$tester = $this->tester();
-		$exit = $tester->execute(['--viewer' => 'viewer', '--notes' => '10', '--actors' => '2', '--force' => true] + $options);
+		$exit = $tester->execute($options + ['--viewer' => 'viewer', '--notes' => '10', '--actors' => '2', '--force' => true]);
 
 		$this->assertSame(1, $exit);
 		$this->assertSame([], $this->written, 'nothing was written');

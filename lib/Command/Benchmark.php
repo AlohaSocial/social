@@ -50,6 +50,9 @@ class Benchmark extends SocialCommand {
 	/** every actor, note and follow this command writes lives under this host */
 	public const HOST = 'benchmark.invalid';
 
+	/** Explicitly provisioned disposable database, never an existing instance. */
+	public const FIXTURE_VERSION = 'mixed-v1';
+
 	/**
 	 * The page sizes every probe is timed at: Mastodon's default page, and
 	 * the largest one `ProbeOptions` lets a client ask for.
@@ -59,7 +62,7 @@ class Benchmark extends SocialCommand {
 	/** What the probes are, in the order they are timed and reported. */
 	public const PROBES = [
 		'home', 'public', 'direct', 'notifications',
-		'photos', 'videos', 'hashtag', 'account', 'search',
+		'photos', 'videos', 'hashtag', 'account', 'search', 'direct-thread',
 	];
 
 	/*
@@ -128,6 +131,9 @@ class Benchmark extends SocialCommand {
 	/** `--followers`, read in `execute()` and used by the seeder. */
 	private int $followersWanted = 0;
 
+	private bool $mixed = false;
+	private int $fixtureEpoch = 0;
+
 	/** The attachment column of a seeded picture or video post, by kind. */
 	private array $attachmentTemplates = [];
 
@@ -150,6 +156,8 @@ class Benchmark extends SocialCommand {
 		parent::configure();
 		$this->setName('social:debug:benchmark')
 			->setDescription('Seed a realistic amount of test content and time the timeline queries (development instances only)')
+			->addOption('workload', '', InputOption::VALUE_REQUIRED, 'public (legacy) or mixed (versioned feed and DM fixture)', 'public')
+			->addOption('epoch', '', InputOption::VALUE_REQUIRED, 'mixed fixture newest publication Unix timestamp; defaults to now')
 			->addOption('actors', '', InputOption::VALUE_REQUIRED, 'remote actors to seed', '200')
 			->addOption('notes', '', InputOption::VALUE_REQUIRED, 'notes to seed', '5000')
 			->addOption('follows', '', InputOption::VALUE_REQUIRED, 'of those actors, how many the viewer follows', '150')
@@ -160,7 +168,7 @@ class Benchmark extends SocialCommand {
 			->addOption('viewer', '', InputOption::VALUE_REQUIRED, 'the local account the timelines are read as', '')
 			->addOption('seed-only', '', InputOption::VALUE_NONE, 'seed without timing')
 			->addOption('time-only', '', InputOption::VALUE_NONE, 'time what is already seeded')
-			->addOption('runs', '', InputOption::VALUE_REQUIRED, 'timed runs of each probe; the median is reported', '3')
+			->addOption('runs', '', InputOption::VALUE_REQUIRED, 'timed runs of each probe; p50 and p95 are reported', '3')
 			->addOption(
 				'fail-over', '', InputOption::VALUE_REQUIRED,
 				'fail when a probe takes longer than this many milliseconds'
@@ -196,6 +204,12 @@ class Benchmark extends SocialCommand {
 			$log = ($output instanceof ConsoleOutputInterface) ? $output->getErrorOutput() : new NullOutput();
 		}
 
+		if (!self::isIsolatedDatabase($this->configService->getSystemValue('dbname'), getenv('SOCIAL_BENCHMARK_ISOLATED'))) {
+			$log->writeln('<error>Refusing benchmark: require a disposable social_benchmark_* database and SOCIAL_BENCHMARK_ISOLATED=1.</error>');
+
+			return 1;
+		}
+
 		if ($input->getOption('clean')) {
 			$log->writeln('removed ' . $this->clean() . ' seeded rows');
 
@@ -205,7 +219,28 @@ class Benchmark extends SocialCommand {
 		// every option is checked before anything is written: a typo in a
 		// threshold should not cost the half hour a large seed takes
 		try {
+			if ($input->getOption('seed-only') && $input->getOption('time-only')) {
+				throw new \InvalidArgumentException('--seed-only and --time-only are mutually exclusive');
+			}
+			$workload = $input->getOption('workload');
+			if (!in_array($workload, ['public', 'mixed'], true)) {
+				throw new \InvalidArgumentException('--workload must be public or mixed');
+			}
+			$this->mixed = $workload === 'mixed';
+			$epoch = (string)($input->getOption('epoch') ?? time());
+			if (!ctype_digit($epoch) || (int)$epoch < 5000000 || (int)$epoch > time()) {
+				throw new \InvalidArgumentException('--epoch must be a Unix timestamp with room for the entire fixture and not in the future');
+			}
+			$this->fixtureEpoch = (int)$epoch;
 			$limits = $this->limitOptions($input);
+			if (!$input->getOption('time-only')) {
+				foreach (['actors' => [2, 100000], 'notes' => [1, 1000000], 'follows' => [0, 100000], 'followers' => [0, 100000]] as $option => [$min, $max]) {
+					$raw = (string)$input->getOption($option);
+					if (!ctype_digit($raw) || (int)$raw < $min || (int)$raw > $max) {
+						throw new \InvalidArgumentException('--' . $option . ' must be an integer within ' . $min . '..' . $max);
+					}
+				}
+			}
 		} catch (\InvalidArgumentException $e) {
 			$log->writeln('<error>' . $e->getMessage() . '</error>');
 
@@ -218,6 +253,7 @@ class Benchmark extends SocialCommand {
 		}
 
 		$seeded = null;
+		$existingVerification = null;
 		if (!$input->getOption('time-only')) {
 			$confirmed = $this->confirmSeeding(
 				$input,
@@ -236,7 +272,40 @@ class Benchmark extends SocialCommand {
 				'follows' => (int)$input->getOption('follows'),
 				'followers' => max(0, $this->followersWanted),
 			];
+			if ($this->mixed) {
+				$seeded['fixture_version'] = self::FIXTURE_VERSION;
+				$seeded['epoch'] = $this->fixtureEpoch;
+			}
+			if ($this->mixed && $this->hasSeededRows()) {
+				$log->writeln('<error>Mixed fixture requires an empty seed; use a fresh database or --clean first.</error>');
+
+				return 1;
+			}
+			$seedStarted = (float)hrtime(true);
 			$this->seed($seeded['actors'], $seeded['notes'], $seeded['follows'], $viewer, $log);
+			if ($this->mixed) {
+				$seeded['seed_seconds'] = round(((float)hrtime(true) - $seedStarted) / 1e9, 3);
+				$seeded['follows_effective'] = min($seeded['follows'], $seeded['actors']);
+				$seeded['followers_effective'] = min($seeded['followers'], $seeded['actors']);
+				$verified = $this->verifyMixedFixture(
+					$viewer, $log, $seeded['actors'], $seeded['notes'],
+					$seeded['follows_effective'] + $seeded['followers_effective']
+				);
+				if ($verified === null) {
+					return 1;
+				}
+				$seeded['visibility_counts'] = $verified['visibility_counts'];
+				$seeded['direct_verification'] = $verified['direct_verification'];
+			}
+		} elseif ($this->mixed) {
+			$existingVerification = $this->verifyMixedFixture($viewer, $log);
+			if ($existingVerification === null) {
+				return 1;
+			}
+			$log->writeln(sprintf(
+				'Verified existing fixture: %d actors, %d notes, %d follow rows; direct ordering and outsider check passed.',
+				$existingVerification['actors'], $existingVerification['notes'], $existingVerification['follows']
+			));
 		}
 
 		if ($input->getOption('seed-only')) {
@@ -246,14 +315,22 @@ class Benchmark extends SocialCommand {
 		$results = $this->time($viewer, $limits['runs'], $log);
 		$verdicts = self::judge($results, $limits['thresholds'], $limits['failOver'], $limits['baseline'], $limits['factor']);
 		$over = array_keys(array_filter($verdicts, static fn (array $v): bool => $v['over']));
+		$empty = $this->mixed ? array_keys(array_filter($results, static fn (array $v): bool => ($v['rows_min'] ?? $v['rows']) === 0)) : [];
 
 		if ($json) {
 			$output->writeln((string)json_encode(
-				$this->report($results, $verdicts, $over, $seeded, $viewer, $limits['runs']),
+				$this->report($results, $verdicts, $over, $seeded, $viewer, $limits['runs']) + ['empty' => $empty]
+					+ ($existingVerification === null ? [] : ['existing_fixture_verification' => $existingVerification]),
 				JSON_UNESCAPED_SLASHES | (($input->getOption('output') === self::OUTPUT_FORMAT_JSON_PRETTY) ? JSON_PRETTY_PRINT : 0)
 			));
 		} else {
 			$this->printResults($results, $verdicts, $viewer, $output);
+		}
+
+		if ($empty !== []) {
+			$log->writeln('<error>empty mixed-workload probes: ' . implode(', ', $empty) . '</error>');
+
+			return 1;
 		}
 
 		if ($over !== []) {
@@ -273,9 +350,10 @@ class Benchmark extends SocialCommand {
 	 * @throws \InvalidArgumentException naming the option that is wrong
 	 */
 	private function limitOptions(InputInterface $input): array {
-		$runs = (int)$input->getOption('runs');
-		if ($runs < 1) {
-			throw new \InvalidArgumentException('--runs must be at least 1');
+		$rawRuns = (string)$input->getOption('runs');
+		$runs = (int)$rawRuns;
+		if (!ctype_digit($rawRuns) || $runs < 1 || $runs > 1000) {
+			throw new \InvalidArgumentException('--runs must be within 1..1000');
 		}
 
 		$failOver = null;
@@ -349,6 +427,10 @@ class Benchmark extends SocialCommand {
 			throw new \InvalidArgumentException('--baseline ' . $path . ': not a JSON object');
 		}
 
+		if ($this->mixed && ($decoded['workload'] ?? null) !== self::FIXTURE_VERSION) {
+			throw new \InvalidArgumentException('--baseline must identify workload ' . self::FIXTURE_VERSION);
+		}
+
 		$entries = $decoded[$this->databaseName()] ?? [];
 		$baseline = [];
 		foreach (is_array($entries) ? $entries : [] as $key => $ms) {
@@ -368,7 +450,7 @@ class Benchmark extends SocialCommand {
 	 * noise on fast probes, the baseline lets slow probes pass until they
 	 * regress. A probe with neither has no limit.
 	 *
-	 * @param array<string, array{probe: string, limit: int, ms: float, rows: int}> $results
+	 * @param array<string, array{probe: string, limit: int, ms: float, p50_ms?: float, p95_ms?: float, rows: int, rows_min?: int}> $results
 	 * @param array<string, float> $thresholds
 	 * @param array<string, float> $baseline
 	 *
@@ -393,11 +475,13 @@ class Benchmark extends SocialCommand {
 		return $verdicts;
 	}
 
-	/**
-	 * The command ships with every install and seeding writes thousands of
-	 * rows into whatever database occ points at, so it asks for confirmation
-	 * and refuses when nobody can answer.
-	 */
+	/** Both the database name and process opt-in are required, even for cleanup. */
+	public static function isIsolatedDatabase(mixed $name, string|false $optIn): bool {
+		return $optIn === '1' && is_string($name)
+			&& preg_match('/^social_benchmark_[a-z0-9_]+$/D', $name) === 1;
+	}
+
+	/** Seeding also requires confirmation, or --force for unattended runs. */
 	private function confirmSeeding(InputInterface $input, OutputInterface $output, int $actors, int $notes): bool {
 		$output->writeln(
 			'<error>This writes ' . $notes . ' notes and ' . $actors
@@ -515,7 +599,7 @@ class Benchmark extends SocialCommand {
 	private function seedActors(int $actors, OutputInterface $output): array {
 		$ids = [];
 		$rows = [];
-		$now = $this->stamp();
+		$now = $this->stamp($this->mixed ? $this->fixtureEpoch : null);
 
 		for ($i = 0; $i < $actors; $i++) {
 			$id = self::actorId($i);
@@ -566,7 +650,7 @@ class Benchmark extends SocialCommand {
 		}
 
 		$rows = [];
-		$now = $this->stamp();
+		$now = $this->stamp($this->mixed ? $this->fixtureEpoch : null);
 		$written = 0;
 		$wanted = min($follows, count($ids)) + min($followers, count($ids));
 
@@ -639,10 +723,10 @@ class Benchmark extends SocialCommand {
 		}
 
 		$rows = self::emptyBatch();
-		$now = time();
+		$now = $this->mixed ? $this->fixtureEpoch : time();
 
 		for ($i = 0; $i < $notes; $i++) {
-			$this->noteRows($i, $ids, $viewer, $now, $rows);
+			$this->noteRows($i, $ids, $viewer, $now, $rows, $notes);
 
 			if (count($rows[CoreRequestBuilder::TABLE_STREAM]) >= self::CHUNK) {
 				$this->insertBatch($rows);
@@ -704,8 +788,13 @@ class Benchmark extends SocialCommand {
 	 * @param string[] $ids the seeded actors, who take turns writing
 	 * @param array<string, list<array<string, mixed>>> $rows
 	 */
-	private function noteRows(int $i, array $ids, Person $viewer, int $now, array &$rows): void {
-		$author = $ids[$i % count($ids)];
+	private function noteRows(int $i, array $ids, Person $viewer, int $now, array &$rows, int $notes): void {
+		if ($this->mixed && self::visibilityOf($i) === Stream::TYPE_DIRECT) {
+			$this->directRows($i, $ids, $viewer, $now, $notes, $rows);
+
+			return;
+		}
+		$author = $ids[$this->mixed ? self::authorIndex($i, count($ids)) : $i % count($ids)];
 		$id = 'https://' . self::HOST . '/notes/' . $i;
 		$prim = md5($id);
 		// spread over the recent past, newest first, so that a page of
@@ -714,12 +803,21 @@ class Benchmark extends SocialCommand {
 		$followers = $author . '/followers';
 		// the same snowflake `StreamRequest::save()` mints; every timeline pages
 		// and orders on it, so seeded rows must sort with real ones
-		$nid = Nid::fromPublishedTime($published, random_int(1, StreamRequest::NID_LIMIT - 1), StreamRequest::NID_LIMIT);
+		$nid = Nid::fromPublishedTime($published, $this->mixed ? 1 : random_int(1, StreamRequest::NID_LIMIT - 1), StreamRequest::NID_LIMIT);
 
 		$media = self::mediaOf($i);
 		$hashtag = self::hashtagOf($i);
 		$mention = self::mentionsViewer($i);
-		$cc = [$followers];
+		$visibility = $this->mixed ? self::visibilityOf($i) : Stream::TYPE_PUBLIC;
+		$to = match ($visibility) {
+			Stream::TYPE_FOLLOWERS, Stream::TYPE_UNLISTED => $followers,
+			default => ACore::CONTEXT_PUBLIC,
+		};
+		$cc = match ($visibility) {
+			Stream::TYPE_FOLLOWERS => [],
+			Stream::TYPE_UNLISTED => [ACore::CONTEXT_PUBLIC],
+			default => [$followers],
+		};
 		$content = '<p>seeded note ' . $i . ' about ' . self::TOPICS[max(0, $i) % count(self::TOPICS)];
 		if ($mention) {
 			$cc[] = $viewer->getId();
@@ -738,7 +836,7 @@ class Benchmark extends SocialCommand {
 			'id' => $id,
 			'id_prim' => $prim,
 			'type' => Note::TYPE,
-			'to' => ACore::CONTEXT_PUBLIC,
+			'to' => $to,
 			'cc' => (string)json_encode($cc, JSON_UNESCAPED_SLASHES),
 			'content' => $content,
 			'published' => gmdate('Y-m-d\TH:i:s\Z', $published),
@@ -746,7 +844,7 @@ class Benchmark extends SocialCommand {
 			'attributed_to' => $author,
 			'attributed_to_prim' => md5($author),
 			'author_host' => DomainBlocksRequestBuilder::authorHostOf($author),
-			'visibility' => Stream::TYPE_PUBLIC,
+			'visibility' => $visibility,
 			'hashtags' => (string)json_encode(($hashtag === '') ? [] : [$hashtag]),
 			'attachments' => $attachments,
 			'media_kind' => Stream::mediaKindOf($attachments),
@@ -754,11 +852,11 @@ class Benchmark extends SocialCommand {
 			'creation' => $this->stamp($published),
 		]);
 
-		foreach ([
-			[ACore::CONTEXT_PUBLIC, 'to'],
-			[$author, 'to'],
-			[$followers, 'cc'],
-		] as [$recipient, $subtype]) {
+		$recipients = [$to => 'to', $author => 'to'];
+		foreach ($cc as $recipient) {
+			$recipients[$recipient] ??= 'cc';
+		}
+		foreach ($recipients as $recipient => $subtype) {
 			$rows[CoreRequestBuilder::TABLE_STREAM_DEST][] = self::destRow($prim, $recipient, 'recipient', $subtype, $nid);
 		}
 
@@ -781,11 +879,10 @@ class Benchmark extends SocialCommand {
 		// the post names the viewer, so it reaches them as a recipient, and
 		// the inbox writes them a notification of it: a row of its own, found
 		// by its `notif` recipient row, as `NoteInterface` saves it
-		$rows[CoreRequestBuilder::TABLE_STREAM_DEST][] = self::destRow($prim, $viewer->getId(), 'recipient', 'cc', $nid);
 
 		$notificationId = $id . '/notification+mention/' . md5($viewer->getId());
 		$notificationPrim = md5($notificationId);
-		$notificationNid = Nid::fromPublishedTime($published, random_int(1, StreamRequest::NID_LIMIT - 1), StreamRequest::NID_LIMIT);
+		$notificationNid = Nid::fromPublishedTime($published, $this->mixed ? 2 : random_int(1, StreamRequest::NID_LIMIT - 1), StreamRequest::NID_LIMIT);
 		$rows[CoreRequestBuilder::TABLE_STREAM][] = $this->streamRow([
 			'nid' => $notificationNid,
 			'id' => $notificationId,
@@ -807,6 +904,124 @@ class Benchmark extends SocialCommand {
 		$rows[CoreRequestBuilder::TABLE_STREAM_DEST][] = self::destRow(
 			$notificationPrim, $viewer->getId(), 'notif', '', $notificationNid
 		);
+	}
+
+	/** The first ten posts of every hundred are a thread of direct messages. */
+	public static function visibilityOf(int $i): string {
+		return match (true) {
+			$i % 100 < 10 => Stream::TYPE_DIRECT,
+			$i % 100 < 20 => Stream::TYPE_FOLLOWERS,
+			$i % 100 < 30 => Stream::TYPE_UNLISTED,
+			default => Stream::TYPE_PUBLIC,
+		};
+	}
+
+	/** @return array<string, int> */
+	public static function visibilityCounts(int $notes): array {
+		$counts = [Stream::TYPE_DIRECT => 0, Stream::TYPE_FOLLOWERS => 0, Stream::TYPE_UNLISTED => 0, Stream::TYPE_PUBLIC => 0];
+		for ($i = 0; $i < $notes; $i++) {
+			$counts[self::visibilityOf($i)]++;
+		}
+
+		return $counts;
+	}
+
+	/** Half of the posts are by the most active tenth of the accounts. */
+	public static function authorIndex(int $i, int $actors): int {
+		$rank = hexdec(substr(hash('sha256', 'author:' . $i), 0, 7));
+
+		return ($i % 2 === 0) ? (int)$rank % max(1, intdiv($actors, 10)) : (int)$rank % $actors;
+	}
+
+	private static function threadPeer(int $thread, int $actors): int {
+		return ($thread % 5 === 0) ? 0 : self::authorIndex($thread, $actors);
+	}
+
+	/** @return list<string> The newest 50 expected viewer messages, optionally in the actor0 thread. */
+	private static function expectedDirectIds(int $actors, int $notes, bool $actorZeroOnly): array {
+		$expected = [];
+		for ($i = 0; $i < $notes && count($expected) < ProbeOptions::MAX_LIMIT; $i++) {
+			$thread = intdiv($i, 100);
+			if (self::visibilityOf($i) !== Stream::TYPE_DIRECT || $thread % 4 === 3
+				|| ($actorZeroOnly && self::threadPeer($thread, $actors) !== 0)) {
+				continue;
+			}
+			$expected[] = 'https://' . self::HOST . '/notes/' . $i;
+		}
+
+		return $expected;
+	}
+
+	/**
+	 * Exercise the same query and hydration paths that will be timed, but
+	 * first establish that they return exactly the intended ordered messages.
+	 *
+	 * @return ?array{timeline_rows: int, thread_rows: int, outsider_rows: int}
+	 */
+	private function verifyDirectFixture(Person $viewer, int $actors, int $notes): ?array {
+		$this->streamRequest->setViewer($viewer);
+		$options = new ProbeOptions($this->request);
+		$options->setProbe(ProbeOptions::DIRECT)->setLimit(ProbeOptions::MAX_LIMIT);
+		$timeline = array_map(static fn (Stream $stream): string => $stream->getId(), $this->streamRequest->getTimeline($options));
+		$thread = array_map(static fn (Stream $stream): string => $stream->getId(), $this->streamRequest->directBetween($viewer, self::actorId(0), ProbeOptions::MAX_LIMIT));
+
+		$outsider = new Person();
+		$outsider->setId('https://' . self::HOST . '/users/outsider');
+		$outsider->setPreferredUsername('outsider');
+		$outsider->setFollowers($outsider->getId() . '/followers');
+		$hidden = $this->streamRequest->directBetween($outsider, self::actorId(0), ProbeOptions::MAX_LIMIT);
+		$this->streamRequest->setViewer($viewer);
+
+		if ($timeline === [] || $thread === [] || $hidden !== []
+			|| $timeline !== self::expectedDirectIds($actors, $notes, false)
+			|| $thread !== self::expectedDirectIds($actors, $notes, true)) {
+			return null;
+		}
+
+		return ['timeline_rows' => count($timeline), 'thread_rows' => count($thread), 'outsider_rows' => 0];
+	}
+
+	/**
+	 * @param string[] $ids
+	 * @param array<string, list<array<string, mixed>>> $rows
+	 */
+	private function directRows(int $i, array $ids, Person $viewer, int $now, int $notes, array &$rows): void {
+		$thread = intdiv($i, 100);
+		$rootIndex = min($thread * 100 + 9, $notes - 1);
+		$root = 'https://' . self::HOST . '/notes/' . $rootIndex;
+		$parent = ($i === $rootIndex) ? '' : 'https://' . self::HOST . '/notes/' . ($i + 1);
+		$peerIndex = self::threadPeer($thread, count($ids));
+		$peer = $ids[$peerIndex];
+		// One quarter of threads belong to other actors, never to the viewer.
+		$other = ($thread % 4 === 3) ? $ids[($peerIndex + 1) % count($ids)] : $viewer->getId();
+		$author = ($i % 2 === 0) ? $peer : $other;
+		$recipient = ($author === $peer) ? $other : $peer;
+		$id = 'https://' . self::HOST . '/notes/' . $i;
+		$prim = md5($id);
+		$published = $now - $i * 5;
+		$nid = Nid::fromPublishedTime($published, 1, StreamRequest::NID_LIMIT);
+		$rows[CoreRequestBuilder::TABLE_STREAM][] = $this->streamRow([
+			'nid' => $nid,
+			'id' => $id,
+			'id_prim' => $prim,
+			'type' => Note::TYPE,
+			'to' => $recipient,
+			'content' => '<p>seeded confidential message ' . $i . '</p>',
+			'published' => gmdate('Y-m-d\TH:i:s\Z', $published),
+			'published_time' => $this->stamp($published),
+			'attributed_to' => $author,
+			'attributed_to_prim' => md5($author),
+			'author_host' => DomainBlocksRequestBuilder::authorHostOf($author),
+			'visibility' => Stream::TYPE_DIRECT,
+			'in_reply_to' => $parent,
+			'in_reply_to_prim' => ($parent === '') ? '' : md5($parent),
+			'root_prim' => md5($root),
+			'local' => (int)($author === $viewer->getId()),
+			'creation' => $this->stamp($published),
+		]);
+		foreach ([$author, $recipient] as $actorId) {
+			$rows[CoreRequestBuilder::TABLE_STREAM_DEST][] = self::destRow($prim, $actorId, 'dm', '', $nid);
+		}
 	}
 
 	/**
@@ -837,6 +1052,9 @@ class Benchmark extends SocialCommand {
 			'author_host' => '',
 			'object_id' => '',
 			'object_id_prim' => '',
+			'in_reply_to' => '',
+			'in_reply_to_prim' => '',
+			'root_prim' => null,
 			'visibility' => '',
 			'hashtags' => '[]',
 			'details' => '{}',
@@ -947,9 +1165,26 @@ class Benchmark extends SocialCommand {
 		};
 	}
 
+	private function databaseVersion(): ?string {
+		$sql = match ($this->databaseName()) {
+			'pgsql', 'mysql' => 'SELECT VERSION()',
+			'sqlite' => 'SELECT sqlite_version()',
+			default => '',
+		};
+		if ($sql === '') {
+			return null;
+		}
+
+		$result = $this->connection->executeQuery($sql);
+		$version = $result->fetchOne();
+		$result->closeCursor();
+
+		return is_string($version) ? $version : null;
+	}
+
 	/** The datetime string every `creation` column in this app carries. */
 	private function stamp(?int $at = null): string {
-		return date('Y-m-d H:i:s', $at ?? time());
+		return gmdate('Y-m-d H:i:s', $at ?? time());
 	}
 
 	/**
@@ -981,7 +1216,7 @@ class Benchmark extends SocialCommand {
 	 * @return array<string, callable(int): int> probe => reads one page of
 	 *                                           that size and says how many rows it had
 	 */
-	private function probes(): array {
+	private function probes(Person $viewer): array {
 		$timeline = fn (string $probe, ?callable $narrow = null): callable => function (int $limit) use ($probe, $narrow): int {
 			$options = new ProbeOptions($this->request);
 			$options->setProbe($probe)->setLimit($limit);
@@ -1010,13 +1245,14 @@ class Benchmark extends SocialCommand {
 				$options->setAccountId(self::actorId(0));
 			}),
 			'search' => fn (int $limit): int => count($this->streamRequest->searchContent(self::PROBED_WORD, $limit)),
+			'direct-thread' => fn (int $limit): int => count($this->streamRequest->directBetween($viewer, self::actorId(0), $limit)),
 		];
 	}
 
 	/**
 	 * Every probe at every page size.
 	 *
-	 * @return array<string, array{probe: string, limit: int, ms: float, rows: int}> keyed `probe@limit`
+	 * @return array<string, array{probe: string, limit: int, ms: float, p50_ms?: float, p95_ms?: float, rows: int, rows_min?: int}> keyed `probe@limit`
 	 */
 	private function time(Person $viewer, int $runs, OutputInterface $log): array {
 		$this->streamRequest->setViewer($viewer);
@@ -1024,10 +1260,13 @@ class Benchmark extends SocialCommand {
 		$log->writeln('timing the timeline queries as ' . $viewer->getPreferredUsername() . '…');
 
 		$results = [];
-		foreach ($this->probes() as $probe => $read) {
+		foreach ($this->probes($viewer) as $probe => $read) {
 			foreach (self::PROBE_LIMITS as $limit) {
-				[$ms, $rows] = $this->measure($read, $limit, $runs);
-				$results[$probe . '@' . $limit] = ['probe' => $probe, 'limit' => $limit, 'ms' => round($ms, 2), 'rows' => $rows];
+				[$ms, $rows, $p95, $minRows] = $this->measure($read, $limit, $runs);
+				$results[$probe . '@' . $limit] = [
+					'probe' => $probe, 'limit' => $limit, 'ms' => round($ms, 2), 'p50_ms' => round($ms, 2),
+					'p95_ms' => round($p95, 2), 'rows' => $rows, 'rows_min' => $minRows,
+				];
 			}
 		}
 
@@ -1039,20 +1278,33 @@ class Benchmark extends SocialCommand {
 	 * read. The median, so one run that met a checkpoint does not decide it.
 	 *
 	 * @param callable(int): int $read
-	 * @return array{0: float, 1: int} milliseconds, and the rows the page had
+	 * @return array{0: float, 1: int, 2: float, 3: int} median, last row count, p95, minimum row count
 	 */
 	protected function measure(callable $read, int $limit, int $runs): array {
 		$read($limit);
 
 		$times = [];
 		$rows = 0;
+		$minRows = $limit;
 		for ($run = 0; $run < $runs; $run++) {
 			$start = (float)hrtime(true);
 			$rows = $read($limit);
+			$minRows = min($minRows, $rows);
 			$times[] = ((float)hrtime(true) - $start) / 1e6;
 		}
 
-		return [self::median($times), $rows];
+		return [self::median($times), $rows, self::p95($times), $minRows];
+	}
+
+	/** @param list<float> $values */
+	public static function p95(array $values): float {
+		if ($values === []) {
+			return 0.0;
+		}
+
+		sort($values);
+
+		return $values[(int)ceil((float)count($values) * 0.95) - 1];
 	}
 
 	/** @param list<float> $values */
@@ -1068,17 +1320,17 @@ class Benchmark extends SocialCommand {
 	}
 
 	/**
-	 * @param array<string, array{probe: string, limit: int, ms: float, rows: int}> $results
+	 * @param array<string, array{probe: string, limit: int, ms: float, p50_ms?: float, p95_ms?: float, rows: int, rows_min?: int}> $results
 	 * @param array<string, array{limit_ms: ?float, over: bool}> $verdicts
 	 */
 	private function printResults(array $results, array $verdicts, Person $viewer, OutputInterface $output): void {
 		$output->writeln('');
-		$output->writeln('as ' . $viewer->getPreferredUsername() . ', median of each probe:');
+		$output->writeln('as ' . $viewer->getPreferredUsername() . ', p50 and p95 of each probe:');
 		foreach ($results as $key => $result) {
 			$limit = $verdicts[$key]['limit_ms'];
 			$output->writeln(sprintf(
-				'  %-14s limit %-4d %8.1f ms  (%d rows)%s',
-				$result['probe'], $result['limit'], $result['ms'], $result['rows'],
+				'  %-14s limit %-4d %8.1f / %8.1f ms  (%d rows)%s',
+				$result['probe'], $result['limit'], $result['ms'], $result['p95_ms'] ?? $result['ms'], $result['rows'],
 				($limit === null) ? '' : sprintf('  %s %.0f ms', $verdicts[$key]['over'] ? 'OVER' : '≤', $limit)
 			));
 		}
@@ -1088,10 +1340,10 @@ class Benchmark extends SocialCommand {
 	 * What `--output=json` prints: the timings, what they were held to, and
 	 * enough about the instance to tell two runs' numbers apart.
 	 *
-	 * @param array<string, array{probe: string, limit: int, ms: float, rows: int}> $results
+	 * @param array<string, array{probe: string, limit: int, ms: float, p50_ms?: float, p95_ms?: float, rows: int, rows_min?: int}> $results
 	 * @param array<string, array{limit_ms: ?float, over: bool}> $verdicts
 	 * @param string[] $over
-	 * @param ?array<string, int> $seeded
+	 * @param ?array<string, mixed> $seeded
 	 * @return array<string, mixed>
 	 */
 	private function report(array $results, array $verdicts, array $over, ?array $seeded, Person $viewer, int $runs): array {
@@ -1102,21 +1354,112 @@ class Benchmark extends SocialCommand {
 
 		return [
 			'database' => $this->databaseName(),
+			'database_version' => $this->databaseVersion(),
 			'php' => PHP_VERSION,
 			'measured_at' => gmdate('Y-m-d\TH:i:s\Z'),
 			'viewer' => $viewer->getPreferredUsername(),
 			'runs' => $runs,
+			'php_peak_allocated_bytes' => memory_get_peak_usage(true),
+			'nextcloud_version' => (string)$this->configService->getSystemValue('version'),
 			'seeded' => $seeded,
+			'workload' => $this->mixed ? self::FIXTURE_VERSION : 'public-legacy',
 			// the two switches that decide which query a timeline or a search
 			// is answered by; a number measured with either off is a number
 			// about the slower path
 			'flags' => [
 				'search_index_ready' => $this->configService->getAppValue(SearchTermsRequest::READY) === '1',
 				'dest_nid_filled' => $this->configService->getAppValueBool(ConfigService::SOCIAL_DEST_NID_FILLED),
+				'media_kind_filled' => $this->configService->getAppValueBool(ConfigService::SOCIAL_STREAM_MEDIA_KIND_FILLED),
 			],
 			'probes' => $probes,
 			'over' => $over,
 		];
+	}
+
+	private function hasSeededRows(): bool {
+		foreach ([CoreRequestBuilder::TABLE_CACHE_ACTORS, CoreRequestBuilder::TABLE_FOLLOWS, CoreRequestBuilder::TABLE_STREAM] as $table) {
+			if ($this->fixtureCount($table) !== 0) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/** Only primary fixture rows carry the synthetic host in their id. */
+	protected function fixtureCount(string $table): int {
+		$qb = $this->connection->getQueryBuilder();
+		$qb->selectAlias($qb->func()->count('*'), 'amount')->from($table)
+			->where($qb->expr()->like('id', $qb->createNamedParameter('https://' . self::HOST . '/%')));
+		$cursor = $qb->executeQuery();
+		try {
+			return (int)$cursor->fetchOne();
+		} finally {
+			$cursor->closeCursor();
+		}
+	}
+
+	/**
+	 * Reverify existing fixtures as well as newly seeded ones. Existing row
+	 * totals do not establish the original seed options or its elapsed time.
+	 *
+	 * @return ?array{actors: int, notes: int, follows: int, visibility_counts: array<string, int>, direct_verification: array{timeline_rows: int, thread_rows: int, outsider_rows: int}}
+	 */
+	private function verifyMixedFixture(
+		Person $viewer, OutputInterface $log, ?int $expectedActors = null, ?int $expectedNotes = null, ?int $expectedFollows = null,
+	): ?array {
+		$actors = $this->fixtureCount(CoreRequestBuilder::TABLE_CACHE_ACTORS);
+		$follows = $this->fixtureCount(CoreRequestBuilder::TABLE_FOLLOWS);
+		$actual = $this->seededVisibilityCounts();
+		$notes = array_sum($actual);
+		if ($actors < 2 || $actors > 100000 || $notes < 1 || $notes > 1000000
+			|| ($expectedActors !== null && $actors !== $expectedActors)
+			|| ($expectedNotes !== null && $notes !== $expectedNotes)
+			|| ($expectedFollows !== null && $follows !== $expectedFollows)) {
+			$log->writeln('<error>Mixed fixture row counts do not match a valid fixture; no timings are valid.</error>');
+
+			return null;
+		}
+
+		$expected = self::visibilityCounts($notes);
+		ksort($actual);
+		$sortedExpected = $expected;
+		ksort($sortedExpected);
+		if ($actual !== $sortedExpected) {
+			$log->writeln('<error>Mixed fixture visibility counts differ from the expected distribution; no timings are valid.</error>');
+
+			return null;
+		}
+
+		$dmCheck = $this->verifyDirectFixture($viewer, $actors, $notes);
+		if ($dmCheck === null) {
+			$log->writeln('<error>Mixed fixture direct timeline, thread ordering or privacy check failed; no timings are valid.</error>');
+
+			return null;
+		}
+
+		return [
+			'actors' => $actors, 'notes' => $notes, 'follows' => $follows,
+			'visibility_counts' => $expected, 'direct_verification' => $dmCheck,
+		];
+	}
+
+	/** @return array<string, int> */
+	protected function seededVisibilityCounts(): array {
+		$counts = self::visibilityCounts(0);
+		$qb = $this->connection->getQueryBuilder();
+		$qb->select('visibility')->selectAlias($qb->func()->count('*'), 'amount')
+			->from(CoreRequestBuilder::TABLE_STREAM)
+			->where($qb->expr()->like('id', $qb->createNamedParameter('https://' . self::HOST . '/notes/%')))
+			->andWhere($qb->expr()->eq('type', $qb->createNamedParameter(Note::TYPE)))
+			->groupBy('visibility');
+		$cursor = $qb->executeQuery();
+		while ($row = $cursor->fetch()) {
+			$counts[(string)$row['visibility']] = (int)$row['amount'];
+		}
+		$cursor->closeCursor();
+
+		return $counts;
 	}
 
 	/**
@@ -1128,7 +1471,7 @@ class Benchmark extends SocialCommand {
 	 * pages to stay under `IN` list limits.
 	 */
 	private function clean(): int {
-		$like = '%' . $this->connection->escapeLikeParameter(self::HOST) . '%';
+		$like = 'https://' . $this->connection->escapeLikeParameter(self::HOST) . '/%';
 		$removed = 0;
 
 		// what the seeded posts are keyed by, a page at a time
