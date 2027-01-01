@@ -90,9 +90,11 @@ server**. It shows only what works on this server:
 - **In a Bluesky app**, where Bluesky is switched on, the hosting provider
   address, and a link to the app passwords in **Settings → Bluesky**
   (see [Bluesky apps](#bluesky)).
-- **Apps known to work**: Aloha Social for iPhone, iPad and Mac, Aloha Social
-  for Android, and Elk and Phanpy in a browser, all of them Mastodon apps, and
-  the Bluesky app. The card has no QR code.
+- **Which apps to use**, each with a link: the Aloha Social apps for Apple
+  devices, Android, the desktop and the terminal; other Mastodon apps
+  (Mastodon, Ice Cubes, Ivory, Mona, Moshidon, Tusky, and Elk and Phanpy in the
+  browser), with a link to Mastodon's list of more; and the Bluesky app. The
+  card has no QR code.
 
 ### Registering without a Nextcloud account
 

@@ -26,7 +26,8 @@ async function mountCard(props = {}) {
 	return wrapper
 }
 
-const apps = (wrapper) => wrapper.findAll('.use-in-app__apps li').map((item) => item.text())
+const apps = (wrapper) => wrapper.findAll('.use-in-app__app-name').map((name) => name.text())
+const headings = (wrapper) => wrapper.findAll('h4').map((heading) => heading.text())
 const codes = (wrapper) => wrapper.findAll('.use-in-app__code').map((code) => code.text())
 
 describe('the Use it in an app card', () => {
@@ -42,10 +43,20 @@ describe('the Use it in an app card', () => {
 		expect(wrapper.find('h3').text()).toBe('Use it in an app')
 		expect(codes(wrapper)).toEqual(['cloud.example'])
 		expect(apps(wrapper)).toEqual([
-			'Aloha Social for iPhone, iPad and Mac',
+			'Aloha Social for Apple devices',
 			'Aloha Social for Android',
-			'Elk and Phanpy, in a browser',
+			'Aloha Social for desktop',
+			'Aloha Social for the terminal',
+			'Mastodon',
+			'Ice Cubes',
+			'Ivory',
+			'Mona',
+			'Moshidon',
+			'Tusky',
+			'Elk',
+			'Phanpy',
 		])
+		expect(headings(wrapper)).toEqual(['Aloha Social apps', 'Mastodon apps'])
 		expect(wrapper.findComponent(RouterLinkStub).exists()).toBe(false)
 	})
 
@@ -54,8 +65,21 @@ describe('the Use it in an app card', () => {
 
 		expect(codes(wrapper)).toEqual(['https://cloud.example'])
 		expect(wrapper.text()).toContain('Mastodon apps cannot sign in to this server yet.')
-		expect(apps(wrapper)).toEqual(['The Bluesky app'])
+		expect(apps(wrapper)).toEqual(['Bluesky'])
 		expect(wrapper.findComponent(RouterLinkStub).props('to')).toEqual({ name: 'settings', hash: '#bluesky' })
+	})
+
+	it('links every app to where it can be had, in a tab of its own', async () => {
+		const wrapper = await mountCard({ apps: { mastodon: 'cloud.example', bluesky: 'https://cloud.example' } })
+		const links = wrapper.findAll('.use-in-app__app')
+
+		expect(links).toHaveLength(apps(wrapper).length)
+		for (const link of links) {
+			expect(link.attributes('href')).toMatch(/^https:\/\//)
+			expect(link.attributes('target')).toBe('_blank')
+			expect(link.attributes('rel')).toBe('noopener noreferrer')
+		}
+		expect(wrapper.find('a[href="https://joinmastodon.org/apps"].use-in-app__link').text()).toBe('More Mastodon apps')
 	})
 
 	it('says so when no app can sign in, rather than offering an address that fails', async () => {
@@ -73,7 +97,7 @@ describe('the Use it in an app card', () => {
 
 		expect(get).toHaveBeenCalledWith('/index.php/apps/social/about/info')
 		expect(codes(wrapper)).toEqual(['cloud.example', 'https://cloud.example'])
-		expect(apps(wrapper)).toContain('The Bluesky app')
+		expect(apps(wrapper)).toContain('Bluesky')
 	})
 
 	it('offers no address when the addresses cannot be loaded', async () => {
