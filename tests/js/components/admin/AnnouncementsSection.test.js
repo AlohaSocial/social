@@ -8,6 +8,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import axios from '@nextcloud/axios'
 
 import AnnouncementsSection from '../../../../src/components/admin/AnnouncementsSection.vue'
+import { pressConfirm } from '../../confirmDialog.js'
 
 vi.mock('@nextcloud/axios', () => ({
 	default: { get: vi.fn(), post: vi.fn(), delete: vi.fn() },
@@ -120,7 +121,7 @@ describe('the announcements section', () => {
 		await wrapper.find('tbody td:last-child button').trigger('click')
 		expect(axios.delete).not.toHaveBeenCalled()
 
-		await wrapper.vm.remove(wrapper.vm.pending)
+		pressConfirm(wrapper)
 		await flushPromises()
 
 		expect(axios.delete).toHaveBeenCalledWith(ANNOUNCEMENTS + '/3')

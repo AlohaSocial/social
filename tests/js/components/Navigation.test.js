@@ -1592,9 +1592,9 @@ describe('Navigation', () => {
 			expect(composer.vm.isEditDirty).toBe(true)
 			const confirmed = wrapper.vm.requestComposerClose()
 			await nextTick()
-			// The real ConfirmDialog emits close followed by confirm.
-			wrapper.vm.answerComposerDiscard(false)
+			// The real ConfirmDialog emits confirm followed by close.
 			wrapper.vm.answerComposerDiscard(true)
+			wrapper.vm.answerComposerDiscard(false)
 			expect(await confirmed).toBe(true)
 			expect(post.content).toBe('<p>Before</p>')
 		})

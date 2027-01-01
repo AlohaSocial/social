@@ -8,6 +8,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import axios from '@nextcloud/axios'
 
 import AccountsSection, { PAGE } from '../../../../src/components/admin/AccountsSection.vue'
+import { pressConfirm } from '../../confirmDialog.js'
 
 vi.mock('@nextcloud/axios', () => ({
 	default: { get: vi.fn(), post: vi.fn(), delete: vi.fn() },
@@ -222,7 +223,7 @@ describe('the account browser', () => {
 		expect(wrapper.vm.pending.message)
 			.toContain('Suspending deletes every post this account has here')
 
-		await wrapper.vm.moderate(wrapper.vm.pending.account, wrapper.vm.pending.level)
+		pressConfirm(wrapper)
 		await flushPromises()
 
 		expect(axios.post).toHaveBeenCalledWith(ACCOUNTS, {

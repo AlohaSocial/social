@@ -7,6 +7,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import ConfirmDialog from '../../../../src/components/admin/ConfirmDialog.vue'
 import ToolsSection from '../../../../src/components/admin/ToolsSection.vue'
+import { pressConfirm } from '../../confirmDialog.js'
 
 const { get, post } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }))
 vi.mock('@nextcloud/axios', () => ({ default: { get, post } }))
@@ -105,8 +106,9 @@ describe('the tools', () => {
 		expect(post).toHaveBeenCalledTimes(1)
 		expect(wrapper.findComponent(ConfirmDialog).props('open')).toBe(true)
 
-		wrapper.findComponent(ConfirmDialog).vm.$emit('confirm')
+		pressConfirm(wrapper)
 		await flushPromises()
+		expect(post).toHaveBeenCalledTimes(2)
 		expect(post).toHaveBeenLastCalledWith(ROUTE + '/stream-prune', { values: { days: '', dryRun: false }, confirm: '' })
 	})
 

@@ -8,6 +8,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import axios from '@nextcloud/axios'
 
 import ReportsSection from '../../../../src/components/admin/ReportsSection.vue'
+import { pressConfirm } from '../../confirmDialog.js'
 
 vi.mock('@nextcloud/axios', () => ({
 	default: { get: vi.fn(), post: vi.fn(), delete: vi.fn() },
@@ -203,7 +204,7 @@ describe('the reports section', () => {
 		expect(wrapper.vm.pending.message)
 			.toContain('Lifting the suspension later will not bring the posts back')
 
-		await wrapper.vm.pending.go()
+		pressConfirm(wrapper)
 		await flushPromises()
 
 		expect(axios.post).toHaveBeenCalledWith(ACCOUNTS, {
@@ -222,7 +223,7 @@ describe('the reports section', () => {
 		})
 		expect(axios.post).not.toHaveBeenCalled()
 
-		await wrapper.vm.pending.go()
+		pressConfirm(wrapper)
 		await flushPromises()
 
 		expect(axios.post).toHaveBeenCalledWith('/index.php/apps/social/moderation/statuses/remove', {
