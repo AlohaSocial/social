@@ -590,14 +590,21 @@ class CacheDocumentsRequest extends CacheDocumentsRequestBuilder {
 	 * `local_copy_prim` is the indexed key of `local_copy` and is empty exactly
 	 * when the copy name is. `$before` pages on: only documents older than that nid.
 	 *
+	 * @param ?bool $ofAccounts only what hangs off a cached account (its
+	 *                          profile picture), or only what does not
+	 *
 	 * @return Document[]
 	 */
-	public function getNotCachedDocuments(int $limit = self::CACHE_BATCH, int $before = 0): array {
+	public function getNotCachedDocuments(int $limit = self::CACHE_BATCH, int $before = 0, ?bool $ofAccounts = null): array {
 		$qb = $this->getCacheDocumentsSelectSql();
 		$alias = $qb->getDefaultSelectAlias();
 		$qb->limitToDBFieldEmpty('local_copy_prim');
 		$qb->limitToCaching(self::CACHING_TIMEOUT);
 		$qb->limitToDBFieldInt('error', 0);
+		if ($ofAccounts !== null) {
+			$qb->leftJoin($alias, self::TABLE_CACHE_ACTORS, 'ca', $qb->expr()->eq('ca.id_prim', $alias . '.parent_id_prim'));
+			$qb->andWhere($ofAccounts ? $qb->expr()->isNotNull('ca.id_prim') : $qb->expr()->isNull('ca.id_prim'));
+		}
 		if ($before > 0) {
 			$qb->andWhere($qb->expr()->lt($alias . '.nid', $qb->createNamedParameter($before, IQueryBuilder::PARAM_INT)));
 		}

@@ -12,6 +12,7 @@ namespace OCA\Social\Controller;
 use Exception;
 use OCA\Social\AP;
 use OCA\Social\Exceptions\InvalidActionException;
+use OCA\Social\Exceptions\MediaNotArrivedException;
 use OCA\Social\Exceptions\RefusalException;
 use OCA\Social\Exceptions\StreamNotFoundException;
 use OCA\Social\Middleware\AnonymousRateLimit;
@@ -23,6 +24,8 @@ use OCA\Social\Model\Post;
 use OCA\Social\Response\RangedFileResponse;
 use OCA\Social\Response\StreamedRemoteResponse;
 use OCA\Social\Service\AccountService;
+use OCA\Social\Service\ArrivingPictureLink;
+use OCA\Social\Service\ArrivingPictureService;
 use OCA\Social\Service\CacheActorService;
 use OCA\Social\Service\CacheDocumentService;
 use OCA\Social\Service\ClientService;
@@ -43,6 +46,7 @@ use OCP\AppFramework\Http\Attribute\PublicPage;
 use OCP\AppFramework\Http\Attribute\UserRateLimit;
 use OCP\AppFramework\Http\DataDisplayResponse;
 use OCP\AppFramework\Http\DataResponse;
+use OCP\AppFramework\Http\RedirectResponse;
 use OCP\AppFramework\Http\Response;
 use OCP\Constants;
 use OCP\Files\File;
@@ -100,6 +104,7 @@ class MediaApiController extends MastodonApiController {
 		private GifService $gifService,
 		private FileCommentsService $fileCommentsService,
 		private MediaPurgeService $mediaPurgeService,
+		private ArrivingPictureService $arrivingPictures,
 	) {
 		parent::__construct($request, $urlGenerator, $userSession, $logger, $clientService, $accountService, $cacheActorService, $streamService, $followService);
 	}
@@ -498,6 +503,37 @@ class MediaApiController extends MastodonApiController {
 			$this->logger->warning('issues while mediaOpen', ['exception' => $e]);
 
 			return new DataResponse(['error' => $e->getMessage()], Http::STATUS_BAD_REQUEST);
+		}
+	}
+
+	/**
+	 * A remote picture this instance has no copy of yet, fetched now because
+	 * somebody is looking at it, and then the address of that copy. Unauthenticated
+	 * like `mediaOpen()`: the signed address is handed out with the post
+	 * (`ArrivingPictureLink`). 503 while it is still on its way, 404 when it will
+	 * not come.
+	 */
+	#[PublicPage]
+	#[NoCSRFRequired]
+	// the limits of mediaOpen(), whose place it takes in a timeline; what it may
+	// fetch at once is held down by ArrivingPictureService
+	#[AnonymousRateLimit(limit: 600, period: 60)]
+	#[UserRateLimit(limit: 3000, period: 60)]
+	#[FrontpageRoute(verb: 'GET', url: '/media/arriving/{nid}/{key}/{size}', requirements: ['size' => 'small|original'])]
+	public function mediaArriving(int|string $nid, string $key, string $size): Response {
+		try {
+			$media = $this->arrivingPictures->open((string)$nid, $key)->convertToMediaAttachment($this->urlGenerator);
+			$preview = ($size === ArrivingPictureLink::SMALL) ? $media->getPreviewUrl() : '';
+
+			return new RedirectResponse($preview !== '' ? $preview : (string)$media->getUrl());
+		} catch (MediaNotArrivedException $e) {
+			return new DataResponse(['error' => $e->getMessage()], Http::STATUS_SERVICE_UNAVAILABLE, ['Retry-After' => '5']);
+		} catch (NotFoundException $e) {
+			return new DataResponse(['error' => $e->getMessage()], Http::STATUS_NOT_FOUND);
+		} catch (Exception $e) {
+			$this->logger->warning('issues while mediaArriving', ['exception' => $e]);
+
+			return new DataResponse(['error' => 'could not fetch the picture'], Http::STATUS_BAD_GATEWAY);
 		}
 	}
 

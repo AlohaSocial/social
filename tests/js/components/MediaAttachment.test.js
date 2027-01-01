@@ -542,4 +542,111 @@ describe('MediaAttachment', () => {
 		expect(wrapper.find('img').exists()).toBe(true)
 		expect(wrapper.find('.attachment__failed').exists()).toBe(false)
 	})
+
+	// a file the server has yet to fetch from another one: the address of its
+	// picture fetches it, and until it is here nothing may look broken
+
+	const arriving = {
+		...attachment,
+		description: '',
+		url: 'https://cloud.example.org/media/arriving/7/key/original',
+		preview_url: 'https://cloud.example.org/media/arriving/7/key/small',
+		pending: true,
+	}
+
+	describe('on its way', () => {
+		let status
+
+		beforeEach(() => {
+			vi.useFakeTimers()
+			status = 503
+			vi.stubGlobal('fetch', vi.fn(async () => ({ status })))
+		})
+
+		afterEach(() => {
+			vi.useRealTimers()
+			vi.unstubAllGlobals()
+		})
+
+		it('asks for the picture when it comes into view, and for nothing twice', () => {
+			const wrapper = mount(MediaAttachment, {
+				props: { attachment: { ...arriving, meta: { small: { width: 400, height: 300 }, original: { width: 1200, height: 900 } } } },
+			})
+
+			const image = wrapper.find('img')
+			expect(image.attributes('src')).toBe(arriving.preview_url)
+			expect(image.attributes('loading')).toBe('lazy')
+			expect(image.attributes('srcset')).toBeUndefined()
+			expect(wrapper.find('.loading-icon').exists()).toBe(true)
+			expect(wrapper.find('.attachment__failed').exists()).toBe(false)
+		})
+
+		it('says so and tries again by itself when it is not there yet', async () => {
+			const wrapper = mount(MediaAttachment, { props: { attachment: arriving } })
+			await wrapper.find('img').trigger('error')
+
+			expect(wrapper.find('.attachment__failed').exists()).toBe(false)
+			expect(wrapper.find('.attachment__waiting').text()).toBe('Still on its way from the other server')
+			expect(wrapper.find('img').exists()).toBe(false)
+
+			await vi.advanceTimersByTimeAsync(4000)
+			expect(wrapper.find('img').attributes('src')).toBe(arriving.preview_url + '?try=1')
+			await wrapper.find('img').trigger('load')
+
+			expect(wrapper.find('.attachment__waiting').exists()).toBe(false)
+			expect(wrapper.find('.attachment__preview--shown').exists()).toBe(true)
+		})
+
+		it('gives up after some minutes', async () => {
+			const wrapper = mount(MediaAttachment, { props: { attachment: arriving } })
+			for (const wait of [4000, 15000, 60000, 330000]) {
+				await wrapper.find('img').trigger('error')
+				await vi.advanceTimersByTimeAsync(wait)
+			}
+			await wrapper.find('img').trigger('error')
+
+			expect(wrapper.find('.attachment__waiting').exists()).toBe(false)
+			expect(wrapper.find('.attachment__failed').attributes('aria-label')).toBe('Attachment could not be loaded')
+		})
+
+		it('does not wait for a picture that will never come', async () => {
+			status = 404
+			const wrapper = mount(MediaAttachment, { props: { attachment: arriving } })
+			await wrapper.find('img').trigger('error')
+			await vi.advanceTimersByTimeAsync(0)
+
+			expect(wrapper.find('.attachment__waiting').exists()).toBe(false)
+			expect(wrapper.find('.attachment__failed').exists()).toBe(true)
+			expect(vi.getTimerCount()).toBe(0)
+		})
+
+		it('asks no more once it is gone from the page', async () => {
+			const wrapper = mount(MediaAttachment, { props: { attachment: arriving } })
+			await wrapper.find('img').trigger('error')
+			wrapper.unmount()
+			await vi.advanceTimersByTimeAsync(0)
+
+			expect(vi.getTimerCount()).toBe(0)
+		})
+
+		it('takes the stored copy when the post is refreshed with it', async () => {
+			const wrapper = mount(MediaAttachment, { props: { attachment: arriving } })
+			await wrapper.find('img').trigger('error')
+			await wrapper.setProps({ attachment: { ...attachment, pending: false } })
+			await vi.advanceTimersByTimeAsync(0)
+
+			expect(wrapper.find('img').attributes('src')).toBe(attachment.preview_url)
+			expect(vi.getTimerCount()).toBe(0)
+		})
+
+		it('says that a video is on its way', () => {
+			const wrapper = mount(MediaAttachment, {
+				props: { attachment: { ...arriving, type: 'video', url: null, preview_url: null } },
+			})
+
+			expect(wrapper.find('video').exists()).toBe(false)
+			expect(wrapper.find('.attachment__failed').exists()).toBe(false)
+			expect(wrapper.find('.attachment__waiting').exists()).toBe(true)
+		})
+	})
 })

@@ -2341,9 +2341,10 @@ it is stored, all of them within ten seconds. Its files not here by then, and
 those of a post fetched from its server or brought in by a remote timeline
 sync, are queued and fetched by the queue drain — `Cron\Queue` or `occ social:worker` — eight at a
 time, at most four from one server, with up to 120 seconds per wave.
-`Cron\Cache` sweeps whatever still waits, newest first, for up to 90 seconds a
-pass. A server behind the fetch circuit breaker is not asked, and one whose
-downloads failed is not asked again in the same run. Run `social:worker` if
+`Cron\Cache` sweeps whatever still waits for up to 90 seconds a pass, the files
+of posts before profile pictures, newest first. A picture somebody looks at
+before then is fetched at that moment, at most eight of them at once. A server
+behind the fetch circuit breaker is not asked, and one whose downloads failed is not asked again in the same run. Run `social:worker` if
 pictures from busy accounts appear late: without it the queue is drained every
 twelve minutes.
 

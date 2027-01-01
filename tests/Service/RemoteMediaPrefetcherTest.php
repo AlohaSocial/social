@@ -322,16 +322,59 @@ class RemoteMediaPrefetcherTest extends TestCase {
 			$held[] = $this->document($nid, 'down.example');
 		}
 		$older = [$this->document(10), $this->document(9)];
-		$this->cacheDocumentsRequest->expects($this->exactly(2))->method('getNotCachedDocuments')
-			->willReturnCallback(static fn (int $limit, int $before): array => match ($before) {
-				0 => $held,
-				151 => $older,
+		$this->cacheDocumentsRequest->expects($this->exactly(3))->method('getNotCachedDocuments')
+			->willReturnCallback(static fn (int $limit, int $before, ?bool $ofAccounts): array => match (true) {
+				$ofAccounts => [],
+				$before === 0 => $held,
+				$before === 151 => $older,
 				default => [],
 			});
 		$this->transport();
 
 		$this->assertSame(2, $this->prefetcher->prefetchPending(self::NOW + 90));
 		$this->assertSame([['https://files.remote.example/10.png', 'https://files.remote.example/9.png']], $this->waves);
+	}
+
+	/**
+	 * A move brings thousands of profile pictures at once, which used to be
+	 * fetched ahead of the pictures in posts for being the newer rows.
+	 */
+	public function testTheSweepTakesThePicturesOfPostsBeforeThoseOfAccounts(): void {
+		$this->cacheDocumentsRequest->method('getNotCachedDocuments')->willReturnCallback(
+			fn (int $limit, int $before, ?bool $ofAccounts): array => [$this->document($ofAccounts ? 200 : 10)]
+		);
+		$this->transport();
+
+		$this->assertSame(2, $this->prefetcher->prefetchPending(self::NOW + 90));
+		$this->assertSame([['https://files.remote.example/10.png'], ['https://files.remote.example/200.png']], $this->waves);
+	}
+
+	/** Posts that always have something waiting leave the accounts a share of every sweep. */
+	public function testTheSweepKeepsTimeForThePicturesOfAccounts(): void {
+		$this->clock = self::NOW + 90 - RemoteMediaPrefetcher::OTHERS_SECONDS;
+		$this->cacheDocumentsRequest->expects($this->once())->method('getNotCachedDocuments')
+			->with(CacheDocumentsRequest::CACHE_BATCH, 0, true)->willReturn([$this->document(200)]);
+		$this->transport();
+
+		$this->assertSame(1, $this->prefetcher->prefetchPending(self::NOW + 90));
+	}
+
+	public function testOneDocumentIsFetchedForWhoeverWaitsForIt(): void {
+		$this->transport();
+
+		$this->assertSame(DocumentService::STORED, $this->prefetcher->fetchNow($this->document(10), 10));
+		$this->assertSame([['https://files.remote.example/10.png']], $this->waves);
+		$this->assertSame([10], $this->timeouts);
+	}
+
+	public function testADocumentBeingFetchedOrOfAHeldHostIsNotFetchedForAReader(): void {
+		$this->breakerRows = ['fetch:down.example' => ['strikes' => 1, 'open_until' => time() + 600, 'last_failure' => time()]];
+		$this->cacheDocumentsRequest->expects($this->never())->method('claimForCaching');
+		$busy = $this->document(10);
+		$busy->setCaching(self::NOW - 60);
+
+		$this->assertSame(DocumentService::RETRY, $this->prefetcher->fetchNow($busy, 10));
+		$this->assertSame(DocumentService::RETRY, $this->prefetcher->fetchNow($this->document(11, 'down.example'), 10));
 	}
 
 	public function testTheSweepStopsAtTheDeadline(): void {

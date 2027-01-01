@@ -12,6 +12,7 @@ namespace OCA\Social\Model\Client;
 use JsonSerializable;
 use OCA\Social\Model\ActivityPub\ACore;
 use OCA\Social\Model\ActivityPub\Object\Document;
+use OCA\Social\Service\ArrivingPictureLink;
 use OCA\Social\Service\DocumentService;
 use OCA\Social\Tools\Traits\TArrayTools;
 use OCP\IURLGenerator;
@@ -214,6 +215,11 @@ class MediaAttachment implements JsonSerializable {
 			$this->setMediaType(self::guessMediaType($this->getType(), $this->getUrl()));
 		}
 		$this->setPreviewUrl($this->get('preview_url', $data));
+		// asLocal() gives a picture that is not here an address to fetch it
+		// by; everything else goes by there being no copy
+		if (ArrivingPictureLink::is($this->getUrl())) {
+			$this->setUrl('')->setPreviewUrl('');
+		}
 		$this->setHlsUrl($this->get('hls_url', $data, ''));
 		$this->setRemoteUrl($this->get('remote_url', $data));
 		$this->setCacheError($this->getInt('cache_error', $data, 0));
@@ -237,6 +243,14 @@ class MediaAttachment implements JsonSerializable {
 		return $this->asDocument();
 	}
 
+	/** Whether the file of a remote attachment is neither here nor refused. */
+	public function isPending(): bool {
+		return ($this->url ?? '') === ''
+			&& $this->cacheError === 0
+			&& ($this->remoteUrl ?? '') !== ''
+			&& ctype_digit($this->id) && (int)$this->id > 0;
+	}
+
 	/**
 	 * Mastodon's MediaAttachment entity. Every key is always present, since
 	 * clients may treat them as required and fail to decode the status.
@@ -248,6 +262,13 @@ class MediaAttachment implements JsonSerializable {
 		// no copy here means no url here, as Mastodon sends null;
 		// `remote_url` and `cache_error` say where it came from and why
 		$url = $this->onThisInstance($this->getUrl());
+		$pending = $this->isPending();
+		if ($pending && $this->getType() === 'image') {
+			// not here yet: an address that fetches it when it is looked at
+			$link = Server::get(ArrivingPictureLink::class);
+			$url = $link->of($this->getId(), ArrivingPictureLink::ORIGINAL);
+			$preview = $link->of($this->getId(), ArrivingPictureLink::SMALL);
+		}
 
 		return [
 			'id' => $this->getId(),
@@ -267,6 +288,8 @@ class MediaAttachment implements JsonSerializable {
 			// the finite error code of a refused remote copy, so the reader can
 			// be told why without exposing the remote response
 			'cache_error' => $this->cacheError > 0 ? $this->cacheError : null,
+			// not Mastodon's: the file is still to be fetched from its server
+			'pending' => $pending,
 			// `meta` is an object on the wire, never a list: an empty
 			// AttachmentMeta json-encodes as `[]`, which a client decoding a
 			// dictionary rejects

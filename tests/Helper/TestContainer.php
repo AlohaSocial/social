@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace OCA\Social\Tests\Helper;
 
+use OCA\Social\Service\ArrivingPictureLink;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\IURLGenerator;
 use OCP\IUserSession;
@@ -41,7 +42,8 @@ class TestContainer implements ContainerInterface {
 	/**
 	 * Back to the defaults: a silent logger, a session with nobody in it, a
 	 * URL generator whose addresses follow from what was asked, a php.ini
-	 * with no upload limits and the wall clock.
+	 * with no upload limits, the wall clock and addresses for pictures still
+	 * on their way.
 	 *
 	 * The session is a default rather than something each test registers
 	 * because `Response::getHeaders()` resolves one on every render from
@@ -54,6 +56,7 @@ class TestContainer implements ContainerInterface {
 			IURLGenerator::class => new PredictableUrlGenerator(),
 			PhpIni::SERVICE => new PhpIni(),
 			ITimeFactory::class => new SystemClock(),
+			ArrivingPictureLink::class => new PredictableArrivingPictureLink(),
 		];
 	}
 

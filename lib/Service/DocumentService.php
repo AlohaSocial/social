@@ -150,7 +150,8 @@ class DocumentService {
 	 *
 	 * A permanent failure is recorded on the row (or the row forgotten when the
 	 * file is gone or the instance blocked); a network or server failure leaves
-	 * the row for a later try.
+	 * the row for a later try. The post is told of a copy and of a refusal alike,
+	 * so its readers are not left waiting for a picture that will not come.
 	 *
 	 * @param \Closure(Document): string $store
 	 *
@@ -201,6 +202,8 @@ class DocumentService {
 			$document->setError(self::ERROR_SIZE);
 		} catch (RequestContentException|UnauthorizedFediverseException $e) {
 			$this->cacheDocumentsRequest->deleteById($document->getId());
+			$document->setError(self::ERROR_PERMISSION);
+			$this->streamRequest->updateAttachments($document);
 
 			return self::SETTLED;
 		} catch (RequestNetworkException|RequestServerException $e) {
@@ -210,6 +213,7 @@ class DocumentService {
 		}
 
 		$this->cacheDocumentsRequest->endCaching($document);
+		$this->streamRequest->updateAttachments($document);
 
 		return self::SETTLED;
 	}

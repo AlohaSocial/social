@@ -13,6 +13,7 @@ use OCA\Social\Model\ActivityPub\ACore;
 use OCA\Social\Model\ActivityPub\Object\Document;
 use OCA\Social\Model\Client\AttachmentMeta;
 use OCA\Social\Model\Client\MediaAttachment;
+use OCA\Social\Tests\Helper\PredictableArrivingPictureLink;
 use OCP\IURLGenerator;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -93,7 +94,7 @@ class MediaAttachmentTest extends TestCase {
 		$this->assertArrayHasKey('description', $local);
 		$this->assertNull($local['description']);
 		$this->assertSame(
-			['id', 'type', 'media_type', 'url', 'preview_url', 'hls_url', 'remote_url', 'cache_error', 'meta', 'description', 'blurhash', 'ai_generated'],
+			['id', 'type', 'media_type', 'url', 'preview_url', 'hls_url', 'remote_url', 'cache_error', 'pending', 'meta', 'description', 'blurhash', 'ai_generated'],
 			array_keys($local)
 		);
 	}
@@ -389,6 +390,46 @@ class MediaAttachmentTest extends TestCase {
 		$this->assertNull($local['preview_url']);
 		$this->assertSame('https://files.remote.example/media/cat.jpg', $local['remote_url']);
 		$this->assertSame(1, $local['cache_error']);
+	}
+
+	private function onItsWay(string $type = 'image', string $mediaType = 'image/jpeg'): MediaAttachment {
+		return (new MediaAttachment())->setId('7')->setType($type)->setMediaType($mediaType)
+			->setUrl('')->setPreviewUrl('')->setRemoteUrl('https://files.remote.example/media/cat.jpg');
+	}
+
+	/** A picture nobody fetched yet has an address that fetches it, so every client shows it. */
+	public function testAPictureStillOnItsWayHasAnAddressThatFetchesIt(): void {
+		$local = $this->onItsWay()->asLocal();
+
+		$this->assertTrue($local['pending']);
+		$this->assertStringEndsWith('/media/arriving/7/' . PredictableArrivingPictureLink::KEY . '/original', $local['url']);
+		$this->assertStringEndsWith('/media/arriving/7/' . PredictableArrivingPictureLink::KEY . '/small', $local['preview_url']);
+	}
+
+	/** The address is stored with the post, and is still no copy when it is read back. */
+	public function testAStoredAddressOfAnArrivingPictureIsNotTakenForACopy(): void {
+		$again = (new MediaAttachment())->import($this->onItsWay()->asLocal());
+
+		$this->assertSame('', $again->getUrl());
+		$this->assertSame('', $again->getPreviewUrl());
+		$this->assertTrue($again->isPending());
+		$this->assertSame('https://files.remote.example/media/cat.jpg', $again->asDocument()['url']);
+	}
+
+	/** A video is too much to fetch while somebody waits; it says that it is on its way. */
+	public function testAVideoStillOnItsWayHasNoAddress(): void {
+		$local = $this->onItsWay('video', 'video/mp4')->asLocal();
+
+		$this->assertTrue($local['pending']);
+		$this->assertNull($local['url']);
+		$this->assertNull($local['preview_url']);
+	}
+
+	public function testARefusedPictureIsNotOnItsWay(): void {
+		$local = $this->onItsWay()->setCacheError(1)->asLocal();
+
+		$this->assertFalse($local['pending']);
+		$this->assertNull($local['url']);
 	}
 
 	/**
