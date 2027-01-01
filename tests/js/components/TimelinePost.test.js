@@ -333,8 +333,14 @@ describe('TimelinePost', () => {
 			const { wrapper } = mountPost()
 
 			expect(wrapper.find('.post-author').text()).toBe('Alice')
-			expect(wrapper.find('.post-author-wrapper a').attributes('href')).toBe('/index.php/u/alice')
+			expect(wrapper.find('.post-author-wrapper a').attributes('href')).toBe('/index.php/apps/social/@alice')
 			expect(wrapper.attributes('data-social-status')).toBe('101')
+		})
+
+		it.each(['private-login', null])('opens the same Social author page with or without a disclosed login (%s)', (userId) => {
+			const item = makeItem({ account: { ...makeItem().account, acct: 'aloha_al', username: 'aloha_al', nextcloud_user: userId } })
+			const { wrapper } = mountPost({ item })
+			expect(wrapper.find('.post-author-wrapper a').attributes('href')).toBe('/index.php/apps/social/@aloha_al')
 		})
 
 		/**

@@ -147,7 +147,7 @@ describe('ActorAvatar', () => {
 
 		expect(avatar.props('user')).toBe('alice')
 		expect(avatar.props('displayName')).toBe('aloha_al')
-		expect(wrapper.find('a').attributes('href')).toBe('/index.php/u/alice')
+		expect(wrapper.find('a').attributes('href')).toBe('/index.php/apps/social/@aloha_al')
 	})
 
 	/** a visitor is not told the login of an account named apart from it */
@@ -157,7 +157,7 @@ describe('ActorAvatar', () => {
 
 		expect(avatar.props('user')).toBeUndefined()
 		expect(avatar.props('url')).toBe(local.avatar)
-		expect(wrapper.find('a').attributes('href')).toBe('https://cloud.example.org/@aloha_al')
+		expect(wrapper.find('a').attributes('href')).toBe('/index.php/apps/social/@aloha_al')
 	})
 
 	it('shows a remote actor with the avatar URL that was delivered with it', () => {

@@ -4,13 +4,14 @@
  */
 
 import { generateUrl } from '@nextcloud/router'
-import { isLocalAccount, nextcloudUserOf } from './accountLocality.js'
+import { isLocalAccount } from './accountLocality.js'
 
 /**
- * The native Nextcloud profile URL (`/u/{uid}`) for an account hosted on this
- * instance; '' for remote actors, so the caller keeps the Social profile. A
- * local account whose Nextcloud user the page was not told links its own
- * profile page instead, as the username need not be the user id.
+ * The canonical Social profile URL for an account hosted on this instance;
+ * '' for remote actors, so callers retain their existing remote routing.
+ * Nextcloud profile pages can be disabled or inaccessible even when the
+ * reader knows the login ID. Author links must work independently of that
+ * setting and use the Social handle, not the Nextcloud user ID.
  *
  * @param {Partial<import('../types/Mastodon.js').Account>} account a Mastodon-compatible account
  * @param {string|number|null} [statusId] optional Social status to focus
@@ -21,19 +22,14 @@ export function localProfileUrl(account, statusId = null) {
 	if (!acct || !isLocalAccount(account)) {
 		return ''
 	}
-	const userId = nextcloudUserOf(account)
-	if (userId === '') {
-		return String(account?.url ?? '')
-	}
-
-	const url = generateUrl(`/u/${encodeURIComponent(userId)}`)
-	return statusId === null || statusId === undefined
-		? url
-		: `${url}#social-profile-status-${encodeURIComponent(String(statusId))}`
+	const path = `/apps/social/@${encodeURIComponent(acct)}`
+	return generateUrl(statusId === null || statusId === undefined
+		? path
+		: `${path}/${encodeURIComponent(String(statusId))}`)
 }
 
 /**
- * Public local posts can be opened in the native profile's Social section.
+ * Public local posts can be opened in the canonical Social post view.
  * Restricted posts retain Social's normal post URL.
  *
  * @param {import('../types/Mastodon.js').Status} status a Mastodon-compatible status
