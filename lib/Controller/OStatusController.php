@@ -77,7 +77,11 @@ class OStatusController extends Controller {
 			}
 
 			try {
-				$account = $this->cacheActorService->resolve(self::reference($uri))->getAccount();
+				$reference = self::reference($uri);
+				$actor = str_starts_with($reference, 'https://') || str_starts_with($reference, 'http://')
+					? $this->cacheActorService->getCachedFromId($reference)
+					: $this->cacheActorService->resolve($reference);
+				$account = $actor->getAccount();
 				$resolve = '';
 			} catch (Exception) {
 				$account = '';

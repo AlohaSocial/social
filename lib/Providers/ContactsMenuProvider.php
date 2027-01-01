@@ -83,14 +83,15 @@ class ContactsMenuProvider implements IProvider {
 			if (!is_string($profile)) {
 				continue;
 			}
-			$handle = self::fediverseHandle($profile);
-			if ($handle === null || isset($seen[$handle])) {
+			$reference = self::fediverseReference($profile);
+			if ($reference === null || isset($seen[$reference])) {
 				continue;
 			}
-			$seen[$handle] = true;
+			$seen[$reference] = true;
 			$icon = $this->urlGenerator->getAbsoluteURL($this->urlGenerator->imagePath('social', 'social-dark.svg'));
-			$link = $this->urlGenerator->linkToRouteAbsolute('social.OStatus.subscribe', ['uri' => 'acct:' . $handle]);
-			$label = $this->l10n->t('Open %s on Aloha Social', ['@' . $handle]);
+			$link = $this->urlGenerator->linkToRouteAbsolute('social.OStatus.subscribe', ['uri' => $reference]);
+			$name = str_starts_with($reference, 'acct:') ? '@' . substr($reference, 5) : $reference;
+			$label = $this->l10n->t('Open %s on Aloha Social', [$name]);
 			$entry->addAction($this->actionFactory->newLinkAction($icon, $label, $link, Application::APP_ID));
 
 			if (count($seen) >= 8) {
@@ -103,7 +104,7 @@ class ContactsMenuProvider implements IProvider {
 	 * An explicit federated handle or common ActivityPub profile URL, not an
 	 * e-mail field or an arbitrary social-network link.
 	 */
-	private static function fediverseHandle(string $value): ?string {
+	private static function fediverseReference(string $value): ?string {
 		$value = trim($value);
 		if (strlen($value) > 512) {
 			return null;
@@ -114,19 +115,31 @@ class ContactsMenuProvider implements IProvider {
 		if (stripos($value, 'acct:') === 0) {
 			$value = substr($value, 5);
 		}
-		if (preg_match('~^https://([^/]+)/(?:@|users/)([^/?#]+)/?$~i', $value, $parts) === 1) {
-			$value = $parts[2] . '@' . $parts[1];
+		// The profile's web host need not be its WebFinger handle domain
+		// (for example Mastodon's WEB_DOMAIN can differ from LOCAL_DOMAIN).
+		// Preserve the stored actor/profile URL rather than inventing a handle.
+		if (preg_match('~^https://([a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+)/(@|users/)([a-zA-Z0-9_.-]+)/?$~iD', $value, $parts) === 1) {
+			$domain = strtolower($parts[1]);
+			if (!self::validDomain($domain) || in_array($parts[3], ['.', '..'], true)) {
+				return null;
+			}
+
+			return 'https://' . $domain . '/' . $parts[2] . $parts[3] . (str_ends_with($value, '/') ? '/' : '');
 		}
 		if (preg_match('/^@?([a-zA-Z0-9_.-]+)@([a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+)$/D', $value, $parts) !== 1) {
 			return null;
 		}
 		$domain = strtolower($parts[2]);
-		if (filter_var($domain, FILTER_VALIDATE_DOMAIN, FILTER_FLAG_HOSTNAME) === false
-			|| filter_var($domain, FILTER_VALIDATE_IP) !== false) {
+		if (!self::validDomain($domain)) {
 			return null;
 		}
 
-		return $parts[1] . '@' . $domain;
+		return 'acct:' . $parts[1] . '@' . $domain;
+	}
+
+	private static function validDomain(string $domain): bool {
+		return filter_var($domain, FILTER_VALIDATE_DOMAIN, FILTER_FLAG_HOSTNAME) !== false
+			&& filter_var($domain, FILTER_VALIDATE_IP) === false;
 	}
 
 	/**

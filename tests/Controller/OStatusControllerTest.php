@@ -113,9 +113,10 @@ class OStatusControllerTest extends TestCase {
 
 	public function testSubscribeFindsAHeldAccountByItsActorUrlOrItsAcctUri(): void {
 		$this->loggedIn('alice', 'Alice');
-		$this->cacheActorService->expects($this->exactly(2))->method('resolve')
-			->with($this->logicalOr('https://remote.example/users/bob', 'bob@remote.example'), false)
-			->willReturn($this->actorWithAccount('bob@remote.example'));
+		$this->cacheActorService->expects($this->once())->method('getCachedFromId')
+			->with('https://remote.example/users/bob')->willReturn($this->actorWithAccount('bob@remote.example'));
+		$this->cacheActorService->expects($this->once())->method('resolve')
+			->with('bob@remote.example', false)->willReturn($this->actorWithAccount('bob@remote.example'));
 
 		$this->controller->subscribe('https://remote.example/users/bob');
 		$this->assertSame('bob@remote.example', $this->states['social']['serverData']['account']);
@@ -140,6 +141,33 @@ class OStatusControllerTest extends TestCase {
 		$this->assertInstanceOf(TemplateResponse::class, $response);
 		$this->assertSame('', $this->states['social']['serverData']['account']);
 		$this->assertSame('ghost@remote.example', $this->states['social']['serverData']['resolve']);
+	}
+
+	public function testSavedProfileWebDomainIsPreservedUntilExplicitLookup(): void {
+		$this->loggedIn('alice', 'Alice');
+		$url = 'https://web.remote.example/@bob';
+		$this->cacheActorService->expects($this->once())->method('getCachedFromId')
+			->with($url)->willThrowException(new CacheActorDoesNotExistException());
+		$this->cacheActorService->expects($this->once())->method('resolve')
+			->with($url, true)->willReturn($this->actorWithAccount('bob@remote.example'));
+		$this->assertInstanceOf(TemplateResponse::class, $this->controller->subscribe($url));
+		$this->assertSame($url, $this->states['social']['serverData']['resolve']);
+
+		$response = $this->controller->resolve($url);
+		$this->assertSame(Http::STATUS_OK, $response->getStatus());
+		$this->assertSame('bob@remote.example', $response->getData()['result']['account']);
+	}
+
+	public function testSavedProfileOpensFromAnAlreadyVerifiedAliasWithoutAnotherLookup(): void {
+		$this->loggedIn('alice', 'Alice');
+		$url = 'https://web.remote.example/@bob';
+		$this->cacheActorService->expects($this->once())->method('getCachedFromId')
+			->with($url)->willReturn($this->actorWithAccount('bob@remote.example'));
+		$this->cacheActorService->expects($this->never())->method('resolve');
+		$this->cacheActorService->expects($this->never())->method('getFromId');
+		$this->assertInstanceOf(TemplateResponse::class, $this->controller->subscribe($url));
+		$this->assertSame('bob@remote.example', $this->states['social']['serverData']['account']);
+		$this->assertSame('', $this->states['social']['serverData']['resolve']);
 	}
 
 	public function testSubscribeFailsWithoutASessionUser(): void {
