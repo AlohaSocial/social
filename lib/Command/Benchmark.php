@@ -253,6 +253,7 @@ class Benchmark extends SocialCommand {
 		}
 
 		$seeded = null;
+		$existingVerification = null;
 		if (!$input->getOption('time-only')) {
 			$confirmed = $this->confirmSeeding(
 				$input,
@@ -274,36 +275,37 @@ class Benchmark extends SocialCommand {
 			if ($this->mixed) {
 				$seeded['fixture_version'] = self::FIXTURE_VERSION;
 				$seeded['epoch'] = $this->fixtureEpoch;
-				$seeded['visibility_counts'] = self::visibilityCounts($seeded['notes']);
 			}
-			if ($this->mixed && array_sum($this->seededVisibilityCounts()) !== 0) {
+			if ($this->mixed && $this->hasSeededRows()) {
 				$log->writeln('<error>Mixed fixture requires an empty seed; use a fresh database or --clean first.</error>');
 
 				return 1;
 			}
-			$seedStarted = hrtime(true);
+			$seedStarted = (float)hrtime(true);
 			$this->seed($seeded['actors'], $seeded['notes'], $seeded['follows'], $viewer, $log);
 			if ($this->mixed) {
-				$actual = $this->seededVisibilityCounts();
-				$expected = $seeded['visibility_counts'];
-				ksort($actual);
-				ksort($expected);
-				if ($actual !== $expected) {
-					$log->writeln('<error>Seeded visibility counts differ from the fixture manifest.</error>');
-
-					return 1;
-				}
-				$seeded['seed_seconds'] = round((hrtime(true) - $seedStarted) / 1e9, 3);
+				$seeded['seed_seconds'] = round(((float)hrtime(true) - $seedStarted) / 1e9, 3);
 				$seeded['follows_effective'] = min($seeded['follows'], $seeded['actors']);
 				$seeded['followers_effective'] = min($seeded['followers'], $seeded['actors']);
-				$dmCheck = $this->verifyDirectFixture($viewer, (int)$seeded['actors'], (int)$seeded['notes']);
-				if ($dmCheck === null) {
-					$log->writeln('<error>Mixed fixture direct timeline, thread ordering or privacy check failed; no timings are valid.</error>');
-
+				$verified = $this->verifyMixedFixture(
+					$viewer, $log, $seeded['actors'], $seeded['notes'],
+					$seeded['follows_effective'] + $seeded['followers_effective']
+				);
+				if ($verified === null) {
 					return 1;
 				}
-				$seeded['direct_verification'] = $dmCheck;
+				$seeded['visibility_counts'] = $verified['visibility_counts'];
+				$seeded['direct_verification'] = $verified['direct_verification'];
 			}
+		} elseif ($this->mixed) {
+			$existingVerification = $this->verifyMixedFixture($viewer, $log);
+			if ($existingVerification === null) {
+				return 1;
+			}
+			$log->writeln(sprintf(
+				'Verified existing fixture: %d actors, %d notes, %d follow rows; direct ordering and outsider check passed.',
+				$existingVerification['actors'], $existingVerification['notes'], $existingVerification['follows']
+			));
 		}
 
 		if ($input->getOption('seed-only')) {
@@ -317,7 +319,8 @@ class Benchmark extends SocialCommand {
 
 		if ($json) {
 			$output->writeln((string)json_encode(
-				$this->report($results, $verdicts, $over, $seeded, $viewer, $limits['runs']) + ['empty' => $empty],
+				$this->report($results, $verdicts, $over, $seeded, $viewer, $limits['runs']) + ['empty' => $empty]
+					+ ($existingVerification === null ? [] : ['existing_fixture_verification' => $existingVerification]),
 				JSON_UNESCAPED_SLASHES | (($input->getOption('output') === self::OUTPUT_FORMAT_JSON_PRETTY) ? JSON_PRETTY_PRINT : 0)
 			));
 		} else {
@@ -1301,7 +1304,7 @@ class Benchmark extends SocialCommand {
 
 		sort($values);
 
-		return $values[(int)ceil(count($values) * 0.95) - 1];
+		return $values[(int)ceil((float)count($values) * 0.95) - 1];
 	}
 
 	/** @param list<float> $values */
@@ -1370,6 +1373,74 @@ class Benchmark extends SocialCommand {
 			],
 			'probes' => $probes,
 			'over' => $over,
+		];
+	}
+
+	private function hasSeededRows(): bool {
+		foreach ([CoreRequestBuilder::TABLE_CACHE_ACTORS, CoreRequestBuilder::TABLE_FOLLOWS, CoreRequestBuilder::TABLE_STREAM] as $table) {
+			if ($this->fixtureCount($table) !== 0) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/** Only primary fixture rows carry the synthetic host in their id. */
+	protected function fixtureCount(string $table): int {
+		$qb = $this->connection->getQueryBuilder();
+		$qb->selectAlias($qb->func()->count('*'), 'amount')->from($table)
+			->where($qb->expr()->like('id', $qb->createNamedParameter('https://' . self::HOST . '/%')));
+		$cursor = $qb->executeQuery();
+		try {
+			return (int)$cursor->fetchOne();
+		} finally {
+			$cursor->closeCursor();
+		}
+	}
+
+	/**
+	 * Reverify existing fixtures as well as newly seeded ones. Existing row
+	 * totals do not establish the original seed options or its elapsed time.
+	 *
+	 * @return ?array{actors: int, notes: int, follows: int, visibility_counts: array<string, int>, direct_verification: array{timeline_rows: int, thread_rows: int, outsider_rows: int}}
+	 */
+	private function verifyMixedFixture(
+		Person $viewer, OutputInterface $log, ?int $expectedActors = null, ?int $expectedNotes = null, ?int $expectedFollows = null,
+	): ?array {
+		$actors = $this->fixtureCount(CoreRequestBuilder::TABLE_CACHE_ACTORS);
+		$follows = $this->fixtureCount(CoreRequestBuilder::TABLE_FOLLOWS);
+		$actual = $this->seededVisibilityCounts();
+		$notes = array_sum($actual);
+		if ($actors < 2 || $actors > 100000 || $notes < 1 || $notes > 1000000
+			|| ($expectedActors !== null && $actors !== $expectedActors)
+			|| ($expectedNotes !== null && $notes !== $expectedNotes)
+			|| ($expectedFollows !== null && $follows !== $expectedFollows)) {
+			$log->writeln('<error>Mixed fixture row counts do not match a valid fixture; no timings are valid.</error>');
+
+			return null;
+		}
+
+		$expected = self::visibilityCounts($notes);
+		ksort($actual);
+		$sortedExpected = $expected;
+		ksort($sortedExpected);
+		if ($actual !== $sortedExpected) {
+			$log->writeln('<error>Mixed fixture visibility counts differ from the expected distribution; no timings are valid.</error>');
+
+			return null;
+		}
+
+		$dmCheck = $this->verifyDirectFixture($viewer, $actors, $notes);
+		if ($dmCheck === null) {
+			$log->writeln('<error>Mixed fixture direct timeline, thread ordering or privacy check failed; no timings are valid.</error>');
+
+			return null;
+		}
+
+		return [
+			'actors' => $actors, 'notes' => $notes, 'follows' => $follows,
+			'visibility_counts' => $expected, 'direct_verification' => $dmCheck,
 		];
 	}
 

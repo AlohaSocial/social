@@ -1826,7 +1826,7 @@ php occ social:debug:benchmark [--workload=public|mixed] [--epoch=UNIX] [--actor
 | `--followers` | int (0) | How many of those actors follow the viewer **back**, which is what delivery reads: one queue row per distinct inbox when the viewer posts. An instance seeded without it measures reads and says nothing about writes |
 | `--viewer` | username | The local account the timelines are read as; the first local actor by default. It needs a Social account (`social:account:create`) |
 | `--seed-only` | none | Write the rows without timing anything |
-| `--time-only` | none | Time what is already seeded |
+| `--time-only` | none | Time what is already seeded; for mixed fixtures recheck the existing counts and direct-message ordering/privacy first |
 | `--runs` | int (3) | Timed runs after one warm-up; p50 and nearest-rank p95 (1–1,000 samples) |
 | `--fail-over` | ms | A ceiling for every probe that has no `--threshold` of its own |
 | `--threshold` | `PROBE=MS` or `PROBE@LIMIT=MS` | A ceiling for one probe, at every page size or at one (`home=150`, `home@20=120`). Repeatable |
@@ -1888,7 +1888,10 @@ Every invocation requires a separately provisioned database named
 `social_benchmark_*` and environment variable `SOCIAL_BENCHMARK_ISOLATED=1`.
 Never point it at production. Seeding also requires confirmation, or `--force`
 for unattended runs. `--clean` deletes fixture rows; `--time-only` reads without
-seeding. Mixed seeding refuses an existing fixture and verifies visibility totals.
+seeding. Mixed seeding refuses even a partial existing fixture and verifies
+actual actor, note, follow and visibility totals, and direct-message ordering
+and privacy. Mixed time-only runs perform the same direct verification and
+report observed totals, not a new seed manifest.
 
 Every row it writes carries `benchmark.invalid` in its id, which is what `--clean` matches on.
 

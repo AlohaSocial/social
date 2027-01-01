@@ -84,12 +84,14 @@ class BenchmarkTest extends TestCase {
 		$accountService->method('getActor')->willReturn($this->viewer());
 
 		$streamRequest = $this->createStub(StreamRequest::class);
-		$streamRequest->method('getTimeline')->willReturnCallback(function (ProbeOptions $options) use ($emptyDirect): array {
+		$firstDirectRead = true;
+		$streamRequest->method('getTimeline')->willReturnCallback(function (ProbeOptions $options) use ($emptyDirect, &$firstDirectRead): array {
 			$this->asked[] = clone $options;
 			if ($options->getProbe() === ProbeOptions::DIRECT) {
-				if ($emptyDirect) {
+				if ($emptyDirect && !$firstDirectRead) {
 					return [];
 				}
+				$firstDirectRead = false;
 				if ($this->written !== []) {
 					return $this->directFixtureNotes(self::VIEWER, null, $options->getLimit());
 				}
@@ -145,6 +147,10 @@ class BenchmarkTest extends TestCase {
 				foreach ($rows as $row) {
 					$this->sink[$table][] = $row;
 				}
+			}
+
+			protected function fixtureCount(string $table): int {
+				return count($this->sink[$table] ?? []);
 			}
 
 			protected function seededVisibilityCounts(): array {
@@ -465,6 +471,7 @@ class BenchmarkTest extends TestCase {
 	}
 
 	public function testMixedEmptyProbeFailsAndIsNamedInReport(): void {
+		$this->seed(1000, 50, 'mixed');
 		$tester = $this->tester(1.0, 'sqlite', 'social_benchmark_unit', true);
 		$report = $this->report($tester, ['--workload' => 'mixed'], 1);
 		$this->assertSame(['direct@20', 'direct@50'], $report['empty']);
@@ -477,6 +484,67 @@ class BenchmarkTest extends TestCase {
 			'--workload' => 'mixed', '--force' => true,
 		]));
 		$this->assertStringContainsString('privacy check failed', $tester->getDisplay());
+	}
+
+	public function testMixedSeedRefusesActorsAndFollowsLeftByInterruptedSeed(): void {
+		$this->seed(1000, 50, 'mixed');
+		$this->written = array_intersect_key($this->written, array_flip([
+			CoreRequestBuilder::TABLE_CACHE_ACTORS,
+			CoreRequestBuilder::TABLE_FOLLOWS,
+		]));
+		$before = $this->written;
+		$tester = $this->tester(1.0);
+
+		$this->assertSame(1, $tester->execute([
+			'--viewer' => 'viewer', '--actors' => '20', '--notes' => '500',
+			'--workload' => 'mixed', '--force' => true,
+		]));
+		$this->assertStringContainsString('requires an empty seed', $tester->getDisplay());
+		$this->assertSame($before, $this->written);
+	}
+
+	public function testMixedTimeOnlyRefusesUnauthorizedThreadLeak(): void {
+		$this->seed(1000, 50, 'mixed');
+		$before = $this->written;
+		$tester = $this->tester(1.0, 'sqlite', 'social_benchmark_unit', false, true);
+
+		$this->assertSame(1, $tester->execute([
+			'--viewer' => 'viewer', '--workload' => 'mixed', '--time-only' => true,
+		]));
+		$this->assertStringContainsString('privacy check failed', $tester->getDisplay());
+		$this->assertSame($before, $this->written);
+	}
+
+	public function testMixedTimeOnlyRefusesWrongVisibilityCounts(): void {
+		$this->seed(1000, 50, 'mixed');
+		foreach ($this->written[CoreRequestBuilder::TABLE_STREAM] as &$row) {
+			if ($row['visibility'] === Stream::TYPE_PUBLIC) {
+				$row['visibility'] = Stream::TYPE_UNLISTED;
+				break;
+			}
+		}
+		unset($row);
+		$tester = $this->tester(1.0);
+
+		$this->assertSame(1, $tester->execute([
+			'--viewer' => 'viewer', '--workload' => 'mixed', '--time-only' => true,
+		]));
+		$this->assertStringContainsString('visibility counts differ', $tester->getDisplay());
+	}
+
+	public function testMixedTimeOnlyReportsNewVerificationOfExistingFixture(): void {
+		$this->seed(1000, 50, 'mixed');
+		$before = $this->written;
+		$report = $this->report($this->tester(1.0), ['--workload' => 'mixed']);
+		$this->assertNull($report['seeded']);
+		$verified = $report['existing_fixture_verification'];
+		$this->assertSame(50, $verified['actors']);
+		$this->assertSame(1000, $verified['notes']);
+		$this->assertSame(40, $verified['follows']);
+		$this->assertSame(Benchmark::visibilityCounts(1000), $verified['visibility_counts']);
+		$this->assertSame(0, $verified['direct_verification']['outsider_rows']);
+		$this->assertGreaterThan(0, $verified['direct_verification']['thread_rows']);
+		$this->assertSame($before, $this->written);
 	}
 
 	public function testNearestRankTailLatency(): void {

@@ -102,8 +102,11 @@ stage parameters when comparing versions:
 
 The combined seed-and-measure command includes the verified fixture manifest.
 Do not reuse a mixed or legacy seed when changing parameters; clean first, or
-provision a fresh database. `--time-only` deliberately has no seed manifest and
-is not sufficient to establish dataset size. Record the Social commit,
+provision a fresh database. Even a partially interrupted seed that left only
+actors or follows is refused. A mixed `--time-only` run rechecks the existing
+actor, note, follow and visibility totals, exact DM order and outsider privacy
+before timing; its JSON includes `existing_fixture_verification`, but no original
+seed manifest, epoch, or seed duration. Record the Social commit,
 Nextcloud version, PHP/database versions, cache/index state, seed parameters
 and artifact with measurements. No fresh 100k/500k/1M timings are stated here.
 
