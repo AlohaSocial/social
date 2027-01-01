@@ -90,8 +90,10 @@ the same post and applied the viewer-aware read.
 
 The saved request is the duplicate GET of the pasted URL; canonical id
 validation and author reads remain. These counts do not measure real network
-latency. Failed requests are not reused, and the raw response is never
-persisted or shared with a later search.
+latency. Ordinary failed requests are not reused; an HTTP 429 or positive
+`Retry-After` is remembered only within the search so an untyped lookup
+makes one request rather than two after the peer asks it to wait. The raw
+response and backoff exception are never persisted or shared with a later search.
 
 Reproduce from the app root with installed development dependencies:
 

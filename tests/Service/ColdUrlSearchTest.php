@@ -61,7 +61,7 @@ class ColdUrlSearchTest extends TestCase {
 		\OC::$server->reset();
 	}
 
-	/** @param array<string, array{body: array, type: string, status?: int}> $documents */
+	/** @param array<string, array{body: array, type: string, status?: int, retryAfter?: string}> $documents */
 	private function service(array $documents, bool $coldAuthor = false, bool $visible = true): SearchService {
 		$config = $this->createStub(ConfigService::class);
 		$config->method('getAppValue')->willReturn('10');
@@ -84,7 +84,11 @@ class ColdUrlSearchTest extends TestCase {
 			$fixture = $documents[$url];
 			$response = $this->createStub(IResponse::class);
 			$response->method('getStatusCode')->willReturn($fixture['status'] ?? 200);
-			$response->method('getHeader')->willReturnCallback(static fn (string $name): string => strtolower($name) === 'content-type' ? $fixture['type'] : '');
+			$response->method('getHeader')->willReturnCallback(static fn (string $name): string => match (strtolower($name)) {
+				'content-type' => $fixture['type'],
+				'retry-after' => $fixture['retryAfter'] ?? '',
+				default => '',
+			});
 			$response->method('getBody')->willReturnCallback(static function () use ($fixture) {
 				$stream = fopen('php://memory', 'r+');
 				fwrite($stream, json_encode($fixture['body']));
@@ -225,6 +229,36 @@ class ColdUrlSearchTest extends TestCase {
 		$scope = new SearchUrlDocument(self::POST);
 		$this->assertSame([], $service->searchUri(self::POST, true, searchDocument: $scope));
 		$this->assertNull($service->resolveStatus(self::POST, true, $scope));
+		$this->assertSame([self::POST, self::POST], $this->requests);
+	}
+
+	public static function backoffResponses(): array {
+		return [
+			'rate limited, no header' => [429, ''],
+			'rate limited, backoff specified' => [429, '120'],
+			'unavailable, backoff specified' => [503, '120'],
+		];
+	}
+
+	#[DataProvider('backoffResponses')]
+	public function testPeerBackoffIsNotImmediatelyRetriedByThePostResolver(int $status, string $retryAfter): void {
+		$document = ['body' => [], 'type' => 'application/activity+json', 'status' => $status, 'retryAfter' => $retryAfter];
+		foreach ([null, new SearchUrlDocument(self::POST)] as $scope) {
+			$this->requests = [];
+			$service = $this->service([self::POST => $document]);
+			$this->assertSame([], $service->searchUri(self::POST, true, searchDocument: $scope));
+			$this->assertNull($service->resolveStatus(self::POST, true, $scope));
+			$this->assertSame($scope === null ? [self::POST, self::POST] : [self::POST], $this->requests);
+		}
+	}
+
+	public function testPeerBackoffDoesNotPreventTheNextExplicitSearchFromFetching(): void {
+		$service = $this->service([self::POST => ['body' => [], 'type' => 'application/activity+json', 'status' => 429]]);
+		$scope = new SearchUrlDocument(self::POST);
+		$this->assertSame([], $service->searchUri(self::POST, true, searchDocument: $scope));
+		$this->assertNull($service->resolveStatus(self::POST, true, $scope));
+		$nextSearch = $this->service([self::POST => $this->postDocument()]);
+		$this->assertSame(self::POST, $nextSearch->resolveStatus(self::POST, true, new SearchUrlDocument(self::POST))?->getId());
 		$this->assertSame([self::POST, self::POST], $this->requests);
 	}
 
