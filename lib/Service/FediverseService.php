@@ -70,7 +70,8 @@ class FediverseService {
 			}
 		}
 
-		throw new UnauthorizedFediverseException('Unauthorized Fediverse');
+		$refused = $onBehalfOf !== '' && $this->isListed($onBehalfOf) && !$this->isListed($address) ? $onBehalfOf : $address;
+		throw (new UnauthorizedFediverseException('Unauthorized Fediverse'))->setHost($refused);
 	}
 
 	/**

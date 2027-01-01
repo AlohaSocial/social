@@ -182,7 +182,7 @@ export function aboutHowLong(minutes) {
 const REASONS = ['blocked', 'unreachable', 'other']
 
 /** What this server answers for an account on a server it blocks. */
-const BLOCKED_MESSAGE = 'Unauthorized Fediverse'
+export const BLOCKED_MESSAGE = 'Unauthorized Fediverse'
 
 /**
  * @typedef {object} FailureGroup

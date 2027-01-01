@@ -572,7 +572,7 @@ describe('Migration', () => {
 			skipped: 2,
 			imported: 2214,
 			failed: 85,
-			failures: { 'https://blocked.example/users/Gina': 'Unauthorized Fediverse' },
+			failures: { 'https://blocked.example/users/Gina': 'Unauthorized Fediverse', 'https://down.example/users/Ben': 'timed out' },
 			reasons: { blocked: { 'other.example': 4, 'blocked.example': 80 }, unreachable: { 'down.example': 1 } },
 			posts_failed: 1,
 			post_failures: { 'https://old.example/posts/1': 'too large' },
@@ -589,7 +589,7 @@ describe('Migration', () => {
 		expect(groups[0].text()).toMatch(/84 accounts are on servers that this server blocks/)
 		expect(groups[0].findAll('.import-failures__server').map((server) => server.text())).toEqual(['blocked.example 80', 'other.example 4'])
 		expect(groups[1].text()).toMatch(/1 account is on a server that did not answer/)
-		expect(wrapper.find('.import-failures__accounts').text()).toContain('@Gina@blocked.example')
+		expect(wrapper.find('.import-failures__accounts').text()).toMatch(/@Gina@blocked\.example\s*@Ben@down\.example — timed out/)
 		expect(wrapper.find('.import-failures').text()).not.toContain('Unauthorized')
 		expect(wrapper.find('.migration__failures').text()).toBe('https://old.example/posts/1 — too large')
 	})

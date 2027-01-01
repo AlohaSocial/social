@@ -24,8 +24,10 @@
 		<details v-if="accounts.length > 0" class="import-failures__accounts">
 			<summary>{{ accounts.length < total ? t('social', 'Show the first {count} accounts', { count: accounts.length }) : t('social', 'Show the accounts') }}</summary>
 			<ul>
-				<li v-for="account in accounts" :key="account">
-					{{ account }}
+				<li v-for="{ entry, handle, why } in accounts" :key="entry">
+					{{ handle }}<template v-if="why">
+						— {{ why }}
+					</template>
 				</li>
 			</ul>
 		</details>
@@ -35,7 +37,7 @@
 <script>
 import IconAlertCircleOutline from 'vue-material-design-icons/AlertCircleOutline.vue'
 import { n, t } from '@nextcloud/l10n'
-import { failureGroups, handleOf, namedFailures } from '../utils/importProgress.js'
+import { BLOCKED_MESSAGE, failureGroups, handleOf, namedFailures } from '../utils/importProgress.js'
 import { formatCount } from '../utils/number.js'
 
 /** How many servers are named for one reason. */
@@ -75,9 +77,13 @@ export default {
 			return this.groups.reduce((sum, group) => sum + group.count, 0)
 		},
 
-		/** @return {string[]} the accounts the report names */
+		/** @return {Array<{entry: string, handle: string, why: string}>} the accounts the report names, with what the server said where the group does not */
 		accounts() {
-			return Object.keys(namedFailures(this.job)).map(handleOf)
+			return Object.entries(namedFailures(this.job)).map(([entry, why]) => ({
+				entry,
+				handle: handleOf(entry),
+				why: why === BLOCKED_MESSAGE || why === entry ? '' : why,
+			}))
 		},
 	},
 
@@ -98,7 +104,7 @@ export default {
 			return {
 				blocked: n('social', '{count} account is on a server that this server blocks', '{count} accounts are on servers that this server blocks', count, values),
 				unreachable: n('social', '{count} account is on a server that did not answer', '{count} accounts are on servers that did not answer', count, values),
-				other: n('social', '{count} account could not be found', '{count} accounts could not be found', count, values),
+				other: n('social', '{count} account could not be followed for another reason', '{count} accounts could not be followed for another reason', count, values),
 			}[reason] ?? n('social', '{count} more account could not be followed', '{count} more accounts could not be followed', count, values)
 		},
 
@@ -110,7 +116,7 @@ export default {
 			return {
 				blocked: t('social', 'You cannot follow anyone there, and nobody there can follow you here. Your administrator can unblock a server under Allowed and blocked servers; then try again.'),
 				unreachable: t('social', 'They were asked twice. The servers may be down for a while or gone for good; you can try again later.'),
-				other: t('social', 'They may have been deleted or moved, or their server refused to show them.'),
+				other: t('social', 'They may have been deleted or moved, or they or their server do not let you follow them.'),
 			}[reason] ?? t('social', 'This import did not record why. Try again to find out; nothing already here is added twice.')
 		},
 	},

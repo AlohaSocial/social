@@ -12,4 +12,16 @@ namespace OCA\Social\Exceptions;
 use Exception;
 
 class UnauthorizedFediverseException extends Exception {
+	private string $host = '';
+
+	/** The server this one does not talk to, or '' where that is not known. */
+	public function getHost(): string {
+		return $this->host;
+	}
+
+	public function setHost(string $host): self {
+		$this->host = $host;
+
+		return $this;
+	}
 }

@@ -140,7 +140,7 @@ class LargeMoveInTest extends TestCase {
 				->setFollowing(self::OLD . '/following')->setOutbox(self::OLD . '/outbox');
 		}
 		if (in_array($id, $this->blocked, true)) {
-			throw new UnauthorizedFediverseException('Unauthorized Fediverse');
+			throw (new UnauthorizedFediverseException('Unauthorized Fediverse'))->setHost('actors.example');
 		}
 		if (($this->downUntil[$id] ?? 0) > $this->clock) {
 			throw new RequestNetworkException('no answer from ' . $id);
@@ -291,7 +291,21 @@ class LargeMoveInTest extends TestCase {
 
 		$this->assertSame([120, 80], [$report['followed'], $report['failed']]);
 		$this->assertCount(50, $report['failures']);
-		$this->assertSame(['blocked' => ['remote.example' => 80]], $report['reasons']);
+		$this->assertSame(['blocked' => ['actors.example' => 80]], $report['reasons'], 'the server that is refused, not the one the address names');
+	}
+
+	/** A run that was paused before the reasons were counted keeps those it knows by name. */
+	public function testARunFromBeforeTheReasonsKeepsWhatItNamed(): void {
+		$this->follows = 2;
+		$this->blocked = ['https://remote.example/users/u1'];
+		$this->moveIn();
+		$id = array_key_first($this->rows);
+		$this->rows[$id]->setState(['followed' => [
+			'at' => 1, 'waits' => 0, 'again' => [], 'again_at' => 0, 'followed' => 0, 'skipped' => 0,
+			'failed' => ['https://old.example/users/b' => 'Unauthorized Fediverse'], 'failed_count' => 1,
+		]]);
+
+		$this->assertSame(['blocked' => ['old.example' => 1, 'actors.example' => 1]], $this->cron()->getReport()['reasons']);
 	}
 
 	/** While it waits, the row says for what, and the posts do not wait for the follows. */

@@ -175,12 +175,23 @@ export default {
 
 		/** @return {boolean} whether something would make the step go wrong */
 		blocked() {
-			return this.readiness !== null && (!this.readiness.ready || this.blockedServers.length > 0)
+			return this.blockedServers.length > 0 || (this.readiness !== null && !this.readiness.ready)
 		},
 
 		/** @return {string[]} the servers this one blocks where people the account follows are */
 		blockedServers() {
 			return blockedServers(this.job)
+		},
+
+		/** @return {Array<{id: string, ok: boolean, text: string}>} the warning about them, which the import's report is enough for */
+		blockedChecks() {
+			return this.blockedServers.length === 0
+				? []
+				: [{
+						id: 'blocked',
+						ok: false,
+						text: t('social', 'This server blocks {servers}. Followers you have there cannot come with you and would be lost. Ask your administrator to unblock them first, then bring your follows again.', { servers: this.blockedServers.join(', ') }),
+					}]
 		},
 
 		/** @return {boolean} whether the old server lets the step be done from here */
@@ -198,7 +209,7 @@ export default {
 		/** @return {Array<{id: string, ok: boolean, text: string}>} */
 		checks() {
 			if (this.readiness === null) {
-				return []
+				return this.blockedChecks
 			}
 			const { arrived, alias } = this.readiness
 			const checks = [
@@ -218,14 +229,8 @@ export default {
 						? t('social', 'This account names the old one as yours.')
 						: t('social', 'This account no longer names the old one, so your old server would refuse. Add it again under the accounts you also answer to.'),
 				},
+				...this.blockedChecks,
 			]
-			if (this.blockedServers.length > 0) {
-				checks.push({
-					id: 'blocked',
-					ok: false,
-					text: t('social', 'This server blocks {servers}. Followers you have there cannot come with you and would be lost. Ask your administrator to unblock them first, then bring your follows again.', { servers: this.blockedServers.join(', ') }),
-				})
-			}
 			if (this.readiness.approves_followers) {
 				checks.push({
 					id: 'approves',

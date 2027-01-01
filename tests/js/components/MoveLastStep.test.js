@@ -68,6 +68,15 @@ describe('MoveLastStep', () => {
 		expect(wrapper.find('details').exists()).toBe(true)
 	})
 
+	it('warns of blocked servers also when the server does not say whether the step can be taken', async () => {
+		axios.get.mockRejectedValue(new Error('no answer'))
+		const wrapper = mount(MoveLastStep, { props: { job: { id: 7, kind: 'move_in', status: 'done', options: {}, report: { failed: 81, reasons: { blocked: { 'blocked.example': 81 } } } } } })
+		await flushPromises()
+
+		expect(wrapper.find('.move-last-step__check--failed').text()).toContain('This server blocks blocked.example')
+		expect(wrapper.find('details').exists()).toBe(true)
+	})
+
 	it('copies the handle the form asks for', async () => {
 		const writeText = vi.fn().mockResolvedValue(undefined)
 		vi.stubGlobal('navigator', { clipboard: { writeText } })

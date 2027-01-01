@@ -72,8 +72,10 @@ class ImportedFollows {
 		$run = $progress instanceof ImportRun ? $progress : null;
 		$state = ($run?->get(self::STATE) ?? []) + [
 			'at' => 0, 'waits' => 0, 'again' => [], 'again_at' => 0,
-			'followed' => 0, 'skipped' => 0, 'failed' => [], 'failed_count' => 0, 'reasons' => [],
+			'followed' => 0, 'skipped' => 0, 'failed' => [], 'failed_count' => 0,
 		];
+		// a run paused before the reasons were counted knows them by name only
+		$state['reasons'] ??= self::reasonsOf($state['failed']);
 
 		$total = count($entries);
 		while ($state['at'] < $total) {
@@ -156,7 +158,8 @@ class ImportedFollows {
 			}
 
 			$state['failed_count']++;
-			self::count($state['reasons'], self::reasonOf($e), self::serverOf($entry));
+			[$reason, $server] = self::whyAndWhere($e, $entry);
+			self::count($state['reasons'], $reason, $server);
 			if ($run === null || count($state['failed']) < ImportQueueService::REPORT_FAILURES) {
 				$state['failed'][$entry] = $e->getMessage();
 			}
@@ -166,14 +169,34 @@ class ImportedFollows {
 		}
 	}
 
-	private static function reasonOf(Throwable $failure): string {
+	/**
+	 * Why an entry failed, and the server to blame: for a blocked one that is
+	 * the server refused, which a handle need not name (`alice@example.org`
+	 * can live on `social.example.org`).
+	 *
+	 * @return array{string, string}
+	 */
+	private static function whyAndWhere(Throwable $failure, string $entry): array {
 		for ($cause = $failure; $cause !== null; $cause = $cause->getPrevious()) {
 			if ($cause instanceof UnauthorizedFediverseException) {
-				return self::BLOCKED;
+				return [self::BLOCKED, strtolower($cause->getHost()) ?: self::serverOf($entry)];
 			}
 		}
 
-		return TemporaryFailure::secondsOf($failure) === null ? self::OTHER : self::UNREACHABLE;
+		return [TemporaryFailure::secondsOf($failure) === null ? self::OTHER : self::UNREACHABLE, self::serverOf($entry)];
+	}
+
+	/**
+	 * @param array<string, string> $failed entry => message
+	 * @return array<string, array<string, int>>
+	 */
+	private static function reasonsOf(array $failed): array {
+		$reasons = [];
+		foreach ($failed as $entry => $message) {
+			self::count($reasons, $message === 'Unauthorized Fediverse' ? self::BLOCKED : self::OTHER, self::serverOf((string)$entry));
+		}
+
+		return $reasons;
 	}
 
 	/** The server an entry names, or '' for one that names none, like a DID. */
