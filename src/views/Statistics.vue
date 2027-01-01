@@ -804,7 +804,8 @@ import IconMonth from 'vue-material-design-icons/CalendarMonthOutline.vue'
 import IconQuarter from 'vue-material-design-icons/CalendarRangeOutline.vue'
 import IconYear from 'vue-material-design-icons/CalendarBlankOutline.vue'
 import TimelineSwitcher from '../components/TimelineSwitcher.vue'
-import { getCanonicalLocale, n, t } from '@nextcloud/l10n'
+import { n, t } from '@nextcloud/l10n'
+import { userLocale } from '../utils/locale.js'
 import { seriesStyle } from '../utils/tagColour.js'
 import logger from '../services/logger.js'
 import { showError } from '../services/toast.js'
@@ -1028,7 +1029,7 @@ export default {
 			}
 
 			return t('social', 'Counted across the fediverse on {date} by', {
-				date: on.toLocaleDateString(getCanonicalLocale(), { year: 'numeric', month: 'long', day: 'numeric' }),
+				date: on.toLocaleDateString(userLocale(), { year: 'numeric', month: 'long', day: 'numeric' }),
 			})
 		},
 
@@ -1287,7 +1288,7 @@ export default {
 			return Number.isNaN(date.getTime())
 				? ''
 				: t('social', 'Here since {date}', {
-						date: date.toLocaleDateString(undefined, { year: 'numeric', month: 'long' }),
+						date: date.toLocaleDateString(userLocale(), { year: 'numeric', month: 'long' }),
 					})
 		},
 
@@ -1488,7 +1489,7 @@ export default {
 				...row,
 				// 2024-01-07 was a Sunday, which is how PHP's `w` numbers them;
 				// named in UTC for the reason utcMonth() gives
-				label: new Date(Date.UTC(2024, 0, 7 + row.day)).toLocaleDateString(undefined, { weekday: 'long', timeZone: 'UTC' }),
+				label: new Date(Date.UTC(2024, 0, 7 + row.day)).toLocaleDateString(userLocale(), { weekday: 'long', timeZone: 'UTC' }),
 				share: Math.round((row.average / best) * 100) + '%',
 			}))
 		},
@@ -1680,7 +1681,7 @@ export default {
 		 */
 		languageName(tag) {
 			try {
-				return new Intl.DisplayNames([getCanonicalLocale()], { type: 'language' }).of(tag) || tag
+				return new Intl.DisplayNames(userLocale(), { type: 'language' }).of(tag) || tag
 			} catch {
 				return tag
 			}
@@ -1721,7 +1722,7 @@ export default {
 			/** @type {Intl.DateTimeFormatOptions} */
 			const format = { year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC' }
 
-			return from.toLocaleDateString(undefined, format) + ' – ' + until.toLocaleDateString(undefined, format)
+			return from.toLocaleDateString(userLocale(), format) + ' – ' + until.toLocaleDateString(userLocale(), format)
 		},
 
 		/**
@@ -1788,7 +1789,7 @@ export default {
 				return ''
 			}
 
-			return utcMonth(month, { year: 'numeric', month: 'short' }, getCanonicalLocale())
+			return utcMonth(month, { year: 'numeric', month: 'short' }, userLocale())
 		},
 
 		/**

@@ -12,9 +12,23 @@ describe('userLocale', () => {
 		document.documentElement.removeAttribute('lang')
 	})
 
-	it('is the reader\'s Nextcloud locale, as a tag Intl reads', () => {
+	it.each([
+		['de', 'de_AT', 'de-AT'],
+		['de-DE', 'de', 'de'],
+		// the words are the language's, the rest is the region's
+		['en', 'de_DE', 'en-DE'],
+		['en-GB', 'de', 'en-DE'],
+		['fr', 'de_AT', 'fr-AT'],
+		['zh-CN', 'zh_TW', 'zh-Hans-TW'],
+	])('reads %s with the region %s as %s', (language, locale, expected) => {
+		document.documentElement.lang = language
+		document.documentElement.dataset.locale = locale
+
+		expect(userLocale()).toBe(expected)
+	})
+
+	it('is the Nextcloud locale when the page names no language', () => {
 		document.documentElement.dataset.locale = 'de_AT'
-		document.documentElement.lang = 'fr'
 
 		expect(userLocale()).toBe('de-AT')
 	})

@@ -4,8 +4,26 @@
  */
 
 /**
- * The locale `Intl` formats in: the reader's Nextcloud locale, else their
- * interface language, else the browser's. A tag Intl rejects is skipped.
+ * A tag the page names, as `Intl` reads it.
+ *
+ * @param {string|undefined} tag a locale or language as Nextcloud writes it, e.g. 'de_AT'
+ * @return {Intl.Locale|null} null for none, and for one `Intl` rejects
+ */
+function parse(tag) {
+	try {
+		return tag ? new Intl.Locale(tag.replaceAll('_', '-')) : null
+	} catch {
+		return null
+	}
+}
+
+/**
+ * The locale `Intl` formats in. Nextcloud has a language and a region setting
+ * of their own, and the region's is a whole locale, so English with the region
+ * Germany is `en` and `de_DE`. What `Intl` writes has words in it ("now",
+ * "January"), which have to be the language's; the region decides the rest,
+ * such as the order of a date and the clock: `en-DE`. Without one of the two
+ * it is the other, and without both the browser's.
  *
  * Read from the page, not through `@nextcloud/l10n`: since 3.5 its
  * `getLocale()` answers with the browser's locale where the page names none,
@@ -15,16 +33,17 @@
  */
 export function userLocale() {
 	const page = document.documentElement
-	for (const tag of [page.dataset.locale, page.lang]) {
-		const locale = (tag ?? '').replaceAll('_', '-')
-		try {
-			if (locale && Intl.getCanonicalLocales(locale).length > 0) {
-				return locale
-			}
-		} catch {
-			// not a tag Intl reads: the next one
-		}
+	const locale = parse(page.dataset.locale)
+	const language = parse(page.lang)
+	if (locale === null || language === null) {
+		return (locale ?? language)?.toString()
 	}
 
-	return undefined
+	const spoken = language.maximize()
+	const { language: code, script, region } = locale.maximize()
+	if (spoken.language === code && spoken.script === script) {
+		return locale.toString()
+	}
+
+	return new Intl.Locale(spoken.language, { script: spoken.script, region }).minimize().toString()
 }

@@ -154,3 +154,20 @@ describe('the formatters', () => {
 		expect(shortAgo(ago(5 * 60), now)).toBe('5m')
 	})
 })
+
+describe('English in Germany', () => {
+	afterEach(() => {
+		delete document.documentElement.dataset.locale
+		document.documentElement.removeAttribute('lang')
+	})
+
+	it('has English words, and the day first and the clock Germany has', () => {
+		document.documentElement.lang = 'en'
+		document.documentElement.dataset.locale = 'de_DE'
+		const now = new Date(2027, 0, 1, 15, 5)
+
+		expect(shortAgo(now, now)).toBe('now')
+		expect(fromNow(new Date(2026, 11, 31, 15, 5), now)).toBe('yesterday')
+		expect(fullDateTime(now)).toBe('1 January 2027 at 15:05')
+	})
+})
