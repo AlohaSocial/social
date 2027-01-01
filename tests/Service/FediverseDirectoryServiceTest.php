@@ -14,6 +14,8 @@ use OCA\Social\Model\ActivityPub\Actor\Person;
 use OCA\Social\Model\ActivityPub\Object\Image;
 use OCA\Social\Model\Client\DirectoryAccount;
 use OCA\Social\Model\Client\DirectorySource;
+use OCA\Social\Security\AsyncRequestSigner;
+use OCA\Social\Security\RemoteAddress;
 use OCA\Social\Service\CacheActorService;
 use OCA\Social\Service\ConfigService;
 use OCA\Social\Service\CurlService;
@@ -21,9 +23,15 @@ use OCA\Social\Service\DirectoryService;
 use OCA\Social\Service\DurableCache;
 use OCA\Social\Service\FediverseDirectoryService;
 use OCA\Social\Service\FediverseService;
+use OCA\Social\Service\HttpSignatureService;
 use OCA\Social\Tests\Helper\BuildsDurableCache;
+use OCP\Http\Client\IClient;
+use OCP\Http\Client\IClientService;
+use OCP\Http\Client\IPromise;
+use OCP\Http\Client\IResponse;
 use OCP\IURLGenerator;
 use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\MockObject\Stub;
 use PHPUnit\Framework\TestCase;
@@ -69,6 +77,10 @@ class FediverseDirectoryServiceTest extends TestCase {
 	private array $asked = [];
 	/** @var list<list<string>> guarded JSON batches requested by refresh */
 	private array $batches = [];
+	/** 1-based dispatch wave to fail before any URL returns. */
+	private int $failedBatch = 0;
+	/** @var array<string, int> */
+	private array $batchRetryAfters = [];
 	/** Hosts this instance refuses to federate with. */
 	private array $blocked = [];
 	/** Handles this instance already holds. */
@@ -85,6 +97,7 @@ class FediverseDirectoryServiceTest extends TestCase {
 		$this->configService->method('getAppValue')
 			->willReturnCallback(function (string $key): string {
 				return match ($key) {
+					ConfigService::SOCIAL_MAX_SIZE => '10',
 					FediverseDirectoryService::CONFIG_KEY => $this->configured,
 					FediverseDirectoryService::CONFIG_PEERS => $this->peersWanted,
 					// off here, so a test that counts requests counts the ones
@@ -101,23 +114,30 @@ class FediverseDirectoryServiceTest extends TestCase {
 				}
 			});
 		$this->configService->method('getCloudHost')->willReturn(self::LOCAL_HOST);
+		$this->configService->method('requestOptions')->willReturn(['timeout' => 10, 'nextcloud' => ['allow_local_address' => false]]);
 
 		$this->curlService = $this->createStub(CurlService::class);
 		$this->curlService->method('retrieveJson')
 			->willReturnCallback(fn (string $method, string $url): array => $this->answer($url));
 		$this->curlService->method('retrieveJsonMany')
-			->willReturnCallback(function (array $urls, array $options): array {
+			->willReturnCallback(function (array $urls, array $options, array $perUrl = [], ?array &$statuses = null, ?array &$failed = null, ?array &$retryAfters = null): array {
 				$this->assertSame(
 					['timeout' => FediverseDirectoryService::TIMEOUT, 'json_headers' => false, 'headers' => ['Accept' => 'application/json']],
 					$options,
 					'no policy bypass or unsigned alternative client is introduced'
 				);
 				$this->batches[] = $urls;
+				if (count($this->batches) === $this->failedBatch) {
+					throw new RuntimeException('batch client unavailable');
+				}
+				$failed = [];
+				$retryAfters = $this->batchRetryAfters;
 				$results = [];
 				foreach ($urls as $url) {
 					try {
 						$results[$url] = $this->answer($url);
 					} catch (RuntimeException) {
+						$failed[] = $url;
 						$results[$url] = null;
 					}
 				}
@@ -432,6 +452,7 @@ class FediverseDirectoryServiceTest extends TestCase {
 			'links' => [['rel' => 'http://nodeinfo.diaspora.software/ns/schema/2.0', 'href' => 'https://other.example/nodeinfo']],
 		];
 		$this->answers['failed.example'] = new RuntimeException('timeout');
+		$this->batchRetryAfters['https://failed.example/.well-known/nodeinfo'] = 7200;
 		$this->nodeinfoFor('good.example', 'mastodon');
 		$this->nodeinfoFor('next.example', 'misskey');
 		$this->nodeinfoFor('unneeded.example', 'mastodon');
@@ -446,10 +467,141 @@ class FediverseDirectoryServiceTest extends TestCase {
 			['https://next.example/nodeinfo/2.0'],
 		], $this->batches);
 		$this->assertCount(7, $this->asked);
+		$software = json_decode($this->stored, true)['software'];
+		$this->assertSame(0, $software['failed.example']['checked']);
+		$this->assertGreaterThanOrEqual(time() + 7190, $software['failed.example']['retry']);
+		$this->assertGreaterThan(0, $software['malformed.example']['checked']);
+		$this->assertArrayNotHasKey('retry', $software['foreign.example']);
 		$peers = array_values(array_filter($this->service->sources(), static fn (DirectorySource $source): bool => $source->getOrigin() === DirectorySource::ORIGIN_FEDERATION));
 		$this->assertSame(['good.example', 'next.example'], array_map(static fn (DirectorySource $source): string => $source->getHost(), $peers));
 		$this->service->refresh();
-		$this->assertCount(7, $this->asked, 'including the three misses');
+		$this->assertCount(7, $this->asked, 'including the two completed misses and the failed peer cooldown');
+	}
+
+	public function testColdRefreshBatchFailurePreservesPreviouslyKnownSoftware(): void {
+		$this->peersWanted = '2';
+		$stale = time() - 604801;
+		$this->stored = (string)json_encode(['software' => ['previous.example' => ['name' => 'mastodon', 'checked' => $stale]]]);
+		$this->instanceStatsRequest = $this->createMock(InstanceStatsRequest::class);
+		$this->instanceStatsRequest->method('remoteHostCounts')->willReturn(['previous.example' => 3, 'cold.example' => 2, 'next.example' => 1]);
+		$this->service = $this->build($this->createStub(DurableCache::class));
+		$this->failedBatch = 1;
+		$this->nodeinfoFor('next.example', 'misskey');
+
+		$this->service->refresh();
+		$software = json_decode($this->stored, true)['software'];
+		$this->assertSame('mastodon', $software['previous.example']['name']);
+		$this->assertSame($stale, $software['previous.example']['checked']);
+		$this->assertSame(0, $software['cold.example']['checked']);
+		$this->assertGreaterThan(time(), $software['cold.example']['retry']);
+		$this->assertSame('misskey', $software['next.example']['name']);
+		$this->assertCount(3, $this->batches);
+		$this->service->refresh();
+		$this->assertCount(3, $this->batches, 'cooldown avoids monopolizing the refresh budget');
+
+		$software['previous.example']['retry'] = time() - 1;
+		$software['cold.example']['retry'] = time() - 1;
+		$this->stored = (string)json_encode(['software' => $software]);
+		$this->nodeinfoFor('previous.example', 'sharkey');
+		$this->nodeinfoFor('cold.example', 'mastodon');
+		$this->service->refresh();
+		$software = json_decode($this->stored, true)['software'];
+		$this->assertSame('sharkey', $software['previous.example']['name']);
+		$this->assertSame('mastodon', $software['cold.example']['name']);
+		$this->assertArrayNotHasKey('retry', $software['previous.example']);
+	}
+
+	public function testColdRefreshDocumentWaveFailureKeepsCompletedIndexMisses(): void {
+		$this->peersWanted = '2';
+		$this->instanceStatsRequest = $this->createMock(InstanceStatsRequest::class);
+		$this->instanceStatsRequest->method('remoteHostCounts')->willReturn(['missing.example' => 2, 'cold.example' => 1]);
+		$this->service = $this->build($this->createStub(DurableCache::class));
+		$this->answers['missing.example'] = ['links' => []];
+		$this->nodeinfoFor('cold.example', 'mastodon');
+		$this->failedBatch = 2;
+
+		$this->service->refresh();
+		$software = json_decode($this->stored, true)['software'];
+		$this->assertSame('', $software['missing.example']['name']);
+		$this->assertGreaterThan(0, $software['missing.example']['checked']);
+		$this->assertArrayNotHasKey('retry', $software['missing.example']);
+		$this->assertSame(0, $software['cold.example']['checked']);
+		$this->assertGreaterThan(time(), $software['cold.example']['retry']);
+	}
+
+	/** @return iterable<string, array{int, bool}> */
+	public static function redirectedNodeInfoFailures(): iterable {
+		yield 'document outage' => [503, false];
+		yield 'index rate limited' => [429, true];
+		yield 'terminal document miss' => [404, false];
+	}
+
+	/** The real batch transport contract matters to the directory's persisted state. */
+	#[DataProvider('redirectedNodeInfoFailures')]
+	public function testRedirectedNodeInfoFinalOutcomeControlsTheCache(int $status, bool $redirectIndex): void {
+		$host = 'previous.example';
+		$index = 'https://' . $host . '/.well-known/nodeinfo';
+		$document = 'https://' . $host . '/nodeinfo/2.0';
+		$redirected = $redirectIndex ? $index : $document;
+		$target = 'https://' . $host . '/redirected';
+		$stale = time() - 604801;
+		$this->peersWanted = '1';
+		$this->stored = (string)json_encode(['software' => [$host => ['name' => 'mastodon', 'checked' => $stale]]]);
+		$this->instanceStatsRequest = $this->createMock(InstanceStatsRequest::class);
+		$this->instanceStatsRequest->method('remoteHostCounts')->willReturn([$host => 1]);
+		$response = function (int $code, array $headers, string $body): IResponse {
+			$answer = $this->createStub(IResponse::class);
+			$answer->method('getStatusCode')->willReturn($code);
+			$answer->method('getHeader')->willReturnCallback(static fn (string $name): string => $headers[strtolower($name)] ?? '');
+			$answer->method('getBody')->willReturn($body);
+
+			return $answer;
+		};
+		$asked = [];
+		$client = $this->createStub(IClient::class);
+		$client->method('getAsync')->willReturnCallback(function (string $url) use ($response, &$asked, $document, $redirected, $target): IPromise {
+			$asked[] = $url;
+			$answer = $url === $redirected
+				? $response(302, ['location' => $target], '')
+				: $response(200, ['content-type' => 'application/json'], (string)json_encode(['links' => [['rel' => 'http://nodeinfo.diaspora.software/ns/schema/2.0', 'href' => $document]]]));
+			$promise = $this->createStub(IPromise::class);
+			$promise->method('wait')->willReturn($answer);
+
+			return $promise;
+		});
+		$client->method('request')->willReturnCallback(function (string $method, string $url) use ($response, &$asked, $redirected, $target, $status): IResponse {
+			$asked[] = $url;
+			if ($url === $redirected) {
+				return $response(302, ['location' => $target], '');
+			}
+			$this->assertSame($target, $url);
+
+			return $response($status, $status === 404 ? [] : ['retry-after' => '7200'], '{}');
+		});
+		$clientService = $this->createStub(IClientService::class);
+		$clientService->method('newClient')->willReturn($client);
+		$this->curlService = new CurlService($this->configService, $this->fediverseService, $clientService, $this->createStub(HttpSignatureService::class), new NullLogger(), $this->createStub(AsyncRequestSigner::class));
+		$this->service = $this->build($this->createStub(DurableCache::class));
+		RemoteAddress::resolveWith(static fn (): array => ['93.184.216.34']);
+		try {
+			$this->service->refresh();
+			$software = json_decode($this->stored, true)['software'][$host];
+			if ($status === 404) {
+				$this->assertSame('', $software['name']);
+				$this->assertGreaterThan($stale, $software['checked']);
+				$this->assertArrayNotHasKey('retry', $software);
+			} else {
+				$this->assertSame('mastodon', $software['name']);
+				$this->assertSame($stale, $software['checked']);
+				$this->assertGreaterThanOrEqual(time() + 7190, $software['retry']);
+			}
+			$expected = $redirectIndex ? [$index, $index, $target] : [$index, $document, $document, $target];
+			$this->assertSame($expected, $asked);
+			$this->service->refresh();
+			$this->assertSame($expected, $asked, 'completed misses and explicit backoff suppress immediate refresh');
+		} finally {
+			RemoteAddress::resolveWith(null);
+		}
 	}
 
 	public function testColdRefreshCountsFreshSupportedPeersBeforeDispatchingUnneededOnes(): void {

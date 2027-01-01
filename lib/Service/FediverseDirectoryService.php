@@ -102,6 +102,8 @@ class FediverseDirectoryService {
 	/** How long a server list, or one server's software, is trusted before it is asked again. */
 	private const DISCOVERY_TTL = 86400;
 	private const SOFTWARE_TTL = 604800;
+	/** Transport failures are retried sooner than a completed negative lookup. */
+	private const SOFTWARE_RETRY = 3600;
 
 	/**
 	 * Where `refresh()` writes what it found out about servers. An app value
@@ -342,7 +344,7 @@ class FediverseDirectoryService {
 			}
 
 			$entry = $known['software'][$host] ?? null;
-			if ($entry === null || $now - $entry['checked'] >= self::SOFTWARE_TTL) {
+			if ($entry === null || ($now >= ($entry['retry'] ?? 0) && $now - $entry['checked'] >= self::SOFTWARE_TTL)) {
 				$lookups++;
 				$pending[] = $host;
 			} elseif (isset(self::SOFTWARE_KINDS[$entry['name']])) {
@@ -369,15 +371,23 @@ class FediverseDirectoryService {
 	}
 
 	/**
-	 * @param array<string, array{name: string, checked: int}> $software
+	 * @param array<string, array{name: string, checked: int, retry?: int}> $software
 	 * @param list<string> $hosts
 	 */
 	private function refreshSoftware(array &$software, array $hosts, int $now): int {
 		$found = 0;
-		foreach ($this->softwareNames($hosts) as $host => $name) {
-			// Remember a miss too; a server without NodeInfo is retried next week.
-			$software[$host] = ['name' => $name, 'checked' => $now];
-			if (isset(self::SOFTWARE_KINDS[$name])) {
+		$names = $this->softwareNames($hosts, $retries);
+		foreach ($hosts as $host) {
+			if (array_key_exists($host, $names)) {
+				// A completed lookup without usable NodeInfo is still a miss.
+				$software[$host] = ['name' => $names[$host], 'checked' => $now];
+			} else {
+				// No answer is not evidence that the peer changed software.
+				// Skip this peer briefly so unavailable hosts cannot starve the next wave.
+				$software[$host] ??= ['name' => '', 'checked' => 0];
+				$software[$host]['retry'] = $now + min(self::SOFTWARE_TTL, max(self::SOFTWARE_RETRY, $retries[$host] ?? 0));
+			}
+			if (isset(self::SOFTWARE_KINDS[$software[$host]['name']])) {
 				$found++;
 			}
 		}
@@ -391,10 +401,12 @@ class FediverseDirectoryService {
 	 * documents. Both phases use CurlService's guarded JSON batch path.
 	 *
 	 * @param list<string> $hosts already checked against federation policy
-	 * @return array<string, string> every host, including misses
+	 * @param array<string, int>|null $retries retry-after seconds by host
+	 * @return array<string, string> completed lookups, including misses
 	 */
-	private function softwareNames(array $hosts): array {
-		$names = array_fill_keys($hosts, '');
+	private function softwareNames(array $hosts, ?array &$retries): array {
+		$names = [];
+		$retries = [];
 		$indexes = [];
 		foreach ($hosts as $host) {
 			$indexes[$host] = 'https://' . $host . '/.well-known/nodeinfo';
@@ -402,24 +414,36 @@ class FediverseDirectoryService {
 
 		$options = ['timeout' => self::TIMEOUT, 'json_headers' => false, 'headers' => ['Accept' => 'application/json']];
 		try {
-			$answers = $this->curlService->retrieveJsonMany(array_values($indexes), $options);
+			$answers = $this->curlService->retrieveJsonMany(array_values($indexes), $options, failed: $failed, retryAfters: $retryAfters);
+			$failed = array_fill_keys($failed ?? [], true);
 			$documents = [];
 			foreach ($indexes as $host => $url) {
+				if (isset($failed[$url])) {
+					$retries[$host] = $retryAfters[$url] ?? 0;
+					continue;
+				}
 				$document = self::nodeInfoDocument($answers[$url] ?? [], (string)$host, 'https');
 				if ($document !== '') {
 					$documents[$host] = $document;
+				} else {
+					$names[$host] = '';
 				}
 			}
 
 			if ($documents !== []) {
-				$answers = $this->curlService->retrieveJsonMany(array_values($documents), $options);
+				$answers = $this->curlService->retrieveJsonMany(array_values($documents), $options, failed: $failed, retryAfters: $retryAfters);
+				$failed = array_fill_keys($failed ?? [], true);
 				foreach ($documents as $host => $url) {
-					$names[$host] = self::nodeInfoName($answers[$url] ?? []);
+					if (!isset($failed[$url])) {
+						$names[$host] = self::nodeInfoName($answers[$url] ?? []);
+					} else {
+						$retries[$host] = $retryAfters[$url] ?? 0;
+					}
 				}
 			}
 		} catch (Throwable $e) {
-			// Per-URL failures are isolated by CurlService; a failed batch
-			// itself is left as misses rather than reissuing its requests.
+			// Preserve already completed lookups; unchecked peers retain their
+			// prior software and are retried after a short cooldown.
 			$this->logger->debug('[FediverseDirectoryService] no nodeinfo batch', ['exception' => $e]);
 		}
 
@@ -432,7 +456,7 @@ class FediverseDirectoryService {
 	 *
 	 * @return array{
 	 *     discovered: array{fetched: int, servers: list<array{host: string, software: string}>},
-	 *     software: array<string, array{name: string, checked: int}>
+	 *     software: array<string, array{name: string, checked: int, retry?: int}>
 	 * }
 	 */
 	private function known(): array {
@@ -451,6 +475,9 @@ class FediverseDirectoryService {
 		foreach (is_array($raw['software'] ?? null) ? $raw['software'] : [] as $host => $entry) {
 			if (is_array($entry) && is_string($entry['name'] ?? null)) {
 				$software[(string)$host] = ['name' => $entry['name'], 'checked' => (int)($entry['checked'] ?? 0)];
+				if (isset($entry['retry'])) {
+					$software[(string)$host]['retry'] = (int)$entry['retry'];
+				}
 			}
 		}
 
