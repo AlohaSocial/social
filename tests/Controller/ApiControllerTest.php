@@ -3532,6 +3532,9 @@ class ApiControllerTest extends TestCase {
 			->willReturn(true);
 		$this->accountService->expects($this->once())
 			->method('bumpActorCount')->with($viewer->getId(), 'count_following', 1);
+		$this->notificationService = $this->createMock(NotificationService::class);
+		$this->notificationService->expects($this->once())
+			->method('onFollowedBack')->with($this->identicalTo($viewer));
 
 		$relationship = new Relationship(42);
 		$this->followService->method('getRelationshipWith')->willReturn($relationship);

@@ -14,12 +14,14 @@ use OCA\Social\Model\Moderation;
 use OCA\Social\Model\Strike;
 use OCA\Social\Service\BackupService;
 use OCA\Social\Service\HealthAlertService;
+use OCA\Social\Service\NotificationService;
 use OCA\Social\Service\SetupNotificationService;
 use OCP\IL10N;
 use OCP\IURLGenerator;
 use OCP\L10N\IFactory;
 use OCP\Notification\INotification;
-use OCP\Notification\INotifier;
+use OCP\Notification\IPreloadableNotifier;
+use OCP\Notification\NotificationPreloadReason;
 use OCP\Notification\UnknownNotificationException;
 
 /**
@@ -27,7 +29,7 @@ use OCP\Notification\UnknownNotificationException;
  *
  * @package OCA\Social\Notification
  */
-class Notifier implements INotifier {
+class Notifier implements IPreloadableNotifier {
 	/**
 	 * The monochrome picture of what happened, drawn where the acting
 	 * account's avatar is not known. The digest and anything unknown keep the
@@ -39,6 +41,7 @@ class Notifier implements INotifier {
 		'reblog' => 'boost.svg',
 		'follow' => 'follow.svg',
 		'follow_request' => 'follow_request.svg',
+		NotificationService::SUBJECT_FOLLOWERS => 'follow.svg',
 		'poll' => 'poll.svg',
 		'status' => 'notifications.svg',
 		'update' => 'edit.svg',
@@ -52,6 +55,7 @@ class Notifier implements INotifier {
 		private IL10N $l10n,
 		protected IFactory $factory,
 		protected IURLGenerator $url,
+		private FollowerDetails $followerDetails,
 	) {
 	}
 
@@ -75,6 +79,29 @@ class Notifier implements INotifier {
 	#[\Override]
 	public function getName(): string {
 		return Application::APP_NAME_DISPLAY;
+	}
+
+	/**
+	 * Reads who the new followers on a page of notifications are in one go,
+	 * instead of one by one in `prepare()`.
+	 */
+	#[\Override]
+	public function preloadDataForParsing(array $notifications, string $languageCode, NotificationPreloadReason $reason): void {
+		$followers = [];
+		foreach ($notifications as $notification) {
+			if ($notification->getApp() !== Application::APP_ID
+				|| !in_array($notification->getSubject(), ['follow', 'follow_request'], true)) {
+				continue;
+			}
+			$params = $notification->getSubjectParameters();
+			$recipient = (string)($params['recipient'] ?? '');
+			$actor = (string)($params['actor'] ?? '');
+			if ($recipient !== '' && $actor !== '') {
+				$followers[$recipient][] = $actor;
+			}
+		}
+
+		$this->followerDetails->preload($followers);
 	}
 
 	/**
@@ -125,6 +152,21 @@ class Notifier implements INotifier {
 					$l10n->t('%s is now following you', [$this->account($params)])
 				);
 				$this->point($notification, $params);
+				$this->introduce($notification, $params, $l10n);
+				break;
+
+			case NotificationService::SUBJECT_FOLLOWERS:
+				$since = (int)($params['since'] ?? 0);
+				$count = max(1, $this->followerDetails->countBetween(
+					(string)($params['recipient'] ?? ''), $since, $since + NotificationService::FOLLOWERS_WAVE
+				) - (int)($params['told'] ?? 0));
+				$notification->setParsedSubject(
+					$l10n->n('%n more person is now following you', '%n more people are now following you', $count)
+				);
+				$notification->setParsedMessage(
+					$l10n->t('Many people followed you at once, so they are counted here.')
+				);
+				$this->point($notification, $params);
 				break;
 
 			case 'follow_request':
@@ -132,6 +174,7 @@ class Notifier implements INotifier {
 					$l10n->t('%s wants to follow you', [$this->account($params)])
 				);
 				$this->point($notification, $params);
+				$this->introduce($notification, $params, $l10n);
 				$this->offerToAnswer($notification, $params, $l10n);
 				break;
 			case 'poll':
@@ -289,6 +332,56 @@ class Notifier implements INotifier {
 		}
 	}
 
+	/**
+	 * Says who a follower is under the sentence that names them: the handle,
+	 * whether the reader follows them, how large the account is, and the bio.
+	 * What this server does not know is left out. A new follower the reader
+	 * does not follow comes with a button to do so.
+	 */
+	private function introduce(INotification $notification, array $params, IL10N $l10n): void {
+		$who = $this->followerDetails->of((string)($params['recipient'] ?? ''), (string)($params['actor'] ?? ''));
+		if ($who === null) {
+			return;
+		}
+
+		$asks = $notification->getSubject() === 'follow_request';
+		$facts = array_filter([
+			($who['acct'] === '') ? '' : '@' . $who['acct'],
+			match ($who['follow']) {
+				'accepted' => $asks ? $l10n->t('You follow this account') : $l10n->t('You follow each other'),
+				'requested' => $l10n->t('You asked to follow this account'),
+				default => '',
+			},
+			($who['followers'] > 0) ? $l10n->n('%n follower', '%n followers', $who['followers']) : '',
+			($who['posts'] > 0) ? $l10n->n('%n post', '%n posts', $who['posts']) : '',
+		]);
+		// a dash, as the bell runs the lines of a message together
+		$message = implode(' — ', array_filter([implode(' · ', $facts), $who['bio']]));
+		if ($message !== '') {
+			$notification->setParsedMessage($message);
+		}
+
+		$nid = $this->nid($who['nid']);
+		if ($asks || $who['follow'] !== '' || $nid === null) {
+			return;
+		}
+		$follow = $notification->createAction();
+		$follow->setLabel('follow')
+			->setParsedLabel($l10n->t('Follow back'))
+			->setPrimary(false)
+			->setLink($this->url->linkToRouteAbsolute('social.AccountApi.accountFollow', ['id' => $nid]), 'POST');
+		$notification->addParsedAction($follow);
+	}
+
+	/** An account's numeric id as the client routes take it, or null when there is none. */
+	private function nid(mixed $nid): int|string|null {
+		if ((!is_string($nid) && !is_int($nid)) || !ctype_digit((string)$nid) || \OCA\Social\Tools\Nid::compare($nid, '0') < 1) {
+			return null;
+		}
+
+		return \OCA\Social\Tools\Nid::normalize($nid);
+	}
+
 	/** One of this app's pictures, as the absolute URL a notification needs. */
 	private function image(string $file): string {
 		return $this->url->getAbsoluteURL($this->url->imagePath(Application::APP_ID, $file));
@@ -310,25 +403,24 @@ class Notifier implements INotifier {
 	 * follower's id is known.
 	 */
 	private function offerToAnswer(INotification $notification, array $params, IL10N $l10n): void {
-		$nid = $params['nid'] ?? '0';
-		if ((!is_string($nid) && !is_int($nid)) || !ctype_digit((string)$nid) || \OCA\Social\Tools\Nid::compare($nid, '0') < 1) {
+		$nid = $this->nid($params['nid'] ?? '0');
+		if ($nid === null) {
 			return;
 		}
-		$nid = \OCA\Social\Tools\Nid::normalize($nid);
 
 		$accept = $notification->createAction();
 		$accept->setLabel('accept')
 			->setParsedLabel($l10n->t('Accept'))
 			->setPrimary(true)
 			->setLink($this->url->linkToRouteAbsolute('social.AccountApi.followRequestAuthorize', ['id' => $nid]), 'POST');
-		$notification->addAction($accept);
+		$notification->addParsedAction($accept);
 
 		$decline = $notification->createAction();
 		$decline->setLabel('decline')
 			->setParsedLabel($l10n->t('Decline'))
 			->setPrimary(false)
 			->setLink($this->url->linkToRouteAbsolute('social.AccountApi.followRequestReject', ['id' => $nid]), 'POST');
-		$notification->addAction($decline);
+		$notification->addParsedAction($decline);
 	}
 
 	/**

@@ -1073,6 +1073,7 @@ class AccountApiController extends MastodonApiController {
 			// for a new follow: repeating it is how a client changes the switches
 			if ($this->followService->followAccount($this->viewer, $target->getAccount())) {
 				$this->accountService->bumpActorCount($this->viewer->getId(), 'count_following', 1);
+				$this->notificationService->onFollowedBack($this->viewer, $target->getId());
 			}
 
 			// the bell on a profile, sent with the follow; absent means leave it

@@ -79,6 +79,17 @@ class FollowLifecycleTest extends TestCase {
 		return $follow;
 	}
 
+	public function testFollowersAreCountedFromOneMomentToAnother(): void {
+		$now = time();
+		$this->follow(self::ASKER . '0/follow', self::ASKER . '0', self::ALICE, true);
+		$this->follow(self::ASKER . '1/follow', self::ASKER . '1', self::ALICE, true);
+		$this->follow(self::ASKER . '2/follow', self::ASKER . '2', self::ALICE, false);
+
+		$this->assertSame(2, $this->request->countFollowersBetween(self::ALICE, $now, $now + 60));
+		$this->assertSame(0, $this->request->countFollowersBetween(self::ALICE, $now - 120, $now - 60));
+		$this->assertSame(0, $this->request->countFollowersBetween(self::ALICE, $now + 60, $now + 120));
+	}
+
 	public function testAPendingFollowDoesNotCountUntilAccepted(): void {
 		$this->follow(self::ALICE . '#follow/1', self::ALICE, self::BOB, false);
 
