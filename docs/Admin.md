@@ -1390,7 +1390,8 @@ Federation health widget to `#federation`.
   address of the server typed in. Every run asks for the password and is noted
   in the Nextcloud log. The page can run these commands and no others.
 - **Allowed and blocked servers** — the block list or the allow list, the same
-  one `occ social:fediverse` manages.
+  one `occ social:fediverse` manages. A list of more than ten servers shows the
+  first ten, with a search and **Show more**.
 - **Block lists** — import a list of servers to block, with a preview of what it
   would do, or follow one somebody else publishes; see
   [*following a published list*](#commands-by-task) under Moderation below.

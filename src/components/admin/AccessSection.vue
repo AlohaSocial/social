@@ -17,9 +17,26 @@
 		<p v-if="shown.length === 0" class="social-admin__hint">
 			{{ t('social', 'No instance is on the list.') }}
 		</p>
+		<!-- an imported list names hundreds of servers, and the sections after this one have to stay in reach -->
+		<template v-if="shown.length > PAGE">
+			<p class="social-admin__hint">
+				{{ n('social', '%n server is on the list.', '%n servers are on the list.', shown.length) }}
+			</p>
+			<NcTextField
+				v-model="query"
+				class="access__input access__search"
+				type="search"
+				:label="t('social', 'Find a server on the list')"
+				trailingButtonIcon="close"
+				:showTrailingButton="query !== ''"
+				@trailingButtonClick="query = ''" />
+			<p v-if="matches.length === 0" class="social-admin__hint" role="status">
+				{{ t('social', 'No server on the list matches.') }}
+			</p>
+		</template>
 		<!-- addresses and reasons are interpolated like everything else on this page, never rendered as HTML -->
-		<ul v-else-if="blockList" class="access__list">
-			<li v-for="entry in entries" :key="entry.domain" class="access__entry">
+		<ul v-if="blockList && visible.length > 0" class="access__list">
+			<li v-for="entry in visible" :key="entry.domain" class="access__entry">
 				<div class="access__item">
 					<span class="access__address">{{ entry.domain }}</span>
 					<span class="access__tier" :class="`access__tier--${entry.severity}`">
@@ -90,8 +107,8 @@
 				</form>
 			</li>
 		</ul>
-		<ul v-else class="access__list">
-			<li v-for="listed in list" :key="listed" class="access__item">
+		<ul v-else-if="visible.length > 0" class="access__list">
+			<li v-for="listed in visible" :key="listed" class="access__item">
 				<span class="access__address">{{ listed }}</span>
 				<NcButton
 					size="small"
@@ -103,6 +120,9 @@
 				</NcButton>
 			</li>
 		</ul>
+		<NcButton v-if="visible.length < matches.length" class="access__more" @click="limit += MORE">
+			{{ t('social', 'Show more') }}
+		</NcButton>
 
 		<form class="access__form" @submit.prevent="add">
 			<NcTextField
@@ -155,7 +175,7 @@
 
 <script>
 import axios from '@nextcloud/axios'
-import { translate as t } from '@nextcloud/l10n'
+import { translate as t, translatePlural as n } from '@nextcloud/l10n'
 import NcButton from '@nextcloud/vue/components/NcButton'
 import NcCheckboxRadioSwitch from '@nextcloud/vue/components/NcCheckboxRadioSwitch'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
@@ -164,10 +184,16 @@ import NcTextArea from '@nextcloud/vue/components/NcTextArea'
 import NcTextField from '@nextcloud/vue/components/NcTextField'
 import { moderationUrl } from '../../services/adminApi.js'
 import { errorOf } from '../../utils/serverError.js'
-import { showError } from '../../services/toast.js'
+import { showError, showSuccess } from '../../services/toast.js'
 
 /** The longest reason the server keeps, `AdminDomainBlock::MAX_COMMENT`. */
 const MAX_COMMENT = 1000
+
+/** How many entries are drawn at first; a list longer than this can be searched. */
+const PAGE = 10
+
+/** How many more each press of Show more draws. */
+const MORE = 50
 
 /**
  * The instance-wide access list, as an allow list or a block list.
@@ -211,9 +237,15 @@ export default {
 
 	data() {
 		return {
+			PAGE,
+			MORE,
 			mode: null,
 			list: [...this.addresses],
 			entries: [...this.blocks],
+			/** what the administrator looks for on the list */
+			query: '',
+			/** how many of the matching entries are drawn */
+			limit: PAGE,
 			address: '',
 			severity: 'suspend',
 			privateComment: '',
@@ -250,6 +282,24 @@ export default {
 			return this.blockList ? this.entries : this.list
 		},
 
+		/** @return {Array} the entries whose address or reasons contain what was typed */
+		matches() {
+			const query = this.query.trim().toLowerCase()
+			if (query === '' || this.shown.length <= PAGE) {
+				return this.shown
+			}
+
+			return this.shown.filter((entry) => (this.blockList
+				? [entry.domain, entry.public_comment, entry.private_comment]
+				: [entry]
+			).some((text) => text?.toLowerCase().includes(query)))
+		},
+
+		/** @return {Array} the part of the matches that is drawn */
+		visible() {
+			return this.matches.slice(0, this.limit)
+		},
+
 		blockLabel() {
 			return t('social', 'Block: refuse everything from it, and delete what this server holds of it')
 		},
@@ -268,6 +318,10 @@ export default {
 	},
 
 	watch: {
+		query() {
+			this.limit = PAGE
+		},
+
 		addresses(addresses) {
 			this.list = [...addresses]
 		},
@@ -282,6 +336,7 @@ export default {
 	},
 
 	methods: {
+		n,
 		t,
 
 		/**
@@ -344,6 +399,8 @@ export default {
 				this.privateComment = ''
 				this.publicComment = ''
 				this.redraw(data)
+				// on a long list the new entry may not be among the ones drawn
+				showSuccess(t('social', '{address} was added to the list', { address }, { escape: false }))
 			} catch (error) {
 				// the route refuses an address that is not one, and says so
 				showError(errorOf(error, t('social', 'Could not add the instance')))
@@ -421,6 +478,10 @@ export default {
 
 	&__list {
 		margin-block: calc(var(--default-grid-baseline) * 2);
+	}
+
+	&__more {
+		margin-block-end: calc(var(--default-grid-baseline) * 4);
 	}
 
 	&__entry {

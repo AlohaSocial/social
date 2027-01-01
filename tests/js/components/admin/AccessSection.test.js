@@ -55,6 +55,43 @@ describe('the fediverse access section', () => {
 		expect(mountAccess({ addresses: [], blocks: [] }).text()).toContain('No instance is on the list.')
 	})
 
+	it('draws the start of a long list, and more of it when asked', async () => {
+		const blocks = Array.from({ length: 620 }, (_, i) => entry(`blocked${i}.example`))
+		const wrapper = mountAccess({ addresses: blocks.map((block) => block.domain), blocks })
+
+		expect(wrapper.findAll('.access__entry')).toHaveLength(10)
+		expect(wrapper.text()).toContain('620 servers are on the list.')
+
+		await wrapper.find('.access__more').trigger('click')
+
+		expect(wrapper.findAll('.access__entry')).toHaveLength(60)
+	})
+
+	it('finds a server anywhere on a long list, by its address or its reason', async () => {
+		const blocks = Array.from({ length: 620 }, (_, i) => entry(`blocked${i}.example`))
+		blocks[600].public_comment = 'Spam wave'
+		const wrapper = mountAccess({ addresses: blocks.map((block) => block.domain), blocks })
+
+		await wrapper.find('.access__search input').setValue('BLOCKED619')
+		expect(wrapper.findAll('.access__address').map((address) => address.text())).toEqual(['blocked619.example'])
+
+		await wrapper.find('.access__search input').setValue('spam')
+		expect(wrapper.findAll('.access__address').map((address) => address.text())).toEqual(['blocked600.example'])
+
+		await wrapper.find('.access__search input').setValue('nowhere')
+		expect(wrapper.text()).toContain('No server on the list matches.')
+	})
+
+	it('draws the start of a long allow list too', () => {
+		const wrapper = mountAccess({ accessType: 'none_but', addresses: Array.from({ length: 40 }, (_, i) => `friend${i}.example`), blocks: [] })
+
+		expect(wrapper.findAll('.access__item')).toHaveLength(10)
+	})
+
+	it('offers no search on a short list', () => {
+		expect(mountAccess().find('.access__search input').exists()).toBe(false)
+	})
+
 	it('starts on the mode the instance is in', () => {
 		expect(mountAccess({ accessType: 'none_but' }).vm.mode.id).toBe('none_but')
 	})
