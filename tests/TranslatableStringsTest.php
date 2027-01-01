@@ -337,6 +337,125 @@ class TranslatableStringsTest extends TestCase {
 	}
 
 	/**
+	 * Reporting, muting, blocking and filtering are safety-critical user
+	 * controls. The dialogs must be understandable without English.
+	 */
+	public function testModerationSurfacesHaveGermanCatalogEntries(): void {
+		$files = [
+			'src/components/ReportDialog.vue',
+			'src/components/MuteDialog.vue',
+			'src/components/PostDialogs.vue',
+			'src/views/BlockedAccounts.vue',
+			'src/components/ProfileInfo.vue',
+			'src/components/NotificationRequests.vue',
+			'src/components/FiltersSettings.vue',
+			'src/components/FilterForm.vue',
+		];
+		$this->assertGermanSurfaceEntries($files);
+	}
+
+	public function testFrequentlyUsedSurfacesHaveGermanCatalogEntries(): void {
+		$this->assertGermanSurfaceEntries([
+			'src/components/AccountSettings.vue',
+			'src/components/BreakReminderScreen.vue',
+			'src/components/BreakReminderSettings.vue',
+			'src/components/Composer/ContentWarningEditor.vue',
+			'src/components/Composer/EventEditor.vue',
+			'src/components/Composer/GifPicker.vue',
+			'src/components/Composer/PollEditor.vue',
+			'src/components/ContactSettings.vue',
+			'src/components/CopyBlock.vue',
+			'src/components/DraftsButton.vue',
+			'src/components/EditHistoryDialog.vue',
+			'src/components/FeedHelp.vue',
+			'src/components/FollowButton.vue',
+			'src/components/FollowRequests.vue',
+			'src/components/ForYouSettings.vue',
+			'src/components/MediaAttachment.vue',
+			'src/components/MiniPlayer.vue',
+			'src/components/NotificationDeliverySettings.vue',
+			'src/components/PostReactedBy.vue',
+			'src/components/ReactionBar.vue',
+			'src/components/ShortComposerDialog.vue',
+			'src/components/ShortcutList.vue',
+			'src/components/StoryComposerDialog.vue',
+			'src/components/TimelineEventCard.vue',
+			'src/components/TimelineList.vue',
+			'src/components/VideoBrowse.vue',
+			'src/components/VideoCard.vue',
+			'src/components/VideoPlayer.vue',
+			'src/composables/useComposerAttachments.js',
+			'src/services/notifications.js',
+			'src/services/shortcuts.js',
+			'src/store/notifications.js',
+			'src/utils/filters.js',
+			'src/utils/interestReason.js',
+			'src/utils/serverError.js',
+			'src/views/About.vue',
+			'src/views/Dashboard.vue',
+			'src/views/PlacePage.vue',
+			'src/views/ProfileDrafts.vue',
+			'src/views/ProfileFollowers.vue',
+			'src/views/ProfileSaved.vue',
+		]);
+	}
+
+	/** @param string[] $files */
+	private function assertGermanSurfaceEntries(array $files): void {
+		$root = dirname(__DIR__);
+		$messages = [];
+		$literal = <<<'REGEX'
+		'((?:[^'\\]|\\.)*)'
+		REGEX;
+		foreach ($files as $file) {
+			$body = (string)file_get_contents($root . '/' . $file);
+			preg_match_all('/(?<![\w$>])t\(\s*[\'"]social[\'"]\s*,\s*' . $literal . '/', $body, $singulars);
+			foreach ($singulars[1] as $singular) {
+				$messages[stripcslashes($singular)] = false;
+			}
+			preg_match_all('/(?<![\w$>])n\(\s*[\'"]social[\'"]\s*,\s*' . $literal . '\s*,\s*' . $literal . '/', $body, $plurals, PREG_SET_ORDER);
+			foreach ($plurals as [, $one, $many]) {
+				$messages['_' . stripcslashes($one) . '_::_' . stripcslashes($many) . '_'] = true;
+			}
+		}
+
+		$missing = [];
+		foreach (['de', 'de_DE'] as $locale) {
+			$catalog = json_decode((string)file_get_contents($root . '/l10n/' . $locale . '.json'), true, 512, JSON_THROW_ON_ERROR)['translations'];
+			$jsCatalog = (string)file_get_contents($root . '/l10n/' . $locale . '.js');
+			foreach ($messages as $message => $plural) {
+				$translation = $catalog[$message] ?? null;
+				$valid = $plural
+					? is_array($translation) && count($translation) === 2 && !in_array('', $translation, true)
+					: is_string($translation) && trim($translation) !== '';
+				if (!$valid) {
+					$missing[] = $locale . ': ' . $message;
+					continue;
+				}
+				$sourceForms = $plural ? explode('_::_', substr($message, 1, -1)) : [$message];
+				$translatedForms = $plural ? $translation : [$translation];
+				foreach ($sourceForms as $index => $sourceForm) {
+					$placeholders = '/\{[^{}]+\}|%n|%s|%d/';
+					preg_match_all($placeholders, $sourceForm, $expected);
+					preg_match_all($placeholders, $translatedForms[$index], $actual);
+					sort($expected[0]);
+					sort($actual[0]);
+					if ($expected[0] !== $actual[0]) {
+						$missing[] = $locale . ': ' . $message . ' (placeholders)';
+					}
+				}
+				$key = json_encode($message, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
+				$value = json_encode($translation, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
+				if (!str_contains($jsCatalog, $key . ' : ' . $value)) {
+					$missing[] = $locale . ': ' . $message . ' (JavaScript catalog)';
+				}
+			}
+		}
+
+		$this->assertSame([], $missing, 'user-facing messages must be translated in both German catalog formats');
+	}
+
+	/**
 	 * All text shown by the account migration settings, switch wizard and
 	 * their import progress panels must be available in both German catalogs.
 	 */
