@@ -32,6 +32,8 @@ trait InMemoryImports {
 	private array $scheduled = [];
 	/** Whether the process was killed: nothing it does from then on is written. */
 	private bool $dead = false;
+	/** @var (callable(ImportJob): void)|null called with each row written */
+	private $onRow = null;
 
 	private function time(): ITimeFactory {
 		$time = $this->createMock(ITimeFactory::class);
@@ -88,6 +90,9 @@ trait InMemoryImports {
 			}
 			$job->setUpdated($this->clock);
 			$this->rows[$job->getId()] = clone $job;
+			if ($this->onRow !== null) {
+				($this->onRow)($job);
+			}
 		});
 		$request->method('getById')->willReturnCallback(
 			fn (int $id): ?ImportJob => isset($this->rows[$id]) ? clone $this->rows[$id] : null

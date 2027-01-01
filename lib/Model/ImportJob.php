@@ -245,6 +245,59 @@ class ImportJob implements JsonSerializable {
 	}
 
 	/**
+	 * How far each half of a move here has got while it is not over. They take
+	 * turns, and the posts go ahead while the follows wait, so `done` of `total`
+	 * says little about either. Empty for every other kind.
+	 *
+	 * @return list<array{name: string, phase: string, read: int, read_percent: int, done: int, total: int}>
+	 */
+	private function parts(): array {
+		if ($this->kind !== self::KIND_MOVE_IN || !$this->isActive()) {
+			return [];
+		}
+
+		$followed = (array)($this->state['followed'] ?? []);
+		$handled = (int)($followed['at'] ?? 0);
+		$parts = [];
+		if (!empty($this->options['follows'])) {
+			// whoever did not answer is asked once more, and not done until then
+			$parts[] = $this->part('following', $handled - count((array)($followed['again'] ?? [])));
+		}
+		if (!empty($this->options['posts'])) {
+			// the state moves on a batch at a time, the row's count every few posts
+			$live = ($this->state['step'] ?? '') === 'writing-posts' ? $this->done - $handled : 0;
+			$parts[] = $this->part('posts', max((int)($this->state['written']['at'] ?? 0), $live));
+		}
+
+		return $parts;
+	}
+
+	/**
+	 * @return array{name: string, phase: string, read: int, read_percent: int, done: int, total: int}
+	 */
+	private function part(string $name, int $done): array {
+		$list = (array)($this->state[$name] ?? []);
+		$count = (int)($list['count'] ?? 0);
+		if (!empty($list['done'])) {
+			$done = max(0, min($done, $count));
+
+			return [
+				'name' => $name, 'phase' => $done < $count ? 'working' : 'done',
+				'read' => $count, 'read_percent' => 100, 'done' => $done, 'total' => $count,
+			];
+		}
+
+		$reading = ($this->state['step'] ?? '') === 'reading-' . $name;
+
+		return [
+			'name' => $name, 'phase' => $reading || $list !== [] ? 'reading' : 'waiting',
+			'read' => $reading ? (int)($this->state['step_count'] ?? 0) : $count,
+			'read_percent' => $reading ? (int)($this->state['step_percent'] ?? 0) : 0,
+			'done' => 0, 'total' => 0,
+		];
+	}
+
+	/**
 	 * @return array<string, mixed>
 	 */
 	#[\Override]
@@ -261,6 +314,7 @@ class ImportJob implements JsonSerializable {
 			'options' => (object)$this->options,
 			'step' => $this->isActive() ? (string)($this->state['step'] ?? '') : '',
 			'step_count' => $this->isActive() ? (int)($this->state['step_count'] ?? 0) : 0,
+			'parts' => $this->parts(),
 			'waiting' => $this->waiting(),
 			'created_at' => gmdate('Y-m-d\TH:i:s\Z', $this->creation),
 			'updated_at' => gmdate('Y-m-d\TH:i:s\Z', $this->updated),

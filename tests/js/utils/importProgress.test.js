@@ -5,24 +5,72 @@
 
 import { describe, expect, it } from 'vitest'
 
-import { aboutHowLong, isWorthRepeating, missingOf, progressText } from '../../../src/utils/importProgress.js'
+import { aboutHowLong, isWorthRepeating, missingOf, progressNote, progressRows } from '../../../src/utils/importProgress.js'
 
 const moveIn = (more = {}) => ({ kind: 'move_in', status: 'done', total: 0, done: 0, failed: 0, options: { acct: 'alice@old.example' }, report: {}, ...more })
 
 describe('importProgress', () => {
-	it('says what is being read before anything can be counted', () => {
-		expect(progressText(moveIn({ status: 'running', step: 'reading-following', step_count: 240 }))).toContain('follows: 240 so far')
-		expect(progressText(moveIn({ status: 'running', step: 'reading-posts', step_count: 60 }))).toContain('posts of your old account: 60 so far')
-		expect(progressText(moveIn({ status: 'queued' }))).toContain('Waiting to start')
-		expect(progressText(moveIn({ status: 'running' }))).toContain('Starting')
+	const following = (more) => ({ name: 'following', phase: 'working', read: 1200, read_percent: 100, done: 850, total: 1200, ...more })
+	const posts = (more) => ({ name: 'posts', phase: 'waiting', read: 0, read_percent: 0, done: 0, total: 0, ...more })
+
+	it('draws a bar for each half of a move here, and marks the one it is working on', () => {
+		const rows = progressRows(moveIn({ status: 'running', step: 'following', parts: [following(), posts()] }))
+
+		expect(rows).toEqual([
+			{ name: 'following', read: 100, done: 70, active: true, unknown: false, finished: false, text: '850 of 1,200' },
+			{ name: 'posts', read: 0, done: 0, active: false, unknown: false, finished: false, text: 'Not started yet' },
+		])
 	})
 
-	it('says how far it is and what it waits for', () => {
-		const waiting = (reason) => progressText(moveIn({ status: 'queued', total: 1200, done: 850, waiting: { until: '2026-12-31T10:20:00Z', reason } }))
+	it('says how much of a list has been read, as far as the old server says how long it is', () => {
+		const reading = (percent) => progressRows(moveIn({
+			status: 'running',
+			step: 'reading-posts',
+			parts: [posts({ phase: 'reading', read: 60, read_percent: percent })],
+		}))[0]
 
-		expect(waiting('follow-limit')).toMatch(/850 of 1200.*only so many accounts an hour/)
-		expect(waiting('server-busy')).toMatch(/850 of 1200.*goes on by itself at .*20/)
-		expect(waiting('unreachable')).toMatch(/850 of 1200.*asked once more at .*20/)
+		expect(reading(40)).toMatchObject({ read: 40, done: 0, active: true, unknown: false, text: '60 found so far' })
+		expect(reading(0)).toMatchObject({ active: true, unknown: true })
+	})
+
+	it('is full and quiet once a half is finished, also when there was nothing', () => {
+		const rows = progressRows(moveIn({
+			status: 'running',
+			step: 'writing-posts',
+			parts: [following({ phase: 'done', read: 0, done: 0, total: 0 }), posts({ phase: 'done', done: 1200, total: 1200 })],
+		}))
+
+		expect(rows[0]).toMatchObject({ done: 100, active: false, finished: true, text: 'None found' })
+		expect(rows[1]).toMatchObject({ done: 100, finished: true, text: '1,200' })
+	})
+
+	it('moves nothing while it waits', () => {
+		const waiting = { until: '2026-12-31T10:20:00Z', reason: 'server-busy' }
+		const rows = progressRows(moveIn({ status: 'queued', step: 'reading-posts', waiting, parts: [posts({ phase: 'reading', read: 60 })] }))
+
+		expect(rows[0]).toMatchObject({ active: false, unknown: false })
+	})
+
+	it('draws one bar for any other import', () => {
+		const list = (more) => progressRows({ kind: 'follows', status: 'running', total: 0, done: 0, parts: [], ...more })
+
+		expect(list({ total: 40, done: 10 })).toEqual([
+			{ name: '', read: 100, done: 25, active: true, unknown: false, finished: false, text: '10 of 40' },
+		])
+		expect(list()[0]).toMatchObject({ active: true, unknown: true, text: '' })
+		expect(list({ status: 'queued' })[0]).toMatchObject({ active: false, unknown: false })
+	})
+
+	it('says what it waits for, or that it can be left alone', () => {
+		const waiting = (reason) => progressNote(moveIn({ status: 'queued', step: 'following', waiting: { until: '2026-12-31T10:20:00Z', reason } }))
+
+		expect(waiting('follow-limit')).toContain('only so many accounts an hour')
+		expect(waiting('server-busy')).toMatch(/goes on by itself at .*20/)
+		expect(waiting('unreachable')).toMatch(/asked once more at .*20/)
+		expect(progressNote(moveIn({ status: 'queued' }))).toContain('Waiting to start')
+		// between two slices it is queued as well
+		expect(progressNote(moveIn({ status: 'queued', step: 'following' }))).toContain('You can close this page')
+		expect(progressNote(moveIn({ status: 'running' }))).toContain('You can close this page')
 	})
 
 	it('says nothing is missing when all of it came, or when the server does not say', () => {

@@ -371,7 +371,7 @@ class MoveInService {
 
 	/** Where the reading of a collection starts. */
 	private const UNREAD = [
-		'next' => '', 'pages' => 0, 'empty' => 0, 'waits' => 0, 'files' => 0, 'count' => 0, 'total' => 0,
+		'next' => '', 'pages' => 0, 'empty' => 0, 'waits' => 0, 'files' => 0, 'count' => 0, 'seen' => 0, 'total' => 0,
 		'done' => false, 'complete' => false, 'reason' => '',
 	];
 
@@ -414,7 +414,8 @@ class MoveInService {
 		};
 
 		while ($state['next'] !== '') {
-			$run->step('reading-' . $name, $state['count']);
+			// by entries seen: an outbox counts the boosts, which are not kept
+			$run->step('reading-' . $name, $state['count'], $state['total'] > 0 ? min(100, intdiv(100 * $state['seen'], $state['total'])) : 0);
 			try {
 				$page = $this->curlService->retrieveObject($state['next']);
 			} catch (Throwable $e) {
@@ -437,6 +438,7 @@ class MoveInService {
 				$items = $page['orderedItems'] ?? $page['items'] ?? [];
 				$items = is_array($items) ? $items : [];
 				$state['pages']++;
+				$state['seen'] += count($items);
 				$state['empty'] = $items === [] ? $state['empty'] + 1 : 0;
 				foreach ($items as $item) {
 					$kept = $pick($item);

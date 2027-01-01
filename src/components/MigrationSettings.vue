@@ -34,10 +34,18 @@
 						v-for="job in imports"
 						:key="job.id"
 						class="migration__import"
-						:class="'migration__import--' + job.status">
-						<span class="migration__import-kind">{{ kindLabel(job.kind) }}</span>
+						:class="['migration__import--' + job.status, { 'migration__import--active': isActive(job) }]">
+						<span class="migration__import-kind">
+							{{ kindLabel(job.kind) }}
+							<span v-if="isActive(job) && job.options?.acct" class="migration__import-source">@{{ job.options.acct }}</span>
+						</span>
+						<ImportProgress
+							v-if="isActive(job)"
+							class="migration__import-progress"
+							:job="job"
+							:label="kindLabel(job.kind)" />
 						<ServerError
-							v-if="job.status === 'failed'"
+							v-else-if="job.status === 'failed'"
 							class="migration__result"
 							:error="failureOf(job.report, 'import-failed')"
 							:alert="false" />
@@ -652,6 +660,7 @@ import BackupSettings from './BackupSettings.vue'
 import BlueskyMoveAway from './BlueskyMoveAway.vue'
 import BlueskyMoveIn from './BlueskyMoveIn.vue'
 import BlueskyMoveInbound from './BlueskyMoveInbound.vue'
+import ImportProgress from './ImportProgress.vue'
 import MoveLastStep from './MoveLastStep.vue'
 import ServerError from './ServerError.vue'
 import NcButton from '@nextcloud/vue/components/NcButton'
@@ -673,7 +682,7 @@ import IconVolumeOff from 'vue-material-design-icons/VolumeOff.vue'
 import { loadState } from '@nextcloud/initial-state'
 import { n, t } from '@nextcloud/l10n'
 import logger from '../services/logger.js'
-import { aboutHowLong, isWorthRepeating, missingOf, progressText } from '../utils/importProgress.js'
+import { aboutHowLong, isWorthRepeating, missingOf } from '../utils/importProgress.js'
 import { serverChecks } from '../utils/moveChecks.js'
 
 /** The three jobs the page offers, by the hash that opens each. */
@@ -706,6 +715,7 @@ export default {
 		IconPostOutline,
 		IconUpload,
 		IconVolumeOff,
+		ImportProgress,
 		MoveLastStep,
 		NcButton,
 		NcCheckboxRadioSwitch,
@@ -788,7 +798,7 @@ export default {
 
 		/** @return {boolean} whether a move here is queued or running, which the server allows one of at a time */
 		moveInRunning() {
-			return this.imports.some((job) => job.kind === 'move_in' && (job.status === 'queued' || job.status === 'running'))
+			return this.imports.some((job) => job.kind === 'move_in' && this.isActive(job))
 		},
 
 		/**
@@ -867,7 +877,7 @@ export default {
 				return 'leave'
 			}
 			const finishing = this.finish.status === 'pending' || this.finish.status === 'failed'
-			const running = this.imports.some((job) => job.status === 'queued' || job.status === 'running')
+			const running = this.imports.some((job) => this.isActive(job))
 			const toFinish = Boolean(this.finishedMoveIn) && this.finish.status !== 'done'
 
 			return finishing || running || toFinish ? 'bring' : ''
@@ -1366,7 +1376,7 @@ export default {
 			} catch (error) {
 				logger.error('Failed to load the imports', { error })
 			}
-			if (this.imports.some((job) => job.status === 'queued' || job.status === 'running')) {
+			if (this.imports.some((job) => this.isActive(job))) {
 				this.schedulePoll()
 			}
 		},
@@ -1391,6 +1401,14 @@ export default {
 			} catch (error) {
 				showError(errorOf(error, t('social', 'Could not dismiss that import')))
 			}
+		},
+
+		/**
+		 * @param {object} job the import as the server lists it
+		 * @return {boolean} whether it is not finished
+		 */
+		isActive(job) {
+			return job.status === 'queued' || job.status === 'running'
 		},
 
 		/**
@@ -1439,15 +1457,12 @@ export default {
 		},
 
 		/**
-		 * Where an import has got to, or what it came to, in one sentence.
+		 * What a finished import came to, in one sentence.
 		 *
 		 * @param {object} job the import as the server lists it
 		 * @return {string}
 		 */
 		importSummary(job) {
-			if (job.status === 'queued' || job.status === 'running') {
-				return progressText(job)
-			}
 			if (job.kind === 'archive') {
 				return t('social', 'Your archive has been imported')
 			}
@@ -1823,7 +1838,7 @@ export default {
 	display: flex;
 	align-items: center;
 	gap: 8px;
-	padding: 6px 8px;
+	padding: 6px 12px;
 	border-radius: var(--border-radius-element, 8px);
 	background: var(--color-background-hover);
 }
@@ -1831,6 +1846,33 @@ export default {
 .migration__import-kind {
 	font-weight: bold;
 	min-width: 5em;
+}
+
+/* the name and the Stop button on one line, the bars below them */
+.migration__import--active {
+	flex-wrap: wrap;
+	padding-block-end: 12px;
+
+	/* as high as the button, which comes and goes */
+	.migration__import-kind {
+		display: flex;
+		flex: 1;
+		flex-wrap: wrap;
+		align-items: center;
+		column-gap: 8px;
+		min-block-size: var(--default-clickable-area);
+	}
+
+	.migration__import-progress {
+		order: 1;
+		flex-basis: 100%;
+	}
+}
+
+.migration__import-source {
+	color: var(--color-text-maxcontrast);
+	font-weight: normal;
+	overflow-wrap: anywhere;
 }
 
 .migration__import .migration__result {
