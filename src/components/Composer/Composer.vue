@@ -844,6 +844,8 @@ export default {
 		initialDraftContext: { type: String, default: '' },
 		showReplyContext: { type: Boolean, default: false },
 		listenForIntents: { type: Boolean, default: true },
+		/** Whether an isolated anchored reply should open immediately instead of waiting for focus. */
+		activateAnchoredReply: { type: Boolean, default: true },
 
 		/**
 		 * Where floating-vue teleports the emoji picker. Inline, `#content`, so
@@ -1338,7 +1340,7 @@ export default {
 		if (this.inReplyTo !== null && !this.listenForIntents) {
 			if (this.oneLine) {
 				this.addressReply()
-			} else {
+			} else if (this.activateAnchoredReply) {
 				this.onComposerReply(this.inReplyTo)
 			}
 		}
@@ -1505,6 +1507,12 @@ export default {
 		onFocusIn(event) {
 			if (event.target !== this.$el) {
 				this.expand()
+				if (!this.activateAnchoredReply && this.inReplyTo !== null && event.target === this.inputElement() && this.statusIsEmpty) {
+					this.addressReply()
+					if (!this.statusIsEmpty) {
+						this.$nextTick(() => this.focusInput({ atEnd: true }))
+					}
+				}
 			}
 		},
 
@@ -1585,7 +1593,7 @@ export default {
 		 * @param {Event} event a click or a focus somewhere in the document
 		 */
 		collapseIfIdle(event) {
-			if (!this.openedByHand) {
+			if (this.startExpanded || !this.openedByHand) {
 				return
 			}
 
@@ -1836,8 +1844,8 @@ export default {
 			if (!this.startExpanded) {
 				this.$el.focus?.()
 			}
-			// tells the sidebar's modal to close
-			this.$emit('posted')
+			// Scheduled posts do not yet have a visible row in the conversation.
+			this.$emit('posted', sent.scheduledAt === undefined ? sent.created : null)
 			eventBus.emit('composer-published', { context: publishedContext })
 
 			this.announcePost(sent)

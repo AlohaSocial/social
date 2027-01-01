@@ -3827,7 +3827,8 @@ dimensions after `loadedmetadata` and fits the largest frame with that aspect
 ratio into the space below the header. A 24-hour story picture supplies its
 natural dimensions. Resizing the page or changing a video's aspect ratio keeps
 the current slide aligned in the feed. Playback controls and post details
-remain over the video itself.
+remain over the video itself. Playback recovery uses the same active slide
+position (`--at`) as the shared video element, even after scrolling.
 
 **Videos with sound.** `src/composables/useSoundAutoplay.js` is shared by every
 player of Shorts, kept or 24-hour. It plays a video
@@ -4709,12 +4710,24 @@ inherited through `extends`, so it repeats the two composables. It overrides
   under `prefers-reduced-motion`; it is still drawn.
 - **Comments.** `PhotoComments` (an async chunk, `photo-comments`) reads
   `GET /api/v1/statuses/{id}/context` itself, as `ProfileStatusCard` does, rather than
-  through the store, whose timeline is the feed beneath it. It is teleported to `body`
-  (a row's entry animation is a `transform`, which would pin a fixed panel to the row)
-  and is a side panel 400 px wide below the header, or on a phone a bottom sheet over a
-  scrim. Its reply field is the `Composer` with `inReplyTo`; once it posts, the thread
-  is read again. One panel is open at a time: which post's is a module-level `ref` in
-  `PhotoPost.vue`.
+  through the store, whose timeline is the feed beneath it. It is teleported into
+  Nextcloud's app shell as a sibling of the scrolling feed, out of the row's
+  containing block and paint containment.
+  The panel shares the available inline space with the feed and never crosses the
+  shell's edge; at 1100 px and narrower it becomes a bounded bottom sheet over a
+  scrim. The comments and reply composer have independent overflow boundaries.
+  The `commentThread()` helper groups the visible descendants by exact parent
+  ID, preserves sibling order and walks branches parent-first. Missing or hidden
+  parents begin a detached branch rather than being presented as the photo's
+  own direct replies. The full single-post thread and read-only embedded profile
+  preview use the same ordering. Photos caps indentation at three levels, but
+  keeps the full depth and a direct link to each visible parent. Selecting a
+  reply opens a keyed `Composer` anchored to that exact comment and its own
+  interaction policy; the caption's composer remains available on cancellation.
+  The scoped composer does not listen for other posts' global reply intents.
+  Once it posts, the thread is read again and the actual new row is scrolled
+  into view; late context responses cannot replace a newer request. One panel is open at a time: which post's is a
+  module-level `ref` in `PhotoPost.vue`.
 - **The comment field** under the caption posts through the store's `post()` with
   `statusPayload()`, addressed the way the composer addresses a reply
   (`participantsOf()`, `fullHandle()`), in the post's visibility.

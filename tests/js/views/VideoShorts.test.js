@@ -848,6 +848,14 @@ describe('VideoShorts', () => {
 			expect(wrapper.vm.shorts).toHaveLength(2)
 		})
 
+		it('puts a playback failure on the currently visible slide', async () => {
+			const { wrapper } = await mountShorts()
+			wrapper.vm.playing = 1
+			await flushPromises()
+			await wrapper.find('video').trigger('error')
+			expect(wrapper.find('.short__playback-error').element.style.getPropertyValue('--at')).toBe('1')
+		})
+
 		it('does not offer creation to a public reader', async () => {
 			const { wrapper } = await mountShorts([], { serverData: { public: true } })
 			expect(wrapper.find('.shorts__create').exists()).toBe(false)

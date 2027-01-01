@@ -37,7 +37,7 @@ function reply(id, parent, text) {
 
 const ComposerStub = {
 	name: 'Composer',
-	props: ['inReplyTo', 'emojiPickerContainer'],
+	props: ['inReplyTo', 'emojiPickerContainer', 'listenForIntents', 'startExpanded', 'activateAnchoredReply'],
 	emits: ['posted'],
 	template: '<div class="composer-stub" @click="$emit(\'posted\')" />',
 }
@@ -89,6 +89,75 @@ describe('PhotoComments', () => {
 		const comments = wrapper.findAll('.photo-comments__thread > li')
 		expect(comments[0].classes()).not.toContain('photo-comments__comment--answer')
 		expect(comments[1].classes()).toContain('photo-comments__comment--answer')
+	})
+
+	it('keeps deep replies in the right branch and exposes their exact parent', async () => {
+		axios.get.mockResolvedValue({ data: { descendants: [reply('204', '203', 'Deep'), reply('201', '101', 'First branch'), reply('205', '101', 'Second branch'), reply('203', '202', 'Further'), reply('202', '201', 'Child')] } })
+		const wrapper = mountComments()
+		await flushPromises()
+		const rows = wrapper.findAll('.photo-comments__thread > li')
+		expect(rows.map((row) => row.attributes('data-comment-id'))).toEqual(['201', '202', '203', '204', '205'])
+		expect(rows.map((row) => row.attributes('data-comment-depth'))).toEqual(['0', '1', '2', '3', '0'])
+		await rows[3].find('.photo-comments__parent').trigger('click')
+		expect(document.activeElement).toBe(rows[2].element)
+	})
+
+	it('keeps a missing-parent branch together and labels it independently', async () => {
+		axios.get.mockResolvedValue({ data: { descendants: [reply('302', '301', 'Child'), reply('301', 'hidden', 'Detached')] } })
+		const wrapper = mountComments()
+		await flushPromises()
+		const rows = wrapper.findAll('.photo-comments__thread > li')
+		expect(rows.map((row) => row.attributes('data-comment-id'))).toEqual(['301', '302'])
+		expect(rows[0].find('.photo-comments__parent').text()).toBe('Parent comment unavailable')
+		expect(rows[1].find('.photo-comments__parent').text()).toBe('In reply to Dana')
+	})
+
+	it('uses the exact clicked reply as the isolated composer target and never redirects a missing target to the photo', async () => {
+		const child = { ...reply('202', '201', 'Nested'), visibility: 'unlisted' }
+		axios.get.mockResolvedValue({ data: { descendants: [reply('201', '101', 'First'), child] } })
+		const wrapper = mountComments()
+		await flushPromises()
+		await wrapper.find('[data-comment-id="202"] .photo-comments__reply-action').trigger('click')
+		const composer = wrapper.findComponent(ComposerStub)
+		expect(composer.props('inReplyTo')).toEqual(child)
+		expect(composer.props('listenForIntents')).toBe(false)
+		expect(composer.props('startExpanded')).toBe(true)
+		expect(wrapper.find('.photo-comments__reply-target').text()).toContain('In reply to Dana')
+		axios.get.mockResolvedValueOnce({ data: { descendants: [] } })
+		await composer.trigger('click')
+		await flushPromises()
+		expect(wrapper.findComponent(ComposerStub).exists()).toBe(false)
+		expect(wrapper.find('.photo-comments__reply-target').text()).toContain('Parent comment unavailable')
+		await wrapper.find('.photo-comments__reply-target button').trigger('click')
+		expect(wrapper.findComponent(ComposerStub).props('inReplyTo')).toEqual(post)
+	})
+
+	it('scrolls the exact newly published reply into view after refreshing the thread', async () => {
+		const child = reply('202', '201', 'New reply')
+		axios.get.mockResolvedValue({ data: { descendants: [reply('201', '101', 'Parent')] } })
+		const wrapper = mountComments()
+		await flushPromises()
+		const scrollIntoView = vi.fn()
+		const previous = HTMLElement.prototype.scrollIntoView
+		HTMLElement.prototype.scrollIntoView = scrollIntoView
+		try {
+			axios.get.mockResolvedValueOnce({ data: { descendants: [reply('201', '101', 'Parent'), child] } })
+			wrapper.findComponent(ComposerStub).vm.$emit('posted', child)
+			await flushPromises()
+			expect(wrapper.find('[data-comment-id="202"]').exists()).toBe(true)
+			expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' })
+		} finally {
+			HTMLElement.prototype.scrollIntoView = previous
+		}
+	})
+
+	it('honours the selected comment’s own reply policy rather than the root post policy', async () => {
+		axios.get.mockResolvedValue({ data: { descendants: [reply('201', '101', 'Accepts replies'), { ...reply('202', '201', 'Refuses replies'), interaction_policy: { reply: false } }] } })
+		const wrapper = mountComments({ ...post, interaction_policy: { reply: false } })
+		await flushPromises()
+		expect(wrapper.find('[data-comment-id="202"] .photo-comments__reply-action').exists()).toBe(false)
+		await wrapper.find('[data-comment-id="201"] .photo-comments__reply-action').trigger('click')
+		expect(wrapper.findComponent(ComposerStub).props('inReplyTo').id).toBe('201')
 	})
 
 	it('says so when there are no comments yet', async () => {
@@ -143,6 +212,8 @@ describe('PhotoComments', () => {
 		await flushPromises()
 		const composer = wrapper.findComponent(ComposerStub)
 		expect(composer.props('inReplyTo')).toEqual(post)
+		expect(composer.props('listenForIntents')).toBe(false)
+		expect(composer.props('activateAnchoredReply')).toBe(false)
 
 		axios.get.mockResolvedValue({ data: { descendants: [reply('203', '101', 'Mine')] } })
 		await composer.trigger('click')
@@ -160,24 +231,46 @@ describe('PhotoComments', () => {
 		expect(wrapper.findComponent(ComposerStub).exists()).toBe(false)
 	})
 
-	it('has the feed make room for it while it is open', async () => {
+	it('teleports into the application shell as a sibling of the feed', async () => {
 		axios.get.mockResolvedValue({ data: { descendants: [] } })
-		const wrapper = mountComments()
+		const shell = document.createElement('div')
+		shell.id = 'content-vue'
+		shell.className = 'app-social'
+		shell.innerHTML = '<div id="app-content-vue" />'
+		document.body.append(shell)
+		const wrapper = mount(PhotoComments, {
+			props: { item: post },
+			attachTo: shell.querySelector('#app-content-vue'),
+			global: { stubs: { Composer: ComposerStub, AccountHoverCard: { template: '<span><slot /></span>' } } },
+		})
 		await flushPromises()
-		expect(document.documentElement.classList.contains('photo-comments-open')).toBe(true)
-
+		expect(shell.querySelector(':scope > .photo-comments')).not.toBeNull()
+		expect(shell.querySelector('#app-content-vue .photo-comments')).toBeNull()
 		wrapper.unmount()
-
-		expect(document.documentElement.classList.contains('photo-comments-open')).toBe(false)
+		expect(shell.querySelector('.photo-comments')).toBeNull()
 	})
 
-	// beside the column on a wide screen, a sheet from the bottom on a phone
-	it('is a side panel by default and a bottom sheet on a phone', () => {
-		const source = readFileSync(resolve(__dirname, '../../../src/components/PhotoComments.vue'), 'utf8')
-		const phone = source.slice(source.indexOf('@include layout.below(layout.$phone)'))
+	it('does not let an earlier request replace a newly opened conversation or its loading state', async () => {
+		let rejectEarlier
+		axios.get.mockImplementationOnce(() => new Promise((_resolve, reject) => {
+			rejectEarlier = reject
+		}))
+		axios.get.mockResolvedValueOnce({ data: { descendants: [reply('301', '102', 'New discussion')] } })
+		const wrapper = mountComments()
+		await wrapper.setProps({ item: { ...post, id: '102' } })
+		await flushPromises()
+		rejectEarlier(new Error('stale network error'))
+		await flushPromises()
+		expect(wrapper.find('.photo-comments__thread').text()).toContain('New discussion')
+		expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+	})
 
-		expect(source).toMatch(/&__panel \{[^}]*position: fixed;[^}]*inset-inline-end: 0;/s)
-		expect(phone).toMatch(/\.photo-comments__panel \{[^}]*inset-block: auto 0;[^}]*max-height: 80vh;/s)
-		expect(phone).toMatch(/\.photo-comments__scrim \{[^}]*display: block;/s)
+	it('uses a bounded flex column by default and a bottom sheet on narrow screens', () => {
+		const source = readFileSync(resolve(__dirname, '../../../src/components/PhotoComments.vue'), 'utf8')
+		const sheet = source.slice(source.indexOf('@include layout.below(layout.$wide)'))
+		expect(source).toMatch(/\.photo-comments \{[^}]*flex: 0 0 min\(400px, 35%\);/s)
+		expect(source).toMatch(/&__list \{[^}]*min-block-size: 0;[^}]*overflow: auto;/s)
+		expect(sheet).toMatch(/\.photo-comments__panel \{[^}]*max-block-size: 85%;/s)
+		expect(sheet).toMatch(/\.photo-comments__scrim \{[^}]*display: block;/s)
 	})
 })

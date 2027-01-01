@@ -249,7 +249,11 @@
 				<IconPlay :size="32" />
 			</button>
 
-			<div v-if="current?.isVideo && videoFailed" class="short__playback-error" role="alert">
+			<div
+				v-if="current?.isVideo && videoFailed"
+				class="short__playback-error"
+				:style="{ '--at': playing }"
+				role="alert">
 				<p>{{ t('social', 'This video could not be played. You can retry or move to the next short.') }}</p>
 				<NcButton @click="retryPlayback">
 					{{ t('social', 'Try again') }}

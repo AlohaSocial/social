@@ -918,8 +918,17 @@ export default {
 	&__actions {
 		display: flex;
 		align-items: center;
-		gap: 2px;
-		margin: 4px -8px 0;
+		gap: 4px;
+		flex-wrap: wrap;
+		margin-block: 4px 0;
+		// The timeline row uses paint containment. Keep focus rings and the
+		// animated heart inside the row instead of pulling the buttons past it.
+		padding-inline: 5px;
+
+		:deep(.button-vue) {
+			min-inline-size: 44px;
+			min-block-size: 44px;
+		}
 	}
 
 	&__bookmark {
