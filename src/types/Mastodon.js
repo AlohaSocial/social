@@ -147,6 +147,7 @@
  * @property {Account} account -
  * @property {MediaAttachment[]} media_attachments - Ex: []
  * @property {StatusMention[]} mentions - Ex: []
+ * @property {?string[]} [direct_reply_participants] - exact canonical author and addressed actor URIs for a direct reply, null if unavailable
  * @property {StatusTag[]} tags - Ex: []
  * @property {CustomEmoji[]} emojis - Ex: []
  * @property {Card?} card - the link preview, null when the post links nowhere

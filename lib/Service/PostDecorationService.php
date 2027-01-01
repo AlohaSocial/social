@@ -9,10 +9,13 @@ declare(strict_types=1);
 
 namespace OCA\Social\Service;
 
+use OCA\Social\Atproto\Chat\ChatStore;
+use OCA\Social\Db\AtprotoChatMessageRequest;
 use OCA\Social\Db\MediaTagsRequest;
 use OCA\Social\Model\ActivityPub\ACore;
 use OCA\Social\Model\ActivityPub\Actor\Person;
 use OCA\Social\Model\ActivityPub\Stream;
+use OCA\Social\Model\Details;
 
 /**
  * What a client is shown on a post that is not part of the stored post: its
@@ -32,6 +35,8 @@ class PostDecorationService {
 		private RemoteFetchQueue $remoteFetchQueue,
 		private ?VideoViewService $videoViewService = null,
 		private ?RemoteEmojiService $remoteEmojiService = null,
+		private ?AtprotoChatMessageRequest $chatMessages = null,
+		private ?DurableCache $durableCache = null,
 	) {
 	}
 
@@ -51,7 +56,38 @@ class PostDecorationService {
 		$this->attachTaggedPeople($posts);
 		$this->videoViewService?->attach($posts);
 		$this->prefetchEmojis($posts);
+		$this->attachNativeChatDelivery($posts, $viewerId);
 		Stream::prefetchReferences($posts);
+	}
+
+	/** A native chat's delivery acknowledgement is only shown to its author. */
+	private function attachNativeChatDelivery(array $posts, string $viewerId): void {
+		if ($viewerId === '' || $this->chatMessages === null || $this->durableCache === null) {
+			return;
+		}
+		$own = [];
+		foreach ($posts as $post) {
+			if ($post->isLocal() && $post->getVisibility() === Stream::TYPE_DIRECT
+				&& $post->getAttributedTo() === $viewerId && $post->getDetailInt(Details::NATIVE_CHAT) === 1) {
+				$own[$post->getId()] = $post;
+			}
+		}
+		if ($own === []) {
+			return;
+		}
+		$sent = array_fill_keys($this->chatMessages->sentNoteIds(array_keys($own)), true);
+		$pending = array_diff_key($own, $sent);
+		$failed = $pending === [] ? [] : $this->durableCache->getSharedMany(ChatStore::FAILED, array_keys($pending));
+		foreach ($own as $id => $post) {
+			$status = isset($sent[$id]) ? 'sent' : null;
+			if ($status === null && ($failed[$id] ?? null) === true) {
+				$status = 'failed';
+			}
+			if ($status === null && $post->getPublishedTime() > time() - ChatStore::ATTEMPT_KEPT) {
+				$status = 'queued';
+			}
+			$post->setBlueskyChatDelivery($status);
+		}
 	}
 
 	/**

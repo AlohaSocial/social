@@ -34,6 +34,7 @@ class BackgroundJobsRegisteredTest extends TestCase {
 	private const QUEUED_ONLY = [
 		'OCA\\Social\\Cron\\ActorCleanup',
 		'OCA\\Social\\Cron\\AtprotoMove',
+		'OCA\\Social\\Cron\\AtprotoChatPublish',
 		'OCA\\Social\\Cron\\AtprotoPublish',
 		'OCA\\Social\\Cron\\BackfillCounters',
 		'OCA\\Social\\Cron\\BackfillHashtags',

@@ -23,6 +23,7 @@ use OCA\Social\Exceptions\AtprotoException;
 use OCA\Social\Exceptions\AtprotoIdentityNotFoundException;
 use OCA\Social\Exceptions\AtprotoKeysSealedException;
 use OCA\Social\Exceptions\StreamNotFoundException;
+use OCA\Social\Model\Details;
 use OCA\Social\Service\BlockedBy\BlockedByService;
 use OCA\Social\Service\CacheActorService;
 use OCA\Social\Service\StreamService;
@@ -93,7 +94,10 @@ class AtprotoPublish extends QueuedJob {
 				return;
 			}
 			if ($action === 'message') {
-				$this->chat->send($this->streamService->getStreamById($id));
+				$post = $this->streamService->getStreamById($id);
+				if (!$this->nativeOnly() || $post->getDetailInt(Details::NATIVE_CHAT) === 1) {
+					$this->chat->send($post);
+				}
 
 				return;
 			}
@@ -125,6 +129,10 @@ class AtprotoPublish extends QueuedJob {
 		}
 	}
 
+	protected function nativeOnly(): bool {
+		return false;
+	}
+
 	/**
 	 * Queues the job again after a failure that may pass, until the last
 	 * attempt.
@@ -132,6 +140,9 @@ class AtprotoPublish extends QueuedJob {
 	private function failed(array $argument, Throwable $e): void {
 		$context = ['action' => (string)($argument['action'] ?? ''), 'post' => (string)($argument['id'] ?? ''), 'exception' => $e];
 		if (self::isPermanent($e)) {
+			if (($argument['action'] ?? '') === 'message') {
+				$this->chat->failed((string)$argument['id']);
+			}
 			$this->logger->warning('Bluesky publication failed', $context);
 
 			return;
@@ -139,12 +150,15 @@ class AtprotoPublish extends QueuedJob {
 		$backoff = Backoff::bluesky();
 		$tries = (int)($argument['tries'] ?? 0) + 1;
 		if ($tries >= $backoff->maxTries()) {
+			if (($argument['action'] ?? '') === 'message') {
+				$this->chat->failed((string)$argument['id']);
+			}
 			$this->logger->error('Bluesky publication given up after the last attempt', $context + ['tries' => $tries]);
 
 			return;
 		}
 		$this->logger->notice('Bluesky publication failed, tried again later', $context + ['tries' => $tries]);
-		$this->jobList->scheduleAfter(self::class, $this->time->getTime() + $backoff->delay($tries), ['tries' => $tries] + $argument);
+		$this->jobList->scheduleAfter(static::class, $this->time->getTime() + $backoff->delay($tries), ['tries' => $tries] + $argument);
 	}
 
 	/**

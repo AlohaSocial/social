@@ -36,6 +36,19 @@ final class InMemoryDurableCacheRequest extends DurableCacheRequest {
 	}
 
 	#[\Override]
+	public function readMany(array $keys, int $now): array {
+		$values = [];
+		foreach ($keys as $key) {
+			$value = $this->read($key, $now);
+			if ($value !== null) {
+				$values[$key] = $value;
+			}
+		}
+
+		return $values;
+	}
+
+	#[\Override]
 	public function write(string $key, string $value, int $expires): void {
 		$this->rows[$key] = ['value' => $value, 'expires' => $expires];
 	}

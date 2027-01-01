@@ -138,6 +138,50 @@ class ConversationsRequestTest extends TestCase {
 		$this->assertSame([], $this->conversations->getThreadFor(self::OUTSIDER, self::ROOT));
 	}
 
+	public function testSeparateDirectRepliesToSamePublicPostDoNotShareAConversation(): void {
+		$this->person(self::READER, true);
+		$this->person(self::OUTSIDER, true);
+		$this->person(self::AUTHOR, false);
+		$this->note(self::PUBLIC, ACore::CONTEXT_PUBLIC);
+		$this->note(self::ROOT, self::READER, self::PUBLIC);
+		$this->note(self::REPLY, self::OUTSIDER, self::PUBLIC);
+		$this->note(self::DEEPER, self::READER, self::ROOT);
+
+		$this->assertSame(self::ROOT, $this->conversations->getStoredRoots([self::ROOT], true)[self::ROOT]['id']);
+		$this->assertSame(self::REPLY, $this->conversations->getStoredRoots([self::REPLY], true)[self::REPLY]['id']);
+		$this->assertSame([self::ROOT], array_keys($this->conversations->getAncestorLinks([self::ROOT], 5, true)));
+		$this->assertEqualsCanonicalizing([self::ROOT, self::DEEPER], array_keys($this->conversations->getThreadFor(self::READER, self::ROOT)));
+		$this->assertSame([], $this->conversations->getThreadFor(self::OUTSIDER, self::ROOT));
+		$this->assertSame([], $this->conversations->getThreadFor(self::READER, self::REPLY));
+		$this->assertSame([], $this->conversations->getThreadFor(self::AUTHOR, self::PUBLIC));
+	}
+
+	public function testDirectThreadWalkStillReachesLateJoinersAcrossMissingAndStaleRoots(): void {
+		$this->person(self::READER, true);
+		$this->person(self::OUTSIDER, true);
+		$this->person(self::AUTHOR, false);
+		$this->note(self::ROOT, self::OUTSIDER);
+		$this->note(self::REPLY, self::OUTSIDER, self::ROOT);
+		$this->note(self::DEEPER, self::READER, self::REPLY);
+		$this->note(self::CHAIN . 1, self::READER, self::DEEPER);
+		$this->note(self::PUBLIC, ACore::CONTEXT_PUBLIC, self::DEEPER);
+
+		$qb = Server::get(IDBConnection::class)->getQueryBuilder();
+		$qb->update('social_stream')
+			->set('root_prim', $qb->createNamedParameter(null))
+			->where($qb->expr()->eq('id', $qb->createNamedParameter(self::DEEPER)))
+			->executeStatement();
+		$qb = Server::get(IDBConnection::class)->getQueryBuilder();
+		$qb->update('social_stream')
+			->set('root_prim', $qb->createNamedParameter(md5(self::CHAIN . 1)))
+			->where($qb->expr()->eq('id', $qb->createNamedParameter(self::CHAIN . 1)))
+			->executeStatement();
+
+		$this->assertEqualsCanonicalizing([self::DEEPER, self::CHAIN . 1], array_keys($this->conversations->getThreadFor(self::READER, self::ROOT)));
+		$this->assertEqualsCanonicalizing([self::ROOT, self::REPLY], array_keys($this->conversations->getThreadFor(self::OUTSIDER, self::ROOT)));
+		$this->assertSame([], $this->conversations->getThreadFor(self::BASE . '/users/not-a-member', self::ROOT));
+	}
+
 	public function testTheRootIsFoundFromAnyReply(): void {
 		$this->seedThread();
 

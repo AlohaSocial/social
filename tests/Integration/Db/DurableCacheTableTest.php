@@ -52,6 +52,45 @@ class DurableCacheTableTest extends TestCase {
 		$this->assertNull($this->request->read(self::KEY, self::NOW + 60));
 	}
 
+	public function testBatchReadsOnlyLiveRequestedKeysInOneStatement(): void {
+		$this->request->write(self::KEY, 'true', self::NOW + 60);
+		$this->request->write(self::OTHER, 'false', self::NOW);
+
+		$run = \OCA\Social\Tests\Integration\QueryCounter::record(
+			fn (): array => $this->request->readMany([self::KEY, self::OTHER, 'missing', self::KEY], self::NOW)
+		);
+		$this->assertSame([self::KEY => 'true'], $run->result());
+		$this->assertSame(1, $run->count(), $run->summary());
+		$this->assertSame([], $this->request->readMany([], self::NOW));
+		$this->assertSame([], $this->request->readMany([self::KEY, self::OTHER], self::NOW + 60));
+	}
+
+	public function testFailureMarkerBatchAvoidsAPageOfIndividualReadsAndBoundsParameters(): void {
+		$this->request->write(self::KEY, 'true', self::NOW + 60);
+		$keys = [self::KEY, ...array_map(static fn (int $n): string => 'synthetic-missing-' . $n, range(1, 199))];
+		$before = \OCA\Social\Tests\Integration\QueryCounter::record(function () use ($keys): array {
+			$found = [];
+			foreach ($keys as $key) {
+				$value = $this->request->read($key, self::NOW);
+				if ($value !== null) {
+					$found[$key] = $value;
+				}
+			}
+
+			return $found;
+		});
+		$after = \OCA\Social\Tests\Integration\QueryCounter::record(fn (): array => $this->request->readMany($keys, self::NOW));
+		$this->assertSame($before->result(), $after->result());
+		$this->assertSame(200, $before->count(), $before->summary());
+		$this->assertSame(1, $after->count(), $after->summary());
+
+		$over = \OCA\Social\Tests\Integration\QueryCounter::record(
+			fn (): array => $this->request->readMany([...$keys, 'synthetic-over-limit', self::KEY], self::NOW)
+		);
+		$this->assertSame($after->result(), $over->result());
+		$this->assertSame(2, $over->count(), $over->summary());
+	}
+
 	public function testASecondWriteReplacesTheFirst(): void {
 		$this->request->write(self::KEY, '1', self::NOW + 60);
 		$this->request->write(self::KEY, '2', self::NOW + 120);

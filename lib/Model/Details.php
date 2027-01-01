@@ -46,6 +46,16 @@ final class Details {
 	public const ATPROTO_SELF_LABELS = 'self_labels';
 	/** the languages a Bluesky app named for a local post (`langs`), the post's own language among them */
 	public const ATPROTO_LANGS = 'langs';
+	/** An explicitly addressed direct message keeps its recipients on edit. */
+	public const EXPLICIT_DIRECT = 'explicit_direct';
+	/** Explicit native chat text contains no routing prefix. */
+	public const NATIVE_CHAT = 'native_chat';
+	/** The fingerprint of the Bluesky sender accepted for a queued native message. */
+	public const NATIVE_CHAT_SENDER = 'native_chat_sender';
+	/** The accepted source text of a native chat message, before HTML formatting. */
+	public const NATIVE_CHAT_TEXT = 'native_chat_text';
+	/** Verified upstream conversation intended for a reply, not a delivery acknowledgement. */
+	public const NATIVE_CHAT_CONVO = 'native_chat_convo';
 
 	/**
 	 * The page a post is at on the server it came from.

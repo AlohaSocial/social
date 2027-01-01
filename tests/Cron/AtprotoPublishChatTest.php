@@ -14,8 +14,12 @@ use OCA\Social\Atproto\Chat\ChatState;
 use OCA\Social\Atproto\Publisher\BlueskyBookmarks;
 use OCA\Social\Atproto\Publisher\InteractionPublisher;
 use OCA\Social\Atproto\Publisher\Publisher;
+use OCA\Social\Cron\AtprotoChatPublish;
 use OCA\Social\Cron\AtprotoPublish;
 use OCA\Social\Db\ActionsRequest;
+use OCA\Social\Exceptions\AtprotoException;
+use OCA\Social\Model\ActivityPub\Object\Note;
+use OCA\Social\Model\Details;
 use OCA\Social\Service\CacheActorService;
 use OCA\Social\Service\StreamService;
 use OCA\Social\Service\VerificationService;
@@ -47,6 +51,52 @@ class AtprotoPublishChatTest extends TestCase {
 
 		$this->runJob($state, $this->createMock(Publisher::class), ['action' => 'chat', 'id' => 'https://social.test/users/alice', 'chat' => ChatState::READ_ALL]);
 		$this->addToAssertionCount(1);
+	}
+
+	public function testPermanentNativeSendRefusalIsRecordedAsFailed(): void {
+		$id = 'https://social.test/notes/native';
+		$post = new Note();
+		$post->setId($id);
+		$streams = $this->createMock(StreamService::class);
+		$streams->method('getStreamById')->with($id)->willReturn($post);
+		$sender = $this->createMock(ChatSender::class);
+		$sender->expects($this->once())->method('send')->with($post)->willThrowException(new AtprotoException('Blocked', 403));
+		$sender->expects($this->once())->method('failed')->with($id);
+		$jobs = $this->createMock(IJobList::class);
+		$jobs->expects($this->never())->method('scheduleAfter');
+		$job = new AtprotoPublish(
+			$this->createMock(ITimeFactory::class), $this->createMock(Publisher::class), $this->createMock(InteractionPublisher::class),
+			$streams, $this->createMock(CacheActorService::class), new NullLogger(),
+			$sender, $this->createMock(ChatState::class), $this->createMock(VerificationService::class),
+			$this->createMock(ActionsRequest::class), $jobs, $this->createMock(BlueskyBookmarks::class),
+		);
+		(new ReflectionMethod($job, 'run'))->invoke($job, ['action' => 'message', 'id' => $id]);
+	}
+
+	public function testNativeWorkerQueueOnlySendsNativeMessagesAndRetriesInSameQueue(): void {
+		$id = 'https://social.test/notes/native';
+		$post = new Note();
+		$post->setId($id);
+		$post->setDetailInt(Details::NATIVE_CHAT, 1);
+		$legacy = new Note();
+		$streams = $this->createMock(StreamService::class);
+		$streams->expects($this->exactly(2))->method('getStreamById')->willReturnCallback(fn (string $noteId): Note => $noteId === $id ? $post : $legacy);
+		$sender = $this->createMock(ChatSender::class);
+		$sender->expects($this->once())->method('send')->with($post)->willThrowException(new AtprotoException('Temporary failure', 503));
+		$jobs = $this->createMock(IJobList::class);
+		$jobs->expects($this->once())->method('scheduleAfter')->with(AtprotoChatPublish::class, $this->anything(), ['tries' => 1, 'action' => 'message', 'id' => $id]);
+		$publisher = $this->createMock(Publisher::class);
+		$publisher->expects($this->never())->method('publishPost');
+		$job = new AtprotoChatPublish(
+			$this->createMock(ITimeFactory::class), $publisher, $this->createMock(InteractionPublisher::class),
+			$streams, $this->createMock(CacheActorService::class), new NullLogger(),
+			$sender, $this->createMock(ChatState::class), $this->createMock(VerificationService::class),
+			$this->createMock(ActionsRequest::class), $jobs, $this->createMock(BlueskyBookmarks::class),
+		);
+		$run = new ReflectionMethod($job, 'run');
+		$run->invoke($job, ['action' => 'publish', 'id' => $id]);
+		$run->invoke($job, ['action' => 'message', 'id' => 'legacy']);
+		$run->invoke($job, ['action' => 'message', 'id' => $id]);
 	}
 
 	private function runJob(ChatState $state, Publisher $publisher, array $argument): void {

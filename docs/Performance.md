@@ -110,6 +110,44 @@ seed manifest, epoch, or seed duration. Record the Social commit,
 Nextcloud version, PHP/database versions, cache/index state, seed parameters
 and artifact with measurements. No fresh 100k/500k/1M timings are stated here.
 
+## Direct-message thread walk microbenchmark
+
+The fallback walk used to read replies that were already loaded through the
+stored root index. In a nearly full thread, those duplicates could consume
+the remaining SQL limit, leaving genuinely unrooted direct replies out. The
+root-aware walk skips already loaded root rows while retaining null and stale
+roots, and applies the same final viewer-specific `dm` recipient intersection.
+
+`python3 tests/perf/dm-thread-walk-sqlite.py --notes 100000 --threads 100`
+reproduces a synthetic, in-memory SQLite comparison of the complete structure
+walk and final recipient query. Use `--notes 500000` for the larger fixture.
+It uses the production index shapes, 100 messages/thread, late joiners, group
+recipients and missing/differing stored roots. Each 100-thread sample includes
+10 late-joiner and 50 group-recipient reads. Every timed thread is warmed
+in both paths and their measurement order alternates. Visible result maps are
+compared exactly, and an outsider with only ordinary recipient rows is
+denied on both paths.
+
+Measured on SQLite 3.55.0 / Python 3.12.16; these are **SQL-only fixture**
+measurements, not application, inbox-list, or network latency:
+
+| Fixture posts / recipient rows | Path | p50 ms | p95 ms | SQL rows returned across 100 thread walks |
+|---:|---|---:|---:|---:|
+| 100,000 / 324,000 | Existing | 0.7288 | 0.8888 | 25,300 |
+| 100,000 / 324,000 | Root-aware | 0.6232 | 0.8767 | 16,300 |
+| 500,000 / 1,620,000 | Existing | 0.7888 | 1.0833 | 25,300 |
+| 500,000 / 1,620,000 | Root-aware | 0.6706 | 0.9056 | 16,300 |
+
+Both paths executed 500 SQL statements per 100 timed threads. Descendant
+queries returned 9,900 rows before and 900 afterwards; final visible maps were
+identical for those ordinary threads. A separate crowded fixture with 190
+already rooted messages and additional unrooted replies returned 190 eligible
+messages before, and the full 200-message width limit after; the public reply
+and outsider were still excluded. No production data was used.
+
+Times vary by hardware, cache and query planner. This does not claim
+measurements on PostgreSQL, MySQL/MariaDB, or the full Nextcloud endpoint.
+
 ## Counts of posts on screen
 
 The web app keeps the favorite, boost, reply and quote numbers under visible posts
@@ -173,3 +211,14 @@ it on screen.
 
 For schema and data-flow context, see [Architecture.md](Architecture.md). For
 operator checks and queue health, see [Admin.md](Admin.md).
+
+### Native chat job admission
+
+A disposable Nextcloud 35.0.4.3 SQLite test combining this native-chat
+change and the companion worker change checked the actual worker and job
+list: a cron-style claim excludes a second worker claim, an
+expired deadline consumes nothing, one native job is dispatched, and an
+unrelated ordinary publication remains queued. Twelve checks passed, including detection of the optional job class.
+The native job had an invalid action so that it performed no networking;
+the measured 3.308 ms is synthetic job dispatch time, not Bluesky
+delivery time. The ordinary cron remains the fallback if the worker is off.

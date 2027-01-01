@@ -61,14 +61,14 @@ class ThreadRootsTest extends TestCase {
 	public function testItIsBackInTheListBeforeItReadsAndBroughtForwardAtTheEnd(): void {
 		$this->runJob(ThreadRoots::CHUNK);
 
-		$this->assertSame(['due in ' . RowBackfill::RESUME_AFTER, 'read', 'thread_roots_cursor=9', 'add'], $this->events);
+		$this->assertSame(['due in ' . RowBackfill::RESUME_AFTER, 'read', 'thread_roots_direct_cursor=9', 'add'], $this->events);
 	}
 
 	public function testTheLastChunkRaisesTheFlagAndTakesTheRowAway(): void {
 		$this->runJob(3);
 
 		$this->assertSame(
-			['due in ' . RowBackfill::RESUME_AFTER, 'read', 'thread_roots_cursor=9', 'thread_roots_filled=1', 'remove'],
+			['due in ' . RowBackfill::RESUME_AFTER, 'read', 'thread_roots_direct_cursor=9', 'thread_roots_direct_filled=1', 'remove'],
 			$this->events
 		);
 	}

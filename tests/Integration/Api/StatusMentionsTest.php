@@ -76,6 +76,47 @@ class StatusMentionsTest extends ApiTestCase {
 		$this->assertSame($expected, $ids);
 	}
 
+	public function testEditingAnExplicitDirectMessageDoesNotInviteAnIncidentalMention(): void {
+		$alice = $this->account('alice');
+		$bob = $this->account('bob');
+		$this->account('carol');
+		$text = 'For Bob, talking about @' . self::PREFIX . 'carol';
+		$status = $this->publish('alice', [
+			'status' => $text, 'visibility' => 'direct',
+			'direct_recipients' => [(string)$bob->getNid()], 'bluesky_chat' => 'false',
+		]);
+		$expected = [$alice->getId(), $bob->getId()];
+		sort($expected, SORT_STRING);
+		$this->assertSame($expected, $status->direct_reply_participants);
+		$this->assertSame(404, $this->call(StatusApiController::class, 'statusGet', ['nid' => $status->id], [], 'carol')->status);
+
+		foreach ([$text . ' (edited)', 'Still private; @' . self::PREFIX . 'carol'] as $editedText) {
+			$edited = $this->call(StatusApiController::class, 'statusUpdate', ['nid' => $status->id], ['status' => $editedText], 'alice', 'PUT');
+			$this->assertSame(200, $edited->status, json_encode($edited->body) ?: '');
+			$this->assertSame($expected, $edited->body->direct_reply_participants);
+			$recipient = $this->call(StatusApiController::class, 'statusGet', ['nid' => $status->id], [], 'bob');
+			$this->assertSame(200, $recipient->status);
+			$this->assertSame($expected, $recipient->body->direct_reply_participants);
+			$this->assertSame(404, $this->call(StatusApiController::class, 'statusGet', ['nid' => $status->id], [], 'carol')->status);
+			$this->assertSame(404, $this->call(StatusApiController::class, 'statusGet', ['nid' => $status->id], [], null)->status);
+		}
+	}
+
+	public function testExplicitNativeFlagAcceptsOnlyDocumentedFormValues(): void {
+		$bob = $this->account('bob');
+		$params = [
+			'status' => 'private', 'visibility' => 'direct',
+			'direct_recipients' => [(string)$bob->getNid()],
+		];
+		$invalid = $this->call(StatusApiController::class, 'statusNew', [], $params + ['bluesky_chat' => 'maybe'], 'alice', 'POST');
+		$this->assertSame(422, $invalid->status);
+		$native = $this->call(StatusApiController::class, 'statusNew', [], $params + ['bluesky_chat' => 'true'], 'alice', 'POST');
+		$this->assertSame(422, $native->status, 'Bob is not a native Bluesky account');
+		$this->assertNotEquals($invalid->body, $native->body, 'valid true reaches native recipient validation');
+		$ordinary = $this->call(StatusApiController::class, 'statusNew', [], $params + ['bluesky_chat' => '0'], 'alice', 'POST');
+		$this->assertSame(200, $ordinary->status, json_encode($ordinary->body) ?: '');
+	}
+
 	public function testAStatusThatMentionsNobodyListsNobody(): void {
 		$status = $this->publish('alice', ['status' => 'nobody named here, not even @nobody-at-all']);
 

@@ -139,6 +139,92 @@ test.describe('other people, in a browser', () => {
 		await anonymous.dispose()
 	})
 
+	test('a private message opened from a public post keeps the chosen audience', async ({ page }) => {
+		test.skip(!await ensureUser(BYSTANDER, BYSTANDER_PASSWORD) && !process.env.CI, 'needs a bystander account')
+		const bystander = await apiAs(BYSTANDER, BYSTANDER_PASSWORD)
+		try {
+			await ensureAccount(bystander, BYSTANDER)
+			const publicText = `Public context ${Date.now()}`
+			const parent = await postStatus(other, { status: publicText })
+			const text = `Private context ${Date.now()} @${BYSTANDER}`
+			await openApp(page, `/@${OTHER_USER}/${parent.id}`)
+			const post = page.locator('.timeline-entry', { hasText: publicText }).first()
+			await expect(post).toBeVisible()
+			await post.hover()
+			await post.locator('button.action-item__menutoggle').first().click()
+			await page.getByRole('menuitem', { name: 'New direct message' }).click()
+			await expect(page.locator('.direct-messages__thread-person')).toContainText(OTHER_USER)
+			await page.getByRole('textbox', { name: 'Write a message…' }).fill(text)
+			const accepted = page.waitForResponse((response) => response.url().endsWith('/api/v1/statuses') && response.request().method() === 'POST')
+			await page.getByRole('button', { name: 'Send', exact: true }).click()
+			const reply = await accepted
+			expect(reply.ok()).toBe(true)
+			const delivered = await reply.json()
+			expect(delivered.visibility).toBe('direct')
+			expect(String(delivered.in_reply_to_id ?? '')).not.toBe(String(parent.id))
+			expect(delivered.mentions.map((account) => account.username)).not.toContain(BYSTANDER)
+			await expect(page.locator('.direct-messages__thread, .direct-messages__message').filter({ hasText: text }).first()).toBeVisible()
+			expect((await other.get(`${APP}/api/v1/statuses/${delivered.id}`)).status()).toBe(200)
+			expect((await bystander.get(`${APP}/api/v1/statuses/${delivered.id}`)).status()).toBe(404)
+
+			// An incidental mention must not become an address when the sender edits.
+			const editedText = `Private edit ${Date.now()} @${BYSTANDER}`
+			const edited = await me.put(`${APP}/api/v1/statuses/${delivered.id}`, { data: { status: editedText } })
+			expect(edited.ok()).toBe(true)
+			const recipientView = await other.get(`${APP}/api/v1/statuses/${delivered.id}`)
+			expect(recipientView.status()).toBe(200)
+			expect((await recipientView.json()).content).toContain(editedText)
+			expect((await bystander.get(`${APP}/api/v1/statuses/${delivered.id}`)).status()).toBe(404)
+		} finally {
+			await bystander.dispose()
+		}
+	})
+
+	test('choosing a recipient supersedes a delayed profile deep link', async ({ page }) => {
+		test.skip(!await ensureUser(BYSTANDER, BYSTANDER_PASSWORD) && !process.env.CI, 'needs a second recipient')
+		const bystander = await apiAs(BYSTANDER, BYSTANDER_PASSWORD)
+		let releaseLookup
+		let lookupStarted
+		const release = new Promise((resolve) => {
+			releaseLookup = resolve
+		})
+		const started = new Promise((resolve) => {
+			lookupStarted = resolve
+		})
+		const lookup = `**/api/v1/accounts/${otherAccount.id}`
+		let held = false
+		try {
+			await ensureAccount(bystander, BYSTANDER)
+			await page.route(lookup, async (route) => {
+				if (route.request().method() === 'GET' && !held) {
+					held = true
+					lookupStarted()
+					await release
+				}
+				await route.continue()
+			})
+			await openApp(page, `/timeline/direct?recipient=${otherAccount.id}`)
+			await started
+			await page.getByRole('button', { name: 'New message' }).first().click()
+			await page.getByRole('searchbox', { name: 'Search for a person by name or @username' }).fill(BYSTANDER)
+			await page.getByRole('button', { name: new RegExp(`^Start a conversation with ${BYSTANDER}`) }).first().click()
+			const recipient = page.locator('.direct-messages__thread-person')
+			const draft = page.getByRole('textbox', { name: 'Write a message…' })
+			await expect(recipient).toContainText(BYSTANDER)
+			await draft.fill('An unsent synthetic draft')
+			const answer = page.waitForResponse((response) => response.url().endsWith(`/api/v1/accounts/${otherAccount.id}`) && response.request().method() === 'GET')
+			releaseLookup()
+			await (await answer).finished()
+			await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+			await expect(recipient).toContainText(BYSTANDER)
+			await expect(draft).toHaveValue('An unsent synthetic draft')
+		} finally {
+			releaseLookup()
+			await page.unroute(lookup)
+			await bystander.dispose()
+		}
+	})
+
 	test('a like and a mention from somebody else arrive as notifications', async ({ page }) => {
 		// from somebody the reader has let through: an account younger than a
 		// month is held back as a request by default, which is another page

@@ -158,6 +158,12 @@
 					{{ t('social', 'Follow') }}
 				</NcButton>
 				<NcButton
+					v-if="!serverData.public && !isOwnProfile && accountInfo.id && !accountInfo.moved && !relationship?.blocking && !relationship?.blocked_by"
+					variant="secondary"
+					@click="$router.push({ name: 'timeline', params: { type: 'direct' }, query: { recipient: String(accountInfo.id) } })">
+					{{ t('social', 'New direct message') }}
+				</NcButton>
+				<NcButton
 					v-if="isOwnProfile && !compact"
 					variant="secondary"
 					:disabled="openingProfile"

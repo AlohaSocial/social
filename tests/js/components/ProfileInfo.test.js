@@ -131,12 +131,13 @@ function makeStore(serverData = {}) {
 	return pinia
 }
 
-function mountProfile(uid, { attachTo, compact = false } = {}) {
+function mountProfile(uid, { attachTo, compact = false, push = vi.fn() } = {}) {
 	return mount(ProfileInfo, {
 		props: { uid, compact },
 		attachTo,
 		global: {
 			plugins: [pinia],
+			mocks: { $router: { push } },
 			stubs: {
 				NcAvatar: NcAvatarStub,
 				FollowButton: FollowButtonStub,
@@ -192,6 +193,34 @@ describe('ProfileInfo', () => {
 		vi.restoreAllMocks()
 		vi.mocked(showError).mockClear()
 		vi.mocked(showSuccess).mockClear()
+	})
+
+	it('opens an exact private-message recipient from a signed-in profile', async () => {
+		const push = vi.fn()
+		const wrapper = mountProfile(bob.acct, { push })
+		await flushPromises()
+		const message = wrapper.findAll('button').find((button) => button.text() === 'New direct message')
+		expect(message).toBeDefined()
+		await message.trigger('click')
+		expect(push).toHaveBeenCalledWith({ name: 'timeline', params: { type: 'direct' }, query: { recipient: bob.id } })
+		wrapper.unmount()
+		const own = mountProfile(alice.acct)
+		await flushPromises()
+		expect(own.text()).not.toContain('New direct message')
+		own.unmount()
+	})
+
+	it('does not offer private messages on a public or blocked profile', async () => {
+		accountStore.addRelationship({ actorId: bob.id, data: { id: bob.id, blocking: true } })
+		const blocked = mountProfile(bob.acct)
+		await flushPromises()
+		expect(blocked.text()).not.toContain('New direct message')
+		blocked.unmount()
+		makeStore({ public: true })
+		const guest = mountProfile(bob.acct)
+		await flushPromises()
+		expect(guest.text()).not.toContain('New direct message')
+		guest.unmount()
 	})
 
 	it('renders nothing for an account that is not in the store', () => {

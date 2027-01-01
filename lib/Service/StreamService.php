@@ -11,6 +11,7 @@ namespace OCA\Social\Service;
 
 use Exception;
 use OCA\Social\AP;
+use OCA\Social\Atproto\Reader\BlueskyIds;
 use OCA\Social\Db\StreamRequest;
 use OCA\Social\Events\PostDeletedEvent;
 use OCA\Social\Exceptions\InvalidActionException;
@@ -323,6 +324,30 @@ class StreamService {
 			return;
 		}
 
+		$this->addressActor($stream, $type, $actor, $account);
+	}
+
+	/** @param list<string> $ids */
+	public function addDirectRecipients(Stream $stream, array $ids, string $sender): void {
+		$actors = [];
+		foreach ($ids as $id) {
+			try {
+				$actor = $this->cacheActorService->resolve($id, false);
+			} catch (Exception $e) {
+				throw new InvalidActionException('A direct message recipient is no longer available');
+			}
+			if (($id !== (string)$actor->getNid() && $id !== $actor->getId())
+				|| $actor->getId() === $sender || $actor->getId() === '' || isset($actors[$actor->getId()])) {
+				throw new InvalidActionException('Invalid explicit direct message recipients');
+			}
+			$actors[$actor->getId()] = $actor;
+		}
+		foreach ($actors as $actor) {
+			$this->addressActor($stream, Stream::TYPE_DIRECT, $actor, $actor->getAccount());
+		}
+	}
+
+	private function addressActor(Stream $stream, string $type, Person $actor, string $account): void {
 		// A mention goes to the instance's shared inbox where it publishes one,
 		// the personal inbox otherwise, as Mastodon does
 		// (`Account#preferred_inbox_url`): `to`/`cc` say who it is for, so one
@@ -343,6 +368,9 @@ class StreamService {
 		}
 
 		$this->tagMention($stream, $actor, $account);
+		if ($type === Stream::TYPE_DIRECT && BlueskyIds::isActorId($actor->getId())) {
+			return;
+		}
 
 		// the addressing and the tag stand whatever happens next: they are what
 		// renders the mention here and what tells every recipient who it names
@@ -487,6 +515,9 @@ class StreamService {
 			$note->setReplyState(Stream::REPLY_PENDING);
 		}
 
+		if ($note->getVisibility() === Stream::TYPE_DIRECT && (BlueskyIds::isActorId($author->getId()) || $note->getDetailInt(Details::NATIVE_CHAT) === 1)) {
+			return;
+		}
 		// `endpoints.sharedInbox` is optional, so the personal inbox stands in
 		$inbox = $author->getSharedInbox() !== '' ? $author->getSharedInbox() : $author->getInbox();
 		if ($inbox === '') {
