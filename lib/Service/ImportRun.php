@@ -81,9 +81,14 @@ class ImportRun {
 		$this->job->setState([$key => $value] + $state);
 	}
 
-	/** Says what the run is doing, for the page; `$count` is how many it has read so far. */
-	public function step(string $step, int $count = 0): void {
-		$this->job->setState(['step' => $step, 'step_count' => $count] + $this->job->getState());
+	/**
+	 * Says what the run is doing, for the page.
+	 *
+	 * @param int $count how many it has read so far
+	 * @param int $percent how much of the list that is, 0 when the list does not say how long it is
+	 */
+	public function step(string $step, int $count = 0, int $percent = 0): void {
+		$this->job->setState(['step' => $step, 'step_count' => $count, 'step_percent' => $percent] + $this->job->getState());
 		if ($this->now() - $this->lastTime >= self::WRITE_SECONDS) {
 			$this->save();
 		}

@@ -5,31 +5,105 @@
 
 import { n, t } from '@nextcloud/l10n'
 import { userLocale } from './locale.js'
+import { formatCount } from './number.js'
 
 /**
- * How far an import that is not finished has got, and what it waits for.
+ * @typedef {object} ProgressRow
+ * @property {string} name which half of a move here it is, or '' for an import that is one list
+ * @property {number} read how much of the list the old server has shown, in percent
+ * @property {number} done how much of it is handled, in percent
+ * @property {boolean} active whether this is what the import is doing now
+ * @property {boolean} unknown whether it is at work without saying how much there is
+ * @property {boolean} finished whether nothing is left of it
+ * @property {string} text how far it has got, in words
+ */
+
+/**
+ * The bars of an import that is not finished: one for each half of a move
+ * here, one for anything else.
+ *
+ * @param {object} job the import as the server lists it
+ * @return {ProgressRow[]}
+ */
+export function progressRows(job) {
+	const going = !job.waiting && (job.status === 'running' || !!job.step)
+	if (!job.parts?.length) {
+		return [{
+			name: '',
+			read: job.total > 0 ? 100 : 0,
+			done: percentOf(job.done, job.total),
+			active: going,
+			unknown: going && !(job.total > 0),
+			finished: false,
+			text: job.total > 0 ? countedText(job) : '',
+		}]
+	}
+
+	return job.parts.map((part) => {
+		const active = going && (job.step ?? '').endsWith(part.name)
+
+		return {
+			name: part.name,
+			read: part.read_percent,
+			done: part.phase === 'done' ? 100 : percentOf(part.done, part.total),
+			active,
+			unknown: active && part.phase === 'reading' && part.read_percent === 0,
+			finished: part.phase === 'done',
+			text: partText(part),
+		}
+	})
+}
+
+/**
+ * @param {number} done how many are handled
+ * @param {number} total of how many
+ * @return {number} 0 to 100
+ */
+function percentOf(done, total) {
+	return total > 0 ? Math.min(100, Math.floor(100 * done / total)) : 0
+}
+
+/**
+ * @param {{done: number, total: number}} counts how far something has got
+ * @return {string}
+ */
+function countedText({ done, total }) {
+	return t('social', '{done} of {total}', { done: formatCount(done), total: formatCount(total) })
+}
+
+/**
+ * @param {object} part one half of a move here, as the server lists it
+ * @return {string}
+ */
+function partText(part) {
+	if (part.phase === 'waiting') {
+		return t('social', 'Not started yet')
+	}
+	if (part.phase === 'reading') {
+		return n('social', '{count} found so far', '{count} found so far', part.read, { count: formatCount(part.read) })
+	}
+	if (part.total === 0) {
+		return t('social', 'None found')
+	}
+
+	return part.phase === 'done' ? formatCount(part.total) : countedText(part)
+}
+
+/**
+ * What an import that is not finished waits for, or that it can be left alone.
  *
  * @param {object} job the import as the server lists it
  * @return {string}
  */
-export function progressText(job) {
-	const counted = job.total > 0 ? t('social', '{done} of {total} …', { done: job.done, total: job.total }) : ''
+export function progressNote(job) {
 	if (job.waiting) {
-		return [counted, waitingText(job.waiting)].filter(Boolean).join(' ')
+		return waitingText(job.waiting)
 	}
-	if (job.step === 'reading-following') {
-		return n('social', 'Reading whom your old account follows: %n so far', 'Reading whom your old account follows: %n so far', job.step_count ?? 0)
-	}
-	if (job.step === 'reading-posts') {
-		return n('social', 'Reading the posts of your old account: %n so far', 'Reading the posts of your old account: %n so far', job.step_count ?? 0)
-	}
-	if (counted !== '') {
-		return counted
+	if (job.status === 'queued' && !job.step && !(job.done > 0)) {
+		return t('social', 'Waiting to start — it runs in the background on the next cron run.')
 	}
 
-	return job.status === 'queued'
-		? t('social', 'Waiting to start — it runs in the background on the next cron run.')
-		: t('social', 'Starting …')
+	return t('social', 'You can close this page. It goes on by itself.')
 }
 
 /**

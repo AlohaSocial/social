@@ -541,12 +541,25 @@ describe('Migration', () => {
 	})
 
 	it('says what a waiting move waits for, and stops it', async () => {
-		listing(job('move_in', 'queued', { total: 1200, done: 850, waiting: { until: '2026-12-31T10:20:00Z', reason: 'follow-limit' } }))
+		listing(job('move_in', 'queued', {
+			step: 'following',
+			waiting: { until: '2026-12-31T10:20:00Z', reason: 'follow-limit' },
+			options: { acct: 'alice@old.example' },
+			parts: [
+				{ name: 'following', phase: 'working', read: 1200, read_percent: 100, done: 850, total: 1200 },
+				{ name: 'posts', phase: 'done', read: 300, read_percent: 100, done: 300, total: 300 },
+			],
+		}))
 		axios.delete.mockResolvedValue({ data: { imports: [] } })
 
 		const wrapper = mountPage()
 		await flushPromises()
-		expect(wrapper.find('.migration__result').text()).toMatch(/850 of 1200.*only so many accounts an hour/)
+		expect(wrapper.find('.migration__import-kind').text()).toMatch(/Move here\s+@alice@old\.example/)
+		expect(wrapper.find('.import-progress').text()).toMatch(/850 of 1,200.*only so many accounts an hour/)
+		expect(wrapper.findAll('[role="progressbar"]').map((bar) => [bar.attributes('aria-label'), bar.attributes('aria-valuenow'), bar.attributes('aria-valuetext')])).toEqual([
+			['People you follow', '70', '850 of 1,200'],
+			['Your posts', '100', '300'],
+		])
 
 		await buttonNamed(wrapper, 'Stop').trigger('click')
 		await flushPromises()
@@ -698,7 +711,8 @@ describe('Migration', () => {
 		await vi.runOnlyPendingTimersAsync()
 		await flushPromises()
 
-		expect(wrapper.find('.migration__result').text()).toBe('120 of 500 …')
+		expect(wrapper.find('.import-progress__count').text()).toBe('120 of 500')
+		expect(wrapper.find('[role="progressbar"]').attributes('aria-label')).toBe('Follows')
 		const polls = axios.get.mock.calls.filter(([url]) => url.endsWith('/migration/imports')).length
 		await vi.runOnlyPendingTimersAsync()
 		await flushPromises()

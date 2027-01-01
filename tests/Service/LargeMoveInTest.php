@@ -293,6 +293,38 @@ class LargeMoveInTest extends TestCase {
 		$this->assertEverythingArrived($this->cron());
 	}
 
+	/** The page draws a bar for each half, which is read, then worked through, and never runs backwards. */
+	public function testEachHalfOnlyEverMovesForward(): void {
+		$this->follows = 1200;
+		$this->posts = 9000;
+		$this->downUntil = ['https://remote.example/users/u3' => $this->clock + 300];
+		$order = ['waiting', 'reading', 'working', 'done'];
+		$last = ['following' => [0, 0, 0], 'posts' => [0, 0, 0]];
+		$seen = [];
+		$this->onRow = function (ImportJob $job) use ($order, &$last, &$seen): void {
+			foreach ($job->jsonSerialize()['parts'] as $part) {
+				$now = [array_search($part['phase'], $order, true), $part['read_percent'], $part['done']];
+				foreach ($now as $i => $value) {
+					$this->assertGreaterThanOrEqual($last[$part['name']][$i], $value, json_encode($part));
+				}
+				$last[$part['name']] = $now;
+				$seen[$part['name']][$part['phase']][] = $part;
+			}
+		};
+		$this->moveIn();
+		$this->assertSame(['waiting', 'waiting'], array_column($this->rows[1]->jsonSerialize()['parts'], 'phase'));
+
+		$this->assertEverythingArrived($this->cron());
+
+		$this->assertSame([2, 100, 1199], $last['following'], 'whoever did not answer is asked last, and is not done before');
+		$this->assertSame([3, 100, 4500], $last['posts']);
+		$this->assertSame(4500, $seen['posts']['working'][0]['total'], 'the boosts do not count');
+		$halfway = array_filter($seen['posts']['reading'], static fn (array $part): bool => $part['read_percent'] >= 50);
+		$this->assertEqualsWithDelta(2250, reset($halfway)['read'], 250, 'though they do for how much is read');
+		$this->assertGreaterThan(100, count($seen['posts']['working']), 'the posts are counted as they are written');
+		$this->assertSame([], $this->rows[1]->jsonSerialize()['parts'], 'a finished import has a report instead');
+	}
+
 	/** A server that never comes back is not waited for for ever, and the report says what is missing. */
 	public function testAServerThatStaysDownEndsTheRunWithWhatWasRead(): void {
 		$this->follows = 100;
