@@ -60,7 +60,7 @@
 			     router's own active state, which lights /timeline while
 			     /timeline/direct is open. navigate() keeps plain clicks in the app. -->
 			<NcAppNavigationItem
-				v-for="item in menu.timelines"
+				v-for="item in menu.timelines.filter((entry) => entry.key !== 'social-discover')"
 				:key="item.key"
 				:class="{
 					navigation__chosen: chosen === item.key,
@@ -81,51 +81,53 @@
 				</template>
 			</NcAppNavigationItem>
 
-			<NcAppNavigationSpacer />
-
-			<!-- Followed tags, lists, Bluesky feeds and trending tags in one
-			     collapsible entry. Trending only gets the room the others leave. -->
+			<!-- Discover is both a destination and the parent of the saved feeds. -->
 			<NcAppNavigationItem
-				v-if="exploreTotal > 0"
 				ref="exploreItem"
 				class="navigation__explore"
-				:name="t('social', 'Explore')"
-				:allowCollapse="true"
+				:class="{ navigation__chosen: chosen === 'social-discover' }"
+				:name="t('social', 'Discover')"
+				:href="hrefFor({ name: 'discover' })"
+				:active="isActive({ to: { name: 'discover' } })"
+				:allowCollapse="exploreTotal > 0"
 				:open="exploreOpen"
+				@click="navigate({ name: 'discover' }, $event)"
 				@update:open="onExploreToggle">
 				<template #icon>
-					<IconBinoculars :size="20" />
+					<IconCompass :size="20" />
 				</template>
-				<!-- a caption over each run of one kind, even a run of one -->
-				<template v-for="group in exploreGroups" :key="group.kind">
-					<NcAppNavigationCaption :name="group.caption" />
-					<NcAppNavigationItem
-						v-for="entry in group.entries"
-						:key="keyFor(entry)"
-						:class="entry.kind === 'list' || entry.kind === 'feed' ? 'navigation__list' : 'navigation__trend'"
-						:name="nameFor(entry)"
-						:title="titleFor(entry)"
-						:href="hrefFor(routeFor(entry))"
-						:active="isExploreActive(entry)"
-						@click="navigate(routeFor(entry), $event)">
-						<template #icon>
-							<IconAccountGroup v-if="entry.kind === 'list' && entry.list.nextcloud_group" :size="20" />
-							<IconFormatListBulleted v-else-if="entry.kind === 'list'" :size="20" />
-							<IconBluesky v-else-if="entry.kind === 'feed'" :size="20" />
-							<IconTrendingUp v-else-if="entry.kind === 'trend'" :size="20" />
-							<IconPound v-else :size="20" />
-						</template>
-						<!-- a trending tag shows how busy it is, where the other
-						     entries show their unread count -->
-						<template v-if="entry.kind === 'trend'" #counter>
-							<span class="navigation__subname">
-								{{ n('social', '%n post', '%n posts', usesOf(entry.tag)) }}
-							</span>
-						</template>
-					</NcAppNavigationItem>
+				<template v-if="exploreTotal > 0" #default>
+					<!-- a caption over each run of one kind, even a run of one -->
+					<template v-for="group in exploreGroups" :key="group.kind">
+						<NcAppNavigationCaption :name="group.caption" />
+						<NcAppNavigationItem
+							v-for="entry in group.entries"
+							:key="keyFor(entry)"
+							:class="entry.kind === 'list' || entry.kind === 'feed' ? 'navigation__list' : 'navigation__trend'"
+							:name="nameFor(entry)"
+							:title="titleFor(entry)"
+							:href="hrefFor(routeFor(entry))"
+							:active="isExploreActive(entry)"
+							@click="navigate(routeFor(entry), $event)">
+							<template #icon>
+								<IconAccountGroup v-if="entry.kind === 'list' && entry.list.nextcloud_group" :size="20" />
+								<IconFormatListBulleted v-else-if="entry.kind === 'list'" :size="20" />
+								<IconBluesky v-else-if="entry.kind === 'feed'" :size="20" />
+								<IconTrendingUp v-else-if="entry.kind === 'trend'" :size="20" />
+								<IconPound v-else :size="20" />
+							</template>
+							<!-- a trending tag shows how busy it is, where the other
+							     entries show their unread count -->
+							<template v-if="entry.kind === 'trend'" #counter>
+								<span class="navigation__subname">
+									{{ n('social', '%n post', '%n posts', usesOf(entry.tag)) }}
+								</span>
+							</template>
+						</NcAppNavigationItem>
+					</template>
 				</template>
 
-				<template #actions>
+				<template v-if="exploreTotal > 0" #actions>
 					<NcActionButton closeAfterClick @click="managingLists = true">
 						<template #icon>
 							<IconCog :size="20" />
@@ -140,8 +142,6 @@
 					</NcActionButton>
 				</template>
 			</NcAppNavigationItem>
-
-			<NcAppNavigationSpacer v-if="exploreTotal > 0" />
 		</template>
 		<template #footer>
 			<div class="navigation__footer">
@@ -319,7 +319,6 @@ import NcAppNavigation from '@nextcloud/vue/components/NcAppNavigation'
 import NcAppNavigationSearch from '@nextcloud/vue/components/NcAppNavigationSearch'
 import NcAppNavigationItem from '@nextcloud/vue/components/NcAppNavigationItem'
 import NcAppNavigationCaption from '@nextcloud/vue/components/NcAppNavigationCaption'
-import NcAppNavigationSpacer from '@nextcloud/vue/components/NcAppNavigationSpacer'
 import NcAppNavigationSettings from '@nextcloud/vue/components/NcAppNavigationSettings'
 import NcAvatar from '@nextcloud/vue/components/NcAvatar'
 import NcModal from '@nextcloud/vue/components/NcModal'
@@ -330,7 +329,6 @@ import { defineAsyncComponent } from 'vue'
 import SettingsDialog from './SettingsDialog.vue'
 
 import IconHome from 'vue-material-design-icons/Home.vue'
-import IconBinoculars from 'vue-material-design-icons/Binoculars.vue'
 import IconCompass from 'vue-material-design-icons/Compass.vue'
 import IconImageMultiple from 'vue-material-design-icons/ImageMultiple.vue'
 import IconPlayBoxMultiple from 'vue-material-design-icons/PlayBoxMultiple.vue'
@@ -402,7 +400,6 @@ export default {
 		NcAppNavigationSearch,
 		NcAppNavigationItem,
 		NcAppNavigationCaption,
-		NcAppNavigationSpacer,
 		NcAppNavigationSettings,
 		NcAvatar,
 		NcModal,
@@ -424,7 +421,6 @@ export default {
 		IconAccountGroup,
 		IconFormatListBulleted,
 		IconBluesky,
-		IconBinoculars,
 		IconCompass,
 		IconInformationOutline,
 		IconCog,
@@ -750,10 +746,7 @@ export default {
 			this.markChosen(to, from)
 		},
 
-		/**
-		 * The Explore entry is only rendered once it has content, so observing
-		 * and measuring it waits for that.
-		 */
+		/** Re-measure after the Discover section's saved entries change. */
 		exploreTotal: {
 			async handler(total) {
 				await this.$nextTick()
@@ -1278,6 +1271,7 @@ export default {
 		 */
 		onExploreToggle(open) {
 			this.exploreOpen = open
+			this.$nextTick(() => this.measureRail())
 
 			try {
 				window.localStorage.setItem(EXPLORE_OPEN_KEY, open ? '1' : '0')
@@ -1328,7 +1322,7 @@ export default {
 			const children = item?.querySelector('.app-navigation-entry__children')
 			const rows = children ? children.children : []
 
-			if (!list || !list.clientHeight || rows.length === 0) {
+			if (!this.exploreOpen || !list || !list.clientHeight || rows.length === 0) {
 				// nothing laid out yet, or collapsed, or jsdom: the window
 				// figure stands in
 				this.measuredCap = null
@@ -1520,8 +1514,8 @@ export default {
 	100% { transform: scale(1); }
 }
 
-.navigation__chosen :deep(.app-navigation-entry-icon),
-.navigation__chosen :deep(.material-design-icon) {
+.navigation__chosen > :deep(.app-navigation-entry .app-navigation-entry-icon),
+.navigation__chosen > :deep(.app-navigation-entry .material-design-icon) {
 	animation: navigation-chosen .42s cubic-bezier(.2, .8, .2, 1);
 }
 
@@ -1552,8 +1546,8 @@ export default {
 		transition: none;
 	}
 
-	.navigation__chosen :deep(.app-navigation-entry-icon),
-	.navigation__chosen :deep(.material-design-icon),
+	.navigation__chosen > :deep(.app-navigation-entry .app-navigation-entry-icon),
+	.navigation__chosen > :deep(.app-navigation-entry .material-design-icon),
 	.navigation__rang :deep(.material-design-icon) {
 		animation: none;
 	}

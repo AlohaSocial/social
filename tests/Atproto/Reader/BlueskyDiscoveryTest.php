@@ -31,6 +31,9 @@ class BlueskyDiscoveryTest extends TestCase {
 	private ?InMemoryDurableCacheRequest $cached = null;
 	private array $asked = [];
 	private ?array $topics = null;
+	private array $suggestionsParams = [];
+	private ?array $suggestionsAnswer = null;
+	private bool $suggestionsFail = false;
 	private bool $hasIdentity = true;
 	private ?BlueskyBlockedBy $blockedBy = null;
 
@@ -38,6 +41,15 @@ class BlueskyDiscoveryTest extends TestCase {
 		$appView = $this->createMock(AppViewClient::class);
 		$answer = function (string $method, array $params, bool $asViewer): array {
 			$this->asked[] = [$method, $asViewer];
+			if ($method === 'app.bsky.actor.getSuggestions') {
+				$this->suggestionsParams[] = $params;
+				if ($this->suggestionsFail) {
+					throw new AtprotoException('AppView unavailable');
+				}
+				if ($this->suggestionsAnswer !== null) {
+					return $this->suggestionsAnswer;
+				}
+			}
 
 			return match ($method) {
 				'app.bsky.unspecced.getTrendingTopics' => $this->topics ?? throw new AtprotoException('Topics agent not available'),
@@ -82,7 +94,7 @@ class BlueskyDiscoveryTest extends TestCase {
 	}
 
 	public function testSuggestionsAreAccountsToFollowByHandleNotOnesFollowedAlready(): void {
-		$accounts = $this->discovery()->suggestions(new Person());
+		$accounts = $this->discovery()->suggestions(new Person())['accounts'];
 
 		$this->assertSame([['id' => 'did:plc:a', 'acct' => 'ann.test', 'username' => 'ann.test', 'display_name' => 'Ann', 'avatar' => 'https://cdn.bsky.app/a.jpg', 'note' => 'I &lt;3 cats', 'url' => 'https://bsky.app/profile/ann.test']], $accounts);
 		$this->assertSame([['app.bsky.actor.getSuggestions', true]], $this->asked, 'as the viewer');
@@ -91,6 +103,44 @@ class BlueskyDiscoveryTest extends TestCase {
 		$this->asked = [];
 		$this->discovery()->suggestions(new Person());
 		$this->assertSame([['app.bsky.actor.getSuggestions', false]], $this->asked);
+	}
+
+	public function testSuggestionsForwardBoundedLimitAndOpaqueCursorAndKeepTheNextPage(): void {
+		$this->suggestionsAnswer = ['actors' => [
+			['did' => 'did:plc:a', 'handle' => 'Ann.test'],
+			['did' => 'did:plc:a', 'handle' => 'a-duplicate.test'],
+			['did' => 'did:plc:b', 'handle' => 'ann.test'],
+			['did' => 'did:plc:c', 'handle' => 'cy.test', 'viewer' => ['following' => 'at://x']],
+		], 'cursor' => 'next+opaque/'];
+		$page = $this->discovery()->suggestions(new Person(), 8, 'previous?opaque');
+		$this->assertSame([['limit' => 8, 'cursor' => 'previous?opaque']], $this->suggestionsParams);
+		$this->assertSame('next+opaque/', $page['cursor']);
+		$this->assertSame(['ann.test'], array_column($page['accounts'], 'acct'));
+
+		$repeat = $this->discovery()->suggestions(new Person(), 10_000, 'next+opaque/');
+		$this->assertSame(['limit' => 20, 'cursor' => 'next+opaque/'], $this->suggestionsParams[1]);
+		$this->assertSame('', $repeat['cursor']);
+	}
+
+	public function testSuggestionsCanAdvancePastAnEmptyFilteredPage(): void {
+		$this->suggestionsAnswer = ['actors' => [], 'cursor' => 'continue'];
+		$this->assertSame(['accounts' => [], 'cursor' => 'continue'], $this->discovery()->suggestions(new Person(), 0));
+		$this->assertSame([['limit' => 1]], $this->suggestionsParams);
+	}
+
+	public function testSuggestionsFailureIsNotAnEmptyPage(): void {
+		$this->suggestionsFail = true;
+		$this->expectException(AtprotoException::class);
+		$this->discovery()->suggestions(new Person(), 8, 'next');
+	}
+
+	public function testOversizedSuggestionsCursorIsRefusedBeforeQuerying(): void {
+		$this->expectException(\InvalidArgumentException::class);
+		try {
+			$this->discovery()->suggestions(new Person(), 8, str_repeat('x', 2049));
+		} finally {
+			$this->assertSame([], $this->asked);
+		}
 	}
 
 	public function testWhoHasBlockedThePersonIsTakenFromTheSuggestionsMadeForThem(): void {

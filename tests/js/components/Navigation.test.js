@@ -49,9 +49,9 @@ const stubs = {
 	// `counter` is a slot in @nextcloud/vue 9, not a prop, and there is no
 	// `subname` slot — the app's extras go through `extra`
 	NcAppNavigationItem: {
-		props: ['name', 'active', 'href', 'target', 'to', 'ariaDescription'],
-		emits: ['click'],
-		template: '<li class="nav-item" :class="{ active }" :data-name="name" :data-href="href" :data-to="to && JSON.stringify(to)" :data-description="ariaDescription" @click="$emit(\'click\', $event)">'
+		props: ['name', 'active', 'href', 'target', 'to', 'ariaDescription', 'allowCollapse', 'open'],
+		emits: ['click', 'update:open'],
+		template: '<li class="nav-item" :class="{ active }" :data-name="name" :data-href="href" :data-to="to && JSON.stringify(to)" :data-description="ariaDescription" @click.self="$emit(\'click\', $event)">'
 			+ '<span class="nav-item__icon"><slot name="icon" /></span><span class="nav-item__name">{{ name }}</span>'
 			+ '<span class="nav-item__counter"><slot name="counter" /></span>'
 			+ '<slot name="extra" /><span class="nav-item__actions"><slot name="actions" /></span><slot /></li>',
@@ -280,19 +280,20 @@ describe('Navigation', () => {
 
 			expect(axios.get).toHaveBeenCalledWith('/index.php/apps/social/api/v1/lists')
 			expect(axios.get).toHaveBeenCalledWith('/index.php/apps/social/api/v1/followed_tags')
-			expect(explore(wrapper).attributes('data-name')).toBe('Explore')
+			expect(explore(wrapper).attributes('data-name')).toBe('Discover')
+			expect(itemNames(wrapper).filter((name) => name === 'Discover')).toHaveLength(1)
 			expect(tagItems(wrapper).map((e) => e.attributes('data-name'))).toEqual(['#a11y'])
 			expect(listItems(wrapper).map((e) => e.attributes('data-name'))).toEqual(['Friends'])
 		})
 
-		it('shows an icon of its own, not Discover\'s compass, while keeping icons on its children', async () => {
+		it('uses a single compass icon and keeps icons on the children', async () => {
 			withExplore({ lists: [list(1, 'Friends')] })
 			const wrapper = mountNavigation()
 			await flushPromises()
 
 			const icon = explore(wrapper).find('.nav-item__icon > .material-design-icon')
-			expect(icon.classes()).toContain('binoculars-icon')
-			expect(item(wrapper, 'Discover').find('.compass-icon').exists()).toBe(true)
+			expect(icon.classes()).toContain('compass-icon')
+			expect(wrapper.findAll('.compass-icon')).toHaveLength(1)
 			expect(listItems(wrapper)[0].find('.material-design-icon').exists()).toBe(true)
 		})
 
@@ -643,13 +644,16 @@ describe('Navigation', () => {
 			})
 		})
 
-		it('leaves the entry out for a reader with neither', async () => {
+		it('keeps the Discover link without collapse controls for a reader with neither', async () => {
 			withExplore({})
 			const wrapper = mountNavigation()
 			await flushPromises()
 
-			expect(wrapper.findAll('.nav-item.navigation__explore')).toHaveLength(0)
-			expect(wrapper.text()).not.toContain('Explore')
+			expect(wrapper.findAll('.nav-item.navigation__explore')).toHaveLength(1)
+			expect(explore(wrapper).findAll('.nav-item')).toHaveLength(0)
+			expect(wrapper.findAllComponents(stubs.NcAppNavigationItem).find((row) => row.props('name') === 'Discover').props('allowCollapse')).toBe(false)
+			await explore(wrapper).trigger('click')
+			expect(router.push).toHaveBeenCalledWith({ name: 'discover' })
 		})
 	})
 
@@ -1912,6 +1916,33 @@ describe('Navigation entries are links', () => {
 	 * fragment to land in the address bar and nothing to prevent: the composer
 	 * opens and the page the reader was on stays the page they are on.
 	 */
+	it('uses a real Discover link and an independent collapse button for the children', async () => {
+		window.localStorage.removeItem('social.navigation.exploreOpen')
+		axios.get.mockImplementation((url) => Promise.resolve({
+			data: url.endsWith('/followed_tags') ? [{ name: 'design', following: true }] : [],
+		}))
+		const wrapper = await mountReal()
+		await flushPromises()
+		const discover = wrapper.find('.navigation__explore')
+		const anchor = discover.find('a.app-navigation-entry-link')
+		const collapse = discover.find('button.icon-collapse')
+		expect(anchor.attributes('href')).toBe('/index.php/apps/social/discover')
+		expect(anchor.attributes('aria-expanded')).toBe('true')
+		expect(collapse.exists()).toBe(true)
+		await collapse.trigger('click')
+		expect(anchor.attributes('aria-expanded')).toBe('false')
+		expect(appRouter.currentRoute.value.name).toBe('timeline')
+		await anchor.trigger('click')
+		await vi.waitFor(() => expect(appRouter.currentRoute.value.name).toBe('discover'))
+		expect(anchor.attributes('aria-current')).toBe('page')
+		expect(anchor.attributes('aria-expanded')).toBe('false')
+		await collapse.trigger('click')
+		expect(anchor.attributes('aria-expanded')).toBe('true')
+		expect(discover.find('.navigation__trend a').attributes('href')).toContain('design')
+		wrapper.unmount()
+		window.localStorage.removeItem('social.navigation.exploreOpen')
+	})
+
 	it('opens the composer without navigating anywhere', async () => {
 		const wrapper = await mountReal()
 

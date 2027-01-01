@@ -31,13 +31,13 @@
 			</span>
 
 			<span class="person__text">
-				<span class="person__name">
-					{{ account.display_name || account.username }}
+				<span class="person__name" :title="account.display_name || account.username || account.acct">
+					{{ account.display_name || account.username || account.acct }}
 					<BlueskyBadge v-if="isBluesky" />
 					<VerifiedBadge :account="account" />
 					<span v-if="account.bot" class="person__bot">{{ t('social', 'bot') }}</span>
 				</span>
-				<span class="person__handle">@{{ account.acct }}</span>
+				<span class="person__handle" :title="'@' + account.acct">@{{ account.acct }}</span>
 				<!-- why this person is listed: which directory answered, who of
 				     your follows follows them, or that they are on this Nextcloud -->
 				<span v-if="reason" class="person__reason">{{ reason }}</span>
@@ -215,8 +215,10 @@ export default {
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
-	gap: var(--default-grid-baseline);
-	padding-inline-end: calc(var(--default-grid-baseline) * 2);
+	gap: calc(var(--default-grid-baseline) * 3);
+	padding: calc(var(--default-grid-baseline) * 3);
+	min-width: 0;
+	border: 1px solid var(--color-border);
 	border-radius: var(--border-radius-large);
 	background-color: var(--color-background-hover);
 	transition: background-color var(--social-motion-fast) var(--social-ease);
@@ -229,11 +231,10 @@ export default {
 
 .person__link {
 	display: flex;
-	align-items: center;
-	gap: calc(var(--default-grid-baseline) * 2);
-	padding: calc(var(--default-grid-baseline) * 2);
+	align-items: flex-start;
+	gap: calc(var(--default-grid-baseline) * 3);
 	min-width: 0;
-	flex: 1 1 260px;
+	flex: 1 1 180px;
 	color: inherit;
 }
 
@@ -250,14 +251,15 @@ export default {
 	display: flex;
 	align-items: center;
 	justify-content: center;
-	font-weight: bold;
-	color: var(--color-text-maxcontrast);
+	font-weight: 600;
+	font-size: 18px;
+	color: var(--color-main-text);
 }
 
 .person__text {
 	display: flex;
 	flex-direction: column;
-	gap: 1px;
+	gap: var(--default-grid-baseline);
 	min-width: 0;
 	flex: 1 1 auto;
 }
@@ -290,6 +292,15 @@ export default {
 	white-space: nowrap;
 }
 
+/* Keep more of a bio readable without pushing the follow action off a row. */
+.person__note {
+	display: -webkit-box;
+	-webkit-line-clamp: 2;
+	-webkit-box-orient: vertical;
+	white-space: normal;
+	overflow-wrap: anywhere;
+}
+
 /* the one line that says why this row is here, so it reads before the bio */
 .person__reason {
 	color: var(--color-primary-element);
@@ -297,6 +308,7 @@ export default {
 
 .person__follow {
 	flex: 0 0 auto;
+	margin-inline-start: auto;
 }
 
 /* the hover is the only thing that moves here, and somebody who has asked for

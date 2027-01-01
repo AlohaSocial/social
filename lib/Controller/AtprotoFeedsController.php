@@ -147,8 +147,8 @@ class AtprotoFeedsController extends Controller {
 	 */
 	#[NoAdminRequired]
 	#[FrontpageRoute(verb: 'GET', url: '/api/v1/social/bluesky/suggestions')]
-	public function suggestions(): DataResponse {
-		return $this->answer(fn (Person $viewer): array => ['accounts' => $this->discovery->suggestions($viewer)]);
+	public function suggestions(int $limit = 20, string $cursor = ''): DataResponse {
+		return $this->answer(fn (Person $viewer): array => $this->discovery->suggestions($viewer, $limit, $cursor));
 	}
 
 	/**
