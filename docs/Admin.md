@@ -2441,12 +2441,17 @@ Example PromQL expressions (adjust thresholds for your deployment):
 - `aloha_social_job_registered{task="delivery"} == 0`: delivery job is absent.
 - `(time() - aloha_social_job_last_run_timestamp_seconds{task="delivery"} > 2160) and (aloha_social_job_last_run_timestamp_seconds{task="delivery"} > 0)`:
   the delivery job last ran more than three of its usual twelve-minute
-  intervals ago. A registered job with timestamp zero has not run yet;
-  give a new installation time to run once before alerting.
+  intervals ago.
+- `(aloha_social_job_registered{task="delivery"} == 1) and (aloha_social_job_last_run_timestamp_seconds{task="delivery"} == 0)`:
+  the delivery job is registered but has never run. Use `for: 36m` in this
+  alert rule to give a new installation time to run once; keep the exporter
+  availability and snapshot freshness alerts separate. This still catches a
+  scheduler that never started, even when the independent collector works.
 
-These are instantaneous gauges, collected in separate database queries, not
-an atomic transaction, so small inconsistencies can occur while work is
-running. The earliest creation timestamp excludes finished rows and is zero if
+The delivery queue counts and oldest timestamp come from one aggregate query,
+so a concurrent retry cannot make the failing count exceed the waiting count.
+The scheduler timestamps are read separately; the entire export is not an
+atomic snapshot across queue and scheduler. The earliest creation timestamp excludes finished rows and is zero if
 no known creation time exists. Scheduler timestamps report when a job was
 last run, not whether all deliveries succeeded. Do not treat them as proof
 that remote federation worked. Keep scrape and dashboard access restricted;

@@ -255,6 +255,7 @@ class RequestQueueRequest extends RequestQueueRequestBuilder {
 		$qb->select('status')
 			->selectAlias($qb->func()->count('*'), 'total')
 			->selectAlias($qb->func()->min('creation'), 'oldest')
+			->selectAlias($qb->createFunction('SUM(CASE WHEN tries > 0 THEN 1 ELSE 0 END)'), 'retried')
 			->from(self::TABLE_REQUEST_QUEUE)
 			->where($qb->expr()->in('status', $qb->createNamedParameter(
 				[RequestQueue::STATUS_STANDBY, RequestQueue::STATUS_RUNNING, RequestQueue::STATUS_ABANDONED],
@@ -273,6 +274,9 @@ class RequestQueueRequest extends RequestQueueRequestBuilder {
 					RequestQueue::STATUS_ABANDONED => 'abandoned',
 				};
 				$counts[$key] = (int)$row['total'];
+				if ($status === RequestQueue::STATUS_STANDBY) {
+					$counts['failing'] = (int)$row['retried'];
+				}
 				if ($status !== RequestQueue::STATUS_ABANDONED) {
 					$oldest = DbTime::toTimestamp($row['oldest'] ?? null);
 					if ($oldest > 0 && ($counts['oldestPending'] === 0 || $oldest < $counts['oldestPending'])) {
@@ -280,18 +284,6 @@ class RequestQueueRequest extends RequestQueueRequestBuilder {
 					}
 				}
 			}
-		} finally {
-			$cursor->closeCursor();
-		}
-
-		$qb = $this->getQueryBuilder();
-		$qb->selectAlias($qb->func()->count('*'), 'total')
-			->from(self::TABLE_REQUEST_QUEUE)
-			->where($qb->expr()->eq('status', $qb->createNamedParameter(RequestQueue::STATUS_STANDBY, IQueryBuilder::PARAM_INT)))
-			->andWhere($qb->expr()->gt('tries', $qb->createNamedParameter(0, IQueryBuilder::PARAM_INT)));
-		$cursor = $qb->executeQuery();
-		try {
-			$counts['failing'] = (int)$cursor->fetchOne();
 		} finally {
 			$cursor->closeCursor();
 		}
