@@ -2313,8 +2313,29 @@ forms) still fetch a file nobody has fetched yet while the reader waits; with
 the queue and the sweep ahead of them, that is the exception rather than the
 way a picture first arrives.
 
-When a remote image is refused permanently, the post still arrives with an
-image placeholder. The local attachment response now carries `cache_error`:
+When many posts arrive at once, as after moving an account here, the
+background fetch needs a while, and a reader can reach a post before its
+pictures. `MediaAttachment::asLocal()` therefore gives such a picture an
+address of its own (`ArrivingPictureLink`, `/media/arriving/…`, signed like a
+capability because rows are numbered), and opening it fetches the picture
+there and then (`ArrivingPictureService`, through
+`RemoteMediaPrefetcher::fetchNow()`). Browsers load pictures as they come near
+the screen, so what somebody is looking at is fetched first. Such a request
+holds a PHP worker while the origin answers, so it gets ten seconds and only
+eight run at once on one web server (counted in the local memcache; without
+one they are not counted). A fetch that did not work out keeps its claim on
+the row for five minutes, so a server that is down is not asked again for
+every reader. The address is stored in the post's `attachments` with the rest of the
+entity, and `MediaAttachment::import()` drops it again: inside the app a
+picture without a copy has no url. `MediaAttachment.vue` shows that the
+picture is on its way and asks again by itself, four times within seven
+minutes. Two pictures of one post can arrive at the same moment, so
+`updateAttachments()` writes the list only over the one it was made from.
+The sweep takes what posts carry before the profile pictures, for which it
+keeps its last twenty seconds.
+
+When a remote image is refused permanently, or its server no longer has it,
+the post still arrives with an image placeholder. The local attachment response now carries `cache_error`:
 `1` is over the size limit, `2` is an unsupported type, `3` could not be read
 from the origin, and `4` could not be decoded. The placeholder exposes that
 reason to assistive technology and on hover. Aloha Social does not load the origin

@@ -598,7 +598,8 @@ class DocumentServiceTest extends TestCase {
 		$this->cacheService->method('saveRemoteFileToCache')->willThrowException($failure);
 		$this->cacheDocumentsRequest->expects($this->once())->method('endCaching')->with($this->identicalTo($doc));
 		$this->cacheDocumentsRequest->expects($this->never())->method('deleteById');
-		$this->streamRequest->expects($this->never())->method('updateAttachments');
+		// the post says why there is no picture, instead of waiting for one
+		$this->streamRequest->expects($this->once())->method('updateAttachments')->with($this->identicalTo($doc));
 
 		try {
 			$this->service->cacheRemoteDocument(self::DOC_ID);
@@ -623,6 +624,8 @@ class DocumentServiceTest extends TestCase {
 		$this->cacheService->method('saveRemoteFileToCache')->willThrowException($failure);
 		$this->cacheDocumentsRequest->expects($this->once())->method('deleteById')->with(self::DOC_ID);
 		$this->cacheDocumentsRequest->expects($this->never())->method('endCaching');
+		$this->streamRequest->expects($this->once())->method('updateAttachments')
+			->with($this->callback(static fn (Document $told): bool => $told->getError() === DocumentService::ERROR_PERMISSION));
 
 		$this->expectException(CacheDocumentDoesNotExistException::class);
 		$this->service->cacheRemoteDocument(self::DOC_ID);
@@ -756,7 +759,12 @@ class DocumentServiceTest extends TestCase {
 	 */
 	public function testStoringADownloadedFileSaysWhatBecameOfIt(): void {
 		$stored = $this->document();
-		$this->streamRequest->expects($this->once())->method('updateAttachments')->with($this->identicalTo($stored));
+		$told = [];
+		$this->streamRequest->method('updateAttachments')->willReturnCallback(
+			static function (Document $document) use (&$told): void {
+				$told[] = $document;
+			}
+		);
 		$this->assertSame(DocumentService::STORED, $this->service->storeRemoteDocument(
 			$stored,
 			static function (Document $document): string {
@@ -778,6 +786,7 @@ class DocumentServiceTest extends TestCase {
 			$this->document(),
 			static fn (Document $document): string => throw new RequestNetworkException('timeout')
 		));
+		$this->assertSame([$stored, $tooLarge], $told, 'a file worth another try changes nothing on the post');
 	}
 
 	/** A remote banner just stored is noted on its account, whose entity then serves it. */

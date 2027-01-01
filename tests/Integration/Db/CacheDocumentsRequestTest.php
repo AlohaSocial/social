@@ -144,6 +144,33 @@ class CacheDocumentsRequestTest extends TestCase {
 		$this->assertSame(2, $this->documents->getById($doc->getId())->getError());
 	}
 
+	/** What hangs off a cached account can be asked for apart from what posts carry. */
+	public function testThePicturesOfAccountsAreListedApart(): void {
+		$connection = Server::get(\OCP\IDBConnection::class);
+		$actors = \OCA\Social\Db\CoreRequestBuilder::TABLE_CACHE_ACTORS;
+		$qb = $connection->getQueryBuilder();
+		$qb->insert($actors)->values([
+			'id' => $qb->createNamedParameter(self::ACTOR),
+			'id_prim' => $qb->createNamedParameter(md5(self::ACTOR)),
+			'type' => $qb->createNamedParameter('Person'),
+			'account' => $qb->createNamedParameter('owner@remote.example'),
+		]);
+		$qb->executeStatement();
+
+		try {
+			$this->document('in-a-post');
+			$this->document('face', ['parent' => self::ACTOR]);
+
+			$this->assertSame(['in-a-post'], $this->ours($this->documents->getNotCachedDocuments(0, 0, false)));
+			$this->assertSame(['face'], $this->ours($this->documents->getNotCachedDocuments(0, 0, true)));
+			$this->assertCount(2, $this->ours($this->documents->getNotCachedDocuments(0)));
+		} finally {
+			$qb = $connection->getQueryBuilder();
+			$qb->delete($actors)->where($qb->expr()->eq('id_prim', $qb->createNamedParameter(md5(self::ACTOR))));
+			$qb->executeStatement();
+		}
+	}
+
 	public function testTheCachingQueueSkipsCachedFailedAndInProgressDocuments(): void {
 		$waiting = $this->document('waiting');
 		$this->document('cached', ['localCopy' => 'uuid-cached']);

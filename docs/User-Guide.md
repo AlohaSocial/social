@@ -704,6 +704,11 @@ post reads from the top:
 
 To open a post on its own page, press the time it was written.
 
+A picture from another server that has not arrived here yet is fetched when you
+scroll to it. If that server is slow, the post says "Still on its way from the
+other server" and the picture appears by itself once it is here. A video shows
+the same until it has been fetched; reload the page after a few minutes.
+
 If you have asked your browser to save data, Photos does not fetch the pictures
 of the next posts ahead of you; they arrive as they come into view.
 

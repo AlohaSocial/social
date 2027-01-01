@@ -69,6 +69,7 @@
                 "hls_url": null,
                 "remote_url": "https://remote.example/media/a1.jpg",
                 "cache_error": null,
+                "pending": false,
                 "meta": {
                     "original": {
                         "width": 800,

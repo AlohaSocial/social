@@ -21,6 +21,9 @@ use OCP\DB\QueryBuilder\IQueryBuilder;
  * `StreamRequest`, as `StreamTimelines` is.
  */
 trait StreamMedia {
+	/** How often a post's attachments are written again after somebody else changed them. */
+	private const ATTACHMENTS_TRIES = 5;
+
 	/**
 	 * The posts that carry a stored attachment copy, a page at a time, for
 	 * `occ social:media:posters`: a post keeps its own copy of its attachments,
@@ -141,7 +144,21 @@ trait StreamMedia {
 		return $qb->executeStatement() > 0;
 	}
 
+	/**
+	 * Rebuilds the copy of $document in the attachments of the post it hangs
+	 * off. Two files of one post may arrive at the same moment, so the list is
+	 * written only over the one it was made from, and made again otherwise.
+	 */
 	public function updateAttachments(Document $document): void {
+		for ($try = 0; $try < self::ATTACHMENTS_TRIES; $try++) {
+			if ($this->tryToUpdateAttachments($document)) {
+				return;
+			}
+		}
+	}
+
+	/** @return bool false when the list changed in the meantime */
+	private function tryToUpdateAttachments(Document $document): bool {
 		$qb = $this->getStreamSelectSql();
 		$qb->limitToIdPrim($qb->prim($document->getParentId()));
 
@@ -149,8 +166,9 @@ trait StreamMedia {
 		$data = $cursor->fetch();
 		$cursor->closeCursor();
 
-		if ($data === false) {
-			return;
+		$stored = ($data === false) ? '' : (string)($data['attachments'] ?? '');
+		if ($stored === '') {
+			return true;
 		}
 
 		$new = $this->updateAttachmentInList($document, $this->getArray('attachments', $data, []));
@@ -159,9 +177,11 @@ trait StreamMedia {
 		$qb->set('attachments', $qb->createNamedParameter($encoded));
 		// a cached remote video is measured here, and may only now be a short
 		$qb->set('short_kind', $qb->createNamedParameter(Stream::shortKindOf($encoded)));
+		$qb->where($qb->expr()->eq('attachments', $qb->createNamedParameter($stored)));
 		$qb->limitToIdPrim($qb->prim($document->getParentId()));
 
-		$qb->executeStatement();
+		// MySQL does not count a row that already held what was written
+		return $qb->executeStatement() > 0 || $encoded === $stored;
 	}
 
 	/**

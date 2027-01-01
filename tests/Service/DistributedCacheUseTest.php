@@ -26,6 +26,7 @@ class DistributedCacheUseTest extends TestCase {
 		'Atproto/OAuth/ClientMetadataService.php' => 'only when a memcache is there; else a sign-in reads the app\'s document again',
 		'Db/ModerationRequest.php' => 'spares one indexed query, which the table behind DurableCache would cost as well',
 		'Service/InterestFeedService.php' => 'terms worked out from posts at hand; a row per ranked post would cost more than it spares',
+		'Service/ArrivingPictureService.php' => 'only when a memcache is there; else readers\' fetches are not held to a number at once',
 		'Service/CheckService.php' => 'the setup checks: an administrator opening the overview, and occ',
 		'Atproto/Reader/BlueskySearch.php' => 'one person\'s typing for a minute: a row per keystroke, seldom read again',
 		'Atproto/Identity/DidControlService.php' => 'one person\'s own page for a minute',

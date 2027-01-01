@@ -23,8 +23,8 @@ use Throwable;
 /**
  * Fetches the files of remote attachments in the background, before anybody
  * asks for them: one post's attachments, queued when it was stored
- * (`StreamQueue::TYPE_MEDIA`), and a newest-first sweep of every waiting
- * document, which `Cron\Cache` runs. Files are downloaded several at a time
+ * (`StreamQueue::TYPE_MEDIA`), and a sweep of every waiting document, which
+ * `Cron\Cache` runs. `ArrivingPictureService` has it fetch a single one. Files are downloaded several at a time
  * (`CurlService::downloadMany()`) and stored through
  * `DocumentService::storeRemoteDocument()`, so every limit and check of a
  * reader's fetch applies.
@@ -46,6 +46,9 @@ class RemoteMediaPrefetcher {
 
 	/** How many pages of `CacheDocumentsRequest::CACHE_BATCH` one sweep looks through. */
 	public const MAX_PAGES = 5;
+
+	/** Seconds of a sweep kept for the pictures of accounts, which come last. */
+	public const OTHERS_SECONDS = 20;
 
 	/** Seconds the queue gives the attachments of one post. */
 	public const POST_SECONDS = DocumentService::BACKGROUND_FETCH_TIMEOUT;
@@ -82,19 +85,50 @@ class RemoteMediaPrefetcher {
 	}
 
 	/**
-	 * Every document still waiting for its file, newest first, until the
-	 * deadline or `MAX_PAGES` pages. A page whose hosts are all held back
-	 * costs one query, and the sweep goes on to older documents.
+	 * One document somebody is waiting for, unless it is being fetched already
+	 * or its host is held back. A fetch that did not work out keeps its claim,
+	 * so an origin that is down is not asked again for every reader.
+	 *
+	 * @param int $seconds how long the download may take
+	 *
+	 * @return string what became of it, as `DocumentService::storeRemoteDocument()` says
+	 */
+	public function fetchNow(Document $document, int $seconds): string {
+		$this->startRun();
+
+		$host = strtolower(ConfigService::authorityOf($document->getUrl()));
+		if (!self::awaitsCopy($document) || $this->isBeingCached($document) || $this->breaker->openUntil($host) > 0) {
+			return DocumentService::RETRY;
+		}
+
+		return $this->runWave([$document], $seconds)[0];
+	}
+
+	/**
+	 * Every document still waiting for its file, until the deadline: what
+	 * posts carry first, and then the profile pictures, of which an import or
+	 * a move brings thousands at once.
 	 *
 	 * @return int how many files were stored
 	 */
 	public function prefetchPending(int $deadline): int {
 		$this->startRun();
 
+		return $this->sweep(false, $deadline - self::OTHERS_SECONDS) + $this->sweep(true, $deadline);
+	}
+
+	/**
+	 * The waiting documents of accounts, or all others, newest first, until
+	 * the deadline or `MAX_PAGES` pages. A page whose hosts are all held back
+	 * costs one query, and the sweep goes on to older documents.
+	 *
+	 * @return int how many files were stored
+	 */
+	private function sweep(bool $ofAccounts, int $deadline): int {
 		$stored = 0;
 		$before = 0;
 		for ($page = 0; $page < self::MAX_PAGES && $this->time->getTime() < $deadline; $page++) {
-			$documents = $this->cacheDocumentsRequest->getNotCachedDocuments(CacheDocumentsRequest::CACHE_BATCH, $before);
+			$documents = $this->cacheDocumentsRequest->getNotCachedDocuments(CacheDocumentsRequest::CACHE_BATCH, $before, $ofAccounts);
 			if ($documents === []) {
 				break;
 			}
