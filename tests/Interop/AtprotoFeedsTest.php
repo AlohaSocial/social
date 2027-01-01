@@ -135,7 +135,7 @@ class AtprotoFeedsTest extends TestCase {
 		$discovery = Server::get(BlueskyDiscovery::class);
 
 		$this->assertSame([], $discovery->trends());
-		foreach ($discovery->suggestions($this->alice->actor) as $account) {
+		foreach ($discovery->suggestions($this->alice->actor)['accounts'] as $account) {
 			$this->assertNotSame('', $account['acct']);
 			$this->assertStringStartsWith('https://bsky.app/profile/', $account['url']);
 		}

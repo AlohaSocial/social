@@ -79,10 +79,17 @@ class AtprotoFeedsControllerTest extends TestCase {
 
 	public function testTrendsAndSuggestionsAreBlueskysAnswer(): void {
 		$this->discovery->method('trends')->willReturn([['topic' => 'cats', 'label' => 'Cats', 'feed' => '', 'search' => 'cats']]);
-		$this->discovery->method('suggestions')->willReturn([['acct' => 'bob.test']]);
+		$this->discovery->expects($this->once())->method('suggestions')->with($this->anything(), 8, 'next')->willReturn(['accounts' => [['acct' => 'bob.test']], 'cursor' => 'further']);
 
 		$this->assertSame(['trends' => [['topic' => 'cats', 'label' => 'Cats', 'feed' => '', 'search' => 'cats']]], $this->controller()->trends()->getData());
-		$this->assertSame(['accounts' => [['acct' => 'bob.test']]], $this->controller()->suggestions()->getData());
+		$this->assertSame(['accounts' => [['acct' => 'bob.test']], 'cursor' => 'further'], $this->controller()->suggestions(8, 'next')->getData());
+	}
+
+	public function testSuggestionsFailureReturnsAnErrorInsteadOfAnEmptyList(): void {
+		$this->discovery->method('suggestions')->willThrowException(new AtprotoException('upstream down'));
+		$response = $this->controller()->suggestions(8, 'next');
+		$this->assertSame(Http::STATUS_BAD_GATEWAY, $response->getStatus());
+		$this->assertSame(['error' => 'Bluesky did not answer'], $response->getData());
 	}
 
 	public function testAStarterPackIsReadAndItsMembersFollowedOnlyAsStrings(): void {
@@ -95,11 +102,16 @@ class AtprotoFeedsControllerTest extends TestCase {
 
 	public function testNothingIsAnsweredWhileBlueskyIsOffOrNoOneIsSignedIn(): void {
 		$this->feeds->expects($this->never())->method('saved');
+		$this->discovery->expects($this->never())->method('suggestions');
 		$this->enabled = false;
 		$this->assertSame(Http::STATUS_NOT_FOUND, $this->controller()->saved()->getStatus());
+		$disabled = $this->controller()->suggestions(8, 'next');
+		$this->assertSame(Http::STATUS_NOT_FOUND, $disabled->getStatus());
+		$this->assertSame(['error' => 'Bluesky is not enabled on this server'], $disabled->getData());
 		$this->enabled = true;
 		$this->signedIn = false;
 		$this->assertSame(Http::STATUS_NOT_FOUND, $this->controller()->saved()->getStatus());
+		$this->assertSame(Http::STATUS_NOT_FOUND, $this->controller()->suggestions(8, 'next')->getStatus());
 	}
 
 	public function testTheSavedOnesAndTheOneAdded(): void {

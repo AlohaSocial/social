@@ -49,9 +49,9 @@ const stubs = {
 	// `counter` is a slot in @nextcloud/vue 9, not a prop, and there is no
 	// `subname` slot — the app's extras go through `extra`
 	NcAppNavigationItem: {
-		props: ['name', 'active', 'href', 'target', 'to', 'ariaDescription'],
-		emits: ['click'],
-		template: '<li class="nav-item" :class="{ active }" :data-name="name" :data-href="href" :data-to="to && JSON.stringify(to)" :data-description="ariaDescription" @click="$emit(\'click\', $event)">'
+		props: ['name', 'active', 'href', 'target', 'to', 'ariaDescription', 'allowCollapse', 'open'],
+		emits: ['click', 'update:open'],
+		template: '<li class="nav-item" :class="{ active }" :data-name="name" :data-href="href" :data-to="to && JSON.stringify(to)" :data-description="ariaDescription" @click.self="$emit(\'click\', $event)">'
 			+ '<span class="nav-item__icon"><slot name="icon" /></span><span class="nav-item__name">{{ name }}</span>'
 			+ '<span class="nav-item__counter"><slot name="counter" /></span>'
 			+ '<slot name="extra" /><span class="nav-item__actions"><slot name="actions" /></span><slot /></li>',
@@ -280,19 +280,20 @@ describe('Navigation', () => {
 
 			expect(axios.get).toHaveBeenCalledWith('/index.php/apps/social/api/v1/lists')
 			expect(axios.get).toHaveBeenCalledWith('/index.php/apps/social/api/v1/followed_tags')
-			expect(explore(wrapper).attributes('data-name')).toBe('Explore')
+			expect(explore(wrapper).attributes('data-name')).toBe('Discover')
+			expect(itemNames(wrapper).filter((name) => name === 'Discover')).toHaveLength(1)
 			expect(tagItems(wrapper).map((e) => e.attributes('data-name'))).toEqual(['#a11y'])
 			expect(listItems(wrapper).map((e) => e.attributes('data-name'))).toEqual(['Friends'])
 		})
 
-		it('shows an icon of its own, not Discover\'s compass, while keeping icons on its children', async () => {
+		it('uses a single compass icon and keeps icons on the children', async () => {
 			withExplore({ lists: [list(1, 'Friends')] })
 			const wrapper = mountNavigation()
 			await flushPromises()
 
 			const icon = explore(wrapper).find('.nav-item__icon > .material-design-icon')
-			expect(icon.classes()).toContain('binoculars-icon')
-			expect(item(wrapper, 'Discover').find('.compass-icon').exists()).toBe(true)
+			expect(icon.classes()).toContain('compass-icon')
+			expect(wrapper.findAll('.compass-icon')).toHaveLength(1)
 			expect(listItems(wrapper)[0].find('.material-design-icon').exists()).toBe(true)
 		})
 
@@ -507,19 +508,25 @@ describe('Navigation', () => {
 			 * children start, and the pitch from one row to the next. jsdom
 			 * reports zero for all of it, so it is given here.
 			 */
-			const layOut = (wrapper, { railHeight, childrenTop, pitch, shownRows = 2 }) => {
+			const layOut = (wrapper, { railHeight, childrenTop, pitch, shownRows = 2, collapsed = false }) => {
 				const item = wrapper.findAll('.nav-item.navigation__explore')[0].element
 				const list = item.parentElement
+
+				item.querySelector('.app-navigation-entry')?.remove()
+				const header = document.createElement('div')
+				header.className = 'app-navigation-entry'
+				header.getBoundingClientRect = () => ({ top: childrenTop - pitch, bottom: childrenTop, height: pitch })
+				item.appendChild(header)
 
 				item.querySelector('.app-navigation-entry__children')?.remove()
 				const children = document.createElement('ul')
 				children.className = 'app-navigation-entry__children'
-				for (let i = 0; i < Math.max(2, shownRows); i++) {
+				for (let i = 0; i < shownRows; i++) {
 					const row = document.createElement('li')
-					row.getBoundingClientRect = () => ({ top: childrenTop + i * pitch, height: pitch })
+					row.getBoundingClientRect = () => collapsed ? ({ top: 0, height: 0 }) : ({ top: childrenTop + i * pitch, height: pitch })
 					children.appendChild(row)
 				}
-				children.getBoundingClientRect = () => ({ top: childrenTop, height: shownRows * pitch })
+				children.getBoundingClientRect = () => collapsed ? ({ top: 0, height: 0 }) : ({ top: childrenTop, height: shownRows * pitch })
 				item.appendChild(children)
 
 				list.getBoundingClientRect = () => ({ top: 0, height: railHeight })
@@ -633,6 +640,60 @@ describe('Navigation', () => {
 				expect(wrapper.findAll('.nav-item.navigation__explore')).toHaveLength(1)
 			})
 
+			it('preserves the measured capacity across collapse and reopen on a short viewport', async () => {
+				withExplore({ tags: Array.from({ length: 10 }, (_, i) => tag(`t${i}`)) })
+				window.innerHeight = 540
+				const wrapper = mountNavigation()
+				await flushPromises()
+
+				layOut(wrapper, { railHeight: 450, childrenTop: 340, pitch: 40 })
+				wrapper.vm.measureRail()
+				await nextTick()
+				expect(tagItems(wrapper)).toHaveLength(2)
+
+				layOut(wrapper, { railHeight: 450, childrenTop: 340, pitch: 40, collapsed: true })
+				wrapper.vm.onExploreToggle(false)
+				await nextTick()
+				expect(wrapper.vm.exploreCap).toBe(2)
+
+				// The child list may no longer contain any rendered rows when it
+				// opens again. The header still provides measurable geometry.
+				layOut(wrapper, { railHeight: 450, childrenTop: 340, pitch: 40, shownRows: 0 })
+				wrapper.vm.onExploreToggle(true)
+				await nextTick()
+				await nextTick()
+				expect(tagItems(wrapper)).toHaveLength(2)
+				wrapper.unmount()
+				window.localStorage.removeItem('social.navigation.exploreOpen')
+			})
+
+			it('recovers from zero visible children and remeasures while collapsed after resizing', async () => {
+				withExplore({ tags: Array.from({ length: 10 }, (_, i) => tag(`t${i}`)) })
+				window.innerHeight = 540
+				window.localStorage.setItem('social.navigation.exploreOpen', '0')
+				const wrapper = mountNavigation()
+				await flushPromises()
+				expect(wrapper.vm.exploreCap).toBe(0)
+
+				layOut(wrapper, { railHeight: 450, childrenTop: 340, pitch: 40, shownRows: 0, collapsed: true })
+				wrapper.vm.measureRail()
+				await nextTick()
+				expect(wrapper.vm.exploreCap).toBe(2)
+
+				layOut(wrapper, { railHeight: 540, childrenTop: 340, pitch: 40, shownRows: 0, collapsed: true })
+				wrapper.vm.measureRail()
+				await nextTick()
+				expect(wrapper.vm.exploreCap).toBe(5)
+
+				layOut(wrapper, { railHeight: 540, childrenTop: 340, pitch: 40, shownRows: 0 })
+				wrapper.vm.onExploreToggle(true)
+				await nextTick()
+				await nextTick()
+				expect(tagItems(wrapper)).toHaveLength(5)
+				wrapper.unmount()
+				window.localStorage.removeItem('social.navigation.exploreOpen')
+			})
+
 			it('falls back to the window when there is nothing laid out', async () => {
 				withExplore({ tags: Array.from({ length: 40 }, (_, i) => tag(`t${i}`)) })
 				const wrapper = mountNavigation()
@@ -643,13 +704,21 @@ describe('Navigation', () => {
 			})
 		})
 
-		it('leaves the entry out for a reader with neither', async () => {
+		it('keeps the Discover link without collapse controls for a reader with neither', async () => {
 			withExplore({})
 			const wrapper = mountNavigation()
 			await flushPromises()
 
-			expect(wrapper.findAll('.nav-item.navigation__explore')).toHaveLength(0)
-			expect(wrapper.text()).not.toContain('Explore')
+			expect(wrapper.findAll('.nav-item.navigation__explore')).toHaveLength(1)
+			expect(explore(wrapper).findAll('.nav-item')).toHaveLength(0)
+			expect(wrapper.findAllComponents(stubs.NcAppNavigationItem).find((row) => row.props('name') === 'Discover').props('allowCollapse')).toBe(false)
+			await explore(wrapper).trigger('click')
+			expect(router.push).toHaveBeenCalledWith({ name: 'discover' })
+			const manage = explore(wrapper).findAll('.nav-caption__action').find((button) => button.text() === 'Manage lists')
+			expect(manage).toBeDefined()
+			await manage.trigger('click')
+			await flushPromises()
+			expect(wrapper.findComponent({ name: 'SettingsDialog' }).props('title')).toBe('Lists')
 		})
 	})
 
@@ -1912,6 +1981,33 @@ describe('Navigation entries are links', () => {
 	 * fragment to land in the address bar and nothing to prevent: the composer
 	 * opens and the page the reader was on stays the page they are on.
 	 */
+	it('uses a real Discover link and an independent collapse button for the children', async () => {
+		window.localStorage.removeItem('social.navigation.exploreOpen')
+		axios.get.mockImplementation((url) => Promise.resolve({
+			data: url.endsWith('/followed_tags') ? [{ name: 'design', following: true }] : [],
+		}))
+		const wrapper = await mountReal()
+		await flushPromises()
+		const discover = wrapper.find('.navigation__explore')
+		const anchor = discover.find('a.app-navigation-entry-link')
+		const collapse = discover.find('button.icon-collapse')
+		expect(anchor.attributes('href')).toBe('/index.php/apps/social/discover')
+		expect(anchor.attributes('aria-expanded')).toBe('true')
+		expect(collapse.exists()).toBe(true)
+		await collapse.trigger('click')
+		expect(anchor.attributes('aria-expanded')).toBe('false')
+		expect(appRouter.currentRoute.value.name).toBe('timeline')
+		await anchor.trigger('click')
+		await vi.waitFor(() => expect(appRouter.currentRoute.value.name).toBe('discover'))
+		expect(anchor.attributes('aria-current')).toBe('page')
+		expect(anchor.attributes('aria-expanded')).toBe('false')
+		await collapse.trigger('click')
+		expect(anchor.attributes('aria-expanded')).toBe('true')
+		expect(discover.find('.navigation__trend a').attributes('href')).toContain('design')
+		wrapper.unmount()
+		window.localStorage.removeItem('social.navigation.exploreOpen')
+	})
+
 	it('opens the composer without navigating anywhere', async () => {
 		const wrapper = await mountReal()
 
