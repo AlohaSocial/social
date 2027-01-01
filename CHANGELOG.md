@@ -4,23 +4,23 @@
 -->
 # Changelog
 
-## Unreleased
+## 1.0.1 (2027-01-01)
 
 ### Features
 
-- **directory:** List a server in the Aloha Directory by default while anybody can sign up on it, as soon as its profile is complete. *Listed in the Aloha Directory* switches it off.
-- **directory:** Offer account search to other Aloha servers by default, and say on *About this server* what can be found and how long searches are kept.
-
-### Bug fixes
-
-- **migration:** Read the database schema about 250 times less during an upgrade, which took hours on MariaDB on a small server, and say before a long upgrade how long it will take ([#3367](https://github.com/AlohaSocial/social/issues/3367)).
-- **directory:** Stop using the signed lists of the Aloha Directory when it revokes the only key they are signed with.
-
-## 1.0.1 (2026-12-31)
-
-### Features
-
+- **admin:** Expose read-only operational metrics ([41b710586](https://github.com/AlohaSocial/social/commit/41b710586c3f1d2463b8657598333f501a4e12c9))
+- **messages:** Make private chats responsive and support native Bluesky ([8de9ee886](https://github.com/AlohaSocial/social/commit/8de9ee886febdd5f8393fba1aea895c848f5c5aa))
+- **contacts:** Open saved Fediverse profiles in Aloha Social ([15c7a0188](https://github.com/AlohaSocial/social/commit/15c7a01887d892d52e9a240bf4c0895ee7bcf1fd))
+- **migration:** Change all tables of an upgrade in one go ([2c5d64e24](https://github.com/AlohaSocial/social/commit/2c5d64e24fbcb65ec038175556d4a0cf4e208790))
+- **admin:** Show the set-up guide, and write the rules for the web server ([8a9db712e](https://github.com/AlohaSocial/social/commit/8a9db712ef7beabc9271a088ef838d7047303441))
+- **admin:** Test the address before it is stored, and guide through the setup ([de64b7ff4](https://github.com/AlohaSocial/social/commit/de64b7ff430fa1dc04b8c9a74ddb765471273b33))
+- **photos:** Read Photos as a photo feed ([2b8870d68](https://github.com/AlohaSocial/social/commit/2b8870d68d84d3f3ab474a8535cbcc582834d671))
+- **admin:** Check, repair and watch over a server from one place ([459bfc653](https://github.com/AlohaSocial/social/commit/459bfc6536a311b849a9399e66a5b6f9ac132b8b))
+- **admin:** Let Nextcloud run the delivery worker and the live updates ([055e93aec](https://github.com/AlohaSocial/social/commit/055e93aecb09aae6bc64bec68dd564ba1b0859a7))
+- **web:** Use the same words as the other Aloha clients ([ba2c04780](https://github.com/AlohaSocial/social/commit/ba2c0478015728255702deb4f3d7eb1806d26e2c))
+- **composer:** Keep drafts the same on the web and in the apps ([9ac468a5f](https://github.com/AlohaSocial/social/commit/9ac468a5f78e7bc57480c2321512520f2061a50f))
 - **atproto:** Set Bluesky up from the administration page ([e37da62b7](https://github.com/AlohaSocial/social/commit/e37da62b70b70fcc7308e53a7ad034953b710593))
+- **directory:** List a server by default where anybody can sign up ([78933b647](https://github.com/AlohaSocial/social/commit/78933b647a5fadf624d8a37cbe95bd681f3320bb))
 - **migration:** Guide people through the last step of moving here ([9672c560d](https://github.com/AlohaSocial/social/commit/9672c560d1af302e6a5db799dc6201b1cd5ff7f1))
 - **migration:** Bring large accounts over completely ([ad5d7840e](https://github.com/AlohaSocial/social/commit/ad5d7840e284bee356641d3bafdc16d4c05c9ecb))
 - **admin:** Add a copy button to the Apache rules ([0794d452e](https://github.com/AlohaSocial/social/commit/0794d452e26a2783b20cd059cf23c7215ec4bd13))
@@ -30,7 +30,31 @@
 
 ### Bug fixes
 
+- **metrics:** Keep queue counters consistent and document never-run alerts ([afda83e1c](https://github.com/AlohaSocial/social/commit/afda83e1cbcc0ce2424ec6c2f3620f3a2ca6f968))
+- **scheduling:** Defer media scope changes until publication ([0352f8253](https://github.com/AlohaSocial/social/commit/0352f82533780f03495157f408221079dae17dd4))
+- **scheduling:** Make scheduled requests idempotent ([ebfa72968](https://github.com/AlohaSocial/social/commit/ebfa729683d822ba1a1a677285dff5c0850d97dc))
+- **worker:** Preserve stop and deadline guarantees ([7608c2bcc](https://github.com/AlohaSocial/social/commit/7608c2bcc64286af1ee90a2aa3c99627f596de78))
+- **worker:** Drain interactive federation and native chat jobs ([eca5f97d5](https://github.com/AlohaSocial/social/commit/eca5f97d5479686c9c00a64cecaeab682d51d203))
+- **directory:** Keep peer metadata across temporary lookup failures ([dc5cf29ef](https://github.com/AlohaSocial/social/commit/dc5cf29ef51214bfa2bbd4547d1eb42bcb9641ae))
+- **search:** Respect peer backoff within URL lookup ([7dd06058e](https://github.com/AlohaSocial/social/commit/7dd06058e46be914991dc00d329370b7930794c6))
+- **federation:** Discover legacy remote-follow templates ([6c6f821bf](https://github.com/AlohaSocial/social/commit/6c6f821bfb0eb6fb0e8e6be162f861e55bbdc3bb))
+- **messages:** Preserve private audiences, delivery and composer state ([4fb9c4fa8](https://github.com/AlohaSocial/social/commit/4fb9c4fa87030d99df9c583d836e0afde0501197))
+- **benchmark:** Validate fixture integrity and strict types ([544294f3e](https://github.com/AlohaSocial/social/commit/544294f3ea1b28ab6bfa271684e094f6a1525d7d))
+- **contacts:** Preserve saved profile URLs and reuse cached aliases ([233952447](https://github.com/AlohaSocial/social/commit/2339524477ab540c7d4b48746a9e282a6eb6eba0))
+- **admin:** Ask for system cron, not webcron, in the set-up guide ([b2dccfbbc](https://github.com/AlohaSocial/social/commit/b2dccfbbcaab49044465e9c02b53adf15e148b58))
+- **admin:** Make the health warnings and repairs reliable ([94f6d11d7](https://github.com/AlohaSocial/social/commit/94f6d11d7c81d67866361cfdf69614c2db45f695))
+- **admin:** Warn when background jobs do not run from the system cron ([cfeb0aef7](https://github.com/AlohaSocial/social/commit/cfeb0aef78cd0aea66367f1061cca50c65945a63))
+- **timeline:** Use the fast queries on servers first installed with 0.24.1 ([3fe544dab](https://github.com/AlohaSocial/social/commit/3fe544dab2648e1ea4744eb32f0ccaf8b215fe76))
+- **occ:** Let social:check:install run every setup check ([0d99c1399](https://github.com/AlohaSocial/social/commit/0d99c1399aa1fb99837e22abb57f33f5f2d14ce2))
+- **admin:** Say what the health report field is ([87dc3c409](https://github.com/AlohaSocial/social/commit/87dc3c409aabb617c16e59ecec2b7db85b2776ec))
+- **l10n:** Preserve translated consent and privacy wording ([053c765bf](https://github.com/AlohaSocial/social/commit/053c765bf03cbbb02d0f1e3d3f8105fc45ae4f1a))
+- **l10n:** One gender for Short in German ([bd218199e](https://github.com/AlohaSocial/social/commit/bd218199e7b322114316d2b8d1976b85be9c7ec4))
+- **composer:** Preserve legacy drafts and guard DAV synchronization ([85a15a1f3](https://github.com/AlohaSocial/social/commit/85a15a1f3ee6d1b47474bb1e2638d95103f1ef7d))
+- **directory:** Preserve opt-out and retry remote withdrawal ([ca693568d](https://github.com/AlohaSocial/social/commit/ca693568de0479934c8ba07a0de16e00e185d64b))
+- **directory:** Keep an opt-out that comes while the directory answers ([2fb22a969](https://github.com/AlohaSocial/social/commit/2fb22a969c156aa146083a44c3701fbfa71cf311))
+- **directory:** Accept a key set that revokes the only list key ([cf255ec2d](https://github.com/AlohaSocial/social/commit/cf255ec2d818dd5999af90020e2907f5bb19e94c))
 - **deps:** Bump glob to 15.0.20 and minimatch to 11.0.31 via overrides ([bd9733fea](https://github.com/AlohaSocial/social/commit/bd9733fea40b003b97edd771330819f220a0fe69))
+- **directory:** Keep an opt-out, and do not get stuck while enrolling ([823d2a3bd](https://github.com/AlohaSocial/social/commit/823d2a3bde963f184aaf14653d5807b94865ee2e))
 - **admin:** Give the media quota lock a name that fits the lock table ([fd40af7ab](https://github.com/AlohaSocial/social/commit/fd40af7ab864082eb1ba8c38319449334838e4db))
 - **admin:** Leave local accounts without a media quota until one is set ([2c1ad8a7b](https://github.com/AlohaSocial/social/commit/2c1ad8a7b7d9eae164911c03d6752b8f6af9c96d))
 - **social:** Serialize media quota writes ([46915dfde](https://github.com/AlohaSocial/social/commit/46915dfde57016adf0e6db2ea0f44aff7c19f1db))
@@ -40,6 +64,7 @@
 - **federation:** Deliver to inboxes with a Unicode host name ([2b864f5f6](https://github.com/AlohaSocial/social/commit/2b864f5f6494e2e1b7233faddf5e902efa8df6f4))
 - **federation:** Reach servers with an international domain name ([bc91c6e60](https://github.com/AlohaSocial/social/commit/bc91c6e605a512b0aafb9799f0898b89d9bc8262))
 - **federation:** Ask again when a quote request gets no answer ([65cd0ae9e](https://github.com/AlohaSocial/social/commit/65cd0ae9e5e212b57986b14c1fc41e432bcc9546))
+- **directory:** Name what the profile needs as the form does ([2aec28ea9](https://github.com/AlohaSocial/social/commit/2aec28ea96d6a55f02af1d8abbf50784bc830eeb))
 - **notifications:** Keep a wave of new followers from flooding the bell ([024aec244](https://github.com/AlohaSocial/social/commit/024aec244115fcf208f59e8fcd265f04ea6adba2))
 - **deps:** Patch vulnerable npm transitive packages ([be836635e](https://github.com/AlohaSocial/social/commit/be836635efb33acabcf0cdbb2a24f6a1eba11d6d))
 - **federation:** Recover actor lookups after transient failures ([d22ee7baa](https://github.com/AlohaSocial/social/commit/d22ee7baa58c82ffc95b5314db3dd5f1cc5b9965))
@@ -90,6 +115,9 @@
 
 ### Performance
 
+- **directory:** Batch cold peer NodeInfo discovery ([f6255b274](https://github.com/AlohaSocial/social/commit/f6255b27487a9f7db7ffc0f70a1dd55f1bb16e6c))
+- **search:** Reuse cold URL response within one search ([740f92ca8](https://github.com/AlohaSocial/social/commit/740f92ca873147edb4ca687a5e625e8ba5dbb893))
+- **federation:** Discover WebFinger directly before legacy fallback ([52decea84](https://github.com/AlohaSocial/social/commit/52decea849d5ca700245b3200f1e858caca223de))
 - **discovery:** Batch hidden follow source lookups ([b45f12d97](https://github.com/AlohaSocial/social/commit/b45f12d976714b80d7c850039c49166366070d69))
 - **atproto:** Bound blob migration memory ([1a5285342](https://github.com/AlohaSocial/social/commit/1a5285342ae2bf8eb134c8c88645979b32c58468))
 - **social:** Batch federation existence checks ([598f4a46f](https://github.com/AlohaSocial/social/commit/598f4a46fb7e88ccc7ce153f7c5bda73c6112526))
