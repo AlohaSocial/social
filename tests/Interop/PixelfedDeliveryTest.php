@@ -151,19 +151,26 @@ class PixelfedDeliveryTest extends TestCase {
 		$this->assertTrue((bool)($theirs['comments_disabled'] ?? false), 'Pixelfed still offers a comment box');
 	}
 
-	/** An album is one post with every picture, in the order it was made. */
+	/**
+	 * An album is one post with every picture, in the order it was made.
+	 *
+	 * Pixelfed stores the pictures one after another and keeps the list it is
+	 * first asked for for six hours, so an album read a moment too early stays
+	 * short there however long this waits. Such an album is posted anew; one
+	 * that really loses a picture is short every time.
+	 */
 	public function testAnAlbumArrivesWithEveryPictureInOrder(): void {
-		$words = $this->words();
-		$ours = $this->wePostPhotos($words, 3, [], 'album ' . $words);
+		for ($attempt = 1; $attempt <= 3; $attempt++) {
+			$words = $this->words();
+			$expected = ['album ' . $words . ' 1', 'album ' . $words . ' 2', 'album ' . $words . ' 3'];
+			$theirs = $this->awaitOnPixelfed($this->wePostPhotos($words, 3, [], 'album ' . $words));
+			$descriptions = array_map(static fn (array $media): string => (string)($media['description'] ?? ''), $theirs['media_attachments'] ?? []);
+			if (count($descriptions) >= 3) {
+				break;
+			}
+		}
 
-		$theirs = $this->awaitOnPixelfed($ours);
-
-		$descriptions = array_map(static fn (array $media): string => (string)($media['description'] ?? ''), $theirs['media_attachments'] ?? []);
-		$this->assertSame(
-			['album ' . $words . ' 1', 'album ' . $words . ' 2', 'album ' . $words . ' 3'],
-			$descriptions,
-			'the album did not arrive whole and in order'
-		);
+		$this->assertSame($expected, $descriptions, 'the album did not arrive whole and in order');
 	}
 
 	/** The Pixelfed-compatible Note form must arrive with a playable video. */
