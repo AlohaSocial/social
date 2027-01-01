@@ -177,3 +177,106 @@ export function aboutHowLong(minutes) {
 
 	return n('social', '%n hour', '%n hours', Math.ceil(minutes / 60))
 }
+
+/** The reasons a follow fails for, in the order they are shown. */
+const REASONS = ['blocked', 'unreachable', 'other']
+
+/** What this server answers for an account on a server it blocks. */
+const BLOCKED_MESSAGE = 'Unauthorized Fediverse'
+
+/**
+ * @typedef {object} FailureGroup
+ * @property {string} reason `blocked`, `unreachable`, `other`, or `unknown` for those the report only counts
+ * @property {number} count how many accounts
+ * @property {Array<{host: string, count: number}>} servers where they are, the most first
+ */
+
+/**
+ * The accounts a finished import could not follow, by why and by server.
+ *
+ * A report from before the server counted them names the first 50 only; the
+ * rest of those are `unknown`.
+ *
+ * @param {object} job the import as the server lists it
+ * @return {FailureGroup[]} none for an import that follows nobody
+ */
+export function failureGroups(job) {
+	if (job.status !== 'done' || !['move_in', 'follows'].includes(job.kind)) {
+		return []
+	}
+	const report = job.report ?? {}
+	const total = job.kind === 'move_in' ? Number(report.failed ?? 0) : job.failed
+	const reasons = report.reasons && Object.keys(report.reasons).length > 0 ? report.reasons : countedByName(namedFailures(job))
+
+	const groups = REASONS.filter((reason) => reasons[reason]).map((reason) => {
+		const servers = Object.entries(reasons[reason])
+			.map(([host, count]) => ({ host, count }))
+			.sort((a, b) => b.count - a.count || a.host.localeCompare(b.host))
+
+		return { reason, count: servers.reduce((sum, server) => sum + server.count, 0), servers: servers.filter(({ host }) => host !== '') }
+	})
+	const rest = total - groups.reduce((sum, group) => sum + group.count, 0)
+
+	return rest > 0 ? [...groups, { reason: 'unknown', count: rest, servers: [] }] : groups
+}
+
+/**
+ * The servers this one blocks where a finished import could not follow people.
+ *
+ * @param {object} job the import as the server lists it
+ * @return {string[]} their names, the one with the most accounts first
+ */
+export function blockedServers(job) {
+	return (failureGroups(job).find(({ reason }) => reason === 'blocked')?.servers ?? []).map(({ host }) => host)
+}
+
+/**
+ * The accounts a finished import names as not followed.
+ *
+ * @param {object} job the import as the server lists it
+ * @return {Record<string, string>} what the list called each, and why
+ */
+export function namedFailures(job) {
+	const named = job.kind === 'move_in' ? job.report?.failures : job.report?.failed
+
+	// an empty PHP array arrives as a list
+	return named && typeof named === 'object' && !Array.isArray(named) ? named : {}
+}
+
+/**
+ * @param {Record<string, string>} named the accounts, and why each failed
+ * @return {Record<string, Record<string, number>>} how many, by reason and server
+ */
+function countedByName(named) {
+	const reasons = {}
+	for (const [entry, why] of Object.entries(named)) {
+		const reason = why === BLOCKED_MESSAGE ? 'blocked' : 'other'
+		const host = hostOf(entry)
+		reasons[reason] ??= {}
+		reasons[reason][host] = (reasons[reason][host] ?? 0) + 1
+	}
+
+	return reasons
+}
+
+/**
+ * @param {string} entry a handle or the address of an account
+ * @return {string} its server, or ''
+ */
+function hostOf(entry) {
+	if (URL.canParse(entry) && entry.includes('://')) {
+		return new URL(entry).host
+	}
+
+	return entry.includes('@') ? entry.split('@').pop().toLowerCase() : ''
+}
+
+/**
+ * @param {string} entry a handle or the address of an account
+ * @return {string} the handle where the address shows one, else the entry
+ */
+export function handleOf(entry) {
+	const name = /^https?:\/\/[^/]+\/(?:users\/|@)([^/]+)$/.exec(entry)?.[1]
+
+	return name ? `@${name}@${hostOf(entry)}` : entry
+}

@@ -491,7 +491,7 @@ describe('Migration', () => {
 		await flushPromises()
 
 		expect(axios.post).toHaveBeenCalledWith(`${API}/migration/move-in`, { handle: '@alice@old.example', follows: '1', posts: '1', fetch_media: '1' })
-		expect(wrapper.text()).toContain('3 accounts followed and 2 posts brought over')
+		expect(wrapper.find('.migration__result--move').text()).toMatch(/You now follow 3 accounts.*2 posts of your old account are here.*Your followers are not part of this/s)
 		expect(wrapper.find('.move-last-step__text').text()).toContain('@alice@cloud.example')
 	})
 
@@ -564,6 +564,34 @@ describe('Migration', () => {
 		await buttonNamed(wrapper, 'Stop').trigger('click')
 		await flushPromises()
 		expect(axios.delete).toHaveBeenCalledWith(`${API}/migration/imports/7`)
+	})
+
+	it('says by server whom a move could not follow and why, and names failed posts beside it', async () => {
+		listing(job('move_in', 'done', { failed: 86, options: { acct: 'alice@old.example', follows: true, posts: true } }, {
+			followed: 1110,
+			skipped: 2,
+			imported: 2214,
+			failed: 85,
+			failures: { 'https://blocked.example/users/Gina': 'Unauthorized Fediverse' },
+			reasons: { blocked: { 'other.example': 4, 'blocked.example': 80 }, unreachable: { 'down.example': 1 } },
+			posts_failed: 1,
+			post_failures: { 'https://old.example/posts/1': 'too large' },
+		}))
+
+		const wrapper = mountPage()
+		expect(wrapper.find('.migration__loading').text()).toContain('Looking up your imports')
+		await flushPromises()
+
+		expect(wrapper.find('.migration__loading').exists()).toBe(false)
+		expect(wrapper.find('.migration__result--move').text()).toMatch(/1,112 accounts.*2,214 posts/s)
+		const groups = wrapper.findAll('.import-failures__group')
+		expect(groups).toHaveLength(2)
+		expect(groups[0].text()).toMatch(/84 accounts are on servers that this server blocks/)
+		expect(groups[0].findAll('.import-failures__server').map((server) => server.text())).toEqual(['blocked.example 80', 'other.example 4'])
+		expect(groups[1].text()).toMatch(/1 account is on a server that did not answer/)
+		expect(wrapper.find('.import-failures__accounts').text()).toContain('@Gina@blocked.example')
+		expect(wrapper.find('.import-failures').text()).not.toContain('Unauthorized')
+		expect(wrapper.find('.migration__failures').text()).toBe('https://old.example/posts/1 — too large')
 	})
 
 	it('names what did not arrive, and moves in again from the same account', async () => {

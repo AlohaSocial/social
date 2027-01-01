@@ -14,6 +14,9 @@
 			<h5 class="move-last-step__title">
 				{{ t('social', 'The last step: your followers') }}
 			</h5>
+			<p v-if="Number.isInteger(readiness?.old_followers)" class="move-last-step__text">
+				{{ t('social', '{there} people follow your old account, and {here} follow this one. Your followers only come here with this step.', { there: formatCount(readiness.old_followers), here: formatCount(readiness.followers) }) }}
+			</p>
 			<ul v-if="checks.length > 0" class="move-last-step__checks">
 				<li
 					v-for="item in checks"
@@ -110,7 +113,9 @@ import IconRefresh from 'vue-material-design-icons/Refresh.vue'
 import { t } from '@nextcloud/l10n'
 import logger from '../services/logger.js'
 import { showError } from '../services/toast.js'
+import { blockedServers } from '../utils/importProgress.js'
 import { serverChecks } from '../utils/moveChecks.js'
+import { formatCount } from '../utils/number.js'
 
 /**
  * The last step of moving here, the old server's: what has to be in order
@@ -170,7 +175,12 @@ export default {
 
 		/** @return {boolean} whether something would make the step go wrong */
 		blocked() {
-			return this.readiness !== null && !this.readiness.ready
+			return this.readiness !== null && (!this.readiness.ready || this.blockedServers.length > 0)
+		},
+
+		/** @return {string[]} the servers this one blocks where people the account follows are */
+		blockedServers() {
+			return blockedServers(this.job)
 		},
 
 		/** @return {boolean} whether the old server lets the step be done from here */
@@ -209,6 +219,13 @@ export default {
 						: t('social', 'This account no longer names the old one, so your old server would refuse. Add it again under the accounts you also answer to.'),
 				},
 			]
+			if (this.blockedServers.length > 0) {
+				checks.push({
+					id: 'blocked',
+					ok: false,
+					text: t('social', 'This server blocks {servers}. Followers you have there cannot come with you and would be lost. Ask your administrator to unblock them first, then bring your follows again.', { servers: this.blockedServers.join(', ') }),
+				})
+			}
 			if (this.readiness.approves_followers) {
 				checks.push({
 					id: 'approves',
@@ -230,6 +247,8 @@ export default {
 	},
 
 	methods: {
+		formatCount,
+
 		t,
 
 		/**

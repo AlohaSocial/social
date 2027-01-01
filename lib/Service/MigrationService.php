@@ -305,8 +305,8 @@ class MigrationService {
 	 *
 	 * @param callable(int, int): void|null $progress told how many entries are done, of how many
 	 * @param string $limit the hourly limit it is held to, one of FollowService's
-	 * @return array{followed: int, skipped: int, failed: array<string, string>, failed_count: int}
-	 *                                                                                              `failed` maps a handle to the reason
+	 * @return array{followed: int, skipped: int, failed: array<string, string>, failed_count: int, reasons: array<string, array<string, int>>}
+	 *                                                                                                                                          `failed` maps a handle to the reason
 	 * @throws ImportPausedException when `$progress` is an ImportRun that has to go on later
 	 */
 	public function importFollows(

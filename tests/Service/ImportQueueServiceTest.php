@@ -192,7 +192,7 @@ class ImportQueueServiceTest extends TestCase {
 		$this->personalFiles->method('localPath')->willReturn($own);
 		$this->migrationService->expects($this->once())->method('importFollows')
 			->with('alice', "Account address\nbob@remote.example\n")
-			->willReturn(['followed' => 1, 'skipped' => 0, 'failed' => [], 'failed_count' => 0]);
+			->willReturn(['followed' => 1, 'skipped' => 0, 'failed' => [], 'failed_count' => 0, 'reasons' => []]);
 
 		$this->service->run(42);
 		unlink($own);
@@ -271,7 +271,7 @@ class ImportQueueServiceTest extends TestCase {
 				$progress(0, 2);
 				$progress(2, 2);
 
-				return ['followed' => 1, 'skipped' => 0, 'failed' => ['carol@remote.example' => 'gone'], 'failed_count' => 1];
+				return ['followed' => 1, 'skipped' => 0, 'failed' => ['carol@remote.example' => 'gone'], 'failed_count' => 1, 'reasons' => []];
 			});
 
 		$this->service->run(42);
@@ -506,7 +506,7 @@ class ImportQueueServiceTest extends TestCase {
 	public function testRunHandsBlueskyFollowsToTheirServiceAndTalliesThem(): void {
 		$job = $this->queuedRow(ImportJob::KIND_BLUESKY_FOLLOWS, '', ['did' => 'did:plc:alice', 'pds' => 'https://pds.example.com', 'handle' => 'alice.bsky.social']);
 		$this->followFrom->expects($this->once())->method('run')->with('alice', $job->getOptions(), $this->isCallable())
-			->willReturn(['followed' => 7, 'skipped' => 2, 'failed' => ['did:plc:gone' => 'not found'], 'failed_count' => 1]);
+			->willReturn(['followed' => 7, 'skipped' => 2, 'failed' => ['did:plc:gone' => 'not found'], 'failed_count' => 1, 'reasons' => []]);
 
 		$this->service->run(42);
 

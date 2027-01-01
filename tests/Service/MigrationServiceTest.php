@@ -885,7 +885,7 @@ class MigrationServiceTest extends TestCase {
 		$this->followService->expects($this->never())->method('followActor');
 
 		$this->assertSame(
-			['followed' => 0, 'skipped' => 0, 'failed' => [], 'failed_count' => 0],
+			['followed' => 0, 'skipped' => 0, 'failed' => [], 'failed_count' => 0, 'reasons' => []],
 			$this->service->importFollows('alice', "Account address,Show boosts,Notify on new posts,Languages\n")
 		);
 	}
