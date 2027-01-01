@@ -11,6 +11,7 @@ namespace OCA\Social\Controller;
 
 use Exception;
 use OCA\Social\AppInfo\Application;
+use OCA\Social\AppInfo\RootRoutes;
 use OCA\Social\Exceptions\AccountDoesNotExistException;
 use OCA\Social\Exceptions\AccountMovedException;
 use OCA\Social\Exceptions\AccountNotSetUpException;
@@ -426,7 +427,7 @@ abstract class MastodonApiController extends Controller {
 	 * @throws InsufficientScopeException
 	 */
 	private function checkTokenScope(): void {
-		$route = $this->routeParam('_route');
+		$route = RootRoutes::nameBelowApp($this->routeParam('_route'));
 		$name = substr($route, strrpos($route, '.') + 1);
 
 		$accepted = $this->scopesForRoute(
@@ -484,18 +485,21 @@ abstract class MastodonApiController extends Controller {
 	}
 
 	/**
-	 * The scopes that satisfy one route, any of which is enough.
+	 * The scopes that satisfy one route, any of which is enough. The server
+	 * hands over the name of a route in lower case.
 	 *
 	 * @return string[]
 	 */
 	private function scopesForRoute(string $name, string $verb, string $act = ''): array {
-		if ($name === 'statusAction') {
+		$name = strtolower($name);
+		if ($name === 'statusaction') {
 			// An unknown act is refused by the route; until then it counts as a write.
 			return self::STATUS_ACTION_SCOPES[$act] ?? ['write'];
 		}
 
-		if (array_key_exists($name, self::ROUTE_SCOPES)) {
-			return self::ROUTE_SCOPES[$name];
+		$scopes = array_change_key_case(self::ROUTE_SCOPES);
+		if (array_key_exists($name, $scopes)) {
+			return $scopes[$name];
 		}
 
 		return $verb === 'GET' ? ['read'] : ['write'];

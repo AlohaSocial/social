@@ -68,6 +68,11 @@ final class RootRoutes {
 		return false;
 	}
 
+	/** The name a route has below the app, for the copy of it at the root. */
+	public static function nameBelowApp(string $name): string {
+		return str_ends_with($name, self::POSTFIX) ? substr($name, 0, -strlen(self::POSTFIX)) : $name;
+	}
+
 	/** The path of the request, '' where there is none. */
 	public static function requestedPath(?IRequest $request = null): string {
 		try {
