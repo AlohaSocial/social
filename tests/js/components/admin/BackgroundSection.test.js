@@ -71,7 +71,7 @@ describe('the background work section', () => {
 		const wrapper = mountBackground({ jobs: [job({ registered: false, last: 0 })] })
 
 		expect(wrapper.text()).toContain('not registered')
-		expect(wrapper.text()).toContain('occ upgrade')
+		expect(wrapper.text()).toContain('Open Health and press Repair')
 	})
 
 	/** A page that cries wolf on a fresh install is one nobody reads. */

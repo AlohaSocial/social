@@ -1181,8 +1181,9 @@ accounts with *forward* ticked go to Bluesky's moderation service
 (`atproto_moderation_did`, Bluesky's own by default), sent by this server, not
 in the reporter's name. They are sent to the `#atproto_labeler` endpoint that
 service's DID document names, which has to be `https` and a public address;
-set `atproto_moderation_endpoint` (`occ config:app:set social
-atproto_moderation_endpoint --value http://ozone.internal:3000`) to send them
+set **Send reports to another address** under **Server → Advanced settings →
+Bluesky** (`atproto_moderation_endpoint`, for example
+`http://ozone.internal:3000`) to send them
 somewhere else, such as a moderation service on the local network.
 
 **Video.** A video posted here goes to Bluesky as a Bluesky video: it is sent
@@ -1231,9 +1232,9 @@ administrator came to do, and one group is shown at a time:
 | **Overview** | Needs attention, Health, Activity here |
 | **Moderation** | Reports, Posts waiting for review, Accounts, Verified accounts, Refused photos |
 | **Sign-ups** | Who may sign up, Waiting and invited, External accounts, Aloha Directory (only when the server sends them, see [External users](#external-users)) |
-| **Discover and features** | Topics on Discover, What may trend, Custom emoji, GIF library, Announcements, Features, For you |
+| **Discover and features** | Topics on Discover, What may trend, Custom emoji, GIF library, Announcements, Starter packs, Features, For you |
 | **Federation** | Allowed and blocked servers, Block lists, Relays, Bluesky and Bluesky figures (while Bluesky is on, see [Bluesky](#bluesky)), Deliveries |
-| **Server** | About this server, Server settings, Retention, Storage, Background services, Background jobs |
+| **Server** | About this server, Server settings, Advanced settings, Retention, Storage, Background services, Background jobs |
 
 On a wide screen the groups are a list beside the page, each with a line saying
 what is in it, and the sections of the open group are listed under it. On a
@@ -1390,6 +1391,16 @@ Federation health widget to `#federation`.
   description are under **About this server**. Among them is whether
   the public instance metadata shows how many accounts and posts this server
   has (`hide_instance_counts`).
+- **Advanced settings** — everything a few servers need to change and most never
+  do: how many follows and app requests are allowed, how long app sign-ins,
+  notifications and unused accounts are kept, which servers are asked when
+  people search for somebody, how For you ranks hashtags, and the limits and
+  services behind Bluesky. Each group opens with a press and says how many of its
+  settings are not at their default; **Use the default** puts one back.
+- **Starter packs** — whether new people are suggested accounts to follow, the
+  packs of this server, and where others are read from. Changing a pack that
+  comes with the app keeps your version of it; removing your version brings the
+  original back.
 - **Relays** — the relays this server subscribes to. A new server sees only
   what the people on it follow, so its federated timeline is empty on the first
   day and thin for months, and nobody out there has heard of it either. A relay
@@ -1411,7 +1422,7 @@ says what they will cost before they do it.
 
 The page can be **delegated**: hand the Aloha Social section to a group under
 *Administration privileges* and that group can moderate without administering
-the server. Server settings, Health, Background services and Relays are the exception — none is rendered for a
+the server. Server settings, Advanced settings, Starter packs, Health, Background services and Relays are the exception — none is rendered for a
 delegate and their endpoints refuse them, because what they hold is a decision
 about the server rather than about a report: a relay changes what every
 federated timeline here holds and where every public post written here is
@@ -1446,7 +1457,7 @@ leaves For you with the posts this server already has, and **Pause learning
 from favorites, saves and watching** (`rec_learning_paused`) stops activity
 learning for everyone. The four numbers that tune the hashtag interests
 (`interests_half_life`, `interests_threshold`, `interests_cap`,
-`interests_window`) are set with `occ config:app:set social` only.
+`interests_window`) are under **Server → Advanced settings**.
 
 ---
 
@@ -1641,8 +1652,8 @@ the error in the section. Switching on again waits for that cleanup to finish.
 **Search.** When people look for somebody to follow, the server asks up to four
 search providers the curators accepted, from the signed `search.json`, instead
 of a fixed list of large servers. Providers sharing the server's language come
-first. Turn this off in the same section, or name your own sources in the
-`directories` app value.
+first. Turn this off in the same section, or name your own servers
+under **Server → Advanced settings → Searching for people** (`directories`).
 
 **Being a search provider.** A listed server also offers to answer account
 searches of other Aloha servers. They then ask it for accounts
@@ -1921,9 +1932,10 @@ the moderation routes accept.
 
 ### Server settings
 
-Instance-wide settings. Most of them are on the **Server settings** section of
-the settings page, and the contact and description on **About this server**;
-both validate the ranges given here, and every one can be set with `occ`.
+Instance-wide settings. Every one of them is on the settings page: most on
+**Server settings** and **Advanced settings** (both in the Server group), the
+contact and description on **About this server**. The page validates the ranges
+given here, and every one can be set with `occ` too.
 
 | Key | Default | Meaning |
 |-----|---------|---------|
@@ -1972,10 +1984,10 @@ both validate the ranges given here, and every one can be set with `occ`.
 | `group_lists` | `[]` | Which Nextcloud groups become lists for their members, as a JSON array of group ids; at most 100. Empty is no groups, which is the default: every group a person was in used to become a list, which tells everybody in a group who else is in it. A group that no longer exists is dropped when the setting is read, not written back. Set from the Sections card. |
 | `interests` | `1` | Whether For you is offered. Off hides the feed and stops all learning, keeping what was learned. Changing it invalidates pending learning events from open pages. An upgrade that finds the retired `rec_v4_enabled` on turns this on, then removes that key and `rec_force_legacy_feed` (`Version1000Date20261213000001`). See [For-You.md](For-You.md). |
 | `interests_default` | `0` | Whether hashtag-interest learning is on for a user who never set **Learn from my reading** themselves. **Off by default, so learning is opt-in**: each user turns it on under Settings → Reading → For you. `1` makes it the default for everyone who has not chosen; a user's own choice always wins. Switching it off does not delete anything learned, and For You keeps using it; learning resumes when it is on again. An upgrade removes a stored `1` once (`Version1000Date20261108400000`), because the For You card used to save it with every other value. It does not grant consent to the separate activity learning. |
-| `interests_half_life` | `30` | How fast a learned hashtag's score fades, in days (1–365). `occ` only. |
-| `interests_threshold` | `3` | The score a learned hashtag needs to count as an interest (0.5–20). `occ` only. |
-| `interests_cap` | `30` | The most hashtag interests one reader has (5–100). `occ` only. |
-| `interests_window` | `7` | How many days back the hashtag ranking that feeds For you looks for posts (1–30). `occ` only. |
+| `interests_half_life` | `30` | How fast a learned hashtag's score fades, in days (1–365). Set from the Advanced settings card. |
+| `interests_threshold` | `3` | The score a learned hashtag needs to count as an interest (0.5–20). Set from the Advanced settings card. |
+| `interests_cap` | `30` | The most hashtag interests one reader has (5–100). Set from the Advanced settings card. |
+| `interests_window` | `7` | How many days back the hashtag ranking that feeds For you looks for posts (1–30). Set from the Advanced settings card. |
 | `cache_actor_days` | `180` | Days to keep a cached remote account nobody here refers to any more — not followed, not following, no post stored, no relation pending — before `Cron\Cache` evicts it with its avatar. `0` disables the sweep. |
 | `media_cache_days` | `30` | Days to keep a cached copy of another server's media — an attachment, a remote account's avatar or header, or a custom emoji — before `Cron\MediaSweep` deletes it; it is fetched again when somebody next looks at it. `0` disables the age limit. Set from the Storage card. See [The media cache fills the disk](#the-media-cache-fills-the-disk). |
 | `media_cache_mb` | `5120` | Megabytes the cached copies of other servers' media may take up in all; `Cron\MediaSweep` deletes the oldest until they fit. `0` disables the size limit. Set from the Storage card. |
@@ -1993,7 +2005,7 @@ both validate the ranges given here, and every one can be set with `occ`.
 | `notification_policy_defaults` | *(calm)* | What the notification policy of a **new** local account starts as, as JSON with the five keys of Mastodon's policy, each `accept` or `filter`. Unset, it is the calm policy: people the account does not follow, accounts younger than 30 days, private mentions it did not ask for and accounts this server limited are **held for review** (no bell, push or mail; they wait in the account's requests), everyone else gets through. Read once, when the account is created — the first-run screen, `occ social:account:create`, an external user's sign-up and every other path go through the same `AccountService::createActor()` — so changing it **never touches an existing account**; accounts from before this setting existed keep receiving everything until their owner chooses. Written through `GET`/`POST /apps/social/admin/notification-policy` (administrators only, not delegates; any value but `accept` or `filter` is refused with a 422, because an administrator decides what waits for review, never what is thrown away), whose current value the settings page receives as `notificationPolicyDefaults`. |
 | `federate_blocks` | `1` | Whether a user's own blocks are federated to the blocked account's instance. `0` keeps them local. |
 | `publish_video_objects` | `auto` | The wire shape of a post that is one video, per receiving server: ActivityPub `Video` (PeerTube's shape, which PeerTube requires; a `Note` it drops) or `Note` with the video attached (which Pixelfed requires; Mastodon reads either). **`auto`**: `Video` to servers running PeerTube, `Note` to everybody else. A server's software is read from its NodeInfo: from the directory's cache when it is there, and otherwise asked by the delivery job just before the post is sent (at most 8 servers per worker run, two requests each, through the same outbound guard and access list as every delivery; an answer is kept a week, no answer a day). The inline delivery inside the posting request never asks; such a row is left to the queue worker. The post's own address answers PeerTube's fetch with the `Video` too, decided by the host that signed the fetch. **`on`** (or `1`): `Video` to every server not known to be Pixelfed, with no lookups. **`off`** (or `0`): `Note` to every server, PeerTube included, and no channel is made for an account's videos — PeerTube then never shows them. Accounts get their video channel (the `Group` PeerTube files a `Video` under) the first time they post a video, unless this is `off`. |
-| `starter_pack_sources` | unset | Where starter packs are read in from, as a JSON array: a handle (`"user@host"`) reads every public collection of that account, an `https://` address reads that one collection, and `"bluesky:suggested"` reads Bluesky's suggested starter packs while Bluesky is on. Unset reads the collections @Gargron curates on mastodon.social (`Gargron@mastodon.social`) and Bluesky's suggestions; `[]` reads none and removes what was read. Read once a day, or now with `occ social:starter-packs:refresh`. Only collections marked discoverable and not sensitive are offered, and only the members whose own server authorized their inclusion (FEP-7aa9), at most 50 a pack. An account you silenced or suspended, one on a server you block or silence, and a Bluesky account you block is left out of every pack, and a pack by such a curator is not offered. A server that does not answer on the day keeps what was read from it last time. The `starter_packs` value set to `[]` hides these packs too. |
+| `starter_pack_sources` | unset | Where starter packs are read in from, as a JSON array: a handle (`"user@host"`) reads every public collection of that account, an `https://` address reads that one collection, and `"bluesky:suggested"` reads Bluesky's suggested starter packs while Bluesky is on. Unset reads the collections @Gargron curates on mastodon.social (`Gargron@mastodon.social`) and Bluesky's suggestions; `[]` reads none and removes what was read. Set from the Starter packs card. Read once a day, or now with `occ social:starter-packs:refresh`. Only collections marked discoverable and not sensitive are offered, and only the members whose own server authorized their inclusion (FEP-7aa9), at most 50 a pack. An account you silenced or suspended, one on a server you block or silence, and a Bluesky account you block is left out of every pack, and a pack by such a curator is not offered. A server that does not answer on the day keeps what was read from it last time. The `starter_packs` value set to `[]` hides these packs too. |
 | `network_stats` | `1` | Whether the statistics page may ask [FediDB](https://fedidb.com) how big the fediverse is — servers, accounts, accounts that posted in the last month — to show beside the number of servers this one federates with. One request every six hours for the whole instance, carrying no account, no query and nothing about this instance; a survey that does not answer is left alone for half an hour. The request is made by a background job after somebody opened the page with figures that are due, never while the page loads: until it has run once the section is missing, and the last figures stay for up to thirty days while a survey is down. Set it to `0` and the section is absent rather than zeroed: an instance that makes no outbound request to draw a page is a legitimate thing to want. The same value governs the **growth** section below it, which asks [Fediverse Observer](https://fediverse.observer) for the last two years month by month — FediDB publishes a snapshot and no history, so the shape over time comes from a second survey, once a day. The two do not agree about the totals, because they crawl different servers and count dormant accounts differently, so the page keeps them apart and names each: a page that averaged them would produce a number neither survey would stand behind. |
 | `rules` | *(empty)* | The instance rules shown by `/api/v1/instance/rules`, one per line. |
 | `verification_account` | *(empty)* | The local account this server verifies accounts in the name of, by actor id; set under Moderation → Verified accounts (administrators only). See [Moderating](#moderating). |

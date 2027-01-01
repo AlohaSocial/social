@@ -5,7 +5,7 @@
 <template>
 	<div>
 		<NcNoteCard v-if="unregistered" type="warning">
-			{{ t('social', 'Some jobs are not registered at all. That is what an upgrade whose migrations have not run looks like; occ upgrade registers them.') }}
+			{{ t('social', 'Some jobs are missing, usually because an upgrade did not finish. Open Health and press Repair to put them back.') }}
 		</NcNoteCard>
 		<NcNoteCard v-else-if="!background?.late" type="success">
 			{{ t('social', 'Every job has run recently.') }}

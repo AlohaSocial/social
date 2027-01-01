@@ -158,6 +158,7 @@ import IconRetention from 'vue-material-design-icons/DeleteClockOutline.vue'
 import IconReview from 'vue-material-design-icons/ShieldAlertOutline.vue'
 import IconSearch from 'vue-material-design-icons/Magnify.vue'
 import IconServer from 'vue-material-design-icons/ServerOutline.vue'
+import IconAdvanced from 'vue-material-design-icons/Tune.vue'
 import IconServices from 'vue-material-design-icons/CogPlayOutline.vue'
 import IconServerSettings from 'vue-material-design-icons/CogOutline.vue'
 import IconSetup from 'vue-material-design-icons/RocketLaunchOutline.vue'
@@ -169,7 +170,6 @@ import { matchesQuery } from '../../services/settingsSearch.js'
 import IconAlohaDirectory from 'vue-material-design-icons/SignDirection.vue'
 import AboutSection from './AboutSection.vue'
 import AccessSection from './AccessSection.vue'
-import AlohaDirectorySection from './AlohaDirectorySection.vue'
 import AccountsSection from './AccountsSection.vue'
 import ActivitySection from './ActivitySection.vue'
 import AnnouncementsSection from './AnnouncementsSection.vue'
@@ -201,6 +201,11 @@ import VerificationSection from './VerificationSection.vue'
 
 // opened a few times in the life of a server
 const SetupSection = defineAsyncComponent(() => import(/* webpackChunkName: "setup-guide" */'./SetupSection.vue'))
+
+/** Changed once in a while, so they are loaded when they are opened. */
+const AdvancedSection = defineAsyncComponent(() => import(/* webpackChunkName: "admin-advanced" */'./AdvancedSection.vue'))
+const AlohaDirectorySection = defineAsyncComponent(() => import(/* webpackChunkName: "admin-directory" */'./AlohaDirectorySection.vue'))
+const StarterPacksSection = defineAsyncComponent(() => import(/* webpackChunkName: "admin-advanced" */'./StarterPacksSection.vue'))
 
 /** What `AdminSettings::getForm()` provides when it provides nothing. */
 const NOTHING = {
@@ -326,12 +331,15 @@ export default {
 		IconSearch,
 		IconServer,
 		IconServerSettings,
+		IconAdvanced,
 		IconServices,
 		IconSetup,
 		IconStorage,
 		IconTrends,
 		IconVerified,
+		AdvancedSection,
 		HealthSection,
+		StarterPacksSection,
 		InterestsSection,
 		MediaBlocksSection,
 		NcTextField,
@@ -627,6 +635,17 @@ export default {
 					lede: t('social', 'A notice everybody here is shown once in their app, until they dismiss it.'),
 					keywords: t('social', 'notice banner message'),
 				},
+				...(administrator
+					? [{
+							id: 'starter-packs',
+							group: 'explore',
+							icon: 'IconAccounts',
+							component: 'StarterPacksSection',
+							title: t('social', 'Starter packs'),
+							lede: t('social', 'Accounts worth following, offered to people who are new here.'),
+							keywords: t('social', 'suggestions follow newcomers collections bluesky'),
+						}]
+					: []),
 				...(state.sections
 					? [{
 							id: 'sections',
@@ -733,6 +752,17 @@ export default {
 							title: t('social', 'Server settings'),
 							lede: t('social', 'Upload and video limits, and how strict this server is with other servers.'),
 							keywords: t('social', 'upload size video transcode secure mode certificate'),
+						}]
+					: []),
+				...(administrator
+					? [{
+							id: 'advanced',
+							group: 'server',
+							icon: 'IconAdvanced',
+							component: 'AdvancedSection',
+							title: t('social', 'Advanced settings'),
+							lede: t('social', 'Limits, sign-ins, search, For you and Bluesky in detail. The defaults are right for most servers.'),
+							keywords: t('social', 'rate limit follow token sign-in notifications days search directories ai hashtags video interests quota appview did labeler tuning'),
 						}]
 					: []),
 				{

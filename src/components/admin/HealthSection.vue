@@ -27,8 +27,19 @@
 				</li>
 			</ul>
 			<p class="health__count">
-				{{ n('social', '%n check passed', '%n checks passed', checks.length - problems.length) }}
+				{{ n('social', '%n check passed', '%n checks passed', passed.length) }}
 			</p>
+			<template v-if="passed.length > 0">
+				<NcButton variant="tertiary" :aria-expanded="showsPassed ? 'true' : 'false'" @click="showsPassed = !showsPassed">
+					{{ showsPassed ? t('social', 'Hide the passed checks') : t('social', 'Show the passed checks') }}
+				</NcButton>
+				<ul v-if="showsPassed" class="health__passed">
+					<li v-for="check in passed" :key="check.id">
+						<strong>{{ check.name }}</strong>
+						<p>{{ check.description }}</p>
+					</li>
+				</ul>
+			</template>
 		</template>
 
 		<div class="health__actions">
@@ -114,6 +125,8 @@ export default {
 			/** @type {?Array<{id: string, name: string, severity: string, description: string, link: ?string}>} the worst first */
 			checks: null,
 			failed: false,
+			/** whether the checks that passed are listed */
+			showsPassed: false,
 			/** how many requests are on their way */
 			pending: 0,
 			/** goes up when a setting is saved, so an answer from before does not undo it */
@@ -137,6 +150,11 @@ export default {
 		/** @return {object[]} what is not fine */
 		problems() {
 			return this.checks.filter((check) => check.severity !== 'success')
+		},
+
+		/** @return {object[]} what is fine */
+		passed() {
+			return this.checks.filter((check) => check.severity === 'success')
 		},
 	},
 
@@ -266,6 +284,18 @@ export default {
 .health__hint,
 .health__count {
 	color: var(--color-text-maxcontrast);
+}
+
+.health__passed {
+	margin-block: 8px;
+
+	li {
+		margin-block-end: 8px;
+	}
+
+	p {
+		color: var(--color-text-maxcontrast);
+	}
 }
 
 .health__report textarea {

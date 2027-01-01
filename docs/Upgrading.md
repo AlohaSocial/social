@@ -134,8 +134,9 @@ timings are in [Running a large instance](Admin.md#running-a-large-instance).
 ### Contact with other servers
 
 Searching for people now also asks the public directories of a few other
-servers, sending them the search text. To search only this server, set
-`occ config:app:set social directories --value='[]'`. See
+servers, sending them the search text. To search only this server, open
+**Administration → Aloha Social → Server → Advanced settings → Searching for
+people**, switch **Choose which servers are asked** on and leave the list empty. See
 [Aloha Directory](Admin.md#aloha-directory).
 
 A server where anybody can sign up is to be listed in the Aloha Directory unless

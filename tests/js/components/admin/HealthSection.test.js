@@ -44,6 +44,14 @@ describe('the health of the server', () => {
 		expect(wrapper.text()).toContain('2 checks passed')
 	})
 
+	it('names the checks that passed when asked to', async () => {
+		const wrapper = await mountWith([check('Cron', 'error'), check('Proxy', 'success')])
+		await button(wrapper, 'Show the passed checks').trigger('click')
+
+		expect(wrapper.find('.health__passed').text()).toContain('Proxy says')
+		expect(wrapper.find('.health__passed').text()).not.toContain('Cron says')
+	})
+
 	it('says so when everything works', async () => {
 		const wrapper = await mountWith([check('Cron', 'success')])
 

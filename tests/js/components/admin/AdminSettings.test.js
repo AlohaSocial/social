@@ -158,10 +158,10 @@ describe('the administration page', () => {
 		expect(seen).toEqual({
 			Overview: ['Needs attention', 'Health', 'Activity here'],
 			Moderation: ['Reports', 'Posts waiting for review', 'Accounts', 'Verified accounts', 'Refused photos'],
-			'Discover and features': ['Topics on Discover', 'What may trend', 'Custom emoji', 'GIF library', 'Announcements', 'Features'],
+			'Discover and features': ['Topics on Discover', 'What may trend', 'Custom emoji', 'GIF library', 'Announcements', 'Starter packs', 'Features'],
 			Federation: ['Allowed and blocked servers', 'Block lists', 'Relays', 'Deliveries'],
 			'Media & Storage': ['Media & Storage'],
-			Server: ['About this server', 'Server settings', 'Retention', 'Background services', 'Background jobs'],
+			Server: ['About this server', 'Server settings', 'Advanced settings', 'Retention', 'Background services', 'Background jobs'],
 		})
 	})
 
