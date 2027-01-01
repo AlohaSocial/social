@@ -2343,9 +2343,10 @@ sync, are queued and fetched by the queue drain — `Cron\Queue` or `occ social:
 time, at most four from one server, with up to 120 seconds per wave.
 `Cron\Cache` sweeps whatever still waits for up to 90 seconds a pass, the files
 of posts before profile pictures, newest first. A picture somebody looks at
-before then is fetched at that moment, at most eight of them at once. A server
-behind the fetch circuit breaker is not asked, and one whose downloads failed is not asked again in the same run. Run `social:worker` if
-pictures from busy accounts appear late: without it the queue is drained every
+before then is fetched at that moment, at most eight of them at once on each web
+server; without a local memory cache (`memcache.local`) they are not counted. A
+server behind the fetch circuit breaker is not asked, and one whose downloads
+failed is not asked again in the same run. Run `social:worker` if pictures from busy accounts appear late: without it the queue is drained every
 twelve minutes.
 
 **Plan the upgrade window on a large instance.** `occ upgrade` holds the

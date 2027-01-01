@@ -144,6 +144,9 @@ const SRCSET_SIZES = 'auto, (max-width: 700px) 100vw, 700px'
  */
 const RETRY_AFTER = [4000, 15000, 60000, 330000]
 
+/** How long the server may take to say so, in milliseconds: a little over the time it gives a fetch. */
+const STATUS_TIMEOUT = 15000
+
 /**
  * Whether the server says that a picture will never come. An `<img>` that
  * failed does not tell, so the address is asked once more for its status.
@@ -153,9 +156,9 @@ const RETRY_AFTER = [4000, 15000, 60000, 330000]
  */
 async function isGone(url) {
 	try {
-		return (await fetch(url, { redirect: 'manual' })).status === 404
+		return (await fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(STATUS_TIMEOUT) })).status === 404
 	} catch {
-		// no connection, which says nothing about the picture
+		// no connection or no answer in time, which says nothing about the picture
 		return false
 	}
 }

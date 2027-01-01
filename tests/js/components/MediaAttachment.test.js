@@ -620,6 +620,16 @@ describe('MediaAttachment', () => {
 			expect(vi.getTimerCount()).toBe(0)
 		})
 
+		it('tries again when the server does not answer whether it will come', async () => {
+			fetch.mockRejectedValue(new DOMException('timed out', 'TimeoutError'))
+			const wrapper = mount(MediaAttachment, { props: { attachment: arriving } })
+			await wrapper.find('img').trigger('error')
+			expect(fetch.mock.calls[0][1].signal).toBeInstanceOf(AbortSignal)
+			await vi.advanceTimersByTimeAsync(4000)
+
+			expect(wrapper.find('img').attributes('src')).toBe(arriving.preview_url + '?try=1')
+		})
+
 		it('asks no more once it is gone from the page', async () => {
 			const wrapper = mount(MediaAttachment, { props: { attachment: arriving } })
 			await wrapper.find('img').trigger('error')
