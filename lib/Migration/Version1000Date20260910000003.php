@@ -13,7 +13,6 @@ use Closure;
 use OCA\Social\Db\HashtagsRequest;
 use OCP\IDBConnection;
 use OCP\Migration\IOutput;
-use OCP\Migration\SimpleMigrationStep;
 
 /**
  * Fills the hashtag trend counters of rows whose columns disagree with their
@@ -22,7 +21,7 @@ use OCP\Migration\SimpleMigrationStep;
  * the trends. The JSON is the source of truth; rows in agreement are left
  * alone, so this is safe to re-run.
  */
-class Version1000Date20260910000003 extends SimpleMigrationStep {
+class Version1000Date20260910000003 extends SchemaStep {
 	/** Rows read per round trip — the table has one row per hashtag ever seen. */
 	private const CHUNK = 1000;
 
@@ -33,7 +32,7 @@ class Version1000Date20260910000003 extends SimpleMigrationStep {
 
 	#[\Override]
 	public function postSchemaChange(IOutput $output, Closure $schemaClosure, array $options): void {
-		$schema = $schemaClosure();
+		$schema = $this->schema($schemaClosure);
 		if (!$schema->hasTable('social_hashtag')) {
 			return;
 		}

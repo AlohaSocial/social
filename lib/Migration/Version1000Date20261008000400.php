@@ -12,7 +12,6 @@ namespace OCA\Social\Migration;
 use Closure;
 use OCP\DB\ISchemaWrapper;
 use OCP\Migration\IOutput;
-use OCP\Migration\SimpleMigrationStep;
 
 /**
  * `social_stream` indexed on (attributed_to_prim, nid), so one author's posts
@@ -20,12 +19,12 @@ use OCP\Migration\SimpleMigrationStep;
  * that stops at the limit. The single-column index stays: dropping it would
  * rebuild the largest table for a small write saving.
  */
-class Version1000Date20261008000400 extends SimpleMigrationStep {
+class Version1000Date20261008000400 extends SchemaStep {
 	/**
 	 * @param Closure(): ISchemaWrapper $schemaClosure
 	 */
 	#[\Override]
-	public function changeSchema(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
+	protected function change(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
 		$schema = $schemaClosure();
 		if (!$schema->hasTable('social_stream')) {
 			return null;

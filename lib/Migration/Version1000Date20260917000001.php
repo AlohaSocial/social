@@ -33,11 +33,11 @@ use OCP\Migration\SimpleMigrationStep;
  */
 class Version1000Date20260917000001 extends SimpleMigrationStep {
 	/**
-	 * How many recipient rows one backfill statement carries: three placeholders
-	 * a row, and SQLite allows 32,766 in a statement (PostgreSQL 65,535), so 5,000
-	 * stays well inside both.
+	 * How many posts one backfill statement carries. The database compares
+	 * every row with every branch of the CASE, so ten times as many take a
+	 * hundred times as long.
 	 */
-	private const BATCH = 5000;
+	private const BATCH = 500;
 
 	public function __construct(
 		private IDBConnection $connection,
@@ -92,6 +92,7 @@ class Version1000Date20260917000001 extends SimpleMigrationStep {
 			? 'CAST(? AS BIGINT)'
 			: '?';
 
+		$progress = new UpgradeProgress('posts', $total);
 		$after = '0';
 		$done = 0;
 		while (true) {
@@ -126,7 +127,8 @@ class Version1000Date20260917000001 extends SimpleMigrationStep {
 			);
 
 			$done += count($page);
-			if ($done % (self::BATCH * 10) === 0) {
+			$progress->at($done);
+			if ($done % (self::BATCH * 100) === 0) {
 				$output->info('  ' . $done . ' / ' . $total);
 			}
 		}

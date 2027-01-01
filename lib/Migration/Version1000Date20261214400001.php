@@ -12,7 +12,6 @@ namespace OCA\Social\Migration;
 use Closure;
 use OCP\DB\ISchemaWrapper;
 use OCP\Migration\IOutput;
-use OCP\Migration\SimpleMigrationStep;
 
 /**
  * `social_req_queue (status, priority, last, id)`, the order the delivery
@@ -21,13 +20,13 @@ use OCP\Migration\SimpleMigrationStep;
  * `(status, priority, tries, last)`, where `tries` stands between the priority
  * and that order, so every drain read and sorted all the due rows.
  */
-class Version1000Date20261214400001 extends SimpleMigrationStep {
+class Version1000Date20261214400001 extends SchemaStep {
 	/**
 	 * @param Closure(): ISchemaWrapper $schemaClosure
 	 * @param array<string, mixed> $options
 	 */
 	#[\Override]
-	public function changeSchema(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
+	protected function change(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
 		$schema = $schemaClosure();
 		if (!$schema->hasTable('social_req_queue')) {
 			return null;

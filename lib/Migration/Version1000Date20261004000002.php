@@ -13,7 +13,6 @@ use Closure;
 use OCP\DB\ISchemaWrapper;
 use OCP\DB\Types;
 use OCP\Migration\IOutput;
-use OCP\Migration\SimpleMigrationStep;
 
 /**
  * The imports an account asked for, run in the background by
@@ -21,12 +20,12 @@ use OCP\Migration\SimpleMigrationStep;
  * upload or one server to pull from, with its progress, which the Migration
  * section of Settings watches. Indexed on (user, id).
  */
-class Version1000Date20261004000002 extends SimpleMigrationStep {
+class Version1000Date20261004000002 extends SchemaStep {
 	/**
 	 * @param Closure(): ISchemaWrapper $schemaClosure
 	 */
 	#[\Override]
-	public function changeSchema(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
+	protected function change(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
 		$schema = $schemaClosure();
 		if ($schema->hasTable('social_import')) {
 			return null;

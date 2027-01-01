@@ -14,7 +14,6 @@ use OCA\Social\Db\CoreRequestBuilder;
 use OCP\DB\ISchemaWrapper;
 use OCP\DB\Types;
 use OCP\Migration\IOutput;
-use OCP\Migration\SimpleMigrationStep;
 
 /**
  * `rev` on `social_atproto_record` and `social_atproto_block`: the
@@ -23,12 +22,12 @@ use OCP\Migration\SimpleMigrationStep;
  * that revision. NULL for what was written before, which such a request
  * always gets.
  */
-class Version1000Date20261215060001 extends SimpleMigrationStep {
+class Version1000Date20261215060001 extends SchemaStep {
 	/**
 	 * @param Closure(): ISchemaWrapper $schemaClosure
 	 */
 	#[\Override]
-	public function changeSchema(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
+	protected function change(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
 		$schema = $schemaClosure();
 		$changed = false;
 		foreach ([CoreRequestBuilder::TABLE_ATPROTO_RECORD, CoreRequestBuilder::TABLE_ATPROTO_BLOCK] as $name) {

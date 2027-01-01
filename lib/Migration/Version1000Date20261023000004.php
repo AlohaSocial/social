@@ -13,12 +13,11 @@ use Closure;
 use OCP\DB\ISchemaWrapper;
 use OCP\DB\Types;
 use OCP\Migration\IOutput;
-use OCP\Migration\SimpleMigrationStep;
 
 /** Persists the reader's For You onboarding progress and content balance. */
-class Version1000Date20261023000004 extends SimpleMigrationStep {
+class Version1000Date20261023000004 extends SchemaStep {
 	#[\Override]
-	public function changeSchema(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
+	protected function change(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
 		$schema = $schemaClosure();
 		if (!$schema->hasTable('social_rec_profile')) {
 			return null;

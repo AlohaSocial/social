@@ -13,7 +13,6 @@ use Closure;
 use OCP\DB\ISchemaWrapper;
 use OCP\DB\Types;
 use OCP\Migration\IOutput;
-use OCP\Migration\SimpleMigrationStep;
 
 /**
  * `social_verification`: the accounts this instance verified
@@ -22,12 +21,12 @@ use OCP\Migration\SimpleMigrationStep;
  * record names, so a change to either is noticed and the record issued
  * again. `did` is '' for an account that has none: verified here only.
  */
-class Version1000Date20261009004100 extends SimpleMigrationStep {
+class Version1000Date20261009004100 extends SchemaStep {
 	/**
 	 * @param Closure(): ISchemaWrapper $schemaClosure
 	 */
 	#[\Override]
-	public function changeSchema(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
+	protected function change(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
 		$schema = $schemaClosure();
 		if ($schema->hasTable('social_verification')) {
 			return null;

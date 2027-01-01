@@ -13,7 +13,6 @@ use Closure;
 use OCP\DB\ISchemaWrapper;
 use OCP\DB\Types;
 use OCP\Migration\IOutput;
-use OCP\Migration\SimpleMigrationStep;
 
 /**
  * The three tables of self-registered external users: `social_ext_user`
@@ -22,12 +21,12 @@ use OCP\Migration\SimpleMigrationStep;
  * approval) and `social_ext_invite` (an invitation link). Guarded, so a
  * second run does nothing.
  */
-class Version1000Date20260927000010 extends SimpleMigrationStep {
+class Version1000Date20260927000010 extends SchemaStep {
 	/**
 	 * @param Closure(): ISchemaWrapper $schemaClosure
 	 */
 	#[\Override]
-	public function changeSchema(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
+	protected function change(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
 		$schema = $schemaClosure();
 		$changed = false;
 

@@ -13,7 +13,6 @@ use Closure;
 use OCP\DB\ISchemaWrapper;
 use OCP\DB\Types;
 use OCP\Migration\IOutput;
-use OCP\Migration\SimpleMigrationStep;
 
 /**
  * Bluesky apps logging in here (§6.3): the app passwords a person makes for
@@ -21,12 +20,12 @@ use OCP\Migration\SimpleMigrationStep;
  * those passwords opened, `social_atproto_session`, by the id of their
  * refresh token so a session can be ended and a password's sessions with it.
  */
-class Version1000Date20261008000040 extends SimpleMigrationStep {
+class Version1000Date20261008000040 extends SchemaStep {
 	/**
 	 * @param Closure(): ISchemaWrapper $schemaClosure
 	 */
 	#[\Override]
-	public function changeSchema(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
+	protected function change(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
 		$schema = $schemaClosure();
 		$changed = false;
 

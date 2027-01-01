@@ -13,7 +13,6 @@ use Closure;
 use OCP\DB\ISchemaWrapper;
 use OCP\DB\Types;
 use OCP\Migration\IOutput;
-use OCP\Migration\SimpleMigrationStep;
 
 /**
  * What a registration started from an app needs on its way through email
@@ -21,9 +20,9 @@ use OCP\Migration\SimpleMigrationStep;
  * exists (`return_to`), and the confirmation code typed into the page instead
  * of following the link (`code_hash`, an HMAC, and `code_attempts`).
  */
-class Version1000Date20261114000002 extends SimpleMigrationStep {
+class Version1000Date20261114000002 extends SchemaStep {
 	#[\Override]
-	public function changeSchema(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
+	protected function change(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
 		/** @var ISchemaWrapper $schema */
 		$schema = $schemaClosure();
 		if (!$schema->hasTable('social_ext_signup')) {

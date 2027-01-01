@@ -66,6 +66,7 @@ class Version1000Date20260917000003 extends SimpleMigrationStep {
 
 		$output->info('working out what ' . $total . ' post(s) carry');
 
+		$progress = new UpgradeProgress('posts', $total);
 		$after = '0';
 		$done = 0;
 		while (true) {
@@ -98,6 +99,7 @@ class Version1000Date20260917000003 extends SimpleMigrationStep {
 			}
 
 			$done += count($page);
+			$progress->at($done);
 			if ($done % (self::BATCH * 10) === 0) {
 				$output->info('  ' . $done . ' / ' . $total);
 			}

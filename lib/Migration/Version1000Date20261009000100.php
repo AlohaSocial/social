@@ -13,19 +13,18 @@ use Closure;
 use OCP\DB\ISchemaWrapper;
 use OCP\DB\Types;
 use OCP\Migration\IOutput;
-use OCP\Migration\SimpleMigrationStep;
 
 /**
  * Whether a Bluesky app password is privileged: an app signed in with one
  * reaches the account's direct messages, as Bluesky's own privileged app
  * passwords do. Off for every password made before, as Bluesky's are.
  */
-class Version1000Date20261009000100 extends SimpleMigrationStep {
+class Version1000Date20261009000100 extends SchemaStep {
 	/**
 	 * @param Closure(): ISchemaWrapper $schemaClosure
 	 */
 	#[\Override]
-	public function changeSchema(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
+	protected function change(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
 		$schema = $schemaClosure();
 		if (!$schema->hasTable('social_atproto_app_password')) {
 			return null;

@@ -13,7 +13,6 @@ use Closure;
 use OCP\DB\ISchemaWrapper;
 use OCP\DB\Types;
 use OCP\Migration\IOutput;
-use OCP\Migration\SimpleMigrationStep;
 
 /**
  * Records, per cached image, the machine-generation provenance its metadata
@@ -21,9 +20,9 @@ use OCP\Migration\SimpleMigrationStep;
  * its `compositeWithTrainedAlgorithmicMedia`. Kept on the row because the
  * XMP is stripped from the stored copy; older rows read as `0`.
  */
-class Version1000Date20261005000001 extends SimpleMigrationStep {
+class Version1000Date20261005000001 extends SchemaStep {
 	#[\Override]
-	public function changeSchema(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
+	protected function change(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
 		$schema = $schemaClosure();
 
 		if (!$schema->hasTable('social_cache_doc')) {

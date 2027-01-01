@@ -13,6 +13,7 @@
 
 ### Bug fixes
 
+- **migration:** Read the database schema about 250 times less during an upgrade, which took hours on MariaDB on a small server, and say before a long upgrade how long it will take ([#3367](https://github.com/AlohaSocial/social/issues/3367)).
 - **directory:** Stop using the signed lists of the Aloha Directory when it revokes the only key they are signed with.
 
 ## 1.0.1 (2026-12-31)

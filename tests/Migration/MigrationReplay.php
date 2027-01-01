@@ -84,7 +84,7 @@ final class MigrationReplay {
 	 * double for it cannot be built.
 	 */
 	/** @param array<string, object> $stand */
-	private static function instantiate(string $class, array $stand = []): IMigrationStep {
+	public static function instantiate(string $class, array $stand = []): IMigrationStep {
 		$reflection = new \ReflectionClass($class);
 		$constructor = $reflection->getConstructor();
 		if ($constructor === null || $constructor->getNumberOfParameters() === 0) {

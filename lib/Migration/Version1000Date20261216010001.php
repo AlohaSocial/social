@@ -20,7 +20,6 @@ use OCP\DB\Types;
 use OCP\IAppConfig;
 use OCP\IDBConnection;
 use OCP\Migration\IOutput;
-use OCP\Migration\SimpleMigrationStep;
 
 /**
  * The blob lifecycle (`Atproto\Repository\BlobLifecycle`):
@@ -40,7 +39,7 @@ use OCP\Migration\SimpleMigrationStep;
  * temporary from the upgrade like any other no record names), and so is
  * the sweep's cursor in the app config.
  */
-class Version1000Date20261216010001 extends SimpleMigrationStep {
+class Version1000Date20261216010001 extends SchemaStep {
 	private const BLOB = CoreRequestBuilder::TABLE_ATPROTO_BLOB;
 	private const REF = CoreRequestBuilder::TABLE_ATPROTO_BLOB_REF;
 	private const RECORD = CoreRequestBuilder::TABLE_ATPROTO_RECORD;
@@ -58,7 +57,7 @@ class Version1000Date20261216010001 extends SimpleMigrationStep {
 	 * @param Closure(): ISchemaWrapper $schemaClosure
 	 */
 	#[\Override]
-	public function changeSchema(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
+	protected function change(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
 		$schema = $schemaClosure();
 		if (!$schema->hasTable(self::BLOB)) {
 			return null;
@@ -98,7 +97,7 @@ class Version1000Date20261216010001 extends SimpleMigrationStep {
 	#[\Override]
 	public function postSchemaChange(IOutput $output, Closure $schemaClosure, array $options): void {
 		$this->appConfig->deleteKey(Application::APP_ID, self::SWEEP_CURSOR);
-		$schema = $schemaClosure();
+		$schema = $this->schema($schemaClosure);
 		if (!$schema->hasTable(self::BLOB) || !$schema->hasTable(self::REF) || !$schema->hasTable(self::RECORD)) {
 			return;
 		}

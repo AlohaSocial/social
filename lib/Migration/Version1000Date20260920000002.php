@@ -23,11 +23,10 @@ use OCP\Migration\SimpleMigrationStep;
  */
 class Version1000Date20260920000002 extends SimpleMigrationStep {
 	/**
-	 * How many rows one backfill statement carries: three placeholders a row,
-	 * 15,000 in all, inside SQLite's 32,766 limit (see
-	 * `Version1000Date20260917000001`).
+	 * How many rows one backfill statement carries; see
+	 * `Version1000Date20260917000001` for why not more.
 	 */
-	private const BATCH = 5000;
+	private const BATCH = 500;
 
 	public function __construct(
 		private IDBConnection $connection,
@@ -54,6 +53,7 @@ class Version1000Date20260920000002 extends SimpleMigrationStep {
 
 		// Keyset on `id_prim`: rows whose handle has no `@` are written back as ''
 		// and would otherwise be selected again forever.
+		$progress = new UpgradeProgress('accounts', $total);
 		$done = 0;
 		$after = '';
 		while (true) {
@@ -87,7 +87,7 @@ class Version1000Date20260920000002 extends SimpleMigrationStep {
 			);
 
 			$done += count($page);
-			$output->info('… ' . $done . '/' . $total);
+			$progress->at($done);
 
 			if (count($page) < self::BATCH) {
 				break;

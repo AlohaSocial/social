@@ -13,7 +13,6 @@ use Closure;
 use OCP\DB\ISchemaWrapper;
 use OCP\DB\Types;
 use OCP\Migration\IOutput;
-use OCP\Migration\SimpleMigrationStep;
 
 /**
  * `social_video_views` and `social_video_seen`: view counts of videos posted
@@ -24,12 +23,12 @@ use OCP\Migration\SimpleMigrationStep;
  * day, video and account or session, so rows cannot be linked to a person
  * or across days; `Cron\Cache` drops past days by `day`.
  */
-class Version1000Date20261016103300 extends SimpleMigrationStep {
+class Version1000Date20261016103300 extends SchemaStep {
 	/**
 	 * @param Closure(): ISchemaWrapper $schemaClosure
 	 */
 	#[\Override]
-	public function changeSchema(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
+	protected function change(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
 		$schema = $schemaClosure();
 		$changed = false;
 

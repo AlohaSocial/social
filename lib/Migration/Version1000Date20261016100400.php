@@ -16,7 +16,6 @@ use OCP\BackgroundJob\IJobList;
 use OCP\DB\ISchemaWrapper;
 use OCP\DB\Types;
 use OCP\Migration\IOutput;
-use OCP\Migration\SimpleMigrationStep;
 
 /**
  * `social_stream.root_prim`: the prim of the root of the thread a direct
@@ -29,7 +28,7 @@ use OCP\Migration\SimpleMigrationStep;
  * `Cron\ThreadRoots`, queued here, has not reached; the reads walk for a null
  * row.
  */
-class Version1000Date20261016100400 extends SimpleMigrationStep {
+class Version1000Date20261016100400 extends SchemaStep {
 	public function __construct(
 		private IJobList $jobList,
 	) {
@@ -39,7 +38,7 @@ class Version1000Date20261016100400 extends SimpleMigrationStep {
 	 * @param Closure(): ISchemaWrapper $schemaClosure
 	 */
 	#[\Override]
-	public function changeSchema(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
+	protected function change(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
 		$schema = $schemaClosure();
 		if (!$schema->hasTable(CoreRequestBuilder::TABLE_STREAM)) {
 			return null;

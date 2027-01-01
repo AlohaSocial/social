@@ -13,7 +13,6 @@ use Closure;
 use OCP\DB\ISchemaWrapper;
 use OCP\DB\Types;
 use OCP\Migration\IOutput;
-use OCP\Migration\SimpleMigrationStep;
 
 /**
  * `social_starter_pack`: starter packs read from other servers, both
@@ -22,12 +21,12 @@ use OCP\Migration\SimpleMigrationStep;
  * (the route segment). `members` is the JSON list of verified actor ids, in
  * the curator's order.
  */
-class Version1000Date20261015000100 extends SimpleMigrationStep {
+class Version1000Date20261015000100 extends SchemaStep {
 	/**
 	 * @param Closure(): ISchemaWrapper $schemaClosure
 	 */
 	#[\Override]
-	public function changeSchema(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
+	protected function change(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
 		$schema = $schemaClosure();
 		if ($schema->hasTable('social_starter_pack')) {
 			return null;

@@ -94,7 +94,11 @@ Aloha Social implements ActivityPub, a large part of the Mastodon client API and
 	</background-jobs>
 
 	<repair-steps>
+		<pre-migration>
+			<step>OCA\Social\Migration\PrepareUpgrade</step>
+		</pre-migration>
 		<post-migration>
+			<step>OCA\Social\Migration\FinishUpgrade</step>
 			<step>OCA\Social\Migration\EncryptPrivateKeys</step>
 			<step>OCA\Social\Migration\BackfillRemoteVisibility</step>
 			<step>OCA\Social\Migration\CacheFeaturedCollections</step>

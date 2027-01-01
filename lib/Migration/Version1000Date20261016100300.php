@@ -14,7 +14,6 @@ use OCA\Social\Db\CoreRequestBuilder;
 use OCP\DB\ISchemaWrapper;
 use OCP\DB\Types;
 use OCP\Migration\IOutput;
-use OCP\Migration\SimpleMigrationStep;
 
 /**
  * `social_actor_relation.activity_id_prim`, indexed: the md5 of the id of
@@ -22,12 +21,12 @@ use OCP\Migration\SimpleMigrationStep;
  * block by its id alone finds it. Relations made here, and those stored
  * before, have none.
  */
-class Version1000Date20261016100300 extends SimpleMigrationStep {
+class Version1000Date20261016100300 extends SchemaStep {
 	/**
 	 * @param Closure(): ISchemaWrapper $schemaClosure
 	 */
 	#[\Override]
-	public function changeSchema(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
+	protected function change(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
 		$schema = $schemaClosure();
 		if (!$schema->hasTable(CoreRequestBuilder::TABLE_ACTOR_RELATION)) {
 			return null;

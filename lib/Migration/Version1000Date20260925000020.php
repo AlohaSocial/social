@@ -13,7 +13,6 @@ use Closure;
 use OCP\DB\ISchemaWrapper;
 use OCP\DB\Types;
 use OCP\Migration\IOutput;
-use OCP\Migration\SimpleMigrationStep;
 
 /**
  * The two tables of For you. `social_interest` is one row per (reader,
@@ -26,12 +25,12 @@ use OCP\Migration\SimpleMigrationStep;
  * step already uses, and not part of the squash, which existing instances
  * have recorded as run. Guarded, so a second run asks for nothing.
  */
-class Version1000Date20260925000020 extends SimpleMigrationStep {
+class Version1000Date20260925000020 extends SchemaStep {
 	/**
 	 * @param Closure(): ISchemaWrapper $schemaClosure
 	 */
 	#[\Override]
-	public function changeSchema(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
+	protected function change(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
 		$schema = $schemaClosure();
 		$changed = false;
 

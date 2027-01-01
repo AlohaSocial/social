@@ -13,7 +13,6 @@ use Closure;
 use OCP\DB\ISchemaWrapper;
 use OCP\DB\Types;
 use OCP\Migration\IOutput;
-use OCP\Migration\SimpleMigrationStep;
 
 /**
  * Where `DurableCache` keeps its entries on an instance with no memcache,
@@ -22,14 +21,14 @@ use OCP\Migration\SimpleMigrationStep;
  * expiry; `Cron\Cache` deletes what has expired. A step of its own, since the
  * squash is already recorded as run on upgraded instances.
  */
-class Version1000Date20260925000010 extends SimpleMigrationStep {
+class Version1000Date20260925000010 extends SchemaStep {
 	/**
 	 * @param IOutput $output
 	 * @param Closure(): ISchemaWrapper $schemaClosure
 	 * @param array $options
 	 */
 	#[\Override]
-	public function changeSchema(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
+	protected function change(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
 		$schema = $schemaClosure();
 
 		if (!$schema->hasTable('social_durable_cache')) {

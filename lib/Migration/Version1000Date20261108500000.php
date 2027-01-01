@@ -15,7 +15,6 @@ use OCP\DB\ISchemaWrapper;
 use OCP\DB\Types;
 use OCP\IDBConnection;
 use OCP\Migration\IOutput;
-use OCP\Migration\SimpleMigrationStep;
 
 /**
  * `social_atp_chat_message.message_prim`: the md5 of the Bluesky message id,
@@ -23,7 +22,7 @@ use OCP\Migration\SimpleMigrationStep;
  * is found without a cache that expires. The rows already there get theirs
  * computed; run again, it finds none left.
  */
-class Version1000Date20261108500000 extends SimpleMigrationStep {
+class Version1000Date20261108500000 extends SchemaStep {
 	private const TABLE = CoreRequestBuilder::TABLE_ATPROTO_CHAT_MESSAGE;
 	private const BATCH = 500;
 
@@ -36,7 +35,7 @@ class Version1000Date20261108500000 extends SimpleMigrationStep {
 	 * @param Closure(): ISchemaWrapper $schemaClosure
 	 */
 	#[\Override]
-	public function changeSchema(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
+	protected function change(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
 		$schema = $schemaClosure();
 		if (!$schema->hasTable(self::TABLE)) {
 			return null;
@@ -60,7 +59,7 @@ class Version1000Date20261108500000 extends SimpleMigrationStep {
 	 */
 	#[\Override]
 	public function postSchemaChange(IOutput $output, Closure $schemaClosure, array $options): void {
-		if (!$schemaClosure()->hasTable(self::TABLE)) {
+		if (!$this->schema($schemaClosure)->hasTable(self::TABLE)) {
 			return;
 		}
 		do {

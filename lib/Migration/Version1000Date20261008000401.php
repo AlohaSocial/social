@@ -16,7 +16,6 @@ use OCP\BackgroundJob\IJobList;
 use OCP\DB\ISchemaWrapper;
 use OCP\DB\Types;
 use OCP\Migration\IOutput;
-use OCP\Migration\SimpleMigrationStep;
 
 /**
  * `social_search_term`: the words of each post, for the content search.
@@ -30,7 +29,7 @@ use OCP\Migration\SimpleMigrationStep;
  * Stored posts are indexed by `Cron\SearchIndex`, queued here rather than run
  * in maintenance mode.
  */
-class Version1000Date20261008000401 extends SimpleMigrationStep {
+class Version1000Date20261008000401 extends SchemaStep {
 	public function __construct(
 		private IJobList $jobList,
 	) {
@@ -40,7 +39,7 @@ class Version1000Date20261008000401 extends SimpleMigrationStep {
 	 * @param Closure(): ISchemaWrapper $schemaClosure
 	 */
 	#[\Override]
-	public function changeSchema(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
+	protected function change(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
 		$schema = $schemaClosure();
 		if ($schema->hasTable('social_search_term')) {
 			return null;

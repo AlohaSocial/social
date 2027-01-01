@@ -13,19 +13,18 @@ use Closure;
 use OCP\DB\ISchemaWrapper;
 use OCP\DB\Types;
 use OCP\Migration\IOutput;
-use OCP\Migration\SimpleMigrationStep;
 
 /**
  * `social_report.rules`: the instance rules a reporter said were broken, as a
  * JSON list of `{id, text}` taken when the report was filed.
  */
-class Version1000Date20261108400001 extends SimpleMigrationStep {
+class Version1000Date20261108400001 extends SchemaStep {
 	/**
 	 * @param Closure(): ISchemaWrapper $schemaClosure
 	 * @param array<string, mixed> $options
 	 */
 	#[\Override]
-	public function changeSchema(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
+	protected function change(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
 		$schema = $schemaClosure();
 		if (!$schema->hasTable('social_report')) {
 			return null;

@@ -13,7 +13,6 @@ use Closure;
 use OCP\DB\ISchemaWrapper;
 use OCP\DB\Types;
 use OCP\Migration\IOutput;
-use OCP\Migration\SimpleMigrationStep;
 
 /**
  * `social_followed_tag.filled`: when the posts with a followed hashtag were
@@ -21,12 +20,12 @@ use OCP\Migration\SimpleMigrationStep;
  * as a Unix time, 0 for never. Indexed with the tag, which is how the
  * background job picks the tags read longest ago and how it stamps one.
  */
-class Version1000Date20261009000710 extends SimpleMigrationStep {
+class Version1000Date20261009000710 extends SchemaStep {
 	/**
 	 * @param Closure(): ISchemaWrapper $schemaClosure
 	 */
 	#[\Override]
-	public function changeSchema(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
+	protected function change(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
 		$schema = $schemaClosure();
 		if (!$schema->hasTable('social_followed_tag')) {
 			return null;

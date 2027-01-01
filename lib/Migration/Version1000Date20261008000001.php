@@ -13,7 +13,6 @@ use Closure;
 use OCP\DB\ISchemaWrapper;
 use OCP\DB\Types;
 use OCP\Migration\IOutput;
-use OCP\Migration\SimpleMigrationStep;
 
 /**
  * The two tables behind replies shown as comments in the Files app.
@@ -26,12 +25,12 @@ use OCP\Migration\SimpleMigrationStep;
  * in either direction. One row per file, as a post with three photos from
  * Files has its replies on all three.
  */
-class Version1000Date20261008000001 extends SimpleMigrationStep {
+class Version1000Date20261008000001 extends SchemaStep {
 	/**
 	 * @param Closure(): ISchemaWrapper $schemaClosure
 	 */
 	#[\Override]
-	public function changeSchema(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
+	protected function change(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
 		$schema = $schemaClosure();
 		$changed = false;
 

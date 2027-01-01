@@ -14,7 +14,6 @@ use OCA\Social\Db\CoreRequestBuilder;
 use OCP\DB\ISchemaWrapper;
 use OCP\DB\Types;
 use OCP\Migration\IOutput;
-use OCP\Migration\SimpleMigrationStep;
 
 /**
  * OAuth refresh tokens for the client API (`ClientService::refresh()`).
@@ -33,12 +32,12 @@ use OCP\Migration\SimpleMigrationStep;
  * and keeps working until its lifetime ends, after which its client signs in
  * again and receives one.
  */
-class Version1000Date20261113500001 extends SimpleMigrationStep {
+class Version1000Date20261113500001 extends SchemaStep {
 	/**
 	 * @param Closure(): ISchemaWrapper $schemaClosure
 	 */
 	#[\Override]
-	public function changeSchema(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
+	protected function change(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
 		$schema = $schemaClosure();
 		$changed = false;
 

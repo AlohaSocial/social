@@ -17,7 +17,6 @@ use OCP\DB\ISchemaWrapper;
 use OCP\DB\Types;
 use OCP\IAppConfig;
 use OCP\Migration\IOutput;
-use OCP\Migration\SimpleMigrationStep;
 
 /**
  * The hourly hashtag buckets the trends are counted from.
@@ -32,7 +31,7 @@ use OCP\Migration\SimpleMigrationStep;
  * trends pass that finds no `StreamRequest::TREND_BUCKETS_MARK`; clearing it
  * here makes that pass the one after this step.
  */
-class Version1000Date20261113200002 extends SimpleMigrationStep {
+class Version1000Date20261113200002 extends SchemaStep {
 	public function __construct(
 		private IAppConfig $appConfig,
 	) {
@@ -42,7 +41,7 @@ class Version1000Date20261113200002 extends SimpleMigrationStep {
 	 * @param Closure(): ISchemaWrapper $schemaClosure
 	 */
 	#[\Override]
-	public function changeSchema(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
+	protected function change(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
 		$schema = $schemaClosure();
 		$changed = false;
 

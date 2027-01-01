@@ -14,7 +14,6 @@ use OCA\Social\Db\CoreRequestBuilder;
 use OCP\DB\ISchemaWrapper;
 use OCP\DB\Types;
 use OCP\Migration\IOutput;
-use OCP\Migration\SimpleMigrationStep;
 
 /**
  * `social_server_block`: what is recorded about an instance-wide block or
@@ -23,12 +22,12 @@ use OCP\Migration\SimpleMigrationStep;
  * (`public_comment`), and when it was recorded. Unique on the domain; the
  * two lists in app config still decide what is blocked.
  */
-class Version1000Date20261113400001 extends SimpleMigrationStep {
+class Version1000Date20261113400001 extends SchemaStep {
 	/**
 	 * @param Closure(): ISchemaWrapper $schemaClosure
 	 */
 	#[\Override]
-	public function changeSchema(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
+	protected function change(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
 		$schema = $schemaClosure();
 		if ($schema->hasTable(CoreRequestBuilder::TABLE_SERVER_BLOCKS)) {
 			return null;

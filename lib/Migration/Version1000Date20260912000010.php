@@ -13,14 +13,13 @@ use Closure;
 use OCP\DB\QueryBuilder\IQueryBuilder;
 use OCP\IDBConnection;
 use OCP\Migration\IOutput;
-use OCP\Migration\SimpleMigrationStep;
 
 /**
  * One authorization per (app, account): `social_client_auth`, so several
  * people can sign in through the same app registration (Elk, Phanpy).
  * Unique on (client, account), so re-authorizing replaces, as in Mastodon.
  */
-class Version1000Date20260912000010 extends SimpleMigrationStep {
+class Version1000Date20260912000010 extends SchemaStep {
 	public function __construct(
 		private IDBConnection $connection,
 	) {
@@ -33,7 +32,7 @@ class Version1000Date20260912000010 extends SimpleMigrationStep {
 	 */
 	#[\Override]
 	public function postSchemaChange(IOutput $output, Closure $schemaClosure, array $options): void {
-		$schema = $schemaClosure();
+		$schema = $this->schema($schemaClosure);
 		if (!$schema->hasTable('social_client_auth') || !$schema->hasTable('social_client')) {
 			return;
 		}

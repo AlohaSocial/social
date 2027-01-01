@@ -18,6 +18,11 @@
 # the app is upgraded there and Nextcloud to 35 after it, the order an
 # administrator on 34 takes, and the checks run on 35 like the other legs'.
 #
+# The large leg asks something else: not whether the data survives but how long
+# it takes. It upgrades 0.10.0 on MariaDB with many rows and the tables of many
+# other apps (tests/Upgrade/large.sh) under a time limit, and counts how often
+# the schema is read, which on a small server is most of the time (#3367).
+#
 # Nightly, by hand, on a pull request that changes the schema or the upgrade
 # (upgrade-pr.yml lists the paths), and on a pull request labelled `full-ci`
 # (labelled-ci.yml).
@@ -55,8 +60,9 @@ jobs:
           # the squash adds an autoincrement key to two tables of 0.10.0,
           # which only MySQL refuses to do wrong
           - { from: v0.10.0, server: stable34, database: mysql }
+          - { from: v0.10.0, server: stable34, database: mariadb, large: true }
 
-    name: ${{ matrix.from == 'latest' && format('Upgrade on {0}', matrix.database) || format('Upgrade from {0} on {1}', matrix.from, matrix.database) }}
+    name: ${{ matrix.large && 'Upgrade a large server' || matrix.from == 'latest' && format('Upgrade on {0}', matrix.database) || format('Upgrade from {0} on {1}', matrix.from, matrix.database) }}
 
     services:
       # started for every leg; the others simply do not use them
@@ -163,7 +169,16 @@ jobs:
         # avatar over HTTP, which a single-worker server deadlocks on
         run: PHP_CLI_SERVER_WORKERS=4 php -S localhost:8080 &
 
+      - name: Fill a large server
+        if: matrix.large
+        run: |
+          set -euo pipefail
+          bash upgrade-to/tests/Upgrade/large.sh | mysql -h 127.0.0.1 -P 4445 -u root -prootpassword nextcloud
+          mysql -h 127.0.0.1 -P 4445 -u root -prootpassword \
+            -e "SET GLOBAL log_output = 'TABLE'; SET GLOBAL general_log = 1"
+
       - name: Seed data with the release
+        if: ${{ !matrix.large }}
         run: bash upgrade-to/tests/Upgrade/seed.sh
 
       - name: Swap in the change under test
@@ -176,7 +191,7 @@ jobs:
       - name: Upgrade
         run: |
           set -euo pipefail
-          php -d memory_limit=1G occ upgrade
+          timeout 15m php -d memory_limit=1G occ upgrade
           version=$(sed -n 's:.*<version>\(.*\)</version>.*:\1:p' "apps/$APP_NAME/appinfo/info.xml" | head -1)
           # the value is the last line: occ may print a warning about the
           # PCNTL functions to stdout before it
@@ -184,8 +199,20 @@ jobs:
           echo "Upgraded to $installed" | tee -a "$GITHUB_STEP_SUMMARY"
           test "$installed" = "$version"
 
+      - name: The schema is read a few times, not once per migration step
+        if: matrix.large
+        run: |
+          set -euo pipefail
+          reads=$(mysql -h 127.0.0.1 -P 4445 -u root -prootpassword -N -e "SET GLOBAL general_log = 0;
+            SELECT COUNT(*) FROM mysql.general_log WHERE command_type IN ('Query', 'Execute')
+            AND argument LIKE '%CHECK_CONSTRAINTS%' AND argument LIKE '%information_schema.COLUMNS%'")
+          echo "The upgrade read the schema $reads times" | tee -a "$GITHUB_STEP_SUMMARY"
+          # none would mean that the query looks different now, and that this counts nothing
+          test "$reads" -ge 1
+          test "$reads" -le 20
+
       - name: Upgrade Nextcloud to 35
-        if: matrix.server == 'stable34'
+        if: matrix.server == 'stable34' && !matrix.large
         run: |
           set -euo pipefail
           # the app and the data stay where they are; only the server's own
@@ -202,6 +229,7 @@ jobs:
           sleep 2
 
       - name: Run the backfills the upgrade queued
+        if: ${{ !matrix.large }}
         # what an upgrade leaves to cron: rows stored before a column existed
         # are filled in by queued jobs (Cron\RowBackfill), each queueing the
         # next run of itself, which the read-back below expects done
@@ -233,9 +261,11 @@ jobs:
         run: test "$(./occ config:app:get "$APP_NAME" dest_nid_filled | tail -n 1)" = 1
 
       - name: Seeded data reads back
+        if: ${{ !matrix.large }}
         run: python3 "apps/$APP_NAME/tests/Upgrade/verify.py"
 
       - name: PHPUnit integration
+        if: ${{ !matrix.large }}
         working-directory: apps/${{ env.APP_NAME }}
         run: composer run test:integration
 

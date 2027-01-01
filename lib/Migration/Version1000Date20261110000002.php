@@ -14,7 +14,6 @@ use OCA\Social\Db\CoreRequestBuilder;
 use OCP\DB\ISchemaWrapper;
 use OCP\DB\Types;
 use OCP\Migration\IOutput;
-use OCP\Migration\SimpleMigrationStep;
 
 /**
  * Lets a read skip the HTML sanitizer for text that went through it on the
@@ -30,12 +29,12 @@ use OCP\Migration\SimpleMigrationStep;
  * `Cron\Resanitize` has rewritten it; nothing is backfilled here, so the
  * upgrade itself stays short on a large table.
  */
-class Version1000Date20261110000002 extends SimpleMigrationStep {
+class Version1000Date20261110000002 extends SchemaStep {
 	/**
 	 * @param Closure(): ISchemaWrapper $schemaClosure
 	 */
 	#[\Override]
-	public function changeSchema(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
+	protected function change(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
 		$schema = $schemaClosure();
 		$changed = false;
 

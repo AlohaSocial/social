@@ -13,7 +13,6 @@ use Closure;
 use OCP\DB\ISchemaWrapper;
 use OCP\DB\Types;
 use OCP\Migration\IOutput;
-use OCP\Migration\SimpleMigrationStep;
 
 /**
  * Custom handles (§4.2): a handle on a domain the person owns, beside the
@@ -21,12 +20,12 @@ use OCP\Migration\SimpleMigrationStep;
  * checked and how many checks in a row it failed, so a handle whose record
  * went away can be shown as broken.
  */
-class Version1000Date20261008000070 extends SimpleMigrationStep {
+class Version1000Date20261008000070 extends SchemaStep {
 	/**
 	 * @param Closure(): ISchemaWrapper $schemaClosure
 	 */
 	#[\Override]
-	public function changeSchema(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
+	protected function change(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
 		$schema = $schemaClosure();
 		if (!$schema->hasTable('social_atproto_identity')) {
 			return null;

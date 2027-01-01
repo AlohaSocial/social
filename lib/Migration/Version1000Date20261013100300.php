@@ -13,19 +13,18 @@ use Closure;
 use OCP\DB\ISchemaWrapper;
 use OCP\DB\Types;
 use OCP\Migration\IOutput;
-use OCP\Migration\SimpleMigrationStep;
 
 /**
  * `social_atproto_plc_log.dead` and `.reason`: when the directory refused
  * or nullified an operation, and what it said. A dead operation is kept
  * for the record, never sent again, and no later operation follows it.
  */
-class Version1000Date20261013100300 extends SimpleMigrationStep {
+class Version1000Date20261013100300 extends SchemaStep {
 	/**
 	 * @param Closure(): ISchemaWrapper $schemaClosure
 	 */
 	#[\Override]
-	public function changeSchema(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
+	protected function change(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
 		$schema = $schemaClosure();
 		if (!$schema->hasTable('social_atproto_plc_log')) {
 			return null;

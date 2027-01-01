@@ -17,7 +17,6 @@ use OCP\DB\QueryBuilder\IQueryBuilder;
 use OCP\DB\Types;
 use OCP\IDBConnection;
 use OCP\Migration\IOutput;
-use OCP\Migration\SimpleMigrationStep;
 
 /**
  * `social_req_queue.creation`: when a delivery was queued. A delivery held
@@ -27,7 +26,7 @@ use OCP\Migration\SimpleMigrationStep;
  * account still has deliveries waiting (which keeps its signing key) and
  * serves `deleteByAuthor()`. Existing rows are dated now.
  */
-class Version1000Date20261116000001 extends SimpleMigrationStep {
+class Version1000Date20261116000001 extends SchemaStep {
 	public function __construct(
 		private IDBConnection $connection,
 	) {
@@ -37,7 +36,7 @@ class Version1000Date20261116000001 extends SimpleMigrationStep {
 	 * @param Closure(): ISchemaWrapper $schemaClosure
 	 */
 	#[\Override]
-	public function changeSchema(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
+	protected function change(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
 		$schema = $schemaClosure();
 		if (!$schema->hasTable(CoreRequestBuilder::TABLE_REQUEST_QUEUE)) {
 			return null;

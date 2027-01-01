@@ -16,7 +16,6 @@ use OCP\DB\ISchemaWrapper;
 use OCP\DB\Types;
 use OCP\IDBConnection;
 use OCP\Migration\IOutput;
-use OCP\Migration\SimpleMigrationStep;
 
 /**
  * `social_cache_actor.account_lower`: the handle, lowercased and indexed, so
@@ -25,9 +24,9 @@ use OCP\Migration\SimpleMigrationStep;
  * handle like `host`. A step of its own, since the squash is already
  * recorded as run on upgraded instances.
  */
-class Version1000Date20260925000002 extends SimpleMigrationStep {
-	/** Rows per backfill statement: three parameters a row, inside SQLite's 32,766. */
-	public const BATCH = 5000;
+class Version1000Date20260925000002 extends SchemaStep {
+	/** Rows per backfill statement; see `Version1000Date20260917000001` for why not more. */
+	public const BATCH = 500;
 
 	public function __construct(
 		private IDBConnection $connection,
@@ -38,7 +37,7 @@ class Version1000Date20260925000002 extends SimpleMigrationStep {
 	 * @param Closure(): ISchemaWrapper $schemaClosure
 	 */
 	#[\Override]
-	public function changeSchema(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
+	protected function change(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
 		$schema = $schemaClosure();
 		if (!$schema->hasTable('social_cache_actor')) {
 			return null;
@@ -66,6 +65,7 @@ class Version1000Date20260925000002 extends SimpleMigrationStep {
 		// that hands the prefix over as a string
 		$table = '`*PREFIX*' . CoreRequestBuilder::TABLE_CACHE_ACTORS . '`';
 
+		$progress = new UpgradeProgress('accounts');
 		$after = 0;
 		$done = 0;
 		while (true) {
@@ -97,7 +97,7 @@ class Version1000Date20260925000002 extends SimpleMigrationStep {
 			);
 
 			$done += count($page);
-			$output->info('lowercased the handle of ' . $done . ' cached account(s)');
+			$progress->at($done);
 
 			if (count($page) < self::BATCH) {
 				break;

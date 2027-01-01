@@ -13,7 +13,6 @@ use Closure;
 use OCP\DB\ISchemaWrapper;
 use OCP\DB\Types;
 use OCP\Migration\IOutput;
-use OCP\Migration\SimpleMigrationStep;
 
 /**
  * The AT Protocol side of every account: this instance is a Bluesky host.
@@ -33,7 +32,7 @@ use OCP\Migration\SimpleMigrationStep;
  * Byte columns are BLOBs larger than 64 KB, since a commit frame can exceed
  * MySQL's plain BLOB.
  */
-class Version1000Date20261008000010 extends SimpleMigrationStep {
+class Version1000Date20261008000010 extends SchemaStep {
 	/** MEDIUMBLOB on MySQL; the others do not size BLOBs */
 	private const BYTES = 16777215;
 
@@ -41,7 +40,7 @@ class Version1000Date20261008000010 extends SimpleMigrationStep {
 	 * @param Closure(): ISchemaWrapper $schemaClosure
 	 */
 	#[\Override]
-	public function changeSchema(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
+	protected function change(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
 		$schema = $schemaClosure();
 		$changed = false;
 

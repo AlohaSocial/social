@@ -14,14 +14,13 @@ use OCA\Social\Cron\CompactStoredCopies;
 use OCP\BackgroundJob\IJobList;
 use OCP\DB\ISchemaWrapper;
 use OCP\Migration\IOutput;
-use OCP\Migration\SimpleMigrationStep;
 
 /**
  * Queues `Cron\CompactStoredCopies`, which takes the copies nothing reads
  * back out of the posts and notifications stored so far. No schema change:
  * the rows are rewritten by the job, off the upgrade.
  */
-class Version1000Date20261012000100 extends SimpleMigrationStep {
+class Version1000Date20261012000100 extends SchemaStep {
 	public function __construct(
 		private IJobList $jobList,
 	) {
@@ -30,7 +29,7 @@ class Version1000Date20261012000100 extends SimpleMigrationStep {
 	#[\Override]
 	public function postSchemaChange(IOutput $output, Closure $schemaClosure, array $options): void {
 		/** @var ISchemaWrapper $schema */
-		$schema = $schemaClosure();
+		$schema = $this->schema($schemaClosure);
 		if ($schema->hasTable('social_stream')) {
 			$this->jobList->add(CompactStoredCopies::class, ['after' => '0']);
 		}

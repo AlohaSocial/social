@@ -12,19 +12,18 @@ namespace OCA\Social\Migration;
 use Closure;
 use OCP\DB\ISchemaWrapper;
 use OCP\Migration\IOutput;
-use OCP\Migration\SimpleMigrationStep;
 
 /**
  * Indexes a repository's records by CID, which `com.atproto.sync.getBlocks`
  * looks them up by.
  */
-class Version1000Date20261013100100 extends SimpleMigrationStep {
+class Version1000Date20261013100100 extends SchemaStep {
 	/**
 	 * @param Closure(): ISchemaWrapper $schemaClosure
 	 * @param array<string, mixed> $options
 	 */
 	#[\Override]
-	public function changeSchema(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
+	protected function change(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
 		$schema = $schemaClosure();
 		if (!$schema->hasTable('social_atproto_record')) {
 			return null;

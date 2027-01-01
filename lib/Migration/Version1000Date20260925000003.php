@@ -13,7 +13,6 @@ use Closure;
 use OCP\DB\ISchemaWrapper;
 use OCP\DB\Types;
 use OCP\Migration\IOutput;
-use OCP\Migration\SimpleMigrationStep;
 
 /**
  * `social_host_breaker`: which peers delivery is leaving alone, and until
@@ -21,14 +20,14 @@ use OCP\Migration\SimpleMigrationStep;
  * memcache. A file of its own for the reason `Version1000Date20260924000001`
  * gives: a table added to the squash would exist only on fresh installs.
  */
-class Version1000Date20260925000003 extends SimpleMigrationStep {
+class Version1000Date20260925000003 extends SchemaStep {
 	/**
 	 * @param IOutput $output
 	 * @param Closure(): ISchemaWrapper $schemaClosure
 	 * @param array $options
 	 */
 	#[\Override]
-	public function changeSchema(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
+	protected function change(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
 		$schema = $schemaClosure();
 
 		if (!$schema->hasTable('social_host_breaker')) {

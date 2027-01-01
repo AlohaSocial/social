@@ -15,7 +15,6 @@ use OCP\DB\QueryBuilder\IQueryBuilder;
 use OCP\DB\Types;
 use OCP\IDBConnection;
 use OCP\Migration\IOutput;
-use OCP\Migration\SimpleMigrationStep;
 
 /**
  * The whole schema, in one step, squashed from the earlier migrations;
@@ -37,7 +36,7 @@ use OCP\Migration\SimpleMigrationStep;
  * The version is a sort key, not a date: it must run before the remaining
  * data migrations, which need its tables.
  */
-class Version1000Date20221118000002 extends SimpleMigrationStep {
+class Version1000Date20221118000002 extends SchemaStep {
 	/** Duplicate follow pairs read per round trip. */
 	private const CHUNK = 500;
 
@@ -56,7 +55,7 @@ class Version1000Date20221118000002 extends SimpleMigrationStep {
 	 */
 	#[\Override]
 	public function preSchemaChange(IOutput $output, Closure $schemaClosure, array $options): void {
-		$schema = $schemaClosure();
+		$schema = $this->schema($schemaClosure);
 		if (!$schema->hasTable('social_follow') || $schema->getTable('social_follow')->hasIndex('social_f_oa_u')) {
 			return;
 		}
@@ -85,7 +84,7 @@ class Version1000Date20221118000002 extends SimpleMigrationStep {
 	 * @return ISchemaWrapper
 	 */
 	#[\Override]
-	public function changeSchema(IOutput $output, Closure $schemaClosure, array $options): ISchemaWrapper {
+	protected function change(IOutput $output, Closure $schemaClosure, array $options): ISchemaWrapper {
 		$schema = $schemaClosure();
 
 		if (!$schema->hasTable('social_action')) {
