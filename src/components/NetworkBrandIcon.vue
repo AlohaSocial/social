@@ -29,7 +29,7 @@ export default {
 		network: {
 			type: String,
 			required: true,
-			validator: (value) => Object.hasOwn(paths, value),
+			validator: (value) => typeof value === 'string' && Object.hasOwn(paths, value),
 		},
 	},
 

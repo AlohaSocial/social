@@ -7,6 +7,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import axios from '@nextcloud/axios'
 import SwitchWizard from '../../../src/views/SwitchWizard.vue'
+import NetworkBrandIcon from '../../../src/components/NetworkBrandIcon.vue'
 import { showError } from '../../../src/services/toast.js'
 
 vi.mock('@nextcloud/axios', () => ({ default: { get: vi.fn(), post: vi.fn() } }))
@@ -91,6 +92,29 @@ describe('SwitchWizard', () => {
 
 		const invalid = await mountWizard({ network: 'unknown' })
 		expect(invalid.find('.networks__item--chosen').exists()).toBe(false)
+	})
+
+	it.each([
+		{ network: null },
+		{ network: ['instagram'] },
+		{ network: ['instagram', 'twitter'] },
+		{ network: ['twitter', null] },
+	])('ignores non-string network query $network', async ({ network }) => {
+		const wrapper = await mountWizard({ network })
+		expect(wrapper.find('.networks__item--chosen').exists()).toBe(false)
+		wrapper.unmount()
+	})
+
+	it('accepts only known string brand identifiers', () => {
+		const validate = NetworkBrandIcon.props.network.validator
+
+		expect(validate('instagram')).toBe(true)
+		expect(validate('twitter')).toBe(true)
+		expect(validate('tiktok')).toBe(true)
+		expect(validate('youtube')).toBe(true)
+		for (const invalid of [null, 2, {}, ['instagram'], 'toString', 'constructor', 'unknown']) {
+			expect(validate(invalid)).toBe(false)
+		}
 	})
 
 	it('says nothing about the steps until a network is picked', async () => {

@@ -378,7 +378,7 @@ export default {
 	mounted() {
 		this.loadAnnouncement()
 		const source = this.$route?.query?.network
-		if (this.networks.some((one) => one.id === source)) {
+		if (typeof source === 'string' && this.networks.some((one) => one.id === source)) {
 			this.choose(source)
 		}
 	},
@@ -874,15 +874,15 @@ export default {
 		block-size: 36px;
 		flex: 0 0 auto;
 		border-radius: 10px;
-		color: #fff;
-		background: #111;
+		color: var(--social-on-dark-text);
+		background: var(--social-on-dark-brand-ground);
 
 		&--instagram {
-			background: #b51d76;
+			background: var(--social-on-dark-brand-instagram);
 		}
 
 		&--youtube {
-			background: #c00;
+			background: var(--social-on-dark-brand-youtube);
 		}
 	}
 

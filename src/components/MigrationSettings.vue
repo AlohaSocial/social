@@ -1754,8 +1754,8 @@ export default {
 	block-size: 24px;
 	flex: 0 0 auto;
 	border-radius: 6px;
-	color: #fff;
-	background: #111;
+	color: var(--social-on-dark-text);
+	background: var(--social-on-dark-brand-ground);
 
 	:deep(svg) {
 		inline-size: 16px;
@@ -1763,11 +1763,11 @@ export default {
 	}
 
 	&--instagram {
-		background: #b51d76;
+		background: var(--social-on-dark-brand-instagram);
 	}
 
 	&--youtube {
-		background: #c00;
+		background: var(--social-on-dark-brand-youtube);
 	}
 }
 
