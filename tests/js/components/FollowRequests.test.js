@@ -146,6 +146,35 @@ describe('FollowRequests', () => {
 			expect(wrapper.find('.follow-requests__more').exists()).toBe(false)
 		})
 
+		it('keeps the next page reachable after answering every visible request', async () => {
+			const wrapper = await mountView([bob, carol], NEXT)
+			axios.post.mockResolvedValueOnce({ data: {} }).mockResolvedValueOnce({ data: {} })
+			await wrapper.findAll('.follow-request__actions button')[0].trigger('click')
+			await flushPromises()
+			await wrapper.findAll('.follow-request__actions button')[1].trigger('click')
+			await flushPromises()
+
+			expect(wrapper.findAll('.follow-request')).toHaveLength(0)
+			expect(wrapper.get('.follow-requests__heading').text()).toBe('Follow requests')
+			axios.get.mockResolvedValueOnce({ data: [dave], headers: {} })
+			await wrapper.get('.follow-requests__more button').trigger('click')
+			await flushPromises()
+
+			expect(axios.get).toHaveBeenLastCalledWith(API + '/follow_requests', { params: { limit: 40, max_id: CURSOR } })
+			expect(wrapper.get('.follow-request').text()).toContain('Dave')
+			expect(wrapper.find('.follow-requests__more').exists()).toBe(false)
+		})
+
+		it('offers the next page even if no account in the first page could be resolved', async () => {
+			const wrapper = await mountView([], NEXT)
+			expect(wrapper.get('.follow-requests__heading').text()).toBe('Follow requests')
+			axios.get.mockResolvedValueOnce({ data: [dave], headers: {} })
+			await wrapper.get('.follow-requests__more button').trigger('click')
+			await flushPromises()
+
+			expect(wrapper.get('.follow-request').text()).toContain('Dave')
+		})
+
 		it('keeps the cursor it was given when a request on the page is answered first', async () => {
 			// the cursor belongs to the row the page ended on, which may be the
 			// very one answered: it still names the place the next page starts

@@ -4,9 +4,9 @@
 -->
 <template>
 	<!-- at the top of Activities while somebody is waiting; nothing at all otherwise -->
-	<section v-if="requests.length > 0 || loadFailed" class="follow-requests" :aria-labelledby="headingId">
+	<section v-if="requests.length > 0 || cursor !== '' || loadFailed" class="follow-requests" :aria-labelledby="headingId">
 		<h2 :id="headingId" class="follow-requests__heading">
-			{{ n('social', '%n person asks to follow you', '%n people ask to follow you', requests.length) }}
+			{{ cursor !== '' || loadFailed ? t('social', 'Follow requests') : n('social', '%n person asks to follow you', '%n people ask to follow you', requests.length) }}
 		</h2>
 		<!-- keyed on the account id, never on the index: on removal an index
 		     key makes Vue patch the row above into the one below -->

@@ -4181,7 +4181,10 @@ Every empty list goes through `EmptyContent`, so they all read the same way: a
 drawing, at most a title and one sentence, and at most one action. Beside the
 timelines that is follow requests and the held notification requests, a
 profile's followers, following, collections and tagged photos, and the Lists
-and Filters settings. The sections of Settings that list the reader's own
+and Filters settings. The follow-request section in Activities is hidden only
+when there are no loaded requests, no continuation cursor and no load error.
+A continuation can remain after every displayed request has been answered or
+when a page contains no resolvable accounts. The sections of Settings that list the reader's own
 posts (drafts, scheduled, waiting for review, archived) keep a line of text:
 a group of them is usually empty all at once, and four drawings stacked on one
 page would be louder than what they say. So do the four cards of the Blocking
