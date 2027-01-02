@@ -156,6 +156,30 @@ class ConversationsRequestTest extends TestCase {
 		$this->assertSame([], $this->conversations->getThreadFor(self::AUTHOR, self::PUBLIC));
 	}
 
+	/**
+	 * MySQL drops a condition from an outer join under this plan, which it
+	 * picks by itself or not depending on what the tables hold.
+	 */
+	public function testAPublicParentEndsTheDirectWalkWhateverPlanMySqlPicks(): void {
+		$db = Server::get(IDBConnection::class);
+		if ($db->getDatabaseProvider(true) !== IDBConnection::PLATFORM_MYSQL) {
+			$this->markTestSkipped('only MySQL has these switches');
+		}
+
+		$this->note(self::PUBLIC, ACore::CONTEXT_PUBLIC);
+		$this->note(self::ROOT, self::READER, self::PUBLIC);
+		$this->note(self::DEEPER, self::READER, self::ROOT);
+
+		$db->executeStatement("SET SESSION optimizer_switch = 'materialization=on,firstmatch=off,loosescan=off,duplicateweedout=off'");
+		try {
+			$links = $this->conversations->getAncestorLinks([self::DEEPER], 5, true);
+		} finally {
+			$db->executeStatement('SET SESSION optimizer_switch = DEFAULT');
+		}
+
+		$this->assertSame([self::DEEPER, self::ROOT], array_keys($links));
+	}
+
 	public function testDirectThreadWalkStillReachesLateJoinersAcrossMissingAndStaleRoots(): void {
 		$this->person(self::READER, true);
 		$this->person(self::OUTSIDER, true);

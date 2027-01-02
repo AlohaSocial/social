@@ -76,7 +76,8 @@ class ConversationsRequest extends ConversationsRequestBuilder {
 	/**
 	 * The posts the given ids name and up to `$levels - 1` ancestors each, in
 	 * one self-joining statement, each with its stored thread root
-	 * (`rootPrim`, '' where none) past which a walk need not go.
+	 * (`rootPrim`, '' where none) past which a walk need not go. With
+	 * `$directOnly` a walk ends below the first post that is not direct.
 	 *
 	 * @param string[] $ids
 	 *
@@ -101,8 +102,7 @@ class ConversationsRequest extends ConversationsRequestBuilder {
 					$child, self::TABLE_STREAM, $alias,
 					$expr->andX(
 						$expr->eq($alias . '.id_prim', $child . '.in_reply_to_prim'),
-						$expr->neq($child . '.in_reply_to_prim', $qb->createNamedParameter('')),
-						...($directOnly ? [$this->directCondition($qb, $alias)] : [])
+						$expr->neq($child . '.in_reply_to_prim', $qb->createNamedParameter(''))
 					)
 				);
 			}
@@ -111,6 +111,14 @@ class ConversationsRequest extends ConversationsRequestBuilder {
 				->selectAlias($alias . '.nid', $alias . '_nid')
 				->selectAlias($alias . '.in_reply_to', $alias . '_in_reply_to')
 				->selectAlias($alias . '.root_prim', $alias . '_root_prim');
+			if ($directOnly && $level > 0) {
+				// read as a column, never as a condition of the join: MySQL may
+				// turn an EXISTS there into a semijoin that joins every parent
+				$qb->selectAlias(
+					$qb->createFunction('CASE WHEN ' . $this->directCondition($qb, $alias) . ' THEN 1 ELSE 0 END'),
+					$alias . '_direct'
+				);
+			}
 		}
 		$qb->where(
 			$expr->in('a0.id_prim', $qb->createNamedParameter($prims, IQueryBuilder::PARAM_STR_ARRAY))
@@ -125,7 +133,8 @@ class ConversationsRequest extends ConversationsRequestBuilder {
 		while ($data = $cursor->fetch()) {
 			for ($level = 0; $level < $levels; $level++) {
 				$prefix = 'a' . $level . '_';
-				if (($data[$prefix . 'id'] ?? null) === null) {
+				if (($data[$prefix . 'id'] ?? null) === null
+					|| ($directOnly && $level > 0 && (int)$data[$prefix . 'direct'] !== 1)) {
 					break;
 				}
 
