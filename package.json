@@ -17,7 +17,7 @@
 		"build": "NODE_ENV=production webpack --progress --config webpack.common.js",
 		"serve": "NODE_ENV=development webpack serve --progress --config webpack.common.js",
 		"lint": "eslint src tests/js tests/e2e packages tools/webpack *.js *.mjs",
-		"typecheck": "tsc -p jsconfig.json && vue-tsc --noEmit -p jsconfig.vue.json",
+		"typecheck": "tsc -p jsconfig.json && node tools/vue-tsc.mjs --noEmit -p jsconfig.vue.json",
 		"lint:fix": "eslint src tests/js tests/e2e packages tools/webpack *.js *.mjs --fix",
 		"stylelint": "stylelint src css",
 		"stylelint:fix": "stylelint src css --fix",
@@ -89,7 +89,8 @@
 		"stylelint-config-recommended-vue": "^2.0.0",
 		"terser-webpack-plugin": "^5.6.1",
 		"ts-loader": "^9.6.2",
-		"typescript": "^5.9.3",
+		"typescript": "^7.1.2",
+		"typescript-5": "npm:typescript@^5.9.3",
 		"vite": "^8.4.5",
 		"vitest": "^5.1.2",
 		"vue-loader": "^17.4.2",
@@ -124,6 +125,9 @@
 		"launch-editor": "2.14.2",
 		"webdav": {
 			"minimatch": "^11.0.31"
+		},
+		"@nextcloud/eslint-config": {
+			"typescript": "^5.9.3"
 		}
 	}
 }

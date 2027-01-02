@@ -13,7 +13,7 @@ import { reactive } from 'vue'
  * over and take them back. `App.vue` draws it (`MiniPlayer.vue`) while
  * `status` is set.
  *
- * @type {{status: object|null, position: number, playing: boolean}}
+ * @type {{status: AnyObject|null, position: number, playing: boolean}}
  */
 export const miniPlayer = reactive({
 	/** the video post playing small, or null when nothing is */
@@ -27,7 +27,7 @@ export const miniPlayer = reactive({
 /**
  * Takes a video that was playing on its watch page into the small player.
  *
- * @param {object} status the video post
+ * @param {AnyObject} status the video post
  * @param {number} position where it had got to, in seconds
  */
 export function handOff(status, position) {

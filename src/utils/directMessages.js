@@ -4,7 +4,7 @@
  */
 
 /**
- * @param {object|null|undefined} status a message
+ * @param {AnyObject|null|undefined} status a message
  * @return {number} when it was written, for sorting; 0 when it does not say
  */
 export function writtenAt(status) {
@@ -38,8 +38,8 @@ function hostOf(url) {
  * Removes only a leading mention of the recipient; other mentions in
  * the message keep their meaning.
  *
- * @param {object} message Direct message status.
- * @param {object|null} recipient Conversation partner whose routing mention is hidden.
+ * @param {AnyObject} message Direct message status.
+ * @param {AnyObject|null} recipient Conversation partner whose routing mention is hidden.
  * @return {string}
  */
 export function withoutProtocolRecipient(message, recipient = null) {
@@ -94,7 +94,7 @@ export function withoutProtocolRecipient(message, recipient = null) {
  * the composer puts in front of every direct message.
  *
  * @param {string} mention what the mention says
- * @param {object|null} recipient the other party, when it is known
+ * @param {AnyObject|null} recipient the other party, when it is known
  * @param {string} href where the mention links, when it is a link
  * @return {boolean} whether it may be hidden
  */

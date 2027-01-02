@@ -195,8 +195,8 @@ const NONCE_MAX_LENGTH = 32
  * @param {string} challenge as the server issued it
  * @param {number} bits the difficulty
  * @param {object} [options] how to report and when to stop
- * @param {function(number): void} [options.onProgress] called with the attempts so far after each batch
- * @param {function(): boolean} [options.cancelled] the search ends, answering null, once this is true
+ * @param {(attempts: number) => void} [options.onProgress] called with the attempts so far after each batch
+ * @param {() => boolean} [options.cancelled] the search ends, answering null, once this is true
  * @param {number} [options.batch] attempts between two reports
  * @return {Promise<string|null>} the nonce
  */

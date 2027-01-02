@@ -12,7 +12,7 @@ import { accountAvatarUrl } from './accountAvatar.js'
 
 /**
  * @param {string} text what was typed after the @
- * @return {Promise<object>} the accounts this server and its peers know by it
+ * @return {Promise<AnyObject>} the accounts this server and its peers know by it
  */
 function searchAccounts(text) {
 	return axios.get(generateUrl('apps/social/api/v1/global/accounts/search'), { params: { search: text } })
@@ -20,7 +20,7 @@ function searchAccounts(text) {
 
 /**
  * @param {string} text what was typed after the #
- * @return {Promise<object>} the hashtags that start with it
+ * @return {Promise<AnyObject>} the hashtags that start with it
  */
 function searchHashtags(text) {
 	return axios.get(generateUrl('apps/social/api/v1/global/tags/search'), { params: { search: text } })
@@ -33,7 +33,7 @@ function searchHashtags(text) {
  * `mentionTemplates.js`, which escapes it. The template functions are called
  * with tributejs's own objects as `this`, which is why they are not arrows.
  *
- * @return {object} the options for `new Tribute()`
+ * @return {AnyObject} the options for `new Tribute()`
  */
 export function mentionTributeOptions() {
 	return {

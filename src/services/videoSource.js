@@ -16,8 +16,8 @@ import { videoAttachmentOf } from '../utils/videoCard.js'
  * The attachment a video post is watched as: its first video, else the first
  * file served as one, as the server's `video_card` does.
  *
- * @param {object|null|undefined} post the video post
- * @return {object|null}
+ * @param {AnyObject|null|undefined} post the video post
+ * @return {AnyObject|null}
  */
 export function playedAttachmentOf(post) {
 	return videoAttachmentOf(post)
@@ -26,7 +26,7 @@ export function playedAttachmentOf(post) {
 }
 
 /**
- * @param {object|null|undefined} attachment the attachment
+ * @param {AnyObject|null|undefined} attachment the attachment
  * @return {boolean} whether it is an HLS playlist and nothing else
  */
 export function isPlaylist(attachment) {
@@ -39,7 +39,7 @@ export function isPlaylist(attachment) {
  * The master playlist of a local video's ladder, where there is one. A plain
  * file is beside it to fall back to.
  *
- * @param {object|null|undefined} attachment the attachment
+ * @param {AnyObject|null|undefined} attachment the attachment
  * @return {string} '' when there is none
  */
 export function ladderSourceOf(attachment) {
@@ -53,7 +53,7 @@ export function ladderSourceOf(attachment) {
  * file itself as `preview_url`, which would make the browser download it, so
  * only a preview that differs from the source counts.
  *
- * @param {object|null|undefined} attachment the attachment
+ * @param {AnyObject|null|undefined} attachment the attachment
  * @return {string|undefined} undefined leaves the attribute off
  */
 export function posterOf(attachment) {
@@ -72,12 +72,12 @@ export function posterOf(attachment) {
  * calls `onFallback`.
  *
  * @param {HTMLVideoElement} element the element to play in
- * @param {object} attachment the video attachment
+ * @param {AnyObject} attachment the video attachment
  * @param {object} [options] what to ask and tell the caller
  * @param {() => boolean} [options.isCurrent] whether the element is still wanted once the library has arrived
  * @param {() => void} [options.onFallback] called when a ladder gave way to the plain file
- * @param {(hls: object, Hls: object) => void} [options.onCreated] called with the player before it loads, to listen to it
- * @return {Promise<object|null>} the hls.js player, or null where none was needed or none could be made
+ * @param {(hls: AnyObject, Hls: AnyObject) => void} [options.onCreated] called with the player before it loads, to listen to it
+ * @return {Promise<AnyObject|null>} the hls.js player, or null where none was needed or none could be made
  */
 export async function attachHls(element, attachment, { isCurrent = () => true, onFallback = () => {}, onCreated = () => {} } = {}) {
 	const playlist = isPlaylist(attachment)

@@ -7,7 +7,7 @@
  * Saves a file fetched as a blob, through a generated link: an error of the
  * request is then caught by its caller rather than replacing the page.
  *
- * @param {object} response the answer, its `data` a Blob
+ * @param {AnyObject} response the answer, its `data` a Blob
  * @param {string} fallback the name when the server gave none
  */
 export function saveDownload(response, fallback) {

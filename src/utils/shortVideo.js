@@ -306,7 +306,7 @@ export async function trimVideo(file, start, end, { onProgress = () => {} } = {}
 		recorder.start(250)
 		await video.play()
 
-		await new Promise((resolve) => {
+		await /** @type {Promise<void>} */ (new Promise((resolve) => {
 			const draw = () => {
 				context.drawImage(video, 0, 0, canvas.width, canvas.height)
 				onProgress(Math.min(1, (video.currentTime - start) / Math.max(0.001, end - start)))
@@ -317,7 +317,7 @@ export async function trimVideo(file, start, end, { onProgress = () => {} } = {}
 				window.requestAnimationFrame(draw)
 			}
 			draw()
-		})
+		}))
 
 		video.pause()
 		recorder.stop()

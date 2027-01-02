@@ -44,7 +44,7 @@ export function pollIsComplete(options) {
  * @param {Date|null} post.scheduledAt when it is to go out, null for now
  * @param {{options: string[], expiresIn: number, multiple: boolean}|null} post.poll the poll, null for none
  * @param {{name: string, start_time: string, end_time: string|null, location: string}|null} post.event the Fediverse event, null for an ordinary post
- * @return {object} the request body
+ * @return {AnyObject} the request body
  */
 export function statusPayload(post) {
 	const body = {
@@ -100,7 +100,7 @@ export function statusPayload(post) {
 
 /**
  * @param {{title: string, category: string, licence: string}} video what the poster said
- * @return {object} the fields that were filled in
+ * @return {AnyObject} the fields that were filled in
  */
 function videoFields(video) {
 	const fields = {}

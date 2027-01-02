@@ -393,7 +393,7 @@ export function useComposerAttachments({ expand, root }) {
 	 * while the server was asked.
 	 *
 	 * @param {string} key the attachment
-	 * @param {object|undefined} mediaData the stored media, or nothing when it was refused
+	 * @param {AnyObject|undefined} mediaData the stored media, or nothing when it was refused
 	 */
 	function settle(key, mediaData) {
 		if (attachments.value[key] === undefined) {
@@ -899,7 +899,7 @@ export function useComposerAttachments({ expand, root }) {
 	 * Puts back the attachments of a post being edited, by id rather than
 	 * uploading them again, as many as there is room for.
 	 *
-	 * @param {object[]} media the post's `media_attachments`
+	 * @param {AnyObject[]} media the post's `media_attachments`
 	 */
 	function restoreMedia(media) {
 		const restored = { ...attachments.value }

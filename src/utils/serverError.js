@@ -201,7 +201,7 @@ export function errorSentence(code, said = {}, labels = {}) {
  * fallback. The server's words are kept for the details: `message` where the
  * answer has one, `error` otherwise.
  *
- * @param {object} error what axios threw
+ * @param {AnyObject} error what axios threw
  * @param {string} fallback what to say when the code is none this page knows
  * @param {Record<string, string>} [labels] what the page calls each of its fields, by the name the server uses
  * @return {{text: string, details: string}} the sentence, and the server's own words for the details
@@ -219,7 +219,7 @@ export function errorOf(error, fallback, labels = {}) {
 /**
  * A reverse proxy may refuse an oversized migration upload without JSON.
  *
- * @param {object} error the upload failure
+ * @param {AnyObject} error the upload failure
  * @param {string} fallback the message when no server error is known
  */
 export function migrationUploadError(error, fallback) {

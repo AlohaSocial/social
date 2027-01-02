@@ -62,10 +62,10 @@ function seeded(seed) {
 /**
  * Turns the suggestions the server sent into nodes and ties.
  *
- * @param {Array<{ account: object, via?: string[] }>} suggestions as the follow-graph route answers
+ * @param {Array<{ account: AnyObject, via?: string[] }>} suggestions as the follow-graph route answers
  * @param {object} [options] options
  * @param {number} [options.seed] where the first positions come from
- * @return {{ nodes: object[], links: object[] }} the sky, before it has settled
+ * @return {{ nodes: AnyObject[], links: AnyObject[] }} the sky, before it has settled
  */
 export function buildGraph(suggestions, { seed = 7 } = {}) {
 	const random = seeded(seed)
@@ -112,8 +112,8 @@ export function buildGraph(suggestions, { seed = 7 } = {}) {
 /**
  * Moves every node one step along the forces on it.
  *
- * @param {object[]} nodes the nodes, changed in place
- * @param {object[]} links the ties between them
+ * @param {AnyObject[]} nodes the nodes, changed in place
+ * @param {AnyObject[]} links the ties between them
  * @return {number} how far the nodes moved in total, which falls to nothing as
  *                  the sky settles
  */
@@ -199,8 +199,8 @@ export function step(nodes, links) {
  * Runs the layout until it has settled, all at once, for a reader who asked
  * for no motion and for the tests.
  *
- * @param {object[]} nodes the nodes, changed in place
- * @param {object[]} links the ties
+ * @param {AnyObject[]} nodes the nodes, changed in place
+ * @param {AnyObject[]} links the ties
  * @param {number} [limit] the most steps to take
  * @return {number} how many steps it took
  */

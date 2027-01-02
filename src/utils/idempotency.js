@@ -14,7 +14,7 @@ import { uuid } from './uuid.js'
  * A draft brings its own key, which another device or a reload may already
  * have sent it with. It is used for one body only.
  *
- * @return {{keyFor: function(object, string=): string, sent: function(): void}} the keeper
+ * @return {{keyFor: (body: AnyObject, draftKey?: string) => string, sent: () => void}} the keeper
  */
 export function idempotencyKeeper() {
 	/** @type {{body: string, key: string}|null} */

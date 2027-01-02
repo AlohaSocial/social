@@ -25,14 +25,14 @@ const MIN_WATCH = 250
 /**
  * @param {object} [options] what it works with
  * @param {string} [options.context] what the signals say they came from
- * @param {(status: object) => boolean} [options.isOwn] whether the reader wrote a post
+ * @param {(status: AnyObject) => boolean} [options.isOwn] whether the reader wrote a post
  * @param {() => number} [options.now] the clock
- * @param {(events: object[], options?: {legacy: boolean}) => Promise<void>} [options.send] how an event goes out
+ * @param {(events: AnyObject[], options?: {legacy: boolean}) => Promise<void>} [options.send] how an event goes out
  * @param {() => boolean} [options.enabled] whether anything may be learned right now
  * @param {number|null} [options.generation] consent/reset generation
  * @param {boolean} [options.allowUntagged] whether the ranked feed may learn from posts without hashtags
  * @param {() => boolean} [options.legacyLearning] whether legacy hashtag learning is separately enabled
- * @return {object} the signals of one stack
+ * @return {AnyObject} the signals of one stack
  */
 export function createShortSignals({
 	context = 'shorts',
@@ -44,17 +44,17 @@ export function createShortSignals({
 	allowUntagged = false,
 	legacyLearning = () => false,
 } = {}) {
-	/** @type {{status: object, slideId: string|number, enteredAt: number, watchedSeconds: number, lastTime: number, position: number, duration: number, completed: boolean}|null} */
+	/** @type {{status: AnyObject, slideId: string|number, enteredAt: number, watchedSeconds: number, lastTime: number, position: number, duration: number, completed: boolean}|null} */
 	let current = null
 	let learningGeneration = Number.isInteger(generation) && generation >= 0 ? generation : null
 	/** posts whose one signal this page view has already sent */
 	const said = new Set()
-	/** @type {Map<string, {status: object, watchedSeconds: number, durationSeconds: number, skipped: boolean}>} */
+	/** @type {Map<string, {status: AnyObject, watchedSeconds: number, durationSeconds: number, skipped: boolean}>} */
 	const postPlayback = new Map()
 
 	/**
 	 * @param {'skip'|'video_watch_ratio'} kind accepted server signal
-	 * @param {object} status the post
+	 * @param {AnyObject} status the post
 	 * @param {{ratio?: number, ms?: number}} [extra] event details
 	 */
 	function report(kind, status, extra = {}) {
@@ -142,7 +142,7 @@ export function createShortSignals({
 		/**
 		 * The reader arrived at a slide: whatever they were on is left.
 		 *
-		 * @param {object|null|undefined} status the post of the slide now on screen
+		 * @param {AnyObject|null|undefined} status the post of the slide now on screen
 		 * @param {string|number} [slideId] the identity of this video within the post
 		 */
 		enter(status, slideId = status?.id) {
@@ -162,7 +162,7 @@ export function createShortSignals({
 		 * What the player says as it plays (`timeupdate`). A jump back from
 		 * near the end counts as a loop, which fires no `ended`.
 		 *
-		 * @param {object} status the post the player is showing
+		 * @param {AnyObject} status the post the player is showing
 		 * @param {HTMLVideoElement} video the player
 		 * @param {string|number} [slideId] the identity of this video within the post
 		 */
@@ -185,7 +185,7 @@ export function createShortSignals({
 		/**
 		 * The player reached the end (`ended`).
 		 *
-		 * @param {object} status the post the player is showing
+		 * @param {AnyObject} status the post the player is showing
 		 * @param {string|number} [slideId] the identity of this video within the post
 		 */
 		ended(status, slideId = status?.id) {

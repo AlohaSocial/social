@@ -14,7 +14,7 @@ const PREFERENCES_TTL = 30_000
 const LEGACY_SIGNAL_KINDS = new Set(['dwell', 'skip', 'open', 'media', 'link', 'mute'])
 const signalDelivery = new WeakMap()
 
-/** @param {object} event a buffered observation @return {{legacy: boolean, learning: boolean}} */
+/** @param {AnyObject} event a buffered observation @return {{legacy: boolean, learning: boolean}} */
 function deliveryState(event) {
 	let state = signalDelivery.get(event)
 	if (!state) {
@@ -64,7 +64,7 @@ export function isTracking(interests) {
  * Whether the server currently permits activity-learning signals.
  * Older servers expose only the reader's learning mode.
  *
- * @param {object|null|undefined} preferences the versioned recommendation preferences
+ * @param {AnyObject|null|undefined} preferences the versioned recommendation preferences
  * @return {boolean}
  */
 export function isRecommendationLearningActive(preferences) {
@@ -86,7 +86,7 @@ export function hasInterestsFeed(interests) {
 	return interests?.enabled === true && interests?.learning === true
 }
 
-/** @return {Promise<object>} the whole state */
+/** @return {Promise<AnyObject>} the whole state */
 export async function fetchInterests() {
 	const { data } = await axios.get(url())
 
@@ -94,8 +94,8 @@ export async function fetchInterests() {
 }
 
 /**
- * @param {object} settings any of `learning`, `paused`, `languages`, `noticeAcknowledged`
- * @return {Promise<object>} the whole state, as saved
+ * @param {AnyObject} settings any of `learning`, `paused`, `languages`, `noticeAcknowledged`
+ * @return {Promise<AnyObject>} the whole state, as saved
  */
 export async function saveInterestSettings(settings) {
 	const { data } = await axios.put(url('/settings'), settings)
@@ -106,7 +106,7 @@ export async function saveInterestSettings(settings) {
 /**
  * @param {object} [options] how to read the preferences
  * @param {boolean} [options.force] ask again even while a settled answer is cached
- * @return {Promise<object>} the versioned profile generation and consent state
+ * @return {Promise<AnyObject>} the versioned profile generation and consent state
  */
 export async function fetchRecommendationPreferences({ force = false } = {}) {
 	return dedupeRequest(PREFERENCES_KEY, async () => (await axios.get(recommendationsUrl('/preferences'))).data, {
@@ -146,7 +146,7 @@ export async function recordRecommendationProfileVisit(profileId) {
  * the CSRF token normally travels, so it rides in the query; and it has to be
  * a Blob to be sent as JSON rather than as text.
  *
- * @param {object[]} events at most 100, as the contract describes them
+ * @param {AnyObject[]} events at most 100, as the contract describes them
  * @param {object} [options] how to send it
  * @param {boolean} [options.beacon] the page is going away
  * @param {boolean} [options.legacy] whether to send events to legacy hashtag learning
@@ -259,7 +259,7 @@ export async function undoLessLikeThis(statusId) {
 	await axios.delete(url('/less/' + encodeURIComponent(statusId)))
 }
 
-/** @return {Promise<object>} the state, empty */
+/** @return {Promise<AnyObject>} the state, empty */
 export async function resetInterests() {
 	return (await axios.post(url('/reset'))).data
 }

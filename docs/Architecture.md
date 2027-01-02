@@ -3432,7 +3432,12 @@ The Mastodon and ActivityPub entities the app exchanges are described as JSDoc
 typedefs in `src/types/`, and `npm run typecheck` holds the stores, services and
 utilities to them (`jsconfig.json`). The same script runs `vue-tsc` over the
 whole of `src/`, single-file components included (`jsconfig.vue.json`), and
-fails on any error.
+fails on any error. The first half runs on TypeScript 7. `vue-tsc` and
+`typescript-eslint` need the JavaScript interface it no longer has, so they keep
+TypeScript 5: `tools/vue-tsc.mjs` hands `vue-tsc` the `typescript-5` package,
+and an override in `package.json` does the same for the lint configuration.
+TypeScript 7 takes `{object}` in JSDoc as an object without known properties;
+`AnyObject` (`src/types/globals.d.ts`) says that a shape is not written down.
 
 Each store is installed per Pinia instance rather than per module registration, which is the difference that matters for tests — two Pinias give two sets of state, where the Vuex modules shared one object literal between them.
 
