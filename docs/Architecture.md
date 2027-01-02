@@ -334,6 +334,8 @@ The tables are created by `lib/Migration/Version1000Date20221118000002.php` — 
 | `social_ext_signup` | Registrations of external users that are not accounts yet: the handle and email they reserve, the password hash, the SHA-256 of the confirmation token, whether the email is confirmed (`verified`) and whether an administrator has to decide (`approval`), the invitation used and a salted hash of the address it came from Since `Version1000Date20261114000002` also the app authorization request a registration started from an app returns to (`return_to`), and the HMAC of the code sent with the confirmation link (`code_hash`) with the wrong codes tried (`code_attempts`). |
 | `social_ext_invite` | Invitation links for external users: the token as it is sent, who made it, how many registrations it admits (`max_uses`, 0 for any number), how many it has (`uses`) and when it expires (`expires`, unix seconds, 0 for never) |
 
+Collection item pages count only readable posts. `CollectionsRequest` reads at most 100 ordered membership keys per batch, hydrates them with the same per-post visibility and archive predicates as before, and refills until the visible page is full or the collection ends. The visible offset also applies to previews; the raw membership count remains the collection's size and capacity check.
+
 AT Protocol TIDs (`Tid`) combine 53-bit microsecond timestamps and a 10-bit
 clock id into 13 sortable base32 characters. Encoding, decoding, monotonic
 revision advancement and future-revision checks use decimal-string arithmetic,

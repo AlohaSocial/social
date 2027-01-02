@@ -226,19 +226,42 @@ class CollectionsRequest extends CollectionsRequestBuilder {
 	}
 
 	/**
-	 * The posts of a collection, in the owner's order. Two queries, as for every
-	 * timeline: the first picks the posts, the second reads them with author and
-	 * the viewer's actions, and the order is re-applied since `IN (...)` does not
-	 * keep it.
+	 * The visible posts of a collection, in the owner's order. Pagination must
+	 * count only readable posts, so refill from bounded batches of raw items
+	 * whenever the visibility predicate leaves a gap. The common first page
+	 * with no filtered items uses just two queries.
 	 *
 	 * @return Stream[]
 	 */
 	public function getItems(Collection $collection, int $limit = self::MAX_ITEMS, int $offset = 0): array {
-		$prims = $this->getItemPrims($collection, $limit, $offset);
-		if ($prims === []) {
-			return [];
+		$limit = max(1, min($limit, self::MAX_ITEMS));
+		$offset = max(0, $offset);
+		$rawOffset = 0;
+		$batchSize = $offset === 0 ? $limit : self::MAX_ITEMS;
+		$page = [];
+		while (count($page) < $limit) {
+			$prims = $this->getItemPrims($collection, $batchSize, $rawOffset);
+			if ($prims === []) {
+				break;
+			}
+			$visible = $this->readVisibleItems($prims);
+			$page = array_merge($page, array_slice($visible, $offset, $limit - count($page)));
+			$offset = max(0, $offset - count($visible));
+			if (count($prims) < $batchSize) {
+				break;
+			}
+			$rawOffset += count($prims);
+			$batchSize = self::MAX_ITEMS;
 		}
 
+		return $page;
+	}
+
+	/**
+	 * @param string[] $prims
+	 * @return Stream[]
+	 */
+	private function readVisibleItems(array $prims): array {
 		$qb = $this->getStreamSelectSql();
 		$qb->andWhere(
 			$qb->expr()->in('s.id_prim', $qb->createNamedParameter($prims, IQueryBuilder::PARAM_STR_ARRAY))
