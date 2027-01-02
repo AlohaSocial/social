@@ -427,6 +427,41 @@ class FirehoseDaemonTest extends TestCase {
 		$this->assertFalse(end($this->reports)['running']);
 	}
 
+	/**
+	 * The status as a cron run reads it: the app values are read once, and
+	 * again only after forgetAppValues().
+	 *
+	 * @param int $atStart when the daemon had last reported as cron started
+	 * @param int $now when it last reported in the database
+	 */
+	private function statusFromCron(int $atStart, int $now): ?array {
+		$read = $atStart;
+		$configService = $this->createMock(ConfigService::class);
+		$configService->method('forgetAppValues')->willReturnCallback(static function () use (&$read, $now): void {
+			$read = $now;
+		});
+		$configService->method('getAppValue')->willReturnCallback(static function () use (&$read): string {
+			return (string)json_encode(['running' => true, 'pid' => 7, 'started' => 1, 'seen' => $read, 'head' => 9, 'subscribers' => 18]);
+		});
+		$time = $this->createMock(ITimeFactory::class);
+		$time->method('getTime')->willReturn(self::T0);
+
+		return (new FirehoseDaemon(
+			$this->createMock(AtprotoConfig::class), $this->events, $configService, $time, $this->createMock(LoggerInterface::class)
+		))->status();
+	}
+
+	public function testALongCronRunSeesTheDaemonsLatestReport(): void {
+		$status = $this->statusFromCron(self::T0 - 126, self::T0 - 5);
+
+		$this->assertTrue($status['running']);
+		$this->assertSame(self::T0 - 5, $status['seen']);
+	}
+
+	public function testADaemonThatStoppedReportingIsNotRunning(): void {
+		$this->assertFalse($this->statusFromCron(self::T0 - 126, self::T0 - 126)['running']);
+	}
+
 	private function daemon(): FirehoseDaemon {
 		$time = $this->createMock(ITimeFactory::class);
 		$time->method('getTime')->willReturnCallback(function (): int {

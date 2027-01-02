@@ -43,7 +43,10 @@ use OCA\Social\Interfaces\Object\ImageInterface;
 use OCA\Social\Interfaces\Object\LikeInterface;
 use OCA\Social\Interfaces\Object\NoteInterface;
 use OCA\Social\Interfaces\Object\StoryInterface;
+use OCA\Social\Model\ActivityPub\ACore;
+use OCA\Social\Model\ActivityPub\Activity\Add;
 use OCA\Social\Model\ActivityPub\Activity\Create;
+use OCA\Social\Model\ActivityPub\Activity\Remove;
 use OCA\Social\Model\ActivityPub\Actor\Person;
 use OCA\Social\Model\ActivityPub\Object\Document;
 use OCA\Social\Model\ActivityPub\Object\Follow;
@@ -415,6 +418,62 @@ class ImportServiceTest extends TestCase {
 
 		$this->expectException(InvalidOriginException::class);
 		$this->service->parseIncomingRequest($this->incomingNote('evil.example'));
+	}
+
+	/** As Mastodon pins and unpins: neither activity has an id. */
+	private function pinWithoutId(string $type, string $origin): ACore {
+		$this->useRealActivityPub();
+		$activity = $this->service->importFromJson((string)json_encode([
+			'@context' => 'https://www.w3.org/ns/activitystreams',
+			'type' => $type,
+			'actor' => 'https://remote.example/users/alice',
+			'target' => 'https://remote.example/users/alice/collections/featured',
+			'object' => 'https://remote.example/users/alice/statuses/1',
+		]));
+		$activity->setOrigin($origin, SignatureService::ORIGIN_HEADER, time());
+
+		return $activity;
+	}
+
+	#[DataProvider('pinProvider')]
+	public function testParseIncomingRequestTakesACollectionChangeWithoutAnId(string $type): void {
+		$activity = $this->pinWithoutId($type, 'remote.example');
+		$this->assertSame('', $activity->getId());
+
+		$ap = $this->createStub(AP::class);
+		AP::set($ap);
+		$interface = $this->createMock(AddInterface::class);
+		$interface->expects($this->once())->method('processIncomingRequest')->with($this->identicalTo($activity));
+		$ap->method('getInterfaceForItem')->willReturn($interface);
+
+		$this->service->parseIncomingRequest($activity);
+	}
+
+	#[DataProvider('pinProvider')]
+	public function testParseIncomingRequestHoldsACollectionChangeWithoutAnIdToItsActor(string $type): void {
+		$activity = $this->pinWithoutId($type, 'evil.example');
+		$ap = $this->createMock(AP::class);
+		AP::set($ap);
+		$ap->expects($this->never())->method('getInterfaceForItem');
+
+		$this->expectException(InvalidOriginException::class);
+		$this->service->parseIncomingRequest($activity);
+	}
+
+	public static function pinProvider(): array {
+		return ['pin' => [Add::TYPE], 'unpin' => [Remove::TYPE]];
+	}
+
+	public function testParseIncomingRequestRefusesAnyOtherActivityWithoutAnId(): void {
+		$ap = $this->createMock(AP::class);
+		AP::set($ap);
+		$ap->expects($this->never())->method('getInterfaceForItem');
+		$follow = new Follow();
+		$follow->setActorId('https://remote.example/users/alice');
+		$follow->setOrigin('remote.example', SignatureService::ORIGIN_HEADER, time());
+
+		$this->expectException(InvalidOriginException::class);
+		$this->service->parseIncomingRequest($follow);
 	}
 
 	public function testParseIncomingRequestRefusesAnItemWithoutOrigin(): void {
