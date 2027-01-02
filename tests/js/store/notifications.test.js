@@ -4,6 +4,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import axios from '@nextcloud/axios'
 import { showError } from '../../../src/services/toast.js'
@@ -367,6 +368,8 @@ describe('notifications store', () => {
 				resolveRead = r
 			}))
 			const read = store.fetchBadges()
+			// the count is read again once the write is through
+			axios.get.mockResolvedValueOnce({ data: { count: 0 } })
 			resolveWrite({ data: {} })
 			await write
 			resolveRead({ data: { unread_notifications: 5, pending_requests: 2 } })
@@ -377,6 +380,68 @@ describe('notifications store', () => {
 			axios.get.mockResolvedValueOnce({ data: { unread_notifications: 1 } })
 			await store.fetchBadges()
 			expect(store.unreadNotifications).toBe(1)
+		})
+
+		it('reads the count again after a write during which it was asked for', async () => {
+			store.setUnreadNotifications(5)
+			let resolveWrite
+			axios.post.mockReturnValueOnce(new Promise((r) => {
+				resolveWrite = r
+			}))
+			const write = store.markNotificationsRead('42')
+			axios.get.mockResolvedValueOnce({ data: { unread_notifications: 1 } })
+			await store.fetchBadges()
+			expect(store.unreadNotifications).toBe(0)
+
+			axios.get.mockResolvedValueOnce({ data: { count: 1 } })
+			resolveWrite({ data: {} })
+			await write
+			await flushPromises()
+
+			expect(store.unreadNotifications).toBe(1)
+			expect(axios.get).toHaveBeenCalledTimes(2)
+		})
+
+		it('reads the count again only after the last of two writes', async () => {
+			store.setUnreadNotifications(5)
+			const writes = []
+			axios.post.mockImplementation(() => new Promise((resolve, reject) => {
+				writes.push({ resolve, reject })
+			}))
+			const first = store.markNotificationsRead('42')
+			const second = store.markNotificationsRead('43')
+			writes[0].reject(new Error('down'))
+			await first
+			expect(axios.get).not.toHaveBeenCalled()
+
+			axios.get.mockResolvedValueOnce({ data: { count: 2 } })
+			writes[1].resolve({ data: {} })
+			await second
+			await flushPromises()
+
+			expect(axios.get).toHaveBeenCalledTimes(1)
+			expect(store.unreadNotifications).toBe(2)
+		})
+
+		it.each(['before', 'after'])('keeps an older answer that came %s a newer request failed', async (when) => {
+			let answer
+			let fail
+			axios.get.mockReturnValueOnce(new Promise((r) => {
+				answer = r
+			})).mockReturnValueOnce(new Promise((resolve, reject) => {
+				fail = reject
+			}))
+			const older = store.fetchBadges()
+			const newer = store.fetchPendingRequests()
+			const steps = [() => answer({ data: { pending_requests: 3, notice: true } }), () => fail(new Error('down'))]
+			for (const step of when === 'before' ? steps : steps.reverse()) {
+				step()
+				await flushPromises()
+			}
+			await Promise.all([older, newer])
+
+			expect(store.pendingRequests).toBe(3)
+			expect(store.policyNotice).toBe(true)
 		})
 
 		it('chimes for a conversation that became unread, as the direct count does', async () => {
