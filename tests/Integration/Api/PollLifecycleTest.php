@@ -136,6 +136,23 @@ class PollLifecycleTest extends ApiTestCase {
 		$this->assertSame([1, 0], $this->counts('alice', $pollId), 'the vote on the end time is not counted');
 	}
 
+	public function testMalformedChoicesAreRejectedBeforeAnyVoteIsRecorded(): void {
+		$this->freezeClock(new FrozenClock(time()));
+		$status = $this->publish('alice', [
+			'status' => 'valid choice? ' . bin2hex(random_bytes(4)),
+			'visibility' => 'public',
+			'poll' => ['options' => ['yes', 'no'], 'expires_in' => self::LASTS],
+		]);
+		$id = $status->poll->id;
+		$invalid = $this->call(StatusApiController::class, 'pollVote', ['nid' => $id], ['choices' => ['invalid']], 'bob', 'POST');
+		$this->assertSame(422, $invalid->status);
+		$this->assertSame([0, 0], $this->counts('alice', $id));
+		$this->assertFalse($this->poll('bob', $id)->voted);
+		$this->assertSame(200, $this->vote('bob', $id, 1)->status);
+		$this->assertSame([0, 1], $this->counts('alice', $id));
+		Server::get(IJobList::class)->remove(PollCounts::class, ['nid' => (string)$id]);
+	}
+
 	/** However many vote, the followers' servers are told by one job per poll. */
 	public function testVotesOnAPollAreShownAtOnceAndQueueOneJob(): void {
 		$clock = $this->freezeClock(new FrozenClock(time()));
