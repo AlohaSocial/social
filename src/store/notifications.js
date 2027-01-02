@@ -24,6 +24,8 @@ import { isNewerId, newerId } from '../utils/snowflake.js'
  * @property {number} pendingRequests how many senders the notification policy is holding back
  */
 
+/** @typedef {'unread'|'direct'|'pending'|'notice'} BadgeField */
+
 /**
  * How many notifications arrived since the reader last looked, and where
  * that is. Both come from the server's read marker, shared with every other
@@ -32,6 +34,10 @@ import { isNewerId, newerId } from '../utils/snowflake.js'
 export const useNotificationsStore = defineStore('notifications', {
 	state: () => ({
 		unread: 0,
+		// Each field has its own generation: a direct-count refresh must not
+		// invalidate the unrelated notification and policy answers in a poll.
+		badgeVersions: { unread: 0, direct: 0, pending: 0, notice: 0 },
+		badgeWrites: { unread: 0, direct: 0, pending: 0, notice: 0 },
 		/**
 		 * How many conversations, not messages, have something unread: five
 		 * messages in one exchange are one thing to read.
@@ -83,11 +89,33 @@ export const useNotificationsStore = defineStore('notifications', {
 	},
 
 	actions: {
+		/**
+		 * A request issued during an optimistic write cannot know whether
+		 * the server has committed that write yet. Discard that field only.
+		 *
+		 * @param {BadgeField} field the field being fetched
+		 * @return {number} the generation, or -1 during a write
+		 */
+		beginBadgeRead(field) {
+			return this.badgeWrites[field] ? -1 : ++this.badgeVersions[field]
+		},
+
+		/**
+		 * @param {BadgeField} field the field being fetched
+		 * @param {number} generation the generation at request time
+		 * @return {boolean} whether this answer can still change the field
+		 */
+		isBadgeReadCurrent(field, generation) {
+			return !this.badgeWrites[field] && generation === this.badgeVersions[field]
+		},
+
 		setUnreadNotifications(count) {
+			this.badgeVersions.unread++
 			this.unread = count
 		},
 
 		setUnreadDirectMessages(count) {
+			this.badgeVersions.direct++
 			this.unreadDirect = count
 		},
 
@@ -98,9 +126,12 @@ export const useNotificationsStore = defineStore('notifications', {
 		 * @return {Promise<boolean>} whether the server answered
 		 */
 		async fetchUnreadDirectMessages() {
+			const generation = this.beginBadgeRead('direct')
 			try {
 				const { data } = await axios.get(generateUrl('apps/social/api/v1/conversations/unread_count'))
-				this.countDirectMessages(data?.count)
+				if (this.isBadgeReadCurrent('direct', generation)) {
+					this.countDirectMessages(data?.count)
+				}
 
 				return true
 			} catch (error) {
@@ -134,12 +165,24 @@ export const useNotificationsStore = defineStore('notifications', {
 		 * @return {Promise<boolean>} whether the server answered
 		 */
 		async fetchBadges() {
+			const unread = this.beginBadgeRead('unread')
+			const direct = this.beginBadgeRead('direct')
+			const pending = this.beginBadgeRead('pending')
+			const notice = this.beginBadgeRead('notice')
 			try {
 				const { data } = await axios.get(generateUrl('apps/social/api/v1/social/badges'))
-				this.setUnreadNotifications(Number(data?.unread_notifications) || 0)
-				this.setPendingRequests(data?.pending_requests)
-				this.setPolicyNotice(data?.notice === true)
-				this.countDirectMessages(data?.unread_conversations)
+				if (this.isBadgeReadCurrent('unread', unread)) {
+					this.setUnreadNotifications(Number(data?.unread_notifications) || 0)
+				}
+				if (this.isBadgeReadCurrent('pending', pending)) {
+					this.setPendingRequests(data?.pending_requests)
+				}
+				if (this.isBadgeReadCurrent('notice', notice)) {
+					this.setPolicyNotice(data?.notice === true)
+				}
+				if (this.isBadgeReadCurrent('direct', direct)) {
+					this.countDirectMessages(data?.unread_conversations)
+				}
 
 				return true
 			} catch (error) {
@@ -158,22 +201,31 @@ export const useNotificationsStore = defineStore('notifications', {
 				return
 			}
 
+			this.badgeWrites.direct++
 			this.setUnreadDirectMessages(0)
+			let failed = false
 			try {
 				await axios.post(generateUrl('apps/social/api/v1/conversations/read_all'))
 			} catch (error) {
 				logger.error('Failed to mark the direct messages read', { error })
+				failed = true
+			} finally {
+				this.badgeWrites.direct--
+			}
+			if (failed) {
 				// put back whatever the server actually thinks
 				this.fetchUnreadDirectMessages()
 			}
 		},
 
 		setPendingRequests(count) {
+			this.badgeVersions.pending++
 			this.pendingRequests = Math.max(0, Number(count) || 0)
 		},
 
 		/** @param {boolean} due whether the one-time notice is to be shown */
 		setPolicyNotice(due) {
+			this.badgeVersions.notice++
 			this.policyNotice = due === true
 		},
 
@@ -185,10 +237,16 @@ export const useNotificationsStore = defineStore('notifications', {
 		 * @return {Promise<boolean>} whether the server answered
 		 */
 		async fetchPendingRequests() {
+			const pending = this.beginBadgeRead('pending')
+			const notice = this.beginBadgeRead('notice')
 			try {
 				const { data } = await axios.get(generateUrl('apps/social/api/v2/notifications/policy'))
-				this.setPendingRequests(data?.summary?.pending_requests_count)
-				this.setPolicyNotice(data?.notice === true)
+				if (this.isBadgeReadCurrent('pending', pending)) {
+					this.setPendingRequests(data?.summary?.pending_requests_count)
+				}
+				if (this.isBadgeReadCurrent('notice', notice)) {
+					this.setPolicyNotice(data?.notice === true)
+				}
 
 				return true
 			} catch (error) {
@@ -203,11 +261,14 @@ export const useNotificationsStore = defineStore('notifications', {
 		 * request fails it comes back on a later visit.
 		 */
 		async dismissPolicyNotice() {
+			this.badgeWrites.notice++
 			this.setPolicyNotice(false)
 			try {
 				await axios.post(generateUrl('apps/social/api/v1/social/notifications/policy/notice/dismiss'))
 			} catch (error) {
 				logger.error('Failed to dismiss the notification policy notice', { error })
+			} finally {
+				this.badgeWrites.notice--
 			}
 		},
 
@@ -217,9 +278,12 @@ export const useNotificationsStore = defineStore('notifications', {
 		 * @return {Promise<boolean>} whether the server answered
 		 */
 		async fetchUnreadNotifications() {
+			const generation = this.beginBadgeRead('unread')
 			try {
 				const { data } = await axios.get(generateUrl('apps/social/api/v1/notifications/unread_count'))
-				this.setUnreadNotifications(Number(data?.count) || 0)
+				if (this.isBadgeReadCurrent('unread', generation)) {
+					this.setUnreadNotifications(Number(data?.count) || 0)
+				}
 
 				return true
 			} catch (error) {
@@ -262,10 +326,12 @@ export const useNotificationsStore = defineStore('notifications', {
 				return
 			}
 
+			this.badgeWrites.unread++
 			this.setUnreadNotifications(0)
 			// the server never moves a marker backwards, and neither does this
 			this.lastReadId = newerId(lastReadId, this.lastReadId)
 
+			let failed = false
 			try {
 				await axios.post(generateUrl('apps/social/api/v1/markers'), {
 					notifications: { last_read_id: String(lastReadId) },
@@ -273,6 +339,11 @@ export const useNotificationsStore = defineStore('notifications', {
 			} catch (error) {
 				showError(t('social', 'Could not save your place in Activities'))
 				logger.error('Failed to move the notifications marker', { error })
+				failed = true
+			} finally {
+				this.badgeWrites.unread--
+			}
+			if (failed) {
 				// put back whatever the server actually thinks
 				this.fetchUnreadNotifications()
 			}

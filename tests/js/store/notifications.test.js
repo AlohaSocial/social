@@ -312,6 +312,73 @@ describe('notifications store', () => {
 			expect(store.unreadDirectMessages).toBe(2)
 		})
 
+		it('does not let an older sidebar response restore a conversation already read', async () => {
+			axios.get.mockResolvedValueOnce({ data: { unread_conversations: 2 } })
+			await store.fetchBadges()
+			let resolve
+			axios.get.mockReturnValueOnce(new Promise((r) => {
+				resolve = r
+			}))
+			const stale = store.fetchBadges()
+			axios.get.mockResolvedValueOnce({ data: { count: 0 } })
+			await store.fetchUnreadDirectMessages()
+
+			resolve({ data: { unread_conversations: 2, unread_notifications: 4 } })
+			await stale
+
+			expect(store.unreadDirectMessages).toBe(0)
+			expect(store.unreadNotifications).toBe(4)
+			expect(feel).not.toHaveBeenCalled()
+		})
+
+		it('keeps optimistic read and dismissal results while a sidebar read is in flight', async () => {
+			store.setUnreadNotifications(5)
+			store.setUnreadDirectMessages(2)
+			store.setPolicyNotice(true)
+			let resolve
+			axios.get.mockReturnValueOnce(new Promise((r) => {
+				resolve = r
+			}))
+			const stale = store.fetchBadges()
+			axios.post.mockResolvedValue({ data: {} })
+			await Promise.all([
+				store.markNotificationsRead('42'),
+				store.markDirectMessagesRead(),
+				store.dismissPolicyNotice(),
+			])
+			resolve({ data: { unread_notifications: 5, unread_conversations: 2, notice: true, pending_requests: 3 } })
+			await stale
+
+			expect(store.unreadNotifications).toBe(0)
+			expect(store.unreadDirectMessages).toBe(0)
+			expect(store.policyNotice).toBe(false)
+			expect(store.pendingRequests).toBe(3)
+		})
+
+		it('does not apply a read started during an outstanding mark-read request', async () => {
+			store.setUnreadNotifications(5)
+			let resolveWrite
+			axios.post.mockReturnValueOnce(new Promise((r) => {
+				resolveWrite = r
+			}))
+			const write = store.markNotificationsRead('42')
+			let resolveRead
+			axios.get.mockReturnValueOnce(new Promise((r) => {
+				resolveRead = r
+			}))
+			const read = store.fetchBadges()
+			resolveWrite({ data: {} })
+			await write
+			resolveRead({ data: { unread_notifications: 5, pending_requests: 2 } })
+			await read
+
+			expect(store.unreadNotifications).toBe(0)
+			expect(store.pendingRequests).toBe(2)
+			axios.get.mockResolvedValueOnce({ data: { unread_notifications: 1 } })
+			await store.fetchBadges()
+			expect(store.unreadNotifications).toBe(1)
+		})
+
 		it('chimes for a conversation that became unread, as the direct count does', async () => {
 			axios.get.mockResolvedValue({ data: { unread_conversations: 1 } })
 			await store.fetchBadges()
