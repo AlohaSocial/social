@@ -519,6 +519,20 @@ Nothing answers `/.well-known/webfinger` for an account of this instance, so no
 other server can find anybody here — searches for a local account fail
 everywhere else, and follows from outside never arrive.
 
+WebFinger requires a resource to look up (RFC 7033 §4.2). Opening the endpoint
+without a query correctly returns HTTP 400 and does not indicate a federation
+failure. Test it with an existing public account at your configured Social
+address instead, for example:
+
+```bash
+curl -i --get --data-urlencode 'resource=acct:alice@example.org' \
+  'https://example.org/.well-known/webfinger'
+```
+
+Replace the example username and domain with your own. A successful response is
+HTTP 200 and a JRD document containing the account's subject and ActivityPub
+actor link; an unknown account may return HTTP 404.
+
 Two quite different causes, and the check cannot tell them apart from outside:
 
 1. The redirects are missing. Add the

@@ -310,8 +310,49 @@ class WebfingerHandlerTest extends TestCase {
 
 		$response = $this->handler->handleWebfinger($this->context, null);
 
-		$this->assertInstanceOf(JrdResponse::class, $response);
-		$this->assertSame(Http::STATUS_BAD_REQUEST, $response->toHttpResponse()->getStatus());
+		$this->assertBadResourceResponse($response);
+	}
+
+	private function assertBadResourceResponse(IResponse $response): void {
+		$http = $response->toHttpResponse();
+		$this->assertInstanceOf(JSONResponse::class, $http);
+		$this->assertSame(Http::STATUS_BAD_REQUEST, $http->getStatus());
+		$this->assertSame([
+			'error' => 'invalid_resource',
+			'message' => 'WebFinger requires a valid resource parameter, for example ?resource=acct:username@example.org.',
+		], $http->getData());
+		$this->assertSame($http->getData(), json_decode($http->render(), true, 512, JSON_THROW_ON_ERROR));
+		$headers = $http->getHeaders();
+		$this->assertSame('application/json; charset=utf-8', $headers['Content-Type']);
+		$this->assertSame('*', $headers['Access-Control-Allow-Origin']);
+		$this->assertSame('no-store', $headers['Cache-Control']);
+	}
+
+	/** @return array<string, array{mixed, string}> */
+	public static function invalidResources(): array {
+		return [
+			'array parameter' => [['acct:alice@cloud.example'], '/.well-known/webfinger'],
+			'array in URI fallback' => ['', '/.well-known/webfinger?resource%5B%5D=acct%3Aalice%40cloud.example'],
+			'empty URI parameter' => ['', '/.well-known/webfinger?resource='],
+			'space only' => ['   ', '/.well-known/webfinger'],
+			'control character' => ["acct:alice\n@cloud.example", '/.well-known/webfinger'],
+			'empty acct URI' => ['acct:', '/.well-known/webfinger'],
+			'no host' => ['acct:alice', '/.well-known/webfinger'],
+			'empty host' => ['acct:alice@', '/.well-known/webfinger'],
+			'no username' => ['acct:@cloud.example', '/.well-known/webfinger'],
+			'extra separator' => ['acct:alice@cloud.example@other.example', '/.well-known/webfinger'],
+			'non-string parameter' => [123, '/.well-known/webfinger'],
+		];
+	}
+
+	#[DataProvider('invalidResources')]
+	public function testMalformedResourcesAreBadRequestsWithoutActorLookups(mixed $resource, string $uri): void {
+		$this->request->method('getParam')->with('resource')->willReturn($resource);
+		$this->request->method('getRequestUri')->willReturn($uri);
+		$this->cacheActorService->expects($this->never())->method('getFromLocalAccount');
+		$this->cacheActorsRequest->expects($this->never())->method('getFromId');
+
+		$this->assertBadResourceResponse($this->handler->handle('webfinger', $this->context, null));
 	}
 
 	public function testAnEmptyRequestUriRaisesNoWarning(): void {
