@@ -166,6 +166,9 @@ class ConversationsRequestTest extends TestCase {
 			$this->markTestSkipped('only MySQL has these switches');
 		}
 
+		// a post only counts as direct when its author is known here
+		$this->person(self::READER, true);
+		$this->person(self::AUTHOR, false);
 		$this->note(self::PUBLIC, ACore::CONTEXT_PUBLIC);
 		$this->note(self::ROOT, self::READER, self::PUBLIC);
 		$this->note(self::DEEPER, self::READER, self::ROOT);
