@@ -2023,7 +2023,9 @@ reads the parts of `unreadTag()` and `pendingTag()` once, and
 tracks independent request generations for each count and the policy notice.
 A delayed poll cannot overwrite a newer per-field response or an optimistic
 read/dismissal; responses started during the corresponding write are ignored
-for that field, leaving the other counts usable. The three routes
+for that field, leaving the other counts usable, and that count is read once
+more when the last write is through. An older answer still counts while the
+newer request has not answered, so a failed one leaves no badge out of date. The three routes
 stay for Mastodon clients and pages built before it. Without notify_push a
 visible tab therefore asks about four times a minute: the timeline twice, the
 badges once, and at most once each every two minutes the counts of the posts

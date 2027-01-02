@@ -37,7 +37,11 @@ export const useNotificationsStore = defineStore('notifications', {
 		// Each field has its own generation: a direct-count refresh must not
 		// invalidate the unrelated notification and policy answers in a poll.
 		badgeVersions: { unread: 0, direct: 0, pending: 0, notice: 0 },
+		/** the generation of the value each field shows; only a later one may replace it */
+		badgeSettled: { unread: 0, direct: 0, pending: 0, notice: 0 },
 		badgeWrites: { unread: 0, direct: 0, pending: 0, notice: 0 },
+		/** whether a count was asked for during a write, and so has to be read after it */
+		badgeMissed: { unread: false, direct: false, pending: false, notice: false },
 		/**
 		 * How many conversations, not messages, have something unread: five
 		 * messages in one exchange are one thing to read.
@@ -97,25 +101,67 @@ export const useNotificationsStore = defineStore('notifications', {
 		 * @return {number} the generation, or -1 during a write
 		 */
 		beginBadgeRead(field) {
-			return this.badgeWrites[field] ? -1 : ++this.badgeVersions[field]
+			if (this.badgeWrites[field]) {
+				this.badgeMissed[field] = true
+
+				return -1
+			}
+
+			return ++this.badgeVersions[field]
 		},
 
 		/**
+		 * Compares with the value shown, not with the newest request: that one
+		 * may still fail, and then an older answer is the best there is.
+		 *
 		 * @param {BadgeField} field the field being fetched
 		 * @param {number} generation the generation at request time
 		 * @return {boolean} whether this answer can still change the field
 		 */
 		isBadgeReadCurrent(field, generation) {
-			return !this.badgeWrites[field] && generation === this.badgeVersions[field]
+			return !this.badgeWrites[field] && generation > this.badgeSettled[field]
 		},
 
-		setUnreadNotifications(count) {
-			this.badgeVersions.unread++
+		/**
+		 * @param {BadgeField} field the field being set
+		 * @param {number} [generation] the request that answered; without one the
+		 *                              value outdates every request made so far
+		 */
+		settleBadge(field, generation = ++this.badgeVersions[field]) {
+			this.badgeSettled[field] = generation
+		},
+
+		/**
+		 * @param {BadgeField} field the field that was written
+		 * @param {boolean} failed whether the server refused the write
+		 * @return {boolean} whether the caller has to read the count again
+		 */
+		endBadgeWrite(field, failed) {
+			this.badgeWrites[field]--
+			this.badgeMissed[field] ||= failed
+			if (this.badgeWrites[field] || !this.badgeMissed[field]) {
+				return false
+			}
+			this.badgeMissed[field] = false
+
+			return true
+		},
+
+		/**
+		 * @param {number} count how many are unread
+		 * @param {number} [generation] see `settleBadge()`
+		 */
+		setUnreadNotifications(count, generation) {
+			this.settleBadge('unread', generation)
 			this.unread = count
 		},
 
-		setUnreadDirectMessages(count) {
-			this.badgeVersions.direct++
+		/**
+		 * @param {number} count how many conversations are unread
+		 * @param {number} [generation] see `settleBadge()`
+		 */
+		setUnreadDirectMessages(count, generation) {
+			this.settleBadge('direct', generation)
 			this.unreadDirect = count
 		},
 
@@ -130,7 +176,7 @@ export const useNotificationsStore = defineStore('notifications', {
 			try {
 				const { data } = await axios.get(generateUrl('apps/social/api/v1/conversations/unread_count'))
 				if (this.isBadgeReadCurrent('direct', generation)) {
-					this.countDirectMessages(data?.count)
+					this.countDirectMessages(data?.count, generation)
 				}
 
 				return true
@@ -146,14 +192,15 @@ export const useNotificationsStore = defineStore('notifications', {
 		 * that became unread since the last count, never for the first one.
 		 *
 		 * @param {unknown} answered the count as the server sent it
+		 * @param {number} [generation] see `settleBadge()`
 		 */
-		countDirectMessages(answered) {
+		countDirectMessages(answered, generation) {
 			const count = Number(answered) || 0
 			if (this.directCounted && count > this.unreadDirect) {
 				feel('dm')
 			}
 			this.directCounted = true
-			this.setUnreadDirectMessages(count)
+			this.setUnreadDirectMessages(count, generation)
 		},
 
 		/**
@@ -172,16 +219,16 @@ export const useNotificationsStore = defineStore('notifications', {
 			try {
 				const { data } = await axios.get(generateUrl('apps/social/api/v1/social/badges'))
 				if (this.isBadgeReadCurrent('unread', unread)) {
-					this.setUnreadNotifications(Number(data?.unread_notifications) || 0)
+					this.setUnreadNotifications(Number(data?.unread_notifications) || 0, unread)
 				}
 				if (this.isBadgeReadCurrent('pending', pending)) {
-					this.setPendingRequests(data?.pending_requests)
+					this.setPendingRequests(data?.pending_requests, pending)
 				}
 				if (this.isBadgeReadCurrent('notice', notice)) {
-					this.setPolicyNotice(data?.notice === true)
+					this.setPolicyNotice(data?.notice === true, notice)
 				}
 				if (this.isBadgeReadCurrent('direct', direct)) {
-					this.countDirectMessages(data?.unread_conversations)
+					this.countDirectMessages(data?.unread_conversations, direct)
 				}
 
 				return true
@@ -209,23 +256,28 @@ export const useNotificationsStore = defineStore('notifications', {
 			} catch (error) {
 				logger.error('Failed to mark the direct messages read', { error })
 				failed = true
-			} finally {
-				this.badgeWrites.direct--
 			}
-			if (failed) {
-				// put back whatever the server actually thinks
+			if (this.endBadgeWrite('direct', failed)) {
+				// whatever the server actually thinks
 				this.fetchUnreadDirectMessages()
 			}
 		},
 
-		setPendingRequests(count) {
-			this.badgeVersions.pending++
+		/**
+		 * @param {unknown} count how many senders are held back
+		 * @param {number} [generation] see `settleBadge()`
+		 */
+		setPendingRequests(count, generation) {
+			this.settleBadge('pending', generation)
 			this.pendingRequests = Math.max(0, Number(count) || 0)
 		},
 
-		/** @param {boolean} due whether the one-time notice is to be shown */
-		setPolicyNotice(due) {
-			this.badgeVersions.notice++
+		/**
+		 * @param {boolean} due whether the one-time notice is to be shown
+		 * @param {number} [generation] see `settleBadge()`
+		 */
+		setPolicyNotice(due, generation) {
+			this.settleBadge('notice', generation)
 			this.policyNotice = due === true
 		},
 
@@ -242,10 +294,10 @@ export const useNotificationsStore = defineStore('notifications', {
 			try {
 				const { data } = await axios.get(generateUrl('apps/social/api/v2/notifications/policy'))
 				if (this.isBadgeReadCurrent('pending', pending)) {
-					this.setPendingRequests(data?.summary?.pending_requests_count)
+					this.setPendingRequests(data?.summary?.pending_requests_count, pending)
 				}
 				if (this.isBadgeReadCurrent('notice', notice)) {
-					this.setPolicyNotice(data?.notice === true)
+					this.setPolicyNotice(data?.notice === true, notice)
 				}
 
 				return true
@@ -282,7 +334,7 @@ export const useNotificationsStore = defineStore('notifications', {
 			try {
 				const { data } = await axios.get(generateUrl('apps/social/api/v1/notifications/unread_count'))
 				if (this.isBadgeReadCurrent('unread', generation)) {
-					this.setUnreadNotifications(Number(data?.count) || 0)
+					this.setUnreadNotifications(Number(data?.count) || 0, generation)
 				}
 
 				return true
@@ -340,11 +392,9 @@ export const useNotificationsStore = defineStore('notifications', {
 				showError(t('social', 'Could not save your place in Activities'))
 				logger.error('Failed to move the notifications marker', { error })
 				failed = true
-			} finally {
-				this.badgeWrites.unread--
 			}
-			if (failed) {
-				// put back whatever the server actually thinks
+			if (this.endBadgeWrite('unread', failed)) {
+				// whatever the server actually thinks
 				this.fetchUnreadNotifications()
 			}
 		},
