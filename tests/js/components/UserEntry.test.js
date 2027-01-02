@@ -100,7 +100,7 @@ describe('UserEntry', () => {
 		const wrapper = mountEntry(local)
 		expect(wrapper.find('.post-author').text()).toBe('Carol')
 		expect(wrapper.find('.user-description').text()).toBe('@carol@cloud.example.org')
-		expect(wrapper.find('.user-details a').attributes('href')).toBe('/index.php/u/carol')
+		expect(wrapper.find('.user-details a').attributes('href')).toBe('/index.php/apps/social/@carol')
 		expect(wrapper.find('a[target="_blank"]').exists()).toBe(false)
 	})
 
@@ -110,7 +110,7 @@ describe('UserEntry', () => {
 
 		expect(links.length).toBeGreaterThanOrEqual(2)
 		for (const link of links) {
-			expect(link.attributes('href')).toBe('/index.php/u/carol')
+			expect(link.attributes('href')).toBe('/index.php/apps/social/@carol')
 		}
 	})
 

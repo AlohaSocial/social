@@ -57,7 +57,7 @@ describe('TimelineAvatar', () => {
 		const wrapper = mountAvatar(status)
 
 		expect(wrapper.findComponent(NcAvatarStub).props('user')).toBe('alice')
-		expect(wrapper.find('a').attributes('href')).toBe('/index.php/u/alice')
+		expect(wrapper.find('a').attributes('href')).toBe('/index.php/apps/social/@aloha_al')
 	})
 
 	it('draws a flower for an author without a picture of their own', () => {

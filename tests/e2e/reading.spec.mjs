@@ -91,11 +91,11 @@ test.describe('reading, in a browser', () => {
 		const author = page.locator('.social__timeline article .post-author-wrapper a').first()
 		await expect(author, 'My Feed holds the account\'s own post').toBeVisible()
 		const name = (await author.locator('.post-author').innerText()).trim()
+		await expect(author).toHaveAttribute('href', /\/apps\/social\/@[^/]+$/)
 
 		await author.click()
-		// a local author's page is their Nextcloud profile, with the app's
-		// section in it; anybody else's is the app's own profile view
-		await expect(page).toHaveURL(/\/(u\/|@)[^/]+$/)
+		// Author links stay in Social even when native Nextcloud profiles are disabled.
+		await expect(page).toHaveURL(/\/apps\/social\/@[^/]+$/)
 		await expect(page.getByRole('heading', { name, exact: true }).first()).toBeVisible()
 		await expect(page.locator('article').first()).toBeVisible()
 	})

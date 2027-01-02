@@ -277,6 +277,48 @@ class SocialPubControllerTest extends TestCase {
 		$this->assertSame(Http::STATUS_NOT_FOUND, $response->getStatus());
 	}
 
+	public function testADottedLocalHandleOpensForGuestsAndSignedInReaders(): void {
+		$actor = $this->createStub(Person::class);
+		$actor->method('getName')->willReturn('John Doe');
+		$actor->method('getPreferredUsername')->willReturn('john.doe');
+		$this->accountService->method('getCachedLocalActor')->willReturnCallback(function (string $handle) use ($actor): Person {
+			$this->assertSame('john.doe', $handle);
+			return $actor;
+		});
+		$this->cacheActorService->expects($this->never())->method('getFromAccount');
+
+		$guestPage = $this->controller(null)->actor('john.doe');
+		$this->assertInstanceOf(PublicTemplateResponse::class, $guestPage);
+		$this->assertSame(Http::STATUS_OK, $guestPage->getStatus());
+		$this->assertSame('John Doe - Aloha Social', $guestPage->getParams()['application']);
+		$this->assertSame($this->app, $this->controller('alice')->actor('john.doe'));
+	}
+
+	public function testADottedHandleWithoutALocalAccountStillUsesTheBlueskyCache(): void {
+		$this->accountService->method('getCachedLocalActor')->willReturnCallback(function (string $handle): Person {
+			$this->assertSame('alice.bsky.social', $handle);
+			throw new ActorDoesNotExistException();
+		});
+		$actor = $this->createStub(Person::class);
+		$actor->method('getName')->willReturn('Alice on Bluesky');
+		$this->cacheActorService->expects($this->once())->method('getFromAccount')
+			->with('alice.bsky.social', false)->willReturn($actor);
+
+		$page = $this->controller(null)->actor('alice.bsky.social');
+		$this->assertInstanceOf(PublicTemplateResponse::class, $page);
+		$this->assertSame(Http::STATUS_OK, $page->getStatus());
+		$this->assertSame('Alice on Bluesky - Aloha Social', $page->getParams()['application']);
+	}
+
+	public function testAnUncachedDottedHandleDoesNotTriggerNetworkResolution(): void {
+		$this->accountService->method('getCachedLocalActor')->willThrowException(new ActorDoesNotExistException());
+		$this->cacheActorService->expects($this->once())->method('getFromAccount')
+			->with('nobody.bsky.social', false)->willThrowException(new CacheActorDoesNotExistException());
+
+		$page = $this->controller(null)->actor('nobody.bsky.social');
+		$this->assertNotFoundGuestPage($page, 'Account not found');
+	}
+
 	public function testThePageDoesNotGoAndFetchAnAccountItHasNeverSeen(): void {
 		$this->cacheActorService->expects($this->once())->method('getFromAccount')
 			->with('bob@remote.tld', false)
