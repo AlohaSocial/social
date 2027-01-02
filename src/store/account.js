@@ -42,6 +42,8 @@ const FOLLOW_PAGE_SIZE = 20
  * @property {Record<string, boolean>} accountsFollowingsAllLoaded whether the following list is complete
  * @property {Record<string, boolean>} accountsFollowersFailed whether the followers list failed to load
  * @property {Record<string, boolean>} accountsFollowingsFailed whether the following list failed to load
+ * @property {Record<string, string>} accountsFollowersFailedCursor cursor of the failed followers page, '' for the first page
+ * @property {Record<string, string>} accountsFollowingsFailedCursor cursor of the failed following page, '' for the first page
  * @property {Record<string, boolean>} accountsFollowersFilling whether more followers are being read from where the account lives
  * @property {Record<string, boolean>} accountsFollowingsFilling whether more followed accounts are being read from where the account lives
  */
@@ -196,6 +198,8 @@ export const useAccountStore = defineStore('account', {
 		 */
 		accountsFollowersFailed: {},
 		accountsFollowingsFailed: {},
+		accountsFollowersFailedCursor: {},
+		accountsFollowingsFailedCursor: {},
 		/**
 		 * Whether the server said, on the last page of a list, that it is
 		 * reading more of it from where the account lives just now
@@ -318,11 +322,13 @@ export const useAccountStore = defineStore('account', {
 		setFollowingsLoading({ actorId, loading }) {
 			this.accountsFollowingsLoading = { ...this.accountsFollowingsLoading, [actorId]: loading }
 		},
-		setFollowersFailed({ actorId, failed }) {
+		setFollowersFailed({ actorId, failed, cursor = '' }) {
 			this.accountsFollowersFailed = { ...this.accountsFollowersFailed, [actorId]: failed }
+			this.accountsFollowersFailedCursor = { ...this.accountsFollowersFailedCursor, [actorId]: failed ? cursor : '' }
 		},
-		setFollowingsFailed({ actorId, failed }) {
+		setFollowingsFailed({ actorId, failed, cursor = '' }) {
 			this.accountsFollowingsFailed = { ...this.accountsFollowingsFailed, [actorId]: failed }
+			this.accountsFollowingsFailedCursor = { ...this.accountsFollowingsFailedCursor, [actorId]: failed ? cursor : '' }
 		},
 		setFollowersAllLoaded({ actorId, loaded }) {
 			this.accountsFollowersAllLoaded = { ...this.accountsFollowersAllLoaded, [actorId]: loaded }
@@ -742,7 +748,7 @@ export const useAccountStore = defineStore('account', {
 				this.setFollowersFailed({ actorId: key, failed: false })
 				return response.data
 			} catch (error) {
-				this.setFollowersFailed({ actorId: key, failed: true })
+				this.setFollowersFailed({ actorId: key, failed: true, cursor: maxId || '' })
 				this.accountsFollowersFilling = { ...this.accountsFollowersFilling, [key]: false }
 				showError(t('social', 'Could not load the list of followers'))
 				logger.error(`Failed to fetch followers list for user ${account}`, { error })
@@ -778,7 +784,7 @@ export const useAccountStore = defineStore('account', {
 				this.setFollowingsFailed({ actorId: key, failed: false })
 				return response.data
 			} catch (error) {
-				this.setFollowingsFailed({ actorId: key, failed: true })
+				this.setFollowingsFailed({ actorId: key, failed: true, cursor: maxId || '' })
 				this.accountsFollowingsFilling = { ...this.accountsFollowingsFilling, [key]: false }
 				showError(t('social', 'Could not load the list of followed accounts'))
 				logger.error(`Failed to fetch following list for user ${account}`, { error })

@@ -46,6 +46,8 @@ function freshState() {
 		accountsFollowingsAllLoaded: {},
 		accountsFollowersFailed: {},
 		accountsFollowingsFailed: {},
+		accountsFollowersFailedCursor: {},
+		accountsFollowingsFailedCursor: {},
 		accountsFollowersFilling: {},
 		accountsFollowingsFilling: {},
 	}
