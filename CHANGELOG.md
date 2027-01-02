@@ -4,6 +4,56 @@
 -->
 # Changelog
 
+## 1.0.2 (2027-01-02)
+
+### Features
+
+- **notifications:** Say who a new follower is, and count a wave of them ([e8c2413ab](https://github.com/AlohaSocial/social/commit/e8c2413abd98f02f53b4cbb72d218d2ea04c8b4d))
+- **migration:** Show a finished move as calmly as a running one ([ad10823da](https://github.com/AlohaSocial/social/commit/ad10823dacd104835628e765489c36d82203e4b2))
+- **migration:** Say why people could not be followed, and where they are ([137977274](https://github.com/AlohaSocial/social/commit/1379772744a5a8a3fc32f55e8a28093c6d9f7a3c))
+- **migration:** Draw the progress of a move as bars ([a071ee230](https://github.com/AlohaSocial/social/commit/a071ee23001447e24314f9e3d0aab74351992e23))
+- **apps:** Link every Aloha app and more Mastodon apps ([bdfa2f0c3](https://github.com/AlohaSocial/social/commit/bdfa2f0c37c6c1448869d7a214cfc4f594c4ca8e))
+- **admin:** Run the maintenance commands on the web ([5f3282b45](https://github.com/AlohaSocial/social/commit/5f3282b45b8069d4c60e94264327a82fde885fa8))
+- **admin:** Change every setting on the web ([f9bd6dcf4](https://github.com/AlohaSocial/social/commit/f9bd6dcf43c8f749c553082a0436458e9b7f146b))
+- **api:** Answer Mastodon apps at the root where Nextcloud allows it ([ade18c8e5](https://github.com/AlohaSocial/social/commit/ade18c8e5ee6ed0c8c826f88ac66fb470619005b))
+
+### Bug fixes
+
+- **federation:** Take the pins Mastodon sends without an id ([dd65518d6](https://github.com/AlohaSocial/social/commit/dd65518d6ec7049d9fd5781884d5ebcc6746bb4c))
+- **atproto:** Do not call a running Bluesky service dead in a long cron run ([d2deac91a](https://github.com/AlohaSocial/social/commit/d2deac91ade1d43a34e216097b069c9834831010))
+- **notifications:** Read a badge again after a write it was asked for during ([7a4345576](https://github.com/AlohaSocial/social/commit/7a4345576a53121c1efadf085621a2f47e90cceb))
+- **follows:** Keep pending-request pagination reachable ([aa8eea4a1](https://github.com/AlohaSocial/social/commit/aa8eea4a16a06d58464d3fba521c0c23f8df27df))
+- **scheduled:** Preserve access to all scheduled posts ([674c91ff2](https://github.com/AlohaSocial/social/commit/674c91ff25079fa06ae500c114efd5fbcde26abd))
+- **notifications:** Prevent stale badge responses from restoring read state ([9dc1e7211](https://github.com/AlohaSocial/social/commit/9dc1e72115ef6618377896c78a9d4b778ca68346))
+- **messages:** Keep public posts out of direct conversations on MySQL ([2976959b3](https://github.com/AlohaSocial/social/commit/2976959b373d28cbfcd8c04e2b9875d5606f0099))
+- **l10n:** Complete German moderation and everyday UI translations ([9de373f65](https://github.com/AlohaSocial/social/commit/9de373f659f2f09b4c58063765c530b4e7381cf6))
+- **webfinger:** Explain invalid resource parameters ([678c5c69a](https://github.com/AlohaSocial/social/commit/678c5c69a44fbe16d1dc32c0133786219cb8a259))
+- **filters:** Apply status-only filters to feeds and notifications ([6178ad39e](https://github.com/AlohaSocial/social/commit/6178ad39e6e7be7c1d424ffc63c97fb3d1379a68))
+- **polls:** Reject malformed vote choice indices ([b54f2716a](https://github.com/AlohaSocial/social/commit/b54f2716afc65745904e96695cb1bb7becb73bf1))
+- **collections:** Paginate visible posts consistently ([c95b6f307](https://github.com/AlohaSocial/social/commit/c95b6f307e768308995bb6270aabb288f4946a27))
+- **profile:** Prefer dotted local names in browser routes ([10b25db9b](https://github.com/AlohaSocial/social/commit/10b25db9b21569b23733fd00f2d20519556ec3dc))
+- **profile:** Keep local author links in Social ([01562f827](https://github.com/AlohaSocial/social/commit/01562f8277467dfac429a5ab0aeb7f96e773954b))
+- **migration:** Resolve frontend checks and remove screenshot files ([6af8071f1](https://github.com/AlohaSocial/social/commit/6af8071f174213e0f26f8c88ba5f20354890285d))
+- **migration:** Repair Instagram imports and clarify the moving experience ([b97b0edbe](https://github.com/AlohaSocial/social/commit/b97b0edbebc64148880e3b96b9245f153abbedae))
+- **media:** Keep photo comments and playback controls inside the app ([1635290b8](https://github.com/AlohaSocial/social/commit/1635290b806773adbac91178b15c82b9e7646138))
+- **media:** Do not give up a picture because its server is broken for a moment ([99a4f152e](https://github.com/AlohaSocial/social/commit/99a4f152eb795ce5083888a73720020714037182))
+- **media:** Fetch a picture when somebody looks at it, and never call it broken before ([37013a6a7](https://github.com/AlohaSocial/social/commit/37013a6a73fa0d68dd37a488266eb4894aca5979))
+- **discover:** Keep saved entries and list management available ([e8acb3ad4](https://github.com/AlohaSocial/social/commit/e8acb3ad4f98f30f356dc6f1c16d0d102a30764f))
+- **discover:** Unify navigation and improve suggestions ([ddee1c010](https://github.com/AlohaSocial/social/commit/ddee1c01063d67913bc22bda57aa2430b9cf3ad5))
+- **l10n:** Write dates and ages in the language of the interface ([c1e9b0287](https://github.com/AlohaSocial/social/commit/c1e9b02871d9db265f33a6e6905a767fef3c9cac))
+- **migration:** Put the last step right under the imports ([0f9d0bb20](https://github.com/AlohaSocial/social/commit/0f9d0bb206eaa1fe9f015c00c7be19050b963b78))
+- **migration:** Blame the server that was refused, and keep the warning ([ae92bf34c](https://github.com/AlohaSocial/social/commit/ae92bf34c79ab05ee39e025dde61595e83834dd7))
+- **migration:** Name the type of the counted failures ([08617f89d](https://github.com/AlohaSocial/social/commit/08617f89d320851edfbcbfec7a74f6aea36b9650))
+- **migration:** Give the cards of the Moving settings their look back ([7954d1a17](https://github.com/AlohaSocial/social/commit/7954d1a1758d701c89a69f4f169c0132c2fe4e96))
+- **admin:** Act on what was confirmed in the admin dialogs ([0241aef0d](https://github.com/AlohaSocial/social/commit/0241aef0d755cabcf9010f4f35a2d1f8485a9ebe))
+- **admin:** Keep a long list of blocked servers from burying Bluesky ([03c97a61c](https://github.com/AlohaSocial/social/commit/03c97a61c9be3b2dcb2135ee1fb7ec763209d8d3))
+- **checks:** Say what is wrong where no rule is missing ([f6800b7f3](https://github.com/AlohaSocial/social/commit/f6800b7f3c14afda4a4d0c18d6c39a2e60e2dab0))
+- **api:** Accept a granular scope whatever case the route's name has ([467350a6a](https://github.com/AlohaSocial/social/commit/467350a6ab4705beb7c29c16a2669467c614a2ef))
+
+### Documentation
+
+- Keep media screenshots in the pull request only ([c7d3ec91f](https://github.com/AlohaSocial/social/commit/c7d3ec91fc4129330928bf558b9c8bc1072284a3))
+
 ## 1.0.1 (2027-01-01)
 
 ### Features
