@@ -226,7 +226,7 @@ the break reminder length you choose applies in them too.
   <sub>The native Mac app</sub>
 </p>
 
-**A desktop app for Linux and Windows**, in development · [AlohaSocial/Qt](https://github.com/AlohaSocial/Qt)
+**A desktop app for Linux and Windows**, in development · [AlohaSocial/Desktop](https://github.com/AlohaSocial/Desktop)
 
 <p align="center">
   <img src="img/readme/apps/desktop-gnome.png" alt="The desktop app in its Linux (GNOME) look: My Feed with a thread open beside it" width="49%">
