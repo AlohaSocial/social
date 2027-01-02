@@ -354,12 +354,18 @@ class FirehoseDaemon {
 	 * @return array{running: bool, pid: int, started: int, seen: int, head: int, subscribers: int}|null
 	 */
 	public function status(): ?array {
-		$status = json_decode((string)$this->configService->getAppValue(ConfigService::ATPROTO_FIREHOSE_STATUS), true);
-		if (!is_array($status)) {
+		$status = $this->lastReport();
+		if ($status !== null && $this->isSilent($status)) {
+			// cron.php reads the app values once and then runs for minutes, so
+			// the report is read again before the daemon is called dead
+			$this->configService->forgetAppValues();
+			$status = $this->lastReport();
+		}
+		if ($status === null) {
 			return null;
 		}
 		// a daemon that stopped reporting is one that died
-		if (($status['running'] ?? false) && $this->time->getTime() - (int)($status['seen'] ?? 0) > 60) {
+		if ($this->isSilent($status)) {
 			$status['running'] = false;
 		}
 
@@ -371,6 +377,17 @@ class FirehoseDaemon {
 			'head' => (int)($status['head'] ?? 0),
 			'subscribers' => (int)($status['subscribers'] ?? 0),
 		];
+	}
+
+	private function lastReport(): ?array {
+		$status = json_decode((string)$this->configService->getAppValue(ConfigService::ATPROTO_FIREHOSE_STATUS), true);
+
+		return is_array($status) ? $status : null;
+	}
+
+	/** Whether a report says the daemon runs, but is more than a minute old. */
+	private function isSilent(array $status): bool {
+		return ($status['running'] ?? false) && $this->time->getTime() - (int)($status['seen'] ?? 0) > 60;
 	}
 
 	/**
