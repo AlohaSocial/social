@@ -26,9 +26,9 @@ const FOLLOW_PAGE_SIZE = 20
  * What this store holds, for the helpers and getters that take the state as
  * an argument.
  *
- * @typedef {object} AccountState
+ * @typedef {AnyObject} AccountState
  * @property {string} currentAccountHandle the handle the reader is signed in as
- * @property {import('../types/Mastodon.js').Account & {source?: {privacy?: string, sensitive?: boolean, language?: string, note?: string, fields?: object[]}}|null} credentials the reader's own CredentialAccount
+ * @property {import('../types/Mastodon.js').Account & {source?: {privacy?: string, sensitive?: boolean, language?: string, note?: string, fields?: AnyObject[]}}|null} credentials the reader's own CredentialAccount
  * @property {Record<string, import('../types/Mastodon.js').Account>} accounts every account seen, by actor url
  * @property {Record<string, string[]>} accountsFollowers the actor urls of the followers loaded per account
  * @property {Record<string, string[]>} accountsFollowings the actor urls of the followed accounts loaded per account
@@ -176,7 +176,7 @@ export const useAccountStore = defineStore('account', {
 		 * The seeded `currentAccount` is the plain Account and has no
 		 * `source`, so the default audience lives here and nowhere else.
 		 *
-		 * @type {import('../types/Mastodon.js').Account & {source?: object}|null}
+		 * @type {import('../types/Mastodon.js').Account & {source?: AnyObject}|null}
 		 */
 		credentials: null,
 		accounts: {},
@@ -338,7 +338,7 @@ export const useAccountStore = defineStore('account', {
 		 *
 		 * @param {object} page one page of the list
 		 * @param {string} page.account whose list it is
-		 * @param {object[]} page.data the accounts on the page
+		 * @param {AnyObject[]} page.data the accounts on the page
 		 */
 		addFollowers({ account, data }) {
 			const key = keyFor(this, account)
@@ -359,7 +359,7 @@ export const useAccountStore = defineStore('account', {
 		 *
 		 * @param {object} page one page of the list
 		 * @param {string} page.account whose list it is
-		 * @param {object[]} page.data the accounts on the page
+		 * @param {AnyObject[]} page.data the accounts on the page
 		 */
 		addFollowing({ account, data }) {
 			const key = keyFor(this, account)
@@ -421,7 +421,7 @@ export const useAccountStore = defineStore('account', {
 		 * asked in the same moment, in one request (the endpoint takes an array).
 		 *
 		 * @param {string} id the account id to ask about
-		 * @return {Promise<object[]>} the relationships in the batch this joined
+		 * @return {Promise<AnyObject[]>} the relationships in the batch this joined
 		 */
 		fetchRelationship(id) {
 			if (id === undefined || id === null) {
@@ -488,7 +488,7 @@ export const useAccountStore = defineStore('account', {
 		 * opens and follows it when it arrives, and the settings page shows
 		 * its fields when they come.
 		 *
-		 * @return {Promise<object|undefined>} the CredentialAccount, or undefined when it could not be read
+		 * @return {Promise<AnyObject|undefined>} the CredentialAccount, or undefined when it could not be read
 		 */
 		async fetchCredentials() {
 			try {
@@ -505,8 +505,8 @@ export const useAccountStore = defineStore('account', {
 		 * the profile all see the change at once. Only the fields passed are
 		 * sent; a failure is reported here and answered with undefined.
 		 *
-		 * @param {object} changes the fields as `update_credentials` names them
-		 * @return {Promise<object|undefined>} the updated CredentialAccount, or undefined
+		 * @param {AnyObject} changes the fields as `update_credentials` names them
+		 * @return {Promise<AnyObject|undefined>} the updated CredentialAccount, or undefined
 		 */
 		async updateCredentials(changes) {
 			try {
@@ -519,7 +519,7 @@ export const useAccountStore = defineStore('account', {
 			}
 		},
 		/**
-		 * @param {import('../types/Mastodon.js').Account & {source?: {privacy?: string, sensitive?: boolean, language?: string, note?: string, fields?: object[]}}} data a CredentialAccount as the credentials routes answer
+		 * @param {import('../types/Mastodon.js').Account & {source?: {privacy?: string, sensitive?: boolean, language?: string, note?: string, fields?: AnyObject[]}}} data a CredentialAccount as the credentials routes answer
 		 */
 		setCredentials(data) {
 			if (!data?.id) {

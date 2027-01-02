@@ -21,7 +21,7 @@ import { pollIsComplete } from '../utils/statusPayload.js'
  *
  * @param {object} props the composer's props
  * @param {string} [props.defaultVisibility] the audience it was opened with
- * @param {object|null} [props.inReplyTo] the post it answers
+ * @param {AnyObject|null} [props.inReplyTo] the post it answers
  */
 export function useComposerFields(props) {
 	const accountStore = useAccountStore()
@@ -50,7 +50,7 @@ export function useComposerFields(props) {
 	 * this post is being written as ('' for themselves). Empty, and the
 	 * control absent, on instances without team accounts.
 	 */
-	const teams = ref(/** @type {object[]} */ ([]))
+	const teams = ref(/** @type {AnyObject[]} */ ([]))
 	const postAs = ref('')
 	/**
 	 * The team a restored draft was being written as, until the teams
@@ -66,7 +66,7 @@ export function useComposerFields(props) {
 	/** whether the pin is pressed: the place picker is shown */
 	const placing = ref(false)
 	/** where the post was taken: `{id}` for a known place, `{name, country}` for a new one, or null */
-	const place = ref(/** @type {object|null} */ (null))
+	const place = ref(/** @type {AnyObject|null} */ (null))
 
 	const showPoll = ref(false)
 	const pollOptions = ref(['', ''])

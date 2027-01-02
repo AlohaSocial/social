@@ -31,7 +31,7 @@ async function dialogs() {
  * can be said while offline. The next toast tries the chunk again.
  *
  * @param {unknown} error why the chunk is not there
- * @return {object} the functions of the toast module this service calls
+ * @return {AnyObject} the functions of the toast module this service calls
  */
 function serverToasts(error) {
 	const toast = window.OCP?.Toast
@@ -94,8 +94,8 @@ function withDetails(error) {
  * @param {string|{text: string, details: string}} text what went wrong, or that
  *        and what the server said, as utils/serverError.js makes it; the
  *        server's words go behind "Details"
- * @param {object} [options] as `@nextcloud/dialogs` takes them
- * @return {Promise<object>} the toast, for a caller that wants to hide it
+ * @param {AnyObject} [options] as `@nextcloud/dialogs` takes them
+ * @return {Promise<AnyObject>} the toast, for a caller that wants to hide it
  */
 export async function showError(text, options) {
 	const toasts = await dialogs()
@@ -111,8 +111,8 @@ export async function showError(text, options) {
 
 /**
  * @param {string} text what worked
- * @param {object} [options] as `@nextcloud/dialogs` takes them
- * @return {Promise<object>} the toast
+ * @param {AnyObject} [options] as `@nextcloud/dialogs` takes them
+ * @return {Promise<AnyObject>} the toast
  */
 export async function showSuccess(text, options) {
 	return (await dialogs()).showSuccess(text, options)
@@ -120,8 +120,8 @@ export async function showSuccess(text, options) {
 
 /**
  * @param {string} text what the reader should know about
- * @param {object} [options] as `@nextcloud/dialogs` takes them
- * @return {Promise<object>} the toast
+ * @param {AnyObject} [options] as `@nextcloud/dialogs` takes them
+ * @return {Promise<AnyObject>} the toast
  */
 export async function showWarning(text, options) {
 	return (await dialogs()).showWarning(text, options)
@@ -129,8 +129,8 @@ export async function showWarning(text, options) {
 
 /**
  * @param {string} text what happened
- * @param {object} [options] as `@nextcloud/dialogs` takes them
- * @return {Promise<object>} the toast
+ * @param {AnyObject} [options] as `@nextcloud/dialogs` takes them
+ * @return {Promise<AnyObject>} the toast
  */
 export async function showInfo(text, options) {
 	return (await dialogs()).showInfo(text, options)
@@ -142,8 +142,8 @@ export async function showInfo(text, options) {
  *
  * @param {string} text what was just done
  * @param {(event: MouseEvent) => void} onUndo called when Undo is pressed
- * @param {object} [options] as `@nextcloud/dialogs` takes them
- * @return {Promise<object>} the toast
+ * @param {AnyObject} [options] as `@nextcloud/dialogs` takes them
+ * @return {Promise<AnyObject>} the toast
  */
 export async function showUndo(text, onUndo, options) {
 	return (await dialogs()).showUndo(text, onUndo, options)

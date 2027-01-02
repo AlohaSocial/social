@@ -86,7 +86,7 @@ export function contextFor(type) {
  * and either carries a hashtag or comes from a consented ranked-feed context.
  *
  * @param {import('../types/Mastodon.js').Status|null|undefined} status the post the reader sees
- * @param {(status: object) => boolean} isOwn whether the reader wrote it
+ * @param {(status: AnyObject) => boolean} isOwn whether the reader wrote it
  * @param {boolean} allowUntagged whether an enabled ranked feed may track posts without hashtags
  * @return {boolean}
  */
@@ -98,7 +98,7 @@ export function isTrackable(status, isOwn = () => false, allowUntagged = false) 
 	return !isOwn(status)
 }
 
-/** @param {object|null|undefined} status the post */
+/** @param {AnyObject|null|undefined} status the post */
 function hasTags(status) {
 	return Array.isArray(status?.tags) && status.tags.length > 0
 }
@@ -161,7 +161,7 @@ function sideOf(entry, viewportHeight) {
 /**
  * One post being watched on screen; the values of the `watched` Map below.
  *
- * @typedef {object} WatchedView
+ * @typedef {AnyObject} WatchedView
  * @property {Element} element the post's element
  * @property {import('../types/Mastodon.js').Status} status the post itself
  * @property {boolean} visible whether it is on screen now
@@ -177,12 +177,12 @@ function sideOf(entry, viewportHeight) {
  * @param {number|null} [options.generation] current recommendation consent/reset generation
  * @param {boolean} [options.legacyLearning] whether the reader separately enabled legacy hashtag learning
  * @param {boolean} [options.allowUntagged] whether a consented recommendation context tracks without hashtags
- * @param {(events: object[], options: {beacon: boolean, legacy: boolean}) => Promise<void>} [options.send] how a batch goes out
+ * @param {(events: AnyObject[], options: {beacon: boolean, legacy: boolean}) => Promise<void>} [options.send] how a batch goes out
  * @param {(status: import('../types/Mastodon.js').Status) => boolean} [options.isOwn] whether the reader wrote a post
  * @param {() => number} [options.now] the clock
  * @param {Document} [options.document] where visibility and input are read
  * @param {Window} [options.window] where focus, the observer and timers come from
- * @return {object} the tracker
+ * @return {AnyObject} the tracker
  */
 export function createInterestTracker({
 	context,
@@ -195,7 +195,7 @@ export function createInterestTracker({
 	document: doc = globalThis.document,
 	window: win = globalThis.window,
 }) {
-	/** @type {object[]} what is waiting to be sent */
+	/** @type {AnyObject[]} what is waiting to be sent */
 	let buffer = []
 	const sendAttempts = new WeakMap()
 	let flushing = false
@@ -207,7 +207,7 @@ export function createInterestTracker({
 	 * stretches' total; `enteredAt`/`enteredFrom` tell a scrolling pass from
 	 * reading.
 	 *
-	 * @type {Map<Element, {element: Element, status: object, visible: boolean, since: number|null, ms: number, enteredAt: number, enteredFrom: string}>}
+	 * @type {Map<Element, {element: Element, status: AnyObject, visible: boolean, since: number|null, ms: number, enteredAt: number, enteredFrom: string}>}
 	 */
 	const watched = new Map()
 
@@ -223,7 +223,7 @@ export function createInterestTracker({
 	/**
 	 * @param {string} statusId the post whose event is being reported
 	 * @param {string} kind the observed action
-	 * @param {object} [extra] bounded event-specific details
+	 * @param {AnyObject} [extra] bounded event-specific details
 	 * @param {boolean} [legacyEligible] whether a separately enabled hashtag learner may receive it
 	 */
 	function signal(statusId, kind, extra = {}, legacyEligible = true) {
@@ -464,7 +464,7 @@ export function createInterestTracker({
 		}
 	}
 
-	/** @return {object[][]} the current buffer split into bounded requests */
+	/** @return {AnyObject[][]} the current buffer split into bounded requests */
 	function takeBatches() {
 		const batches = []
 		while (buffer.length > 0) {
@@ -475,7 +475,7 @@ export function createInterestTracker({
 	}
 
 	/**
-	 * @param {object[][]} batches events grouped by request size
+	 * @param {AnyObject[][]} batches events grouped by request size
 	 * @param {boolean} beacon whether requests are queued during page exit
 	 * @param {string} failureMessage debug message for failed requests
 	 */
@@ -626,7 +626,7 @@ export function createInterestTracker({
 		 * Makes the watched set exactly these entries: new ones are watched,
 		 * ones that left the page are let go.
 		 *
-		 * @param {Array<[Element, object]>} pairs each entry with its post
+		 * @param {Array<[Element, AnyObject]>} pairs each entry with its post
 		 */
 		sync(pairs) {
 			const present = new Set(pairs.map(([element]) => element))
@@ -680,7 +680,7 @@ export function createInterestTracker({
 
 		flush,
 
-		/** @return {object[]} what is waiting to be sent, for the tests */
+		/** @return {AnyObject[]} what is waiting to be sent, for the tests */
 		pending() {
 			return [...buffer]
 		},
@@ -728,9 +728,9 @@ export function createInterestTracker({
  * @param {import('../types/Mastodon.js').Status} status the post
  * @param {'open'|'media'|'link'|'skip'|'dwell'|'video_watch_ratio'} kind what happened
  * @param {string} context where
- * @param {(status: object) => boolean} [isOwn] whether the reader wrote it
+ * @param {(status: AnyObject) => boolean} [isOwn] whether the reader wrote it
  * @param {{ratio?: number, ms?: number}} [extra] watched video fraction or playback time
- * @param {(events: object[], options?: {legacy: boolean}) => Promise<void>} [send] how it goes out
+ * @param {(events: AnyObject[], options?: {legacy: boolean}) => Promise<void>} [send] how it goes out
  * @param {number|null} [generation] current consent/reset generation, when already known
  * @param {boolean} [allowUntagged] whether the ranked feed may learn from posts without hashtags
  * @param {boolean} [legacyLearning] whether legacy hashtag learning is separately enabled

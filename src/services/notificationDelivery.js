@@ -59,7 +59,7 @@ export function sortTimes(times) {
  * whether a key is there: an older server, or a thin test fixture, answers
  * less than the contract.
  *
- * @param {object|null|undefined} raw what the server answered
+ * @param {AnyObject|null|undefined} raw what the server answered
  * @return {{mode: 'instant'|'digest', times: string[], passthrough: {direct: boolean, mentions_from_followed: boolean}, quiet: {from: string, to: string}}}
  */
 export function normaliseDelivery(raw) {
@@ -87,7 +87,7 @@ export async function fetchNotificationDelivery() {
 }
 
 /**
- * @param {object} changes any subset of `mode`, `times`, `passthrough`, `quiet`
+ * @param {AnyObject} changes any subset of `mode`, `times`, `passthrough`, `quiet`
  * @return {Promise<ReturnType<typeof normaliseDelivery>>} the whole state, as saved
  */
 export async function saveNotificationDelivery(changes) {

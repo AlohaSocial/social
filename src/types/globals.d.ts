@@ -25,6 +25,12 @@ declare const OCA: any
 declare let __webpack_nonce__: string
 declare let __webpack_public_path__: string
 
+/**
+ * An object whose shape is not written down. `{object}` in JSDoc meant `any`
+ * until TypeScript 7, which takes it as an object without known properties.
+ */
+type AnyObject = any
+
 /** Raises a toast; what it returns can hide it again. */
 type ShowToast = (content: string | HTMLElement, options?: object) => { hideToast?: () => void } | undefined
 

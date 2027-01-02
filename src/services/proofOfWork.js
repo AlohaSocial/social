@@ -23,8 +23,8 @@ export async function fetchChallenge() {
  * or on the page's own thread in batches where no worker can be started.
  *
  * @param {{challenge: string, bits: number}} challenge what the server issued
- * @param {function(number): void} onProgress called with the attempts so far
- * @return {{nonce: Promise<string|null>, cancel: function(): void}} the
+ * @param {(attempts: number) => void} onProgress called with the attempts so far
+ * @return {{nonce: Promise<string|null>, cancel: () => void}} the
  *         nonce, null once cancelled
  */
 export function startSolving({ challenge, bits }, onProgress) {
@@ -46,7 +46,7 @@ export function startSolving({ challenge, bits }, onProgress) {
 		}
 	}
 
-	/** @type {function((string|null|Promise<string|null>)): void} */
+	/** @type {(nonce: string|null|Promise<string|null>) => void} */
 	let settle = () => {}
 	/** @type {Promise<string|null>} */
 	const nonce = new Promise((resolve) => {

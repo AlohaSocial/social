@@ -7,7 +7,7 @@ import { isBlueskyAccount } from './accountLocality.js'
 import { accountAvatarUrl } from './accountAvatar.js'
 
 /**
- * @param {string|{acct: string, bluesky?: object|null}} account a handle, with or without its host, or the account carrying it
+ * @param {string|{acct: string, bluesky?: AnyObject|null}} account a handle, with or without its host, or the account carrying it
  * @param {string} hostname this server's host
  * @return {string} the handle the way a mention is typed: with its host,
  * except for a Bluesky handle, which is whole on its own
@@ -26,10 +26,10 @@ export function fullHandle(account, hostname) {
  * mentioned, each once, and never the reader — a reply that addresses its own
  * author is talking to itself.
  *
- * @param {object} post the post being answered, as the timeline holds it
+ * @param {AnyObject} post the post being answered, as the timeline holds it
  * @param {string} selfUsername the reader's username here, which need not be their user id
  * @param {string} hostname this server's host
- * @return {Array<{acct: string, url: string, avatar?: string, bluesky?: object|null}>}
+ * @return {Array<{acct: string, url: string, avatar?: string, bluesky?: AnyObject|null}>}
  */
 export function participantsOf(post, selfUsername, hostname) {
 	const self = `${selfUsername}@${hostname}`.toLowerCase()
@@ -53,7 +53,7 @@ export function participantsOf(post, selfUsername, hostname) {
  * A mention pill per account, in the order given, each followed by a
  * non-breaking space: what the composer starts a reply with.
  *
- * @param {Array<{acct: string, url: string, avatar?: string, bluesky?: object|null}>} accounts who to address
+ * @param {Array<{acct: string, url: string, avatar?: string, bluesky?: AnyObject|null}>} accounts who to address
  * @param {string} hostname this server's host
  * @return {Node[]} the nodes to put in the editable box
  */

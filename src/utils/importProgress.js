@@ -8,7 +8,7 @@ import { userLocale } from './locale.js'
 import { formatCount } from './number.js'
 
 /**
- * @typedef {object} ProgressRow
+ * @typedef {AnyObject} ProgressRow
  * @property {string} name which half of a move here it is, or '' for an import that is one list
  * @property {number} read how much of the list the old server has shown, in percent
  * @property {number} done how much of it is handled, in percent
@@ -22,7 +22,7 @@ import { formatCount } from './number.js'
  * The bars of an import that is not finished: one for each half of a move
  * here, one for anything else.
  *
- * @param {object} job the import as the server lists it
+ * @param {AnyObject} job the import as the server lists it
  * @return {ProgressRow[]}
  */
 export function progressRows(job) {
@@ -71,18 +71,18 @@ function countedText({ done, total }) {
 	return t('social', '{done} of {total}', { done: formatCount(done), total: formatCount(total) })
 }
 
-/** @param {object} job a completed posts import */
+/** @param {AnyObject} job a completed posts import */
 export function postSummary(job) {
 	return t('social', '{imported} posts written with {media} media files; {skipped} skipped; {failed} post or media errors recorded', { imported: job.done, media: job.report?.media ?? 0, skipped: job.skipped, failed: job.failed })
 }
 
-/** @param {object} job a completed follows import */
+/** @param {AnyObject} job a completed follows import */
 export function followSummary(job) {
 	return t('social', '{followed} followed, {skipped} skipped, {failed} could not be reached', { followed: job.done, skipped: job.skipped, failed: job.failed })
 }
 
 /**
- * @param {object} part one half of a move here, as the server lists it
+ * @param {AnyObject} part one half of a move here, as the server lists it
  * @return {string}
  */
 function partText(part) {
@@ -102,7 +102,7 @@ function partText(part) {
 /**
  * What an import that is not finished waits for, or that it can be left alone.
  *
- * @param {object} job the import as the server lists it
+ * @param {AnyObject} job the import as the server lists it
  * @return {string}
  */
 export function progressNote(job) {
@@ -136,7 +136,7 @@ function waitingText(waiting) {
 /**
  * What did not arrive of a finished move here, and what to do about it.
  *
- * @param {object} job the import as the server lists it
+ * @param {AnyObject} job the import as the server lists it
  * @return {string[]} a sentence for each half that is not complete
  */
 export function missingOf(job) {
@@ -161,7 +161,7 @@ export function missingOf(job) {
 /**
  * Whether moving in again from the same account could bring more.
  *
- * @param {object} job the import as the server lists it
+ * @param {AnyObject} job the import as the server lists it
  * @return {boolean}
  */
 export function isWorthRepeating(job) {
@@ -198,7 +198,7 @@ const BLOCKED_MESSAGE = 'Unauthorized Fediverse'
 const UNREACHABLE_MESSAGE = /^(cURL error|host does not resolve|redirect to another host)/
 
 /**
- * @typedef {object} FailureGroup
+ * @typedef {AnyObject} FailureGroup
  * @property {string} reason `blocked`, `unreachable`, `other`, or `unknown` for those the report only counts
  * @property {number} count how many accounts
  * @property {Array<{host: string, count: number}>} servers where they are, the most first
@@ -210,7 +210,7 @@ const UNREACHABLE_MESSAGE = /^(cURL error|host does not resolve|redirect to anot
  * A report from before the server counted them names the first 50 only; the
  * rest of those are `unknown`.
  *
- * @param {object} job the import as the server lists it
+ * @param {AnyObject} job the import as the server lists it
  * @return {FailureGroup[]} none for an import that follows nobody
  */
 export function failureGroups(job) {
@@ -236,7 +236,7 @@ export function failureGroups(job) {
 /**
  * The servers this one blocks where a finished import could not follow people.
  *
- * @param {object} job the import as the server lists it
+ * @param {AnyObject} job the import as the server lists it
  * @return {string[]} their names, the one with the most accounts first
  */
 export function blockedServers(job) {
@@ -246,7 +246,7 @@ export function blockedServers(job) {
 /**
  * The accounts a finished import names as not followed.
  *
- * @param {object} job the import as the server lists it
+ * @param {AnyObject} job the import as the server lists it
  * @return {Record<string, string>} what the list called each, and why
  */
 export function namedFailures(job) {

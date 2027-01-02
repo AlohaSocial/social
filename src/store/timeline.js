@@ -110,20 +110,20 @@ function rememberCelebrated() {
 /**
  * What this store holds, for the helpers and getters that are handed it.
  *
- * @typedef {object} TimelineState
+ * @typedef {AnyObject} TimelineState
  * @property {Record<string, import('../types/Mastodon.js').Status>} statuses every status seen, by id
  * @property {string[]} timeline the ids on screen, newest first
  * @property {string[]} parentsTimeline the ids above a post being read in its thread
  * @property {Record<string, string>} removedFrom which list a removed status came from
- * @property {Record<string, Array<{status: object, list: string, index: number}>>} removedBoosts the boosts of a removed status that left the lists with it
+ * @property {Record<string, Array<{status: AnyObject, list: string, index: number}>>} removedBoosts the boosts of a removed status that left the lists with it
  * @property {string} type which timeline this is
  * @property {Array|null} seededPage the first screenful the server rendered with the page
  * @property {{tag?: string, id?: string, account?: string, scope?: string, media?: string, filter?: string, url?: string, singlePost?: string}} params what the current list was asked for
  * @property {string} account whose timeline, where it is somebody's
- * @property {{identity: string, timeline: string[], parentsTimeline: string[], removedFrom: object, removedBoosts?: object, fetchedAt?: number}[]} remembered the lists lately visited
+ * @property {{identity: string, timeline: string[], parentsTimeline: string[], removedFrom: AnyObject, removedBoosts?: AnyObject, fetchedAt?: number}[]} remembered the lists lately visited
  * @property {boolean} restored whether the list was put back rather than loaded
- * @property {Object<string, true>} filled the lists that have shown a post this session, by identity
- * @property {Record<string, Record<string, object|null>>} recommendationReasons explanation snapshots by feed and status
+ * @property {Record<string, boolean>} filled the lists that have shown a post this session, by identity
+ * @property {Record<string, Record<string, AnyObject|null>>} recommendationReasons explanation snapshots by feed and status
  * @property {Record<string, string|null>} recommendationCursors opaque continuation cursors for ranked For You timelines, by identity
  * @property {Record<string, string>} nextCursors where the next page of each chronological list starts, by identity; '' when the server named none
  * @property {Record<string, {state: string, known_eligible: number|null, returned: number, remote_refresh_queued: boolean}>} recommendationCoverage ranked-feed coverage, by identity
@@ -140,7 +140,7 @@ function rememberCelebrated() {
  * @property {boolean} firstPostCelebrated whether this session has celebrated already
  * @property {string} arrivedId the post this reader has just published, while it makes its entrance
  * @property {string} homeReadUpTo the server's `home` read marker as last read or reported; '0' until known
- * @property {Object<string, true>} acting the like, boost and bookmark requests in flight, by `id:kind`
+ * @property {Record<string, boolean>} acting the like, boost and bookmark requests in flight, by `id:kind`
  */
 
 /**
@@ -190,7 +190,7 @@ function readProfileSyncState(state, headers = {}) {
  *
  * @param {TimelineState} state the store state
  * @param {string} identity the list the page belongs to
- * @param {object} response the answer
+ * @param {AnyObject} response the answer
  * @param {boolean} further whether it was asked for as the next page
  */
 function rememberNextCursor(state, identity, response, further) {
@@ -320,7 +320,7 @@ export function isRanked(state) {
 /**
  * @param {TimelineState} state the store state
  * @param {string[]} ids the ids of one of the two lists
- * @return {object[]} the statuses those ids name, newest first
+ * @return {AnyObject[]} the statuses those ids name, newest first
  */
 function sortedByDate(state, ids) {
 	// each date is parsed once rather than on every comparison
@@ -354,7 +354,7 @@ function appendNew(list, statuses) {
  * Whether a timeline request asks for what is newer than the list holds, as
  * the poll does, rather than for a page further down.
  *
- * @param {object} params the query
+ * @param {AnyObject} params the query
  * @return {boolean} whether it pages forward
  */
 export function isForwardRequest(params) {
@@ -367,8 +367,8 @@ export function isForwardRequest(params) {
  * Shared with prefetching, so a page fetched ahead is the page the list would
  * have asked for.
  *
- * @param {{type: string, account: string, params: object}} list which list
- * @param {object} params the query, completed in place
+ * @param {{type: string, account: string, params: AnyObject}} list which list
+ * @param {AnyObject} params the query, completed in place
  * @return {string} the url
  */
 function timelineRequest(list, params) {
@@ -532,7 +532,7 @@ export const useTimelineStore = defineStore('timeline', {
 		 * one list shows in all. A list fetched ahead is held here too, with
 		 * `fetchedAt`, and only put back while fresh.
 		 *
-		 * @type {{identity: string, timeline: string[], parentsTimeline: string[], removedFrom: object, removedBoosts?: object, fetchedAt?: number}[]}
+		 * @type {{identity: string, timeline: string[], parentsTimeline: string[], removedFrom: AnyObject, removedBoosts?: AnyObject, fetchedAt?: number}[]}
 		 */
 		remembered: [],
 		/** Opaque ranked-feed cursors keyed by the same identity as the timeline lists. */
@@ -550,7 +550,7 @@ export const useTimelineStore = defineStore('timeline', {
 		 * switch keeps the list being left on screen only while the next one is known
 		 * to have something to replace it with.
 		 *
-		 * @type {Object<string, true>}
+		 * @type {Record<string, boolean>}
 		 */
 		filled: {},
 		composerDisplayStatus: false,
@@ -572,7 +572,7 @@ export const useTimelineStore = defineStore('timeline', {
 		 * press while one is pending is ignored, so racing requests cannot leave the
 		 * count off by one.
 		 *
-		 * @type {Object<string, true>}
+		 * @type {Record<string, boolean>}
 		 */
 		acting: {},
 	}),
@@ -601,7 +601,7 @@ export const useTimelineStore = defineStore('timeline', {
 		},
 		/**
 		 * @param {TimelineState} state the store state
-		 * @return {(statusId: string) => object|null|undefined} the active snapshot's explanation
+		 * @return {(statusId: string) => AnyObject|null|undefined} the active snapshot's explanation
 		 */
 		getRecommendationReason(state) {
 			const identity = JSON.stringify([state.type, state.account, state.params])
@@ -614,7 +614,7 @@ export const useTimelineStore = defineStore('timeline', {
 		 * The timeline, newest first.
 		 *
 		 * @param {TimelineState} state the store state
-		 * @return {object[]} the statuses
+		 * @return {AnyObject[]} the statuses
 		 */
 		getTimeline(state) {
 			// ranked lists keep the server's order
@@ -626,7 +626,7 @@ export const useTimelineStore = defineStore('timeline', {
 		},
 		/**
 		 * @param {TimelineState} state the store state
-		 * @return {object[]} the ancestors of the post on screen, newest first
+		 * @return {AnyObject[]} the ancestors of the post on screen, newest first
 		 */
 		getParentsTimeline(state) {
 			return sortedByDate(state, state.parentsTimeline)
@@ -669,7 +669,7 @@ export const useTimelineStore = defineStore('timeline', {
 		},
 		/**
 		 * @param {TimelineState} state the store state
-		 * @return {(statusId: string) => object|undefined} id -> status
+		 * @return {(statusId: string) => AnyObject|undefined} id -> status
 		 */
 		getStatus(state) {
 			return (statusId) => state.statuses[statusId]
@@ -679,7 +679,7 @@ export const useTimelineStore = defineStore('timeline', {
 		 * fetched ahead by `prefetchTimeline()`.
 		 *
 		 * @param {TimelineState} state the store state
-		 * @return {(identity: string) => object[]} identity -> its posts, [] when it is not held
+		 * @return {(identity: string) => AnyObject[]} identity -> its posts, [] when it is not held
 		 */
 		getHeldTimeline(state) {
 			return (identity) => (state.remembered.find((entry) => entry.identity === identity)?.timeline ?? [])
@@ -688,14 +688,14 @@ export const useTimelineStore = defineStore('timeline', {
 		},
 		/**
 		 * @param {TimelineState} state the store state
-		 * @return {object|undefined} the post a single-post view is showing
+		 * @return {AnyObject|undefined} the post a single-post view is showing
 		 */
 		getSinglePost(state) {
 			return state.statuses[state.params.singlePost]
 		},
 		/**
 		 * @param {TimelineState} state the store state
-		 * @return {(statusId: string) => object|undefined} id -> status, with a log line when there is none
+		 * @return {(statusId: string) => AnyObject|undefined} id -> status, with a log line when there is none
 		 */
 		getPostFromTimeline(state) {
 			return (statusId) => {
@@ -777,7 +777,7 @@ export const useTimelineStore = defineStore('timeline', {
 		 * it was rendered for. Consumed by the first plain fetch of the home timeline;
 		 * any later request is a different question.
 		 *
-		 * @param {object} params what the fetch was going to ask for
+		 * @param {AnyObject} params what the fetch was going to ask for
 		 * @return {Array|null} the posts, or null to go and ask
 		 */
 		takeSeededPage(params) {
@@ -898,7 +898,7 @@ export const useTimelineStore = defineStore('timeline', {
 		},
 		/**
 		 * @param {string} identity a list, as `getTimelineIdentity` names it
-		 * @return {object|undefined} what holds its ids: this store for the one on screen, else its remembered entry
+		 * @return {AnyObject|undefined} what holds its ids: this store for the one on screen, else its remembered entry
 		 */
 		listsOf(identity) {
 			return identity === this.getTimelineIdentity
@@ -1198,7 +1198,7 @@ export const useTimelineStore = defineStore('timeline', {
 		 * position can be restored. `resetTimeline()` clears explicitly.
 		 *
 		 * @param {string} type which timeline
-		 * @param {object} params what narrows it: a tag, a list id, a post
+		 * @param {AnyObject} params what narrows it: a tag, a list id, a post
 		 * @param {string} account whose posts, for a profile
 		 */
 		switchTimeline(type, params, account) {
@@ -1376,7 +1376,7 @@ export const useTimelineStore = defineStore('timeline', {
 		 * draft asks about each attachment.
 		 *
 		 * @param {string} id the upload's id
-		 * @return {Promise<object|null|undefined>} the media entity; null when
+		 * @return {Promise<AnyObject|null|undefined>} the media entity; null when
 		 *         the server says there is no such upload; undefined when it
 		 *         could not be asked
 		 */
@@ -1417,7 +1417,7 @@ export const useTimelineStore = defineStore('timeline', {
 		 * Uploads one attachment.
 		 *
 		 * @param {File|{file: File, onProgress?: (fraction: number) => void, thumbnail?: Blob|null}} payload the file, or `{file, onProgress, thumbnail}`, the thumbnail being a chosen cover for a video
-		 * @return {Promise<object|undefined>} the media entity, or undefined when the server refused
+		 * @return {Promise<AnyObject|undefined>} the media entity, or undefined when the server refused
 		 */
 		async createMedia(payload) {
 			const file = payload instanceof File ? payload : payload.file
@@ -1456,7 +1456,7 @@ export const useTimelineStore = defineStore('timeline', {
 		 * @param {object} root0 the arguments
 		 * @param {string} root0.slug which library picture
 		 * @param {string} [root0.description] alt text; the picture's own title is used when empty
-		 * @return {Promise<object|undefined>} the attachment, or undefined when it was refused
+		 * @return {Promise<AnyObject|undefined>} the attachment, or undefined when it was refused
 		 */
 		async createMediaFromGif({ slug, description = '' }) {
 			try {
@@ -1478,7 +1478,7 @@ export const useTimelineStore = defineStore('timeline', {
 		 * @param {object} media what to attach
 		 * @param {string} media.path the file, relative to the reader's own files
 		 * @param {string} [media.description] what it shows
-		 * @return {Promise<object|undefined>} the media entity, or undefined when the server refused
+		 * @return {Promise<AnyObject|undefined>} the media entity, or undefined when the server refused
 		 */
 		async createMediaFromFile({ path, description = '' }) {
 			try {
@@ -1499,10 +1499,10 @@ export const useTimelineStore = defineStore('timeline', {
 		 * Sends a status. Resolves with `undefined` when the server refused, so the
 		 * composer keeps what was typed.
 		 *
-		 * @param {object} status the status to send
+		 * @param {AnyObject} status the status to send
 		 * @param {object} [options] how it is sent
 		 * @param {string} [options.idempotencyKey] the key a retry of the same post shares
-		 * @return {Promise<object|undefined>} the created status, or undefined
+		 * @return {Promise<AnyObject|undefined>} the created status, or undefined
 		 */
 		async post(status, { idempotencyKey = '' } = {}) {
 			try {
@@ -1577,7 +1577,7 @@ export const useTimelineStore = defineStore('timeline', {
 		 *
 		 * @param {string} id the status id
 		 * @param {boolean} [forceCounts] ask the origin even when the last count refresh was recent
-		 * @return {Promise<object|null>} the status, or null if it is not there
+		 * @return {Promise<AnyObject|null>} the status, or null if it is not there
 		 */
 		async fetchStatus(id, forceCounts = false) {
 			try {
@@ -1659,7 +1659,7 @@ export const useTimelineStore = defineStore('timeline', {
 		 *
 		 * @param {object} root0 the status to like
 		 * @param {import('../types/Mastodon.js').Status} root0.status that status
-		 * @return {Promise<object|null|undefined>}
+		 * @return {Promise<AnyObject|null|undefined>}
 		 */
 		async postLike({ status }) {
 			if (!this.startActing(status.id, 'like')) {
@@ -1685,7 +1685,7 @@ export const useTimelineStore = defineStore('timeline', {
 		 *
 		 * @param {object} root0 the status to dislike
 		 * @param {import('../types/Mastodon.js').Status} root0.status that status
-		 * @return {Promise<object|undefined>} the updated status
+		 * @return {Promise<AnyObject|undefined>} the updated status
 		 */
 		async postDislike({ status }) {
 			try {
@@ -1701,7 +1701,7 @@ export const useTimelineStore = defineStore('timeline', {
 		/**
 		 * @param {object} root0 the status to stop disliking
 		 * @param {import('../types/Mastodon.js').Status} root0.status that status
-		 * @return {Promise<object|undefined>} the updated status
+		 * @return {Promise<AnyObject|undefined>} the updated status
 		 */
 		async postUndislike({ status }) {
 			try {
@@ -2017,7 +2017,7 @@ export const useTimelineStore = defineStore('timeline', {
 		 * little later and adds what came in to what is shown.
 		 *
 		 * @param {string} url the context the page was read from
-		 * @param {object} params its query
+		 * @param {AnyObject} params its query
 		 * @param {string} identity the timeline it belongs to
 		 * @param {number} attempt the retry number, starting at zero
 		 */

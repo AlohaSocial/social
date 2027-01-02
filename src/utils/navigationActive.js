@@ -15,8 +15,8 @@ export const MY_FEED_COVERS = Object.freeze(['', 'timeline', 'federated'])
  * of it (Profile stays lit on `profile.followers`), but not a sibling that
  * differs only by a param.
  *
- * @param {{name?: unknown, params?: object}} route the current route
- * @param {{to: string|{name: string, params?: object}, covers?: readonly string[]}} item a menu entry
+ * @param {{name?: unknown, params?: AnyObject}} route the current route
+ * @param {{to: string|{name: string, params?: AnyObject}, covers?: readonly string[]}} item a menu entry
  * @return {boolean} whether it is the current page
  */
 export function isEntryActive(route, item) {
@@ -54,7 +54,7 @@ export function isEntryActive(route, item) {
  *
  * @param {import('vue-router').Router} router the app's router
  * @param {{fullPath?: string}} route the current route
- * @param {string|object} to where the link points
+ * @param {string|AnyObject} to where the link points
  * @return {boolean}
  */
 export function isCurrentLocation(router, route, to) {
