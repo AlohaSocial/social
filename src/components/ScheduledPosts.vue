@@ -101,7 +101,7 @@ import { isTooSoon } from '../utils/schedule.js'
 import { isNewerId } from '../utils/snowflake.js'
 
 /** How many to ask for at a time; an account may hold up to 300 waiting posts. */
-const PAGE_SIZE = 50
+const PAGE_SIZE = 40
 
 /**
  * The posts waiting to go out, in a section of Settings: each can be moved to
@@ -124,6 +124,8 @@ export default {
 	data() {
 		return {
 			loading: false,
+			refreshPending: false,
+			disposed: false,
 			/** @type {object[]} ScheduledStatus entities, soonest first */
 			posts: [],
 			/** @type {string[]} the ids whose cancellation is in flight */
@@ -147,11 +149,12 @@ export default {
 		this.load()
 		// the New post dialog opens over this page too, and a post scheduled
 		// from it belongs in the list without a reload
-		this.onScheduled = () => this.load()
+		this.onScheduled = () => this.refresh()
 		eventBus.on('post-scheduled', this.onScheduled)
 	},
 
 	unmounted() {
+		this.disposed = true
 		eventBus.off('post-scheduled', this.onScheduled)
 	},
 
@@ -181,6 +184,7 @@ export default {
 		/** @param {object} post a ScheduledStatus */
 		isBusy(post) {
 			return this.cancelling.includes(post.id) || this.retrying.includes(post.id)
+				|| (this.rescheduling && this.editing === post.id)
 		},
 
 		/** @param {object} post a ScheduledStatus */
@@ -205,7 +209,7 @@ export default {
 		 *                       after the one they have
 		 */
 		async load(more = false) {
-			if (this.loading) {
+			if (this.loading || this.disposed) {
 				return
 			}
 
@@ -225,6 +229,9 @@ export default {
 					generateUrl('apps/social/api/v1/scheduled_statuses'),
 					{ params },
 				)
+				if (this.refreshPending || this.disposed) {
+					return
+				}
 				const page = Array.isArray(data) ? data : []
 				// a full page may have more behind it; a short one is the end
 				this.hasMore = page.length >= PAGE_SIZE
@@ -234,6 +241,26 @@ export default {
 				showError(t('social', 'Could not load your scheduled posts'))
 			} finally {
 				this.loading = false
+				if (this.refreshPending && !this.disposed) {
+					this.refreshPending = false
+					await this.load()
+				}
+			}
+		},
+
+		/** Re-read after the current request settles, discarding its stale result. */
+		refresh() {
+			if (this.loading) {
+				this.refreshPending = true
+			} else {
+				this.load()
+			}
+		},
+
+		/** A successful write invalidates an overlapping read or an empty partial list. */
+		afterWrite() {
+			if (this.loading || (this.hasMore && this.posts.length === 0)) {
+				this.refresh()
 			}
 		},
 
@@ -278,6 +305,7 @@ export default {
 		 */
 		canReschedule(post) {
 			return !this.rescheduling
+				&& !this.isBusy(post)
 				&& !isTooSoon(this.newTime)
 				&& this.newTime.getTime() !== new Date(post.scheduled_at).getTime()
 		},
@@ -304,6 +332,7 @@ export default {
 					? data
 					: { ...post, scheduled_at: this.newTime.toISOString() }
 				this.posts = this.place(this.posts.map((one) => (one.id === post.id ? moved : one)), moved)
+				this.afterWrite()
 				this.editing = null
 				this.newTime = null
 				showSuccess(t('social', 'Moved to {date}', { date: fullDateTime(moved.scheduled_at) }))
@@ -335,7 +364,7 @@ export default {
 				return isNewerId(a.id, b.id) ? 1 : -1
 			})
 
-			if (this.hasMore && sorted.length > 1 && sorted.at(-1).id === moved.id) {
+			if (this.hasMore && sorted.at(-1)?.id === moved.id) {
 				return sorted.slice(0, -1)
 			}
 
@@ -352,6 +381,7 @@ export default {
 			try {
 				await axios.post(generateUrl('apps/social/api/v1/scheduled_statuses/' + post.id + '/retry'))
 				this.posts = this.posts.filter((one) => one.id !== post.id)
+				this.afterWrite()
 				showSuccess(t('social', 'The post is published'))
 			} catch (error) {
 				logger.error('Failed to publish a scheduled post again', { error })
@@ -367,6 +397,7 @@ export default {
 			try {
 				await axios.delete(generateUrl('apps/social/api/v1/scheduled_statuses/' + post.id))
 				this.posts = this.posts.filter((one) => one.id !== post.id)
+				this.afterWrite()
 			} catch (error) {
 				logger.error('Failed to cancel a scheduled post', { error })
 				showError(t('social', 'Could not cancel the scheduled post'))

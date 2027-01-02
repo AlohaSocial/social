@@ -3635,7 +3635,10 @@ nothing, celebrates nothing, and says when the post will go out instead.
 `ScheduledPosts.vue` lists what is waiting, in a section of Settings rather
 than a page of its own — the list is short (an account may hold 300), what is
 done with an entry is one thing, and a `post-scheduled` event on the bus keeps
-it in step with the dialog that opens over it. An entry the server gave up on
+it in step with the dialog that opens over it. Pages use the API's 40-entry
+ceiling and a publication-order cursor. A new scheduling event or a successful
+mutation during a list request discards that stale response and requests a fresh
+first page. An entry the server gave up on
 (`failed`) says so in a muted line with a **Try again** beside it
 (`POST /api/v1/scheduled_statuses/{id}/retry`).
 
@@ -4178,7 +4181,10 @@ Every empty list goes through `EmptyContent`, so they all read the same way: a
 drawing, at most a title and one sentence, and at most one action. Beside the
 timelines that is follow requests and the held notification requests, a
 profile's followers, following, collections and tagged photos, and the Lists
-and Filters settings. The sections of Settings that list the reader's own
+and Filters settings. The follow-request section in Activities is hidden only
+when there are no loaded requests, no continuation cursor and no load error.
+A continuation can remain after every displayed request has been answered or
+when a page contains no resolvable accounts. The sections of Settings that list the reader's own
 posts (drafts, scheduled, waiting for review, archived) keep a line of text:
 a group of them is usually empty all at once, and four drawings stacked on one
 page would be louder than what they say. So do the four cards of the Blocking
