@@ -25,13 +25,13 @@
 				<NcLoadingIcon :size="24" />
 				<span>{{ t('social', 'Loading the list from this account’s network…') }}</span>
 			</div>
-			<div v-else-if="failed && users.length === 0" class="followers-error" role="alert">
+			<div v-else-if="failed" class="followers-error" role="alert">
 				<p class="followers-error__message">
 					{{ isFollowers
 						? t('social', 'The followers could not be loaded.')
 						: t('social', 'The followed accounts could not be loaded.') }}
 				</p>
-				<NcButton variant="primary" @click="fetchData">
+				<NcButton variant="primary" @click="retryFailedPage">
 					<template #icon>
 						<Refresh :size="20" />
 					</template>
@@ -182,6 +182,13 @@ export default {
 			}
 		},
 
+		/** @return {string} the failed page's cursor; the first page has none */
+		failedCursor() {
+			return (this.isFollowers
+				? this.accountStore.accountsFollowersFailedCursor[this.storeKey]
+				: this.accountStore.accountsFollowingsFailedCursor[this.storeKey]) ?? ''
+		},
+
 		/** @return {boolean} whether the server is reading more of this list from where the account lives */
 		filling() {
 			if (!this.profileAccount) {
@@ -270,12 +277,12 @@ export default {
 		 * @param {boolean} followers whether to fetch followers or following
 		 */
 		scheduleRefill(account, followers) {
-			if (!this.filling || this.refillAttempts >= MAX_REFILLS
+			if (this.failed || !this.filling || this.refillAttempts >= MAX_REFILLS
 				|| account !== this.profileAccount || followers !== this.isFollowers) {
 				return
 			}
 			this.refill = setTimeout(async () => {
-				if (account !== this.profileAccount || followers !== this.isFollowers) {
+				if (this.failed || !this.filling || account !== this.profileAccount || followers !== this.isFollowers) {
 					return
 				}
 				this.refillAttempts++
@@ -294,8 +301,23 @@ export default {
 				: this.accountStore.fetchAccountFollowing({ account })
 		},
 
+		/** Retries the page that failed, not the end of the last successful list. */
+		retryFailedPage() {
+			if (this.loading || !this.failed || this.hidden) {
+				return
+			}
+			const maxId = this.failedCursor
+			if (!maxId) {
+				this.fetchData()
+			} else if (this.isFollowers) {
+				this.accountStore.fetchAccountFollowers({ account: this.profileAccount, maxId })
+			} else {
+				this.accountStore.fetchAccountFollowing({ account: this.profileAccount, maxId })
+			}
+		},
+
 		loadMoreIfNeeded() {
-			if (this.loading || this.allLoaded || !this.maxId) {
+			if (this.loading || this.failed || this.hidden || this.allLoaded || !this.maxId) {
 				return
 			}
 			if (this.isFollowers) {
