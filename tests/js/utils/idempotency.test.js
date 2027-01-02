@@ -20,6 +20,13 @@ describe('the Idempotency-Key of a post being sent', () => {
 		expect(keeper.keyFor({ status: 'hello, world' })).not.toBe(first)
 	})
 
+	it('does not reuse the previous request key for the same body in a new revision', () => {
+		const keeper = idempotencyKeeper()
+		const first = keeper.keyFor({ status: 'hello' }, 'DRAFT', 'first')
+		expect(keeper.keyFor({ status: 'hello' }, 'DRAFT', 'first')).toBe(first)
+		expect(keeper.keyFor({ status: 'hello' }, 'DRAFT', 'edited')).not.toBe(first)
+	})
+
 	it('starts afresh once the post went out', () => {
 		const keeper = idempotencyKeeper()
 		const first = keeper.keyFor({ status: 'hello' })

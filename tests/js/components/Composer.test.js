@@ -3818,6 +3818,27 @@ describe('Composer', () => {
 			expect(showSuccess).toHaveBeenCalledWith(expect.stringContaining('Scheduled for'))
 		})
 
+		it('retries the same scheduled card without adding another upload or schedule', async () => {
+			renderTextCard.mockResolvedValue(new File(['png'], 'card.png', { type: 'image/png' }))
+			const { wrapper, store } = mountComposer()
+			store.post.mockResolvedValueOnce(undefined)
+			store.createMedia.mockResolvedValueOnce({ ...media, id: 'media-a' }).mockResolvedValueOnce({ ...media, id: 'media-b' })
+
+			await setContent(wrapper, 'Friday!')
+			await wrapper.find('.card-toggle').trigger('click')
+			const when = await schedule(wrapper)
+			await submitButton(wrapper).trigger('click')
+			await flushPromises()
+			await submitButton(wrapper).trigger('click')
+			await flushPromises()
+
+			const [first, second] = store.post.mock.calls
+			expect(first[0]).toMatchObject({ scheduled_at: when.toISOString(), media_ids: ['media-a'] })
+			expect(second).toEqual(first)
+			expect(store.createMedia).toHaveBeenCalledTimes(1)
+			expect(store.refreshTimeline).not.toHaveBeenCalled()
+		})
+
 		it('goes back to posting now, and stops sending a time', async () => {
 			const { wrapper, store } = mountComposer()
 			await setContent(wrapper, 'Now then')
@@ -4079,6 +4100,122 @@ describe('Composer', () => {
 
 			expect(store.post).toHaveBeenCalledWith(expect.objectContaining({ status: 'Toss for it: 🪙 heads' }), { idempotencyKey: expect.any(String) })
 			expect(feel).toHaveBeenCalledWith('roll')
+		})
+
+		it('keeps the game outcome and request key if the answer was lost', async () => {
+			quickRoll()
+			const random = vi.spyOn(Math, 'random').mockReturnValue(0.1)
+			const { wrapper, store } = mountComposer()
+			store.post.mockResolvedValueOnce(undefined)
+			await setContent(wrapper, 'Toss for it: /flip')
+			await submitButton(wrapper).trigger('click')
+			await vi.waitUntil(() => store.post.mock.calls.length === 1, { timeout: 3000 })
+			await flushPromises()
+			random.mockReturnValue(0.9)
+			await submitButton(wrapper).trigger('click')
+			await vi.waitUntil(() => store.post.mock.calls.length === 2, { timeout: 3000 })
+			await flushPromises()
+
+			const [first, second] = store.post.mock.calls
+			expect(first[0].status).toBe('Toss for it: 🪙 heads')
+			expect(second).toEqual(first)
+			expect(feel.mock.calls.filter(([kind]) => kind === 'roll')).toHaveLength(1)
+
+			// A successful retry clears the attempt. The next post, even
+			// with identical words, plays its own game and gets its own key.
+			await setContent(wrapper, 'Toss for it: /flip')
+			await submitButton(wrapper).trigger('click')
+			await vi.waitUntil(() => store.post.mock.calls.length === 3, { timeout: 3000 })
+			await flushPromises()
+			const [body, options] = store.post.mock.calls[2]
+			expect(body.status).toBe('Toss for it: 🪙 tails')
+			expect(options.idempotencyKey).not.toBe(first[1].idempotencyKey)
+		})
+
+		it('keeps the generated card and request key if the answer was lost', async () => {
+			const { wrapper, store } = mountComposer()
+			store.post.mockResolvedValueOnce(undefined)
+			store.createMedia.mockResolvedValueOnce({ ...media, id: 'media-a' }).mockResolvedValueOnce({ ...media, id: 'media-b' })
+
+			await setContent(wrapper, 'Friday!')
+			await wrapper.find('.card-toggle').trigger('click')
+			await submitButton(wrapper).trigger('click')
+			await flushPromises()
+			await submitButton(wrapper).trigger('click')
+			await flushPromises()
+
+			const [first, second] = store.post.mock.calls
+			expect(first[0].media_ids).toEqual(['media-a'])
+			expect(second).toEqual(first)
+			expect(store.createMedia).toHaveBeenCalledTimes(1)
+			expect(renderTextCard).toHaveBeenCalledTimes(1)
+			expect(store.describeMedia).toHaveBeenCalledTimes(1)
+
+			await setContent(wrapper, 'Friday!')
+			await wrapper.find('.card-toggle').trigger('click')
+			await submitButton(wrapper).trigger('click')
+			await flushPromises()
+			const [body, options] = store.post.mock.calls[2]
+			expect(body.media_ids).toEqual(['media-b'])
+			expect(options.idempotencyKey).not.toBe(first[1].idempotencyKey)
+		})
+
+		it('discards the prepared card after editing and restoring the same words', async () => {
+			const { wrapper, store } = mountComposer()
+			store.post.mockResolvedValueOnce(undefined)
+			store.createMedia.mockResolvedValueOnce({ ...media, id: 'media-a' }).mockResolvedValueOnce({ ...media, id: 'media-b' })
+
+			await setContent(wrapper, 'Friday!')
+			await wrapper.find('.card-toggle').trigger('click')
+			await submitButton(wrapper).trigger('click')
+			await flushPromises()
+			await setContent(wrapper, 'Saturday!')
+			await setContent(wrapper, 'Friday!')
+			await submitButton(wrapper).trigger('click')
+			await flushPromises()
+
+			const [first, second] = store.post.mock.calls
+			expect(second[0].media_ids).toEqual(['media-b'])
+			expect(second[1].idempotencyKey).not.toBe(first[1].idempotencyKey)
+		})
+
+		it('does not reuse a prepared card when its audience changes', async () => {
+			const { wrapper, store } = mountComposer({ defaultVisibility: 'public' })
+			store.post.mockResolvedValueOnce(undefined)
+			store.createMedia.mockResolvedValueOnce({ ...media, id: 'media-a' }).mockResolvedValueOnce({ ...media, id: 'media-b' })
+
+			await setContent(wrapper, 'Friday!')
+			await wrapper.find('.card-toggle').trigger('click')
+			await submitButton(wrapper).trigger('click')
+			await flushPromises()
+			wrapper.vm.visibility = 'followers'
+			await nextTick()
+			await submitButton(wrapper).trigger('click')
+			await flushPromises()
+
+			const [first, second] = store.post.mock.calls
+			expect(second[0].visibility).not.toBe(first[0].visibility)
+			expect(second[0].media_ids).toEqual(['media-b'])
+			expect(second[1].idempotencyKey).not.toBe(first[1].idempotencyKey)
+		})
+
+		it('does not publish the prepared card if the draft changes during upload', async () => {
+			const { wrapper, store } = mountComposer({ defaultVisibility: 'public' })
+			let finish
+			store.createMedia.mockImplementationOnce(() => new Promise((resolve) => {
+				finish = resolve
+			}))
+			await setContent(wrapper, 'Friday!')
+			await wrapper.find('.card-toggle').trigger('click')
+			await submitButton(wrapper).trigger('click')
+			await vi.waitUntil(() => store.createMedia.mock.calls.length === 1)
+			wrapper.vm.visibility = 'followers'
+			await nextTick()
+			finish({ ...media, id: 'media-a' })
+			await flushPromises()
+			expect(store.post).not.toHaveBeenCalled()
+			expect(typed(wrapper)).toBe('Friday!')
+			expect(wrapper.vm.visibility).toBe('followers')
 		})
 
 		it('offers a card only for a short post with nothing else in it', async () => {

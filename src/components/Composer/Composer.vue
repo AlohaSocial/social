@@ -898,6 +898,14 @@ export default {
 			...useComposerCard({ statusText, hasAttachments: media.hasAttachments, showPoll: fields.showPoll, showEvent: fields.showEvent }),
 		}
 
+		const composerDraft = useComposerDraft(props, post, {
+			isReady: () => input() !== undefined,
+			replaceText: (text) => composer().replaceText(text),
+			update: () => composer().updateStatusContent(),
+			clear: () => composer().clearComposer(),
+			addressReply: () => composer().addressReply(),
+		})
+
 		return {
 			hostname,
 			serverData,
@@ -909,15 +917,8 @@ export default {
 			expand,
 			...post,
 			...useComposerCaret(input),
-			...useComposerDraft(props, post, {
-				isReady: () => input() !== undefined,
-				replaceText: (text) => composer().replaceText(text),
-				update: () => composer().updateStatusContent(),
-				clear: () => composer().clearComposer(),
-				addressReply: () => composer().addressReply(),
-			}),
-
-			...useComposerSending(post),
+			...composerDraft,
+			...useComposerSending(post, composerDraft),
 			// set in mounted(), not in data(), so the library's object is not
 			// wrapped in a reactive proxy
 			tribute: null,
