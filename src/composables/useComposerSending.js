@@ -3,9 +3,11 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 
+import { getCurrentUser } from '@nextcloud/auth'
 import { t } from '@nextcloud/l10n'
 import { computed, ref, watch } from 'vue'
 import eventBus from '../services/eventBus.js'
+import { wordingOf } from '../services/draft.js'
 import logger from '../services/logger.js'
 import { feel } from '../services/senses.js'
 import { showSuccess } from '../services/toast.js'
@@ -25,10 +27,27 @@ import { statusPayload } from '../utils/statusPayload.js'
  * and card drawn, and what became of it is said.
  *
  * @param {import('../types/Composer.js').ComposerPost} post what is being written
+ * @param {ReturnType<typeof import('./useComposerDraft.js').useComposerDraft>} draft the draft in this box
  */
-export function useComposerSending(post) {
+export function useComposerSending(post, draft) {
 	const timelineStore = useTimelineStore()
 	const idempotency = idempotencyKeeper()
+	/** @type {{fingerprint: string, draftKey: string, body: AnyObject, key: string}|null} */
+	let prepared = null
+	let revision = 0
+
+	// A changed draft is another attempt, even if an edit is undone before
+	// sending and browser storage could not give the new version its own key.
+	watch(() => JSON.stringify([
+		wordingOf(draft.draft.value),
+		draft.draftContext.value,
+		post.replyTo.value?.id,
+		post.quoteOf.value?.id,
+		post.blueskyLabel.value,
+	]), () => {
+		revision++
+		prepared = null
+	}, { flush: 'sync' })
 
 	const loading = ref(false)
 	/** true for the moment after a post went out, for the flourish */
@@ -65,42 +84,76 @@ export function useComposerSending(post) {
 				return null
 			}
 
-			// games are played before sending, so every server shows the same result
-			const played = resolveCommands(read().words)
-			if (played.results.length > 0) {
-				await roll(played.results)
+			const { words, blueskyLabel, along } = read()
+			const body = payload(words, blueskyLabel, along)
+			const rawBody = JSON.stringify(body)
+			const card = post.asCard.value && post.canBeCard.value
+			const owner = getCurrentUser()?.uid ?? ''
+			const currentRevision = revision
+			const fingerprint = JSON.stringify([owner, currentRevision, rawBody, card ? post.cardGradientId.value : ''])
+			const stillCurrent = () => {
+				if (revision !== currentRevision || (getCurrentUser()?.uid ?? '') !== owner) {
+					return false
+				}
+				// Include carried fields that are not in the visible draft,
+				// particularly its sensitive flag and quote policy.
+				const current = read()
+				return JSON.stringify(payload(current.words, current.blueskyLabel, current.along)) === rawBody
+					&& (!along.idempotencyKey || !current.along.idempotencyKey || current.along.idempotencyKey === along.idempotencyKey)
 			}
-
-			const { blueskyLabel, along } = read()
-			const statusData = payload(played.text, blueskyLabel, along)
-
-			// a short post as a card: the words drawn on colour and attached
-			// as a picture, described with those same words
-			if (post.asCard.value && post.canBeCard.value) {
-				const card = await post.uploadCard(played.text)
-				if (card === null) {
+			// A draft key can arrive after a failed browser-storage write. It
+			// must not replace the key of a request already sent. Two distinct
+			// nonempty keys, however, cannot describe the same draft version.
+			const otherDraft = prepared?.draftKey && along.idempotencyKey && prepared.draftKey !== along.idempotencyKey
+			if (prepared?.fingerprint !== fingerprint || otherDraft) {
+				prepared = null
+				const played = resolveCommands(words)
+				if (played.results.length > 0) {
+					await roll(played.results)
+				}
+				// Don't send a prepared payload if the author or the draft
+				// changed while the games were playing or the card was drawn.
+				if (!stillCurrent()) {
 					return null
 				}
-				statusData.media_ids = [...statusData.media_ids, card]
+
+				const statusData = { ...body, status: played.text }
+				// The generated attachment is part of this exact request, not
+				// something to upload again on an uncertain retry.
+				if (card) {
+					const uploaded = await post.uploadCard(played.text)
+					if (uploaded === null) {
+						return null
+					}
+					statusData.media_ids = [...statusData.media_ids, uploaded]
+				}
+				await post.saveDescriptions()
+				if (!stillCurrent()) {
+					return null
+				}
+				prepared = {
+					fingerprint,
+					draftKey: along.idempotencyKey,
+					body: statusData,
+					key: idempotency.keyFor(statusData, along.idempotencyKey, JSON.stringify([fingerprint, along.idempotencyKey])),
+				}
 			}
 
+			const attempt = prepared
 			logger.debug('Posting status', {
-				visibility: statusData.visibility,
-				attachments: statusData.media_ids.length,
-				scheduled: statusData.scheduled_at !== undefined,
+				visibility: attempt.body.visibility,
+				attachments: attempt.body.media_ids.length,
+				scheduled: attempt.body.scheduled_at !== undefined,
 			})
-
-			await post.saveDescriptions()
-			const created = await timelineStore.post(statusData, {
-				idempotencyKey: idempotency.keyFor(statusData, along.idempotencyKey),
-			})
+			const created = await timelineStore.post(attempt.body, { idempotencyKey: attempt.key })
 			if (created === undefined) {
-				// the store has reported the error
+				// The server may have accepted it, so keep its body and key.
 				return null
 			}
+			prepared = null
 			idempotency.sent()
 
-			return { created, scheduledAt: statusData.scheduled_at }
+			return { created, scheduledAt: attempt.body.scheduled_at }
 		} finally {
 			loading.value = false
 		}

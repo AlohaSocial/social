@@ -4531,7 +4531,7 @@ copy here still has them. A draft with `threadSegments` is not opened in the com
 `holdDraft()`), and writes nothing until something in the box changes: a draft that was
 only opened is no new version. `idempotencyKey` belongs to one version of the words.
 It changes with them, and the post is sent with it, so that a draft posted on two devices
-is one post; `idempotencyKeeper` never uses it for a second body.
+is one post; `idempotencyKeeper` never uses it for a second body. In an open composer, the exact prepared request survives a failed or lost response: games keep their first resolved text, generated cards keep their uploaded attachment, and the same request keeps the key. A change to the draft version, audience, reply target or author discards that preparation; the next post after a successful send prepares its own body.
 
 And when the thread is shorter than the post says it is, the page says so.
 `replies_count` is what the post's own instance reported plus what has arrived
