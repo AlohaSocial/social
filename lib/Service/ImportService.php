@@ -18,6 +18,8 @@ use OCA\Social\Exceptions\ItemUnknownException;
 use OCA\Social\Exceptions\RedundancyLimitException;
 use OCA\Social\Exceptions\SocialAppConfigException;
 use OCA\Social\Model\ActivityPub\ACore;
+use OCA\Social\Model\ActivityPub\Activity\Add;
+use OCA\Social\Model\ActivityPub\Activity\Remove;
 use OCA\Social\Model\ActivityPub\Stream;
 use OCA\Social\Model\LinkedDataSignature;
 use OCA\Social\Tools\Traits\TArrayTools;
@@ -100,13 +102,26 @@ class ImportService {
 	}
 
 	/**
+	 * The id whose host has to be the activity's origin: its own, or its
+	 * actor's for an `Add` or `Remove` without one, as Mastodon sends them.
+	 * Nothing is stored under the id of these two.
+	 */
+	private function originId(ACore $activity): string {
+		if ($activity->getId() === '' && in_array($activity->getType(), [Add::TYPE, Remove::TYPE], true)) {
+			return $activity->getActorId();
+		}
+
+		return $activity->getId();
+	}
+
+	/**
 	 * @param ACore $activity
 	 *
 	 * @throws ItemUnknownException
 	 * @throws InvalidOriginException
 	 */
 	public function parseIncomingRequest(ACore $activity) {
-		$activity->checkOrigin($activity->getId());
+		$activity->checkOrigin($this->originId($activity));
 
 		// a suspended account is not merely hidden here: nothing further it
 		// sends is taken in, or the suspension would undo itself the next time
