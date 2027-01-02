@@ -71,7 +71,7 @@ jobs:
           echo "php-min=$php_min" >> "$GITHUB_OUTPUT"
 
       - name: Set up PHP ${{ steps.php-versions.outputs.php-min }}
-        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
         with:
           php-version: ${{ steps.php-versions.outputs.php-min }}
           tools: composer:v2
