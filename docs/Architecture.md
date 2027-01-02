@@ -641,6 +641,8 @@ reads the same timelines used by the REST API, home, public and hashtag pages
 through the same `ReaderFeedService`, and emits Mastodon's event payloads. A
 stream's cursor moves to where that read got (`FeedPage::$reach`), past the
 posts it hid, so a run of hidden replies is read once.
+A filter is applicable when it has a keyword or explicitly names a status;
+notification filters match the referenced status id as well as its text.
 The filters and the AI switch, which `FilterService` and `AiContentService`
 keep for a request, are dropped at the start of every pass
 (`FilterService::forget()`, which also clears `IUserConfig`'s copy of those

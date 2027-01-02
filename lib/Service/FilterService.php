@@ -72,7 +72,8 @@ class FilterService {
 
 		$applicable = [];
 		foreach ($this->cache[$actorId] as $filter) {
-			if ($filter->appliesTo($context) && $filter->isActive($now) && $filter->getKeywords() !== []) {
+			if ($filter->appliesTo($context) && $filter->isActive($now)
+				&& ($filter->getKeywords() !== [] || $filter->getStatuses() !== [])) {
 				$applicable[] = $filter;
 			}
 		}
@@ -424,6 +425,7 @@ class FilterService {
 			$details = $subject->getDetails(Details::ATPROTO);
 
 			return [
+				'id' => (string)$subject->getNid(),
 				'spoiler_text' => $subject->getSpoilerText(),
 				'content' => $subject->getContent(),
 				'media_attachments' => $subject->getAttachments(),
